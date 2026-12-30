@@ -1,0 +1,12 @@
+[ A flock with no scenery. It exercises the rules, not the renderer. ]
+This game is called "Flock".
+The seed is 7.
+
+A bird is a kind of thing.
+There are 4000 birds.
+Each bird has a speed that starts at a random number between 8 and 14.
+A bird is at most 1 meter big.
+The shape of a bird is a smooth union of a ball of radius 0.25 and a box of size (1.6, 0.05, 0.4) by 0.2.
+The color of a bird is (0.9, 0.9, 0.95).
+
+There is a number called flight height that starts at 60.

@@ -1,0 +1,29 @@
+[ An open city at dusk. Everything in it is made from the rules below. ]
+This game is called "Harbor City".
+The seed is 1987.
+The time of day is 19:36.
+There is a city 1200 meters wide with buildings up to 170 meters tall.
+There is fog with a visibility of 1400 meters.
+The fog is 60 meters deep.
+The streets are 70 percent wet.
+The clouds cover 45 percent of the sky.
+The bloom is 1.
+
+A car is a kind of thing.
+There are 600 cars.
+Each car has a speed that starts at a random number between 9 and 16.
+Each car has a top speed that starts at its speed.
+Each car has a paint that starts at (a random number between 0.02 and 0.7, a random number between 0.02 and 0.3, a random number between 0.02 and 0.5).
+At the start, for each car: its heading becomes the whole part of a random number between 0 and 4 times pi divided by 2, and its position becomes (a random number between -600 and 600, 0, a random number between -600 and 600), and its position becomes the nearest street to its position.
+Every tick, for each car: its speed becomes the blend from its speed to its top speed by 0.02, and if there is another car within 14 meters, its speed increases by minus 0.03, and it moves by its direction times its speed per second.
+Every tick, for each car: its position becomes (its position plus (600, 0, 600)) modulo 1200 minus (600, 0, 600).
+
+A car is at most 3 meters big.
+The shape of a car is a smooth union of (a box of size (1.75, 0.55, 4.3) moved by (0, 0.62, 0)) and (a box of size (1.4, 0.5, 2.1) moved by (0, 1.1, -0.25)) by 0.22 joined with (a cylinder of radius 0.33 and height 0.2 moved by (0, -100, 0)).
+The color of a car is its paint.
+The roughness of a car is 0.25.
+
+The camera is at (4, 2.2, -260) and looks at (0, 14, 0).
+The camera sees 68 degrees.
+The game must fit in 100 megabytes.
+After 5 seconds, it must be true that the average speed of all cars is at least 4.
