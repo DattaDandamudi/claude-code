@@ -1,0 +1,20 @@
+Este jogo se chama "Fireflies".
+A semente é 3.
+A hora do dia é 20:30.
+Há neblina com visibilidade de 300 metros.
+A altura do chão é 6 vezes o ruído em (o ponto dividido por 40).
+
+Um vagalume/vagalumes é um tipo de coisa.
+Há 400 vagalumes.
+Cada vagalume tem um ritmo que começa em um número ao acaso entre 1 e 3.
+No começo, para cada vagalume: sua posição passa a ser (um número ao acaso entre -40 e 40; 8; um número ao acaso entre -40 e 40), e seu rumo passa a ser um número ao acaso entre 0 e 360 graus.
+A cada instante, para cada vagalume: ele se move sua direção vezes seu ritmo por segundo, e seu rumo aumenta em 0,03 vezes o seno de (o tempo mais seu número).
+A cada instante, para cada vagalume: se há outro vagalume a menos de 2 metros, ele se move o empurrão dos vagalumes a menos de 2 metros por segundo.
+
+Cada vagalume mede no máximo 0,2 metros.
+A forma do vagalume é uma bola de raio 0,1.
+O brilho do vagalume é (3; 2,4; 0,6).
+Cada vagalume ilumina com cor (1; 0,8; 0,2) até 6 metros.
+
+A câmera está em (0; 10; -45) e olha para (0; 7; 0).
+Depois de 3 segundos, deve ser verdade que a média do ritmo de todos os vagalumes é pelo menos 1.

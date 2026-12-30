@@ -1,0 +1,20 @@
+This game is called "Fireflies".
+The seed is 3.
+The time of day is 20:30.
+There is fog with a visibility of 300 meters.
+The height of the ground is 6 times the noise at (the point divided by 40).
+
+A firefly is a kind of thing.
+There are 400 fireflies.
+Each firefly has a pace that starts at a random number between 1 and 3.
+At the start, for each firefly: its position becomes (a random number between -40 and 40, 8, a random number between -40 and 40), and its heading becomes a random number between 0 and 360 degrees.
+Every tick, for each firefly: it moves by its direction times its pace per second, and its heading increases by 0.03 times the sine of (the time plus its number).
+Every tick, for each firefly: if there is another firefly within 2 meters, it moves by the push from fireflies within 2 meters per second.
+
+A firefly is at most 0.2 meters big.
+The shape of a firefly is a ball of radius 0.1.
+The glow of a firefly is (3, 2.4, 0.6).
+Each firefly shines with color (1, 0.8, 0.2) as far as 6 meters.
+
+The camera is at (0, 10, -45) and looks at (0, 7, 0).
+After 3 seconds, it must be true that the average pace of all fireflies is at least 1.

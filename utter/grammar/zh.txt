@@ -1,163 +1,151 @@
-@code en
-@name English
-@spaced yes
+@code zh
+@name 中文
+@spaced no
 @comma thousands
-@articles the a an
-prop.position = position
-prop.velocity = velocity
-prop.heading = heading
-prop.size = size
-infix.join = joined with
-infix.cut = cut by
-infix.common = overlapped with
-infix.plus = plus
-infix.minus = minus
-infix.times = times
- | multiplied by
-infix.over = divided by
-infix.mod = modulo
-infix.power = to the power of
-infix.moved = moved by
-cond.and = and
-cond.or = or
-seq = , and
- | , then
- | ;
- | , and then
-msg.stuck = I do not understand this sentence.
-msg.expected = I understood it up to the mark. Next I expected one of:
-msg.ambiguous = This sentence has more than one meaning. Add parentheses to choose one.
-msg.reading = It could mean:
-msg.unknown_word = I do not know this word yet. Introduce it in an earlier sentence:
+@articles
+prop.position = 位置
+prop.velocity = 速度矢量
+prop.heading = 朝向
+prop.size = 大小
+infix.join = 与{1}合并
+infix.cut = 挖去{1}
+infix.common = 与{1}的重叠部分
+infix.plus = 加
+ | 加上
+infix.minus = 减
+ | 减去
+infix.times = 乘以
+ | 乘
+infix.over = 除以
+infix.mod = 除以{1}的余数
+infix.power = 的{1}次方
+infix.moved = 移动{1}
+cond.and = 并且
+ | 而且
+cond.or = 或者
+seq = ，并且
+ | ，然后
+ | ；
+msg.stuck = 我不明白这句话。
+msg.expected = 标记之前的部分我明白了。接下来我期待的是：
+msg.ambiguous = 这句话有不止一种意思。请加括号来选定一种。
+msg.reading = 它可能的意思是：
+msg.unknown_word = 我还不认识这个词。请先用一句话介绍它：
 
-title = this game is called {0}
- | this world is called {0}
-seed = the seed is {0}
-clock = the time of day is {0}
- | it is {0} o'clock
-city = there is a city {0} wide with buildings up to {1} tall
-fog = there is fog with a visibility of {0}
-fogdeep = the fog is {0} deep
-wet = the streets are {0} wet
-bloom = the bloom is {0}
-exposure = the exposure is {0}
-water = there is water at height {0}
-clouds = the clouds cover {0} of the sky
-ground = the height of the ground is {0}
-groundcolor = the color of the ground is {0}
- | the colour of the ground is {0}
-fit = the game must fit in {0}
-frametime = a frame must take less than {0}
-lens = the camera sees {0}
-camera = the camera is at {0} and looks at {1}
-sound = the sound is {0}
-kind = a {0} is a kind of thing
- | {0} is a kind of thing
-prop = each {0} has a {1} that starts at {2}
- | every {0} has a {1} that starts at {2}
-count = there are {0} {1}
- | there is {0} {1}
-global = there is a number called {0} that starts at {1}
-func1 = to find the {0} of {1}, use {2}
-func2 = to find the {0} of {1} and {2}, use {3}
-reach = a {0} is at most {1} big
-shape = the shape of a {0} is {1}
-color = the color of a {0} is {1}
- | the colour of a {0} is {1}
-glow = the glow of a {0} is {1}
-rough = the roughness of a {0} is {1}
-metal = the metalness of a {0} is {1}
-shine = each {0} shines with color {1} as far as {2}
-start = at the start, for each {0}: {1}
-each = every tick, for each {0}: {1}
-tick = every tick: {0}
-check = after {0}, it must be true that {1}
-always = it must always be true that {0}
-set = its {0} becomes {1}
-add = its {0} increases by {1}
-addps = its {0} increases by {1} per second
-move = it moves by {0} per second
-gset = {0} becomes {1}
-gadd = {0} increases by {1}
-vanish = it disappears
-appear = it appears
-if = if {0}, {1}
- | when {0}, {1}
-ifelse = if {0}, {1}, otherwise {2}
-gt = {0} is greater than {1}
- | {0} is more than {1}
-lt = {0} is less than {1}
-ge = {0} is at least {1}
-le = {0} is at most {1}
-between = {0} is between {1} and {2}
-near = there is a {0} within {1}
- | there is another {0} within {1}
-key = the key {0} is held
-not = it is not true that {0}
-its = its {0}
-facing = its direction
-number = its number
-pi = pi
-time = the time
-point = the point
-normal = the surface direction
-countnear = the number of {0} within {1}
-avgnear = the average {0} of {1} within {2}
-nearest = the {0} of the nearest {1} within {2}
-distnear = the distance to the nearest {0} within {1}
-pushnear = the push from {0} within {1}
-avgall = the average {0} of all {1}
-sumall = the total {0} of all {1}
-countall = the number of all {0}
-first = the {0} of the first {1}
-groundat = the ground height at {0}
-street = the nearest street to {0}
-x = the x of {0}
-y = the y of {0}
-z = the z of {0}
-sin = the sine of {0}
-cos = the cosine of {0}
-abs = the absolute value of {0}
-sqrt = the square root of {0}
-floor = the whole part of {0}
-frac = the fractional part of {0}
-len = the length of {0}
-dir = the direction of {0}
-min = the smaller of {0} and {1}
-max = the larger of {0} and {1}
-dist = the distance between {0} and {1}
-mix = the blend from {0} to {1} by {2}
-noise = the noise at {0}
-rough_noise = the rough noise at {0}
-random = a random number between {0} and {1}
-choose = either, when {0}, {1} or else {2}
-angle = the angle of {0}
-neg = minus {0}
-ball = a ball of radius {0}
-box = a box of size {0}
-cylinder = a cylinder of radius {0} and height {1}
-blend = a smooth union of {0} and {1} by {2}
-call1 = the {0} of {1}
-call2 = the {0} of {1} and {2}
-m = {0} meters
- | {0} meter
- | {0} metres
- | {0} metre
-km = {0} kilometers
- | {0} kilometer
- | {0} kilometres
- | {0} kilometre
-cm = {0} centimeters
- | {0} centimetres
-sec = {0} seconds
- | {0} second
-minute = {0} minutes
- | {0} minute
-ms = {0} milliseconds
-deg = {0} degrees
- | {0} degree
-kmh = {0} kilometers per hour
- | {0} km/h
-pct = {0} percent
- | {0} %
-mb = {0} megabytes
+title = 这个游戏叫{0}
+ | 这个世界叫{0}
+seed = 随机种子是{0}
+clock = 现在的时间是{0}
+ | 时间是{0}
+city = 有一座宽{0}、楼高最多{1}的城市
+fog = 有能见度为{0}的雾
+fogdeep = 雾的厚度是{0}
+wet = 街道有{0}是湿的
+bloom = 泛光是{0}
+exposure = 曝光是{0}
+water = 高度{0}处有水面
+clouds = 云遮住天空的{0}
+ground = 地面的高度是{0}
+groundcolor = 地面的颜色是{0}
+fit = 游戏不得超过{0}
+frametime = 一帧必须少于{0}
+lens = 镜头的视野是{0}
+camera = 镜头在{0}，看向{1}
+sound = 声音是{0}
+kind = {0}是一种东西
+prop = 每(个|辆|只|棵|座){0}都有{1}，初始为{2}
+count = 有{0}(个|辆|只|条|棵|座){1}
+global = 有一个叫{0}的数，初始为{1}
+func1 = 要求{1}的{0}，使用{2}
+func2 = 要求{1}和{2}的{0}，使用{3}
+reach = {0}的尺寸最多为{1}
+shape = {0}的形状是{1}
+color = {0}的颜色是{1}
+glow = {0}的发光是{1}
+rough = {0}的粗糙度是{1}
+metal = {0}的金属度是{1}
+shine = 每(个|辆|只|棵|座){0}用颜色{1}照亮{2}远
+start = 开始时，对每(个|辆|只|棵|座){0}：{1}
+each = 每一刻，对每(个|辆|只|棵|座){0}：{1}
+tick = 每一刻：{0}
+check = {0}后，必须满足：{1}
+always = 必须始终满足：{0}
+set = 它的{0}变为{1}
+add = 它的{0}增加{1}
+addps = 它的{0}每秒增加{1}
+move = 它每秒移动{0}
+gset = {0}变为{1}
+gadd = {0}增加{1}
+vanish = 它消失
+appear = 它出现
+if = 如果{0}，{1}
+ | 如果{0}，(就|那么|则){1}
+ | 当{0}时，{1}
+ifelse = 如果{0}，{1}，否则{2}
+ | 如果{0}，(就|那么|则){1}，否则{2}
+gt = {0}大于{1}
+lt = {0}小于{1}
+ge = {0}至少是{1}
+le = {0}至多是{1}
+between = {0}在{1}和{2}之间
+near = {1}以内有(另一个|另一辆|另一只|一个|){0}
+key = 按住了{0}键
+not = 并非{0}
+its = 它的{0}
+facing = 它的方向
+number = 它的编号
+pi = 圆周率
+time = 经过的时间
+point = 该点
+normal = 表面的朝向
+countnear = {1}以内{0}的数量
+avgnear = {2}以内{1}的{0}的平均值
+nearest = {2}以内最近的{1}的{0}
+distnear = {1}以内到最近的{0}的距离
+pushnear = {1}以内{0}的推力
+avgall = 所有{1}的{0}的平均值
+sumall = 所有{1}的{0}的总和
+countall = 所有{0}的数量
+first = 第一(个|辆|只){1}的{0}
+groundat = {0}处的地面高度
+street = 离{0}最近的街道
+x = {0}的X
+y = {0}的Y
+z = {0}的Z
+sin = {0}的正弦
+cos = {0}的余弦
+abs = {0}的绝对值
+sqrt = {0}的平方根
+floor = {0}的整数部分
+frac = {0}的小数部分
+len = {0}的长度
+dir = {0}的方向
+min = {0}和{1}中较小的
+max = {0}和{1}中较大的
+dist = {0}到{1}的距离
+mix = 从{0}到{1}按{2}混合
+noise = {0}处的噪声
+rough_noise = {0}处的粗糙噪声
+random = {0}到{1}之间的随机数
+choose = 若{0}则取{1}，不然取{2}
+angle = {0}的角度
+neg = 负{0}
+ball = 半径为{0}的球
+box = 大小为{0}的盒子
+cylinder = 半径为{0}、高为{1}的圆柱
+blend = {0}和{1}以{2}平滑融合
+call1 = {1}的{0}
+call2 = {1}和{2}的{0}
+m = {0}米
+km = {0}公里
+ | {0}千米
+cm = {0}厘米
+sec = {0}秒
+minute = {0}分钟
+ms = {0}毫秒
+deg = {0}度
+kmh = 每小时{0}公里
+ | 时速{0}公里
+pct = 百分之{0}
+ | {0}%
+mb = {0}兆字节

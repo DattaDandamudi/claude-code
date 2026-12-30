@@ -1,163 +1,144 @@
-@code en
-@name English
-@spaced yes
+@code ja
+@name 日本語
+@spaced no
 @comma thousands
-@articles the a an
-prop.position = position
-prop.velocity = velocity
-prop.heading = heading
-prop.size = size
-infix.join = joined with
-infix.cut = cut by
-infix.common = overlapped with
-infix.plus = plus
-infix.minus = minus
-infix.times = times
- | multiplied by
-infix.over = divided by
-infix.mod = modulo
-infix.power = to the power of
-infix.moved = moved by
-cond.and = and
-cond.or = or
-seq = , and
- | , then
- | ;
- | , and then
-msg.stuck = I do not understand this sentence.
-msg.expected = I understood it up to the mark. Next I expected one of:
-msg.ambiguous = This sentence has more than one meaning. Add parentheses to choose one.
-msg.reading = It could mean:
-msg.unknown_word = I do not know this word yet. Introduce it in an earlier sentence:
+@articles
+prop.position = 位置
+prop.velocity = 速度ベクトル
+prop.heading = 方位
+prop.size = 大きさ
+infix.join = と{1}を合わせたもの
+infix.cut = から{1}を切り取ったもの
+infix.common = と{1}の重なり
+infix.plus = 足す
+infix.minus = 引く
+infix.times = 掛ける
+infix.over = 割る
+infix.mod = を{1}で割った余り
+infix.power = の{1}乗
+infix.moved = を{1}だけ動かしたもの
+cond.and = かつ
+cond.or = または
+seq = 、そして
+ | 、次に
+ | 、それから
+ | ；
+msg.stuck = この文は分かりません。
+msg.expected = 印の所までは分かりました。次に来るはずのもの：
+msg.ambiguous = この文は二通り以上に読めます。かっこを付けて一つに決めてください。
+msg.reading = 考えられる意味：
+msg.unknown_word = この言葉はまだ知りません。先の文で紹介してください：
 
-title = this game is called {0}
- | this world is called {0}
-seed = the seed is {0}
-clock = the time of day is {0}
- | it is {0} o'clock
-city = there is a city {0} wide with buildings up to {1} tall
-fog = there is fog with a visibility of {0}
-fogdeep = the fog is {0} deep
-wet = the streets are {0} wet
-bloom = the bloom is {0}
-exposure = the exposure is {0}
-water = there is water at height {0}
-clouds = the clouds cover {0} of the sky
-ground = the height of the ground is {0}
-groundcolor = the color of the ground is {0}
- | the colour of the ground is {0}
-fit = the game must fit in {0}
-frametime = a frame must take less than {0}
-lens = the camera sees {0}
-camera = the camera is at {0} and looks at {1}
-sound = the sound is {0}
-kind = a {0} is a kind of thing
- | {0} is a kind of thing
-prop = each {0} has a {1} that starts at {2}
- | every {0} has a {1} that starts at {2}
-count = there are {0} {1}
- | there is {0} {1}
-global = there is a number called {0} that starts at {1}
-func1 = to find the {0} of {1}, use {2}
-func2 = to find the {0} of {1} and {2}, use {3}
-reach = a {0} is at most {1} big
-shape = the shape of a {0} is {1}
-color = the color of a {0} is {1}
- | the colour of a {0} is {1}
-glow = the glow of a {0} is {1}
-rough = the roughness of a {0} is {1}
-metal = the metalness of a {0} is {1}
-shine = each {0} shines with color {1} as far as {2}
-start = at the start, for each {0}: {1}
-each = every tick, for each {0}: {1}
-tick = every tick: {0}
-check = after {0}, it must be true that {1}
-always = it must always be true that {0}
-set = its {0} becomes {1}
-add = its {0} increases by {1}
-addps = its {0} increases by {1} per second
-move = it moves by {0} per second
-gset = {0} becomes {1}
-gadd = {0} increases by {1}
-vanish = it disappears
-appear = it appears
-if = if {0}, {1}
- | when {0}, {1}
-ifelse = if {0}, {1}, otherwise {2}
-gt = {0} is greater than {1}
- | {0} is more than {1}
-lt = {0} is less than {1}
-ge = {0} is at least {1}
-le = {0} is at most {1}
-between = {0} is between {1} and {2}
-near = there is a {0} within {1}
- | there is another {0} within {1}
-key = the key {0} is held
-not = it is not true that {0}
-its = its {0}
-facing = its direction
-number = its number
-pi = pi
-time = the time
-point = the point
-normal = the surface direction
-countnear = the number of {0} within {1}
-avgnear = the average {0} of {1} within {2}
-nearest = the {0} of the nearest {1} within {2}
-distnear = the distance to the nearest {0} within {1}
-pushnear = the push from {0} within {1}
-avgall = the average {0} of all {1}
-sumall = the total {0} of all {1}
-countall = the number of all {0}
-first = the {0} of the first {1}
-groundat = the ground height at {0}
-street = the nearest street to {0}
-x = the x of {0}
-y = the y of {0}
-z = the z of {0}
-sin = the sine of {0}
-cos = the cosine of {0}
-abs = the absolute value of {0}
-sqrt = the square root of {0}
-floor = the whole part of {0}
-frac = the fractional part of {0}
-len = the length of {0}
-dir = the direction of {0}
-min = the smaller of {0} and {1}
-max = the larger of {0} and {1}
-dist = the distance between {0} and {1}
-mix = the blend from {0} to {1} by {2}
-noise = the noise at {0}
-rough_noise = the rough noise at {0}
-random = a random number between {0} and {1}
-choose = either, when {0}, {1} or else {2}
-angle = the angle of {0}
-neg = minus {0}
-ball = a ball of radius {0}
-box = a box of size {0}
-cylinder = a cylinder of radius {0} and height {1}
-blend = a smooth union of {0} and {1} by {2}
-call1 = the {0} of {1}
-call2 = the {0} of {1} and {2}
-m = {0} meters
- | {0} meter
- | {0} metres
- | {0} metre
-km = {0} kilometers
- | {0} kilometer
- | {0} kilometres
- | {0} kilometre
-cm = {0} centimeters
- | {0} centimetres
-sec = {0} seconds
- | {0} second
-minute = {0} minutes
- | {0} minute
-ms = {0} milliseconds
-deg = {0} degrees
- | {0} degree
-kmh = {0} kilometers per hour
- | {0} km/h
-pct = {0} percent
- | {0} %
-mb = {0} megabytes
+title = このゲームの名前は{0}です
+ | この世界の名前は{0}です
+seed = 乱数の種は{0}です
+clock = 時刻は{0}です
+city = 幅{0}、建物の高さが最大{1}の都市があります
+fog = 視程{0}の霧があります
+fogdeep = 霧の深さは{0}です
+wet = 道路は{0}濡れています
+bloom = 光のにじみは{0}です
+exposure = 露出は{0}です
+water = 高さ{0}に水面があります
+clouds = 雲は空の{0}を覆っています
+ground = 地面の高さは{0}です
+groundcolor = 地面の色は{0}です
+fit = ゲームは{0}に収まらなければなりません
+frametime = 一枚の画面は{0}未満で描かなければなりません
+lens = カメラの視野は{0}です
+camera = カメラは{0}にあり、{1}を見ています
+sound = 音は{0}です
+kind = {0}はものの一種です
+prop = 各{0}には{1}があり、最初は{2}です
+count = {1}が{0}(個|台|匹|羽|人|本|つ)(あります|います)
+global = {0}という数があり、最初は{1}です
+func1 = {1}の{0}を求めるには、{2}を使います
+func2 = {1}と{2}の{0}を求めるには、{3}を使います
+reach = {0}は最大で{1}の大きさです
+shape = {0}の形は{1}です
+color = {0}の色は{1}です
+glow = {0}の光り方は{1}です
+rough = {0}の粗さは{1}です
+metal = {0}の金属らしさは{1}です
+shine = 各{0}は{1}の色で{2}先まで照らします
+start = 開始時に、各{0}について：{1}
+each = 毎回、各{0}について：{1}
+tick = 毎回：{0}
+check = {0}後に、次が成り立たなければなりません：{1}
+always = 常に、次が成り立たなければなりません：{0}
+set = その{0}を{1}にする
+add = その{0}を{1}増やす
+addps = その{0}を毎秒{1}増やす
+move = 毎秒{0}動く
+gset = {0}を{1}にする
+gadd = {0}を{1}増やす
+vanish = 消える
+appear = 現れる
+if = もし{0}なら、{1}
+ifelse = もし{0}なら、{1}、そうでなければ、{2}
+gt = {0}が{1}より大きい
+lt = {0}が{1}より小さい
+ge = {0}が{1}以上
+le = {0}が{1}以下
+between = {0}が{1}から{2}までの間
+near = {1}以内に(別の|){0}が(ある|いる)
+key = キー{0}が押されている
+not = 次が成り立たない：{0}
+its = その{0}
+facing = その向き
+number = その番号
+pi = 円周率
+time = 経過時間
+point = この点
+normal = 表面の向き
+countnear = {1}以内の{0}の数
+avgnear = {2}以内の{1}の{0}の平均
+nearest = {2}以内で最も近い{1}の{0}
+distnear = {1}以内で最も近い{0}までの距離
+pushnear = {1}以内の{0}からの押し
+avgall = すべての{1}の{0}の平均
+sumall = すべての{1}の{0}の合計
+countall = すべての{0}の数
+first = 最初の{1}の{0}
+groundat = {0}での地面の高さ
+street = {0}に最も近い道路
+x = {0}のX
+y = {0}のY
+z = {0}のZ
+sin = {0}の正弦
+cos = {0}の余弦
+abs = {0}の絶対値
+sqrt = {0}の平方根
+floor = {0}の整数部分
+frac = {0}の小数部分
+len = {0}の長さ
+dir = {0}の方向
+min = {0}と{1}の小さい方
+max = {0}と{1}の大きい方
+dist = {0}から{1}までの距離
+mix = {0}から{1}へ{2}だけ混ぜた値
+noise = {0}でのノイズ
+rough_noise = {0}での粗いノイズ
+random = {0}から{1}までの乱数
+choose = もしも{0}なら{1}、違えば{2}
+angle = {0}の角度
+neg = マイナス{0}
+ball = 半径{0}の球
+box = 大きさ{0}の箱
+cylinder = 半径{0}で高さ{1}の円柱
+blend = {0}と{1}を{2}で滑らかにつないだもの
+call1 = {1}の{0}
+call2 = {1}と{2}の{0}
+m = {0}メートル
+km = {0}キロメートル
+cm = {0}センチメートル
+ | {0}センチ
+sec = {0}秒
+minute = {0}分
+ms = {0}ミリ秒
+deg = {0}度
+kmh = 時速{0}キロメートル
+ | 時速{0}キロ
+pct = {0}パーセント
+ | {0}%
+mb = {0}メガバイト

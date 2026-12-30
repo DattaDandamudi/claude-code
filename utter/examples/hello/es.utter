@@ -1,0 +1,20 @@
+Este juego se llama "Fireflies".
+La semilla es 3.
+Son las 20:30.
+Hay niebla con una visibilidad de 300 metros.
+La altura del suelo es 6 por el ruido en (el punto dividido entre 40).
+
+Una luciérnaga/luciérnagas es un tipo de cosa.
+Hay 400 luciérnagas.
+Cada luciérnaga tiene un ritmo que empieza en un número al azar entre 1 y 3.
+Al comienzo, para cada luciérnaga: su posición pasa a ser (un número al azar entre -40 y 40; 8; un número al azar entre -40 y 40), y su rumbo pasa a ser un número al azar entre 0 y 360 grados.
+En cada instante, para cada luciérnaga: se mueve su dirección por su ritmo por segundo, y su rumbo aumenta en 0,03 por el seno de (el tiempo más su número).
+En cada instante, para cada luciérnaga: si hay otra luciérnaga a menos de 2 metros, se mueve el empuje de luciérnagas a menos de 2 metros por segundo.
+
+Cada luciérnaga mide como máximo 0,2 metros.
+La forma de la luciérnaga es una bola de radio 0,1.
+El brillo de la luciérnaga es (3; 2,4; 0,6).
+Cada luciérnaga ilumina con color (1; 0,8; 0,2) hasta 6 metros.
+
+La cámara está en (0; 10; -45) y mira a (0; 7; 0).
+Después de 3 segundos, debe ser cierto que el promedio de ritmo de todas las luciérnagas es al menos 1.

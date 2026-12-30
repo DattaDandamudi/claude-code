@@ -1,163 +1,148 @@
-@code en
-@name English
+@code hi
+@name हिन्दी
 @spaced yes
 @comma thousands
-@articles the a an
-prop.position = position
-prop.velocity = velocity
-prop.heading = heading
-prop.size = size
-infix.join = joined with
-infix.cut = cut by
-infix.common = overlapped with
-infix.plus = plus
-infix.minus = minus
-infix.times = times
- | multiplied by
-infix.over = divided by
-infix.mod = modulo
-infix.power = to the power of
-infix.moved = moved by
-cond.and = and
-cond.or = or
-seq = , and
- | , then
+@articles
+@same का की के
+@same उसका उसकी उसके
+@same होती होता
+@same जाती जाता
+@same बढ़ती बढ़ता
+@same चलती चलता
+prop.position = स्थिति
+prop.velocity = वेग
+prop.heading = रुख
+prop.size = नाप
+infix.join = के साथ {1} जोड़कर
+infix.cut = में से {1} काटकर
+infix.common = और {1} का साझा हिस्सा
+infix.plus = जमा
+infix.minus = घटा
+infix.times = गुणा
+infix.over = बटा
+infix.mod = को {1} से भाग देने पर शेष
+infix.power = की घात {1}
+infix.moved = को {1} से खिसकाकर
+cond.and = और
+cond.or = या
+seq = , और
+ | , फिर
  | ;
- | , and then
-msg.stuck = I do not understand this sentence.
-msg.expected = I understood it up to the mark. Next I expected one of:
-msg.ambiguous = This sentence has more than one meaning. Add parentheses to choose one.
-msg.reading = It could mean:
-msg.unknown_word = I do not know this word yet. Introduce it in an earlier sentence:
+msg.stuck = यह वाक्य मेरी समझ में नहीं आया।
+msg.expected = निशान तक समझ आया। उसके बाद इनमें से कुछ चाहिए था:
+msg.ambiguous = इस वाक्य के एक से ज़्यादा अर्थ हैं। एक चुनने के लिए कोष्ठक लगाइए।
+msg.reading = इसका अर्थ हो सकता है:
+msg.unknown_word = यह शब्द अभी मुझे नहीं पता। पहले किसी वाक्य में इसका परिचय दीजिए:
 
-title = this game is called {0}
- | this world is called {0}
-seed = the seed is {0}
-clock = the time of day is {0}
- | it is {0} o'clock
-city = there is a city {0} wide with buildings up to {1} tall
-fog = there is fog with a visibility of {0}
-fogdeep = the fog is {0} deep
-wet = the streets are {0} wet
-bloom = the bloom is {0}
-exposure = the exposure is {0}
-water = there is water at height {0}
-clouds = the clouds cover {0} of the sky
-ground = the height of the ground is {0}
-groundcolor = the color of the ground is {0}
- | the colour of the ground is {0}
-fit = the game must fit in {0}
-frametime = a frame must take less than {0}
-lens = the camera sees {0}
-camera = the camera is at {0} and looks at {1}
-sound = the sound is {0}
-kind = a {0} is a kind of thing
- | {0} is a kind of thing
-prop = each {0} has a {1} that starts at {2}
- | every {0} has a {1} that starts at {2}
-count = there are {0} {1}
- | there is {0} {1}
-global = there is a number called {0} that starts at {1}
-func1 = to find the {0} of {1}, use {2}
-func2 = to find the {0} of {1} and {2}, use {3}
-reach = a {0} is at most {1} big
-shape = the shape of a {0} is {1}
-color = the color of a {0} is {1}
- | the colour of a {0} is {1}
-glow = the glow of a {0} is {1}
-rough = the roughness of a {0} is {1}
-metal = the metalness of a {0} is {1}
-shine = each {0} shines with color {1} as far as {2}
-start = at the start, for each {0}: {1}
-each = every tick, for each {0}: {1}
-tick = every tick: {0}
-check = after {0}, it must be true that {1}
-always = it must always be true that {0}
-set = its {0} becomes {1}
-add = its {0} increases by {1}
-addps = its {0} increases by {1} per second
-move = it moves by {0} per second
-gset = {0} becomes {1}
-gadd = {0} increases by {1}
-vanish = it disappears
-appear = it appears
-if = if {0}, {1}
- | when {0}, {1}
-ifelse = if {0}, {1}, otherwise {2}
-gt = {0} is greater than {1}
- | {0} is more than {1}
-lt = {0} is less than {1}
-ge = {0} is at least {1}
-le = {0} is at most {1}
-between = {0} is between {1} and {2}
-near = there is a {0} within {1}
- | there is another {0} within {1}
-key = the key {0} is held
-not = it is not true that {0}
-its = its {0}
-facing = its direction
-number = its number
-pi = pi
-time = the time
-point = the point
-normal = the surface direction
-countnear = the number of {0} within {1}
-avgnear = the average {0} of {1} within {2}
-nearest = the {0} of the nearest {1} within {2}
-distnear = the distance to the nearest {0} within {1}
-pushnear = the push from {0} within {1}
-avgall = the average {0} of all {1}
-sumall = the total {0} of all {1}
-countall = the number of all {0}
-first = the {0} of the first {1}
-groundat = the ground height at {0}
-street = the nearest street to {0}
-x = the x of {0}
-y = the y of {0}
-z = the z of {0}
-sin = the sine of {0}
-cos = the cosine of {0}
-abs = the absolute value of {0}
-sqrt = the square root of {0}
-floor = the whole part of {0}
-frac = the fractional part of {0}
-len = the length of {0}
-dir = the direction of {0}
-min = the smaller of {0} and {1}
-max = the larger of {0} and {1}
-dist = the distance between {0} and {1}
-mix = the blend from {0} to {1} by {2}
-noise = the noise at {0}
-rough_noise = the rough noise at {0}
-random = a random number between {0} and {1}
-choose = either, when {0}, {1} or else {2}
-angle = the angle of {0}
-neg = minus {0}
-ball = a ball of radius {0}
-box = a box of size {0}
-cylinder = a cylinder of radius {0} and height {1}
-blend = a smooth union of {0} and {1} by {2}
-call1 = the {0} of {1}
-call2 = the {0} of {1} and {2}
-m = {0} meters
- | {0} meter
- | {0} metres
- | {0} metre
-km = {0} kilometers
- | {0} kilometer
- | {0} kilometres
- | {0} kilometre
-cm = {0} centimeters
- | {0} centimetres
-sec = {0} seconds
- | {0} second
-minute = {0} minutes
- | {0} minute
-ms = {0} milliseconds
-deg = {0} degrees
- | {0} degree
-kmh = {0} kilometers per hour
+title = इस खेल का नाम {0} है
+ | इस दुनिया का नाम {0} है
+seed = बीज {0} है
+clock = दिन का समय {0} है
+city = यहाँ {0} चौड़ा शहर है जिसकी इमारतें {1} तक ऊँची हैं
+fog = यहाँ कोहरा है जिसमें {0} तक दिखता है
+fogdeep = कोहरे की गहराई {0} है
+wet = सड़कें {0} गीली हैं
+bloom = आभा {0} है
+exposure = एक्सपोज़र {0} है
+water = यहाँ {0} की ऊँचाई पर पानी है
+clouds = बादल आसमान का {0} ढकते हैं
+ground = ज़मीन की ऊँचाई {0} है
+groundcolor = ज़मीन का रंग {0} है
+fit = खेल {0} में समाना चाहिए
+frametime = एक चित्र {0} से कम में बनना चाहिए
+lens = कैमरा {0} देखता है
+camera = कैमरा {0} पर है और {1} को देखता है
+sound = ध्वनि {0} है
+kind = {0} एक तरह की चीज़ है
+prop = हर {0} में {1} है, जो {2} से शुरू (होती|होता) है
+count = यहाँ {0} {1} हैं
+global = {0} नाम की एक संख्या है, जो {1} से शुरू होती है
+func1 = {1} (का|की) {0} निकालने के लिए, {2} लीजिए
+func2 = {1} और {2} (का|की) {0} निकालने के लिए, {3} लीजिए
+reach = {0} की नाप ज़्यादा से ज़्यादा {1} है
+shape = {0} का आकार {1} है
+color = {0} का रंग {1} है
+glow = {0} की दमक {1} है
+rough = {0} का खुरदरापन {1} है
+metal = {0} का धातुपन {1} है
+shine = हर {0} {1} रंग से {2} दूर तक रोशनी (देती|देता) है
+start = शुरू में, हर {0} के लिए: {1}
+each = हर पल, हर {0} के लिए: {1}
+tick = हर पल: {0}
+check = {0} के बाद, यह सच होना चाहिए कि {1}
+always = यह हमेशा सच होना चाहिए कि {0}
+set = (उसकी|उसका) {0} {1} हो (जाती|जाता) है
+add = (उसकी|उसका) {0} {1} से (बढ़ती|बढ़ता) है
+addps = (उसकी|उसका) {0} हर सेकंड {1} से (बढ़ती|बढ़ता) है
+move = वह हर सेकंड {0} से (चलती|चलता) है
+gset = {0} {1} हो (जाती|जाता) है
+gadd = {0} {1} से (बढ़ती|बढ़ता) है
+vanish = वह गायब हो (जाती|जाता) है
+appear = वह प्रकट हो (जाती|जाता) है
+if = अगर {0}, तो {1}
+ifelse = अगर {0}, तो {1}, वरना {2}
+gt = {0} {1} से ज़्यादा है
+lt = {0} {1} से कम है
+ge = {0} कम से कम {1} है
+le = {0} ज़्यादा से ज़्यादा {1} है
+between = {0} {1} और {2} के बीच है
+near = {1} के भीतर (दूसरी|दूसरा|कोई|एक) {0} है
+key = कुंजी {0} दबी है
+not = यह सच नहीं है कि {0}
+its = (उसकी|उसका|उसके) {0}
+facing = उसकी दिशा
+number = उसका क्रमांक
+pi = पाई
+time = बीता समय
+point = यह बिंदु
+normal = सतह की दिशा
+countnear = {1} के भीतर {0} की संख्या
+avgnear = {2} के भीतर {1} (की|के) {0} का औसत
+nearest = {2} के भीतर सबसे नज़दीकी {1} (की|का) {0}
+distnear = {1} के भीतर सबसे नज़दीकी {0} तक की दूरी
+pushnear = {1} के भीतर {0} का धक्का
+avgall = सभी {1} (की|के) {0} का औसत
+sumall = सभी {1} (की|के) {0} का योग
+countall = सभी {0} की संख्या
+first = (पहली|पहले) {1} (की|का) {0}
+groundat = {0} पर ज़मीन की ऊँचाई
+street = {0} के सबसे पास की सड़क
+x = {0} का x
+y = {0} का y
+z = {0} का z
+sin = {0} की ज्या
+cos = {0} की कोज्या
+abs = {0} का निरपेक्ष मान
+sqrt = {0} का वर्गमूल
+floor = {0} का पूर्णांक भाग
+frac = {0} का दशमलव भाग
+len = {0} की लंबाई
+dir = {0} की दिशा
+min = {0} और {1} में से छोटा
+max = {0} और {1} में से बड़ा
+dist = {0} और {1} के बीच की दूरी
+mix = {0} से {1} तक {2} मिश्रण
+noise = {0} पर शोर
+rough_noise = {0} पर खुरदरा शोर
+random = {0} और {1} के बीच एक मनचाही संख्या
+choose = या तो, अगर {0}, {1} नहीं तो {2}
+angle = {0} का कोण
+neg = ऋण {0}
+ball = {0} त्रिज्या की गेंद
+box = {0} नाप का डिब्बा
+cylinder = {0} त्रिज्या और {1} ऊँचाई का बेलन
+blend = {0} और {1} का {2} से मुलायम मेल
+call1 = {1} (का|की) {0}
+call2 = {1} और {2} (का|की) {0}
+m = {0} मीटर
+km = {0} किलोमीटर
+cm = {0} सेंटीमीटर
+sec = {0} सेकंड
+minute = {0} मिनट
+ms = {0} मिलीसेकंड
+deg = {0} डिग्री
+kmh = {0} किलोमीटर प्रति घंटा
  | {0} km/h
-pct = {0} percent
+pct = {0} प्रतिशत
  | {0} %
-mb = {0} megabytes
+mb = {0} मेगाबाइट

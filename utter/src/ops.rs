@@ -25,10 +25,10 @@ ops! {
     Sent "start" "kS"; Sent "each" "kS"; Sent "tick" "S"; Sent "check" "nc"; Sent "always" "c";
     Act "set" "pe"; Act "add" "pe"; Act "addps" "pe"; Act "move" "e"; Act "gset" "ge"; Act "gadd" "ge"; Act "vanish" ""; Act "appear" "";
     Act "if" "cS"; Act "ifelse" "cSS";
-    Cond "gt" "ee"; Cond "lt" "ee"; Cond "ge" "ee"; Cond "le" "ee"; Cond "between" "eet"; Cond "near" "Kn"; Cond "key" "s"; Cond "not" "c";
+    Cond "gt" "ee"; Cond "lt" "ee"; Cond "ge" "ee"; Cond "le" "ee"; Cond "between" "eet"; Cond "near" "kn"; Cond "key" "s"; Cond "not" "c";
     // Values
     Expr "its" "p"; Expr "facing" ""; Expr "number" ""; Expr "pi" ""; Expr "time" ""; Expr "point" ""; Expr "normal" "";
-    Expr "countnear" "Kn"; Expr "avgnear" "pKn"; Expr "nearest" "pKn"; Expr "distnear" "Kn"; Expr "pushnear" "Kn";
+    Expr "countnear" "Kn"; Expr "avgnear" "pKn"; Expr "nearest" "pkn"; Expr "distnear" "kn"; Expr "pushnear" "Kn";
     Expr "avgall" "pK"; Expr "sumall" "pK"; Expr "countall" "K"; Expr "first" "pk"; Expr "groundat" "t"; Expr "street" "t";
     Expr "x" "t"; Expr "y" "t"; Expr "z" "t"; Expr "sin" "t"; Expr "cos" "t"; Expr "abs" "t"; Expr "sqrt" "t"; Expr "floor" "t";
     Expr "frac" "t"; Expr "len" "t"; Expr "dir" "t"; Expr "min" "et"; Expr "max" "et"; Expr "dist" "et"; Expr "mix" "eet";

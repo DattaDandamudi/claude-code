@@ -167,7 +167,7 @@ impl<'a> Gen<'a> {
         for (si, s) in p.sents.iter().enumerate() {
             let n = &s.n; let k = &n.kids; let mut one = |me: &mut Self| -> R<()> {
                 match n.op {
-                    "title" => { c.insert("title", format!("{:?}", k[0].text)); } "seed" => { c.insert("seed", format!("{}u", constant(&k[0]).unwrap() as u32)); } "clock" => { c.insert("clock", f(k[0].num)); }
+                    "title" => { c.insert("title", format!("\"{}\"", k[0].text.replace('\\', "\\\\").replace('\n', " "))); } "seed" => { c.insert("seed", format!("{}u", constant(&k[0]).unwrap() as u32)); } "clock" => { c.insert("clock", f(k[0].num)); }
                     "city" => { c.insert("city", format!("{}, {}", f(constant(&k[0]).unwrap()), f(constant(&k[1]).unwrap()))); }
                     "fog" | "fogdeep" | "wet" | "bloom" | "exposure" | "clouds" | "fit" | "frametime" | "lens" => { c.insert(n.op, f(constant(&k[0]).unwrap())); } "water" => water = Some(f(constant(&k[0]).unwrap())),
                     "kind" | "count" => {}

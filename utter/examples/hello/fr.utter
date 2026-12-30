@@ -1,0 +1,20 @@
+Ce jeu s'appelle « Fireflies ».
+La graine est 3.
+Il est 20:30.
+Il y a du brouillard avec une visibilité de 300 mètres.
+La hauteur du sol est 6 fois le bruit en (le point divisé par 40).
+
+Une luciole/lucioles est un type de chose.
+Il y a 400 lucioles.
+Chaque luciole a une allure qui commence à un nombre au hasard entre 1 et 3.
+Au début, pour chaque luciole : sa position devient (un nombre au hasard entre -40 et 40 ; 8 ; un nombre au hasard entre -40 et 40), et son cap devient un nombre au hasard entre 0 et 360 degrés.
+À chaque instant, pour chaque luciole : elle avance de sa direction fois son allure par seconde, et son cap augmente de 0,03 fois le sinus de (le temps plus son numéro).
+À chaque instant, pour chaque luciole : s'il y a une autre luciole à moins de 2 mètres, elle avance de la poussée des lucioles à moins de 2 mètres par seconde.
+
+Chaque luciole mesure au plus 0,2 mètre.
+La forme de la luciole est une boule de rayon 0,1.
+La lueur de la luciole est (3 ; 2,4 ; 0,6).
+Chaque luciole éclaire avec la couleur (1 ; 0,8 ; 0,2) jusqu'à 6 mètres.
+
+La caméra est en (0 ; 10 ; -45) et regarde (0 ; 7 ; 0).
+Après 3 secondes, il doit être vrai que la moyenne de l'allure de toutes les lucioles vaut au moins 1.

@@ -1,0 +1,20 @@
+Dieses Spiel heißt „Fireflies“.
+Der Startwert ist 3.
+Es ist 20:30 Uhr.
+Es gibt Nebel mit einer Sichtweite von 300 Metern.
+Die Höhe des Bodens ist 6 mal das Rauschen bei (der Punkt geteilt durch 40).
+
+Ein Glühwürmchen ist eine Art von Ding.
+Es gibt 400 Glühwürmchen.
+Jedes Glühwürmchen hat ein Tempo, anfangs eine Zufallszahl zwischen 1 und 3.
+Am Anfang, für jedes Glühwürmchen: seine Position ist nun (eine Zufallszahl zwischen -40 und 40; 8; eine Zufallszahl zwischen -40 und 40), und sein Kurs ist nun eine Zufallszahl zwischen 0 und 360 Grad.
+In jedem Takt, für jedes Glühwürmchen: es bewegt sich um seine Richtung mal sein Tempo pro Sekunde, und sein Kurs wächst um 0,03 mal der Sinus von (die Zeit plus seine Nummer).
+In jedem Takt, für jedes Glühwürmchen: wenn es ein anderes Glühwürmchen im Umkreis von 2 Metern gibt, es bewegt sich um den Schub der Glühwürmchen im Umkreis von 2 Metern pro Sekunde.
+
+Ein Glühwürmchen ist höchstens 0,2 Meter groß.
+Die Form eines Glühwürmchen ist eine Kugel mit Radius 0,1.
+Das Glühen eines Glühwürmchen ist (3; 2,4; 0,6).
+Jedes Glühwürmchen leuchtet mit Farbe (1; 0,8; 0,2) bis 6 Meter weit.
+
+Die Kamera ist bei (0; 10; -45) und schaut auf (0; 7; 0).
+Nach 3 Sekunden muss gelten, dass der Mittelwert von Tempo aller Glühwürmchen mindestens 1 ist.

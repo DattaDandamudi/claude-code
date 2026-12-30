@@ -1,163 +1,176 @@
-@code en
-@name English
+@code es
+@name Español
 @spaced yes
-@comma thousands
-@articles the a an
-prop.position = position
-prop.velocity = velocity
-prop.heading = heading
-prop.size = size
-infix.join = joined with
-infix.cut = cut by
-infix.common = overlapped with
-infix.plus = plus
-infix.minus = minus
-infix.times = times
- | multiplied by
-infix.over = divided by
-infix.mod = modulo
-infix.power = to the power of
-infix.moved = moved by
-cond.and = and
-cond.or = or
-seq = , and
- | , then
+@comma decimal
+@articles el la los las un una unos unas
+@same el la los las
+@same un una unos unas
+@same su sus
+@same todos todas
+@same cercano cercana
+@same mojadas mojada
+@same primer primera primero
+@contract del = de el
+@contract al = a el
+prop.position = posición
+prop.velocity = velocidad vectorial
+prop.heading = rumbo
+prop.size = tamaño
+infix.join = unido a
+ | unida a
+infix.cut = cortado por
+ | cortada por
+infix.common = solapado con
+ | solapada con
+infix.plus = más
+infix.minus = menos
+infix.times = por
+ | multiplicado por
+infix.over = dividido entre
+ | entre
+infix.mod = módulo
+infix.power = elevado a
+infix.moved = desplazado
+ | desplazada
+cond.and = y
+ | y también
+cond.or = o
+seq = , y
+ | , luego
  | ;
- | , and then
-msg.stuck = I do not understand this sentence.
-msg.expected = I understood it up to the mark. Next I expected one of:
-msg.ambiguous = This sentence has more than one meaning. Add parentheses to choose one.
-msg.reading = It could mean:
-msg.unknown_word = I do not know this word yet. Introduce it in an earlier sentence:
+msg.stuck = No entiendo esta frase.
+msg.expected = La entendí hasta la marca. Después esperaba algo como:
+msg.ambiguous = Esta frase tiene más de un significado. Añade paréntesis para elegir uno.
+msg.reading = Podría significar:
+msg.unknown_word = Todavía no conozco esta palabra. Preséntala en una frase anterior:
 
-title = this game is called {0}
- | this world is called {0}
-seed = the seed is {0}
-clock = the time of day is {0}
- | it is {0} o'clock
-city = there is a city {0} wide with buildings up to {1} tall
-fog = there is fog with a visibility of {0}
-fogdeep = the fog is {0} deep
-wet = the streets are {0} wet
-bloom = the bloom is {0}
-exposure = the exposure is {0}
-water = there is water at height {0}
-clouds = the clouds cover {0} of the sky
-ground = the height of the ground is {0}
-groundcolor = the color of the ground is {0}
- | the colour of the ground is {0}
-fit = the game must fit in {0}
-frametime = a frame must take less than {0}
-lens = the camera sees {0}
-camera = the camera is at {0} and looks at {1}
-sound = the sound is {0}
-kind = a {0} is a kind of thing
- | {0} is a kind of thing
-prop = each {0} has a {1} that starts at {2}
- | every {0} has a {1} that starts at {2}
-count = there are {0} {1}
- | there is {0} {1}
-global = there is a number called {0} that starts at {1}
-func1 = to find the {0} of {1}, use {2}
-func2 = to find the {0} of {1} and {2}, use {3}
-reach = a {0} is at most {1} big
-shape = the shape of a {0} is {1}
-color = the color of a {0} is {1}
- | the colour of a {0} is {1}
-glow = the glow of a {0} is {1}
-rough = the roughness of a {0} is {1}
-metal = the metalness of a {0} is {1}
-shine = each {0} shines with color {1} as far as {2}
-start = at the start, for each {0}: {1}
-each = every tick, for each {0}: {1}
-tick = every tick: {0}
-check = after {0}, it must be true that {1}
-always = it must always be true that {0}
-set = its {0} becomes {1}
-add = its {0} increases by {1}
-addps = its {0} increases by {1} per second
-move = it moves by {0} per second
-gset = {0} becomes {1}
-gadd = {0} increases by {1}
-vanish = it disappears
-appear = it appears
-if = if {0}, {1}
- | when {0}, {1}
-ifelse = if {0}, {1}, otherwise {2}
-gt = {0} is greater than {1}
- | {0} is more than {1}
-lt = {0} is less than {1}
-ge = {0} is at least {1}
-le = {0} is at most {1}
-between = {0} is between {1} and {2}
-near = there is a {0} within {1}
- | there is another {0} within {1}
-key = the key {0} is held
-not = it is not true that {0}
-its = its {0}
-facing = its direction
-number = its number
+title = este juego se llama {0}
+ | este mundo se llama {0}
+seed = la semilla es {0}
+clock = la hora del día es {0}
+ | son las {0}
+city = hay una ciudad de {0} de ancho con edificios de hasta {1} de alto
+fog = hay niebla con una visibilidad de {0}
+fogdeep = la niebla tiene {0} de profundidad
+wet = las calles están {0} mojadas
+bloom = el resplandor es {0}
+exposure = la exposición es {0}
+water = hay agua a la altura {0}
+clouds = las nubes cubren el {0} del cielo
+ground = la altura del suelo es {0}
+groundcolor = el color del suelo es {0}
+fit = el juego debe caber en {0}
+frametime = un fotograma debe tardar menos de {0}
+lens = la cámara abarca {0}
+camera = la cámara está en {0} y mira a {1}
+sound = el sonido es {0}
+kind = {0} es un tipo de cosa
+prop = cada {0} tiene {1}, que empieza en {2}
+ | cada {0} tiene {1} que empieza en {2}
+count = hay {0} {1}
+global = hay un número llamado {0} que empieza en {1}
+func1 = para hallar {0} de {1}, usa {2}
+func2 = para hallar {0} de {1} y {2}, usa {3}
+reach = cada {0} mide como máximo {1}
+shape = la forma de cada {0} es {1}
+ | la forma (de|del) {0} es {1}
+color = el color de cada {0} es {1}
+ | el color (de|del) {0} es {1}
+glow = el brillo de cada {0} es {1}
+ | el brillo (de|del) {0} es {1}
+rough = la aspereza de cada {0} es {1}
+ | la aspereza (de|del) {0} es {1}
+metal = la metalicidad de cada {0} es {1}
+ | la metalicidad (de|del) {0} es {1}
+shine = cada {0} ilumina con color {1} hasta {2}
+start = al comienzo, para cada {0}: {1}
+each = en cada instante, para cada {0}: {1}
+tick = en cada instante: {0}
+check = después de {0}, debe ser cierto que {1}
+always = siempre debe ser cierto que {0}
+set = su {0} pasa a ser {1}
+add = su {0} aumenta en {1}
+addps = su {0} aumenta en {1} por segundo
+move = se mueve {0} por segundo
+gset = {0} pasa a ser {1}
+gadd = {0} aumenta en {1}
+vanish = desaparece
+appear = aparece
+if = si {0}, {1}
+ | cuando {0}, {1}
+ifelse = si {0}, {1}, de lo contrario {2}
+ | si {0}, {1}, si no {2}
+gt = {0} es mayor que {1}
+lt = {0} es menor que {1}
+ge = {0} es al menos {1}
+le = {0} es como máximo {1}
+between = {0} está entre {1} y {2}
+near = hay (otro|otra|un|una) {0} a menos de {1}
+key = la tecla {0} está pulsada
+not = no es cierto que {0}
+its = su {0}
+facing = su dirección
+number = su número
 pi = pi
-time = the time
-point = the point
-normal = the surface direction
-countnear = the number of {0} within {1}
-avgnear = the average {0} of {1} within {2}
-nearest = the {0} of the nearest {1} within {2}
-distnear = the distance to the nearest {0} within {1}
-pushnear = the push from {0} within {1}
-avgall = the average {0} of all {1}
-sumall = the total {0} of all {1}
-countall = the number of all {0}
-first = the {0} of the first {1}
-groundat = the ground height at {0}
-street = the nearest street to {0}
-x = the x of {0}
-y = the y of {0}
-z = the z of {0}
-sin = the sine of {0}
-cos = the cosine of {0}
-abs = the absolute value of {0}
-sqrt = the square root of {0}
-floor = the whole part of {0}
-frac = the fractional part of {0}
-len = the length of {0}
-dir = the direction of {0}
-min = the smaller of {0} and {1}
-max = the larger of {0} and {1}
-dist = the distance between {0} and {1}
-mix = the blend from {0} to {1} by {2}
-noise = the noise at {0}
-rough_noise = the rough noise at {0}
-random = a random number between {0} and {1}
-choose = either, when {0}, {1} or else {2}
-angle = the angle of {0}
-neg = minus {0}
-ball = a ball of radius {0}
-box = a box of size {0}
-cylinder = a cylinder of radius {0} and height {1}
-blend = a smooth union of {0} and {1} by {2}
-call1 = the {0} of {1}
-call2 = the {0} of {1} and {2}
-m = {0} meters
- | {0} meter
- | {0} metres
- | {0} metre
-km = {0} kilometers
- | {0} kilometer
- | {0} kilometres
- | {0} kilometre
-cm = {0} centimeters
- | {0} centimetres
-sec = {0} seconds
- | {0} second
-minute = {0} minutes
- | {0} minute
-ms = {0} milliseconds
-deg = {0} degrees
- | {0} degree
-kmh = {0} kilometers per hour
+time = el tiempo
+point = el punto
+normal = la dirección de la superficie
+countnear = la cantidad de {0} a menos de {1}
+avgnear = el promedio de {0} de {1} a menos de {2}
+nearest = {0} de {1} más cercano a menos de {2}
+ | {0} (de|del) {1} más (cercano|cercana) a menos de {2}
+distnear = la distancia al más cercano de {0} a menos de {1}
+pushnear = el empuje de {0} a menos de {1}
+avgall = el promedio de {0} de todos {1}
+ | el promedio de {0} de todas {1}
+sumall = el total de {0} de todos {1}
+ | el total de {0} de todas {1}
+countall = la cantidad total de {0}
+first = {0} de primer {1}
+ | {0} (de|del) (primer|primera|la primera) {1}
+groundat = la altura del suelo en {0}
+street = la calle más cercana a {0}
+x = la x de {0}
+y = la y de {0}
+z = la z de {0}
+sin = el seno de {0}
+cos = el coseno de {0}
+abs = el valor absoluto de {0}
+sqrt = la raíz cuadrada de {0}
+floor = la parte entera de {0}
+frac = la parte fraccionaria de {0}
+len = la longitud de {0}
+dir = la dirección de {0}
+min = el menor de {0} y {1}
+max = el mayor de {0} y {1}
+dist = la distancia entre {0} y {1}
+mix = la mezcla de {0} a {1} según {2}
+noise = el ruido en {0}
+rough_noise = el ruido áspero en {0}
+random = un número al azar entre {0} y {1}
+choose = o bien, si {0}, {1} o si no {2}
+angle = el ángulo de {0}
+neg = menos {0}
+ball = una bola de radio {0}
+box = una caja de tamaño {0}
+cylinder = un cilindro de radio {0} y altura {1}
+blend = una unión suave de {0} y {1} de {2}
+call1 = {0} de {1}
+call2 = {0} de {1} y {2}
+m = {0} metros
+ | {0} metro
+km = {0} kilómetros
+ | {0} kilómetro
+cm = {0} centímetros
+sec = {0} segundos
+ | {0} segundo
+minute = {0} minutos
+ | {0} minuto
+ms = {0} milisegundos
+deg = {0} grados
+ | {0} grado
+kmh = {0} kilómetros por hora
  | {0} km/h
-pct = {0} percent
+pct = {0} por ciento
  | {0} %
 mb = {0} megabytes

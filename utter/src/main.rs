@@ -1,4 +1,4 @@
-mod gen; mod ops; mod program; mod syntax;
+mod gen; mod ops; mod program; mod syntax; #[cfg(test)] mod tests;
 use program::Program; use std::{fs, path::{Path, PathBuf}, process::{exit, Command}, time::Instant}; use syntax::*;
 
 const GRAMMARS: &[&str] = &[include_str!("../grammar/en.txt"), include_str!("../grammar/es.txt"), include_str!("../grammar/fr.txt"), include_str!("../grammar/de.txt"), include_str!("../grammar/pt.txt"), include_str!("../grammar/hi.txt"), include_str!("../grammar/ja.txt"), include_str!("../grammar/zh.txt")];
@@ -14,6 +14,7 @@ const HELP: &str = "utter — write a game in plain sentences
   utter explain FILE... [--to LANG]                             read the program back, every step in parentheses
   utter translate FILE... --to LANG                             the same program in another language
   utter cpp   FILE...                                           show the generated code
+  utter phrases --to LANG                                       every sentence form of a language
   utter languages                                               list languages
 
 Options for a built program: run it with --help.";
@@ -23,8 +24,7 @@ fn langs() -> Vec<Lang> { GRAMMARS.iter().map(|g| Lang::load(g).unwrap_or_else(|
 
 /// The language that understands the most sentences wins.
 fn detect<'a>(ls: &'a [Lang], text: &str, base: &Program) -> &'a Lang {
-    let Ok(src) = Source::new(text) else { return &ls[0] };
-    ls.iter().max_by_key(|l| { let mut names = base.names.clone(); for (i, p) in ops::PROPS.iter().enumerate() { names.v[i].forms.push(l.props[*p].clone()); }
+    ls.iter().max_by_key(|l| { let Ok(src) = Source::new(text, l) else { return (0, false) }; let mut names = base.names.clone(); for (i, p) in ops::PROPS.iter().enumerate() { names.v[i].forms.push(l.props[*p].clone()); }
         (src.sentences().iter().take(12).filter(|(a, b)| match Parser::new(l, &src, &names, *b).sentence(*a) { Ok(_) => true, Err(Failure::Ambiguous(_)) => true, _ => false }).count(), l.code == "en") }).unwrap()
 }
 fn read<'a>(ls: &'a [Lang], files: &[String], force: &Option<String>) -> (Program, &'a Lang) {
@@ -38,10 +38,10 @@ fn read<'a>(ls: &'a [Lang], files: &[String], force: &Option<String>) -> (Progra
 fn pick<'a>(ls: &'a [Lang], c: &str) -> &'a Lang { ls.iter().find(|l| l.code == c || l.name.to_lowercase() == c.to_lowercase()).unwrap_or_else(|| die(format!("unknown language {c}; try: {}", ls.iter().map(|l| l.code.clone()).collect::<Vec<_>>().join(" ")))) }
 
 fn cpp(p: &Program, l: &Lang, files: &[String]) -> (String, usize) {
-    let mut g = gen::Gen::new(p); let w = Writer { l, names: &p.names, parens: false };
+    let mut g = gen::Gen::new(p); let w = Writer { l, names: &p.names, parens: false, quoted: false };
     match g.run() {
         Err(es) => die(es.iter().map(|(i, m)| format!("{}:{}: {}\n    {}", files[p.sents[*i].file], p.sents[*i].line, m, w.sentence(&p.sents[*i].n))).collect::<Vec<_>>().join("\n\n")),
-        Ok(mut s) => { for w in &g.warnings { eprintln!("note: {w}"); } for (i, x) in p.sents.iter().enumerate() { if matches!(x.n.op, "check" | "always") { s = s.replace(&format!("CHECK_{i}, "), &format!("{:?}, ", w.sentence(&x.n)).replace("\\u{", "\\x{")); } } (s, g.memory) }
+        Ok(mut s) => { for w in &g.warnings { eprintln!("note: {w}"); } for (i, x) in p.sents.iter().enumerate() { if matches!(x.n.op, "check" | "always") { s = s.replace(&format!("CHECK_{i}, "), &format!("\"{}\", ", w.sentence(&x.n).replace('\\', "\\\\").replace('"', "\\\"").replace('\n', " "))); } } (s, g.memory) }
     }
 }
 fn cache() -> PathBuf { std::env::var("UTTER_CACHE").map(PathBuf::from).unwrap_or_else(|_| PathBuf::from(std::env::var("HOME").unwrap_or("/tmp".into())).join(".cache/utter")) }
@@ -75,9 +75,10 @@ fn main() {
     let ls = langs(); let stem = |a: &[String]| format!("build/{}", Path::new(a.first().map(|s| s.as_str()).unwrap_or("game")).file_stem().and_then(|s| s.to_str()).unwrap_or("game"));
     match cmd.as_str() {
         "languages" => for l in &ls { println!("{}  {}", l.code, l.name); },
+        "phrases" => { let n = Names::default(); print!("{}", Writer { l: pick(&ls, to.as_deref().unwrap_or("en")), names: &n, parens: false, quoted: false }.phrasebook()); }
         "check" => { let (p, l) = read(&ls, &a, &from); cpp(&p, l, &a); println!("{}: {} sentences, meaning {:016x}", l.name, p.sents.len(), p.hash()); }
-        "explain" => { let (p, l) = read(&ls, &a, &from); cpp(&p, l, &a); print!("{}", p.write(to.as_ref().map_or(l, |t| pick(&ls, t)), true)); }
-        "translate" => { let (p, _) = read(&ls, &a, &from); print!("{}", p.write(pick(&ls, &to.unwrap_or_else(|| die("translate needs --to LANG"))), false)); }
+        "explain" => { let (p, l) = read(&ls, &a, &from); cpp(&p, l, &a); print!("{}", p.write(to.as_ref().map_or(l, |t| pick(&ls, t)), true).unwrap_or_else(|e| die(e))); }
+        "translate" => { let (p, _) = read(&ls, &a, &from); print!("{}", p.write(pick(&ls, &to.unwrap_or_else(|| die("translate needs --to LANG"))), false).unwrap_or_else(|e| die(e))); }
         "cpp" => { let (p, l) = read(&ls, &a, &from); print!("{}", cpp(&p, l, &a).0); }
         "build" => { let (p, l) = read(&ls, &a, &from); let b = build(&p, l, &a, &out.unwrap_or_else(|| stem(&a)), ship, &cpu); let _ = b.size; }
         "run" | "test" => { let (p, l) = read(&ls, &a, &from); let b = build(&p, l, &a, &out.unwrap_or_else(|| stem(&a)), ship, &cpu); let exe = fs::canonicalize(&b.exe).unwrap(); let mut c = Command::new(exe); if cmd == "test" { c.arg("--test"); } let st = c.args(rest).status().unwrap_or_else(|e| die(e.to_string())); exit(st.code().unwrap_or(1)) }
