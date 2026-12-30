@@ -16,10 +16,11 @@ struct Vis { u32 inst, cl; };            // a visible cluster
 struct Target { int w = 0, h = 0, stride = 0; Vec<float> z; Vec<u32> id; };   // z: larger is closer
 struct RasterStats { u64 src_tris, clusters, tris; };
 struct HiZ { int w = 0, h = 0; Vec<float> z; Cam cam; bool valid = false; };   // farthest depth per 8x8 block
-void raster(const Cam& cam, Target& t, Vec<Vis>* vis, HiZ* hiz, float tau, RasterStats& st, bool cast_only);
+// Draws things from..to (to < 0: all). With `dirty`, adds to what is already in the target and marks the 64-pixel tiles it touched.
+void raster(const Cam& cam, Target& t, Vec<Vis>* vis, HiZ* hiz, float tau, RasterStats& st, bool cast_only, int from = 0, int to = -1, Vec<u8>* dirty = 0);
 
 struct Image { int w = 0, h = 0, s = 0; Vec<float> c[3]; void size(int a, int b) { w = a; h = b; s = (a + 15) & ~15; for (auto& x : c) x.resize((size_t)s * b + 16); }
   void drop() { for (auto& x : c) x.drop(); } };
-struct FrameStats { double cull_raster, shadow, light, post, total; RasterStats view, shad; int lights; };
+struct FrameStats { double cull_raster, shadow, fog, light, reflect, post, total; RasterStats view, shad; int lights; };
 void frame_render(int w, int h, int samples, Vec<u8>& rgb, FrameStats& st);
 extern float g_tau;

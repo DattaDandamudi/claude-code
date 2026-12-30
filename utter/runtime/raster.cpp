@@ -5,7 +5,7 @@ enum { TILE = 64 };
 struct ScreenCl { u32 off; int x0, y0, x1, y1; };            // where its vertices are, and its box in pixels
 struct BigTri { i64 x[3], y[3]; float z[3]; u32 id; int x0, y0, x1, y1; };
 struct Bin { u32 tile, ref; };
-struct Chunk { Vec<Vis> vis, late; Vec<Bin> bins; Vec<BigTri> big; Vec<int> sx, sy; Vec<float> sz; Vec<ScreenCl> scr; };
+struct Chunk { Vec<Vis> vis; Vec<u8> late; Vec<Bin> bins; Vec<BigTri> big; Vec<int> sx, sy; Vec<float> sz; Vec<ScreenCl> scr; };
 static Vec<Chunk> chunks;
 
 struct View { V3 pl_n; float pl_d[6]; f3 n[6]; int np; f3 cam; float lodk, minz; bool ortho; };
@@ -36,7 +36,7 @@ static void cull(const Cam& cam, const HiZ* hz, float tau, int a, int b, Chunk& 
       f3 cc = {N.cull.x, N.cull.y, N.cull.z}; bool ok = true; for (int q = 0; q < np && ok; q++) ok = dot(n[q], cc) + d[q] >= -N.cull.r; if (!ok) continue;
       vi m = (iota() < (int)N.count) & (proj_err(load(N.err), load(N.lx), load(N.ly), load(N.lz), load(N.lr), oc, k, mz, cam.ortho) <= tau) & (proj_err(load(N.perr), load(N.px), load(N.py), load(N.pz), load(N.pr), oc, k, mz, cam.ortho) > tau);
       if (!any(m)) continue; vf cx = load(N.cx), cy = load(N.cy), cz = load(N.cz), cr = load(N.cr); for (int q = 0; q < np; q++) m &= n[q].x * cx + n[q].y * cy + n[q].z * cz + d[q] >= -cr;
-      u32 bm = bits(m); while (bm) { int l = __builtin_ctz(bm); bm &= bm - 1; Vis v = {(u32)ii, N.first + l}; if (late_all || (hz && hz->valid && hidden(*hz, to_world(I0, f3{cx[l], cy[l], cz[l]} * I0.scale) + I0.p, cr[l] * I0.scale))) out.late.push(v); else out.vis.push(v); } } }
+      u32 bm = bits(m); while (bm) { int l = __builtin_ctz(bm); bm &= bm - 1; Vis v = {(u32)ii, N.first + l}; if (late_all || ((hz && hz->valid && hidden(*hz, to_world(I0, f3{cx[l], cy[l], cz[l]} * I0.scale) + I0.p, cr[l] * I0.scale)))) out.late.push(1); else out.late.push(0); out.vis.push(v); } } }
 }
 
 static void add_big(Chunk& c, const Cam& cam, const f3* p, u32 id) {  // clip a polygon in camera space, then split it
@@ -47,16 +47,16 @@ static void add_big(Chunk& c, const Cam& cam, const f3* p, u32 id) {  // clip a 
     t.x0 = (int)mx<i64>(0, lx >> 8); t.y0 = (int)mx<i64>(0, ly >> 8); t.x1 = (int)mn<i64>(cam.w - 1, hx >> 8); t.y1 = (int)mn<i64>(cam.h - 1, hy >> 8); if (t.x0 <= t.x1 && t.y0 <= t.y1) c.big.push(t); }
 }
 
-static void transform(const Cam& cam, const Vis* vis, u32 base, u32 n, Chunk& c, int tw) {
+static void transform(const Cam& cam, const Vis* vis, const u32* pick, u32 n, Chunk& c, int tw) {
   c.sx.clear(); c.sy.clear(); c.sz.clear(); c.scr.clear(); c.bins.clear(); c.big.clear();
-  for (u32 i = 0; i < n; i++) { const Inst& in = g_inst[vis[base + i].inst]; const Geo& g = *g_geos[in.geo]; const Cluster& cl = g.cl[vis[base + i].cl]; u32 o = c.sx.n, pad = (cl.nv + 15) & ~15; c.sx.resize(o + pad); c.sy.resize(o + pad); c.sz.resize(o + pad);
+  for (u32 i = 0; i < n; i++) { const Inst& in = g_inst[vis[pick[i]].inst]; const Geo& g = *g_geos[in.geo]; const Cluster& cl = g.cl[vis[pick[i]].cl]; u32 o = c.sx.n, pad = (cl.nv + 15) & ~15; c.sx.resize(o + pad); c.sy.resize(o + pad); c.sz.resize(o + pad);
     f3 rel = in.p - cam.p; float s = in.scale; auto row = [&](f3 a) { return f3{(a.x * in.c - a.z * in.s) * s, a.y * s, (a.x * in.s + a.z * in.c) * s}; }; f3 R = row(cam.r), U = row(cam.u), D = row(cam.f); float tx = dot(cam.r, rel), ty = dot(cam.u, rel), tz = dot(cam.f, rel);
     vf lox = F(1e30f), hix = F(-1e30f), loy = lox, hiy = hix; vi clip = I(0);
     for (u32 v = 0; v < cl.nv; v += 16) { vf x = load(&g.vx[cl.voff + v]), y = load(&g.vy[cl.voff + v]), z = load(&g.vz[cl.voff + v]); vf cx = R.x * x + R.y * y + R.z * z + tx, cy = U.x * x + U.y * y + U.z * z + ty, cz = D.x * x + D.y * y + D.z * z + tz; vi used = iota() + (int)v < (int)cl.nv; vf sx, sy, iz;
       if (cam.ortho) { sx = cam.cx + cx * cam.px_per_m; sy = cam.cy - cy * cam.px_per_m; iz = 1 - (cz + cam.zrange) / (2 * cam.zrange); } else { iz = 1 / vmax(cz, F(cam.znear)); sx = cam.cx + cam.fx * cx * iz; sy = cam.cy - cam.fx * cy * iz; clip |= used & ((cz < cam.znear) | (vabs(sx) > 8192) | (vabs(sy) > 8192)); }
       sx = clampv(sx, -30000, 30000); sy = clampv(sy, -30000, 30000); storei(&c.sx[o + v], toi(vfloor(sx * 256 + .5f))); storei(&c.sy[o + v], toi(vfloor(sy * 256 + .5f))); store(&c.sz[o + v], iz);
       lox = vmin(lox, sel(used, sx, lox)); hix = vmax(hix, sel(used, sx, hix)); loy = vmin(loy, sel(used, sy, loy)); hiy = vmax(hiy, sel(used, sy, hiy)); }
-    if (any(clip)) { for (u32 t = 0; t < cl.nt; t++) { f3 p[3]; for (int k = 0; k < 3; k++) { u32 v = cl.voff + g.tri[(cl.toff + t) * 3 + k]; f3 a = {g.vx[v], g.vy[v], g.vz[v]}; p[k] = {dot(R, a) + tx, dot(U, a) + ty, dot(D, a) + tz}; } add_big(c, cam, p, (base + i + 1) << 7 | t); } c.scr.push({o, 1, 1, 0, 0}); continue; }
+    if (any(clip)) { for (u32 t = 0; t < cl.nt; t++) { f3 p[3]; for (int k = 0; k < 3; k++) { u32 v = cl.voff + g.tri[(cl.toff + t) * 3 + k]; f3 a = {g.vx[v], g.vy[v], g.vz[v]}; p[k] = {dot(R, a) + tx, dot(U, a) + ty, dot(D, a) + tz}; } add_big(c, cam, p, (pick[i] + 1) << 7 | t); } c.scr.push({o, 1, 1, 0, 0}); continue; }
     ScreenCl sc = {o, mx(0, (int)__builtin_reduce_min(lox)), mx(0, (int)__builtin_reduce_min(loy)), mn(cam.w - 1, (int)__builtin_reduce_max(hix)), mn(cam.h - 1, (int)__builtin_reduce_max(hiy))}; if (__builtin_reduce_max(hix) < 0 || __builtin_reduce_max(hiy) < 0) sc.x1 = -1; c.scr.push(sc);
     if (sc.x0 <= sc.x1 && sc.y0 <= sc.y1) for (int y = sc.y0 / TILE; y <= sc.y1 / TILE; y++) for (int x = sc.x0 / TILE; x <= sc.x1 / TILE; x++) c.bins.push({(u32)(y * tw + x), i}); }
   for (u32 i = 0; i < c.big.n; i++) { BigTri& t = c.big[i]; for (int y = t.y0 / TILE; y <= t.y1 / TILE; y++) for (int x = t.x0 / TILE; x <= t.x1 / TILE; x++) c.bins.push({(u32)(y * tw + x), i | 0x80000000u}); }
@@ -65,6 +65,8 @@ static void transform(const Cam& cam, const Vis* vis, u32 base, u32 n, Chunk& c,
 // One triangle inside one tile. 1/256-pixel coordinates and exact integer edges, so neighbours neither overlap nor leave gaps.
 template <class T, class VT> static inline void fill(Target& t, const i64* X, const i64* Y, const float* Z, u32 id, int x0, int y0, int x1, int y1, bool two_sided) {
   i64 area = (X[1] - X[0]) * (Y[2] - Y[0]) - (X[2] - X[0]) * (Y[1] - Y[0]); if (area == 0) return; int i1 = 1, i2 = 2; if (area > 0) { if (!two_sided) return; } else { i1 = 2; i2 = 1; area = -area; }
+  // Start on a multiple of 16: a tile's width is one too, so no write reaches a tile that another thread is drawing.
+  const int xs = x0; x0 &= ~15;
   // Counter-clockwise in the world is clockwise on a screen whose y points down: area < 0 is front-facing and gets swapped above.
   const int v[3] = {0, i1, i2}; T A[3], B[3], E[3]; i64 px = (i64)x0 * 256 + 128, py = (i64)y0 * 256 + 128;
   for (int e = 0; e < 3; e++) { int a = v[(e + 1) % 3], b = v[(e + 2) % 3]; i64 dx = X[b] - X[a], dy = Y[b] - Y[a]; bool tl = dy < 0 || (dy == 0 && dx > 0); i64 w = dx * (py - Y[a]) - dy * (px - X[a]) - (tl ? 0 : 1); E[e] = (T)w; A[e] = (T)(-dy * 256); B[e] = (T)(dx * 256); }
@@ -72,7 +74,7 @@ template <class T, class VT> static inline void fill(Target& t, const i64* X, co
   float zz = (float)(z0 + w1 * (z1 - z0) + w2 * (z2 - z0)), zx = (float)((-(double)(Y[v[0]] - Y[v[2]]) * (z1 - z0) - (double)(Y[v[1]] - Y[v[0]]) * (z2 - z0)) * 256 * ia), zy = (float)(((double)(X[v[0]] - X[v[2]]) * (z1 - z0) + (double)(X[v[1]] - X[v[0]]) * (z2 - z0)) * 256 * ia); float zmax = mx(Z[0], mx(Z[1], Z[2]));
   VT step = __builtin_convertvector(iota(), VT); vf fx = tof(iota());
   for (int y = y0; y <= y1; y++) { T e0 = E[0], e1 = E[1], e2 = E[2]; float zr = zz + zy * (y - y0);
-    for (int x = x0; x <= x1; x += 16) { VT m = (step * A[0] + e0) | (step * A[1] + e1) | (step * A[2] + e2); vi in = __builtin_convertvector(m >= 0, vi) & (iota() + x <= x1);
+    for (int x = x0; x <= x1; x += 16) { VT m = (step * A[0] + e0) | (step * A[1] + e1) | (step * A[2] + e2); vi in = __builtin_convertvector(m >= 0, vi) & (iota() + x <= x1) & (iota() + x >= xs);
       if (any(in)) { size_t o = (size_t)y * t.stride + x; vf z = vmin(zr + zx * (fx + (float)(x - x0)), F(zmax)), oz = load(&t.z[o]); vi oi = loadi(&t.id[o]); vi w = in & ((z > oz) | ((z == oz) & ((vi)((vu)oi < (vu)I((int)id))))); store(&t.z[o], sel(w, z, oz)); storei(&t.id[o], seli(w, I((int)id), oi)); }
       e0 += A[0] * 16; e1 += A[1] * 16; e2 += A[2] * 16; }
     E[0] += B[0]; E[1] += B[1]; E[2] += B[2]; }
@@ -90,23 +92,27 @@ static u64 draw_cluster(Target& t, const Chunk& c, const Vis& v, u32 vi_index, c
 }
 
 static Vec<u32> tstart; static Vec<u64> trefs;
-static void draw(const Cam& cam, Target& t, const Vec<Vis>& vis, u32 from, RasterStats& st) {
-  u32 n = vis.n - from; if (!n) return; const u32 CH = 128; int nc = (n + CH - 1) / CH, tw = (cam.w + TILE - 1) / TILE, th = (cam.h + TILE - 1) / TILE; if ((int)chunks.n < nc) { u32 o = chunks.n; chunks.resize(nc); memset((void*)(chunks.d + o), 0, (nc - o) * sizeof(Chunk)); }
-  parallel(nc, [&](int c) { transform(cam, vis.d, from + c * CH, mn(CH, n - c * CH), chunks[c], tw); });
+static void draw(const Cam& cam, Target& t, const Vec<Vis>& vis, const Vec<u32>& pick, RasterStats& st, Vec<u8>* dirty = 0) {
+  u32 n = pick.n; if (!n) return; const u32 CH = 128; int nc = (n + CH - 1) / CH, tw = (cam.w + TILE - 1) / TILE, th = (cam.h + TILE - 1) / TILE; if ((int)chunks.n < nc) { u32 o = chunks.n; chunks.resize(nc); memset((void*)(chunks.d + o), 0, (nc - o) * sizeof(Chunk)); }
+  parallel(nc, [&](int c) { transform(cam, vis.d, pick.d + c * CH, mn(CH, n - c * CH), chunks[c], tw); });
   tstart.zero(tw * th + 2); for (int c = 0; c < nc; c++) for (u32 i = 0; i < chunks[c].bins.n; i++) tstart[chunks[c].bins[i].tile + 2]++; for (int i = 0; i < tw * th; i++) tstart[i + 2] += tstart[i + 1]; trefs.resize(tstart[tw * th + 1] + 1);
   for (int c = 0; c < nc; c++) for (u32 i = 0; i < chunks[c].bins.n; i++) { Bin b = chunks[c].bins[i]; trefs[tstart[b.tile + 1]++] = (u64)c << 32 | b.ref; }
+  if (dirty) for (int q = 0; q < tw * th; q++) if (tstart[q] < (q ? tstart[q + 1] : tstart[1])) (*dirty)[q] = 1;
   u64 total = 0; parallel(tw * th, [&](int q) { int x0 = q % tw * TILE, y0 = q / tw * TILE, x1 = mn(x0 + TILE, cam.w) - 1, y1 = mn(y0 + TILE, cam.h) - 1; u64 k = 0;
-    for (u32 i = tstart[q]; i < tstart[q + 1]; i++) { u32 c = trefs[i] >> 32, r = (u32)trefs[i]; const Chunk& C = chunks[c]; if (r & 0x80000000u) { const BigTri& b = C.big[r & 0x7fffffffu]; k++; const Vis& v = vis[(b.id >> 7) - 1]; const Geo& g = *g_geos[g_inst[v.inst].geo]; fill<i64, vl>(t, b.x, b.y, b.z, b.id, mx(x0, b.x0), mx(y0, b.y0), mn(x1, b.x1), mn(y1, b.y1), sided(g.mat[g.cl[v.cl].toff])); } else k += draw_cluster(t, C, vis[from + c * CH + r], from + c * CH + r, C.scr[r], x0, y0, x1, y1); }
+    for (u32 i = tstart[q]; i < tstart[q + 1]; i++) { u32 c = trefs[i] >> 32, r = (u32)trefs[i]; const Chunk& C = chunks[c]; if (r & 0x80000000u) { const BigTri& b = C.big[r & 0x7fffffffu]; k++; const Vis& v = vis[(b.id >> 7) - 1]; const Geo& g = *g_geos[g_inst[v.inst].geo]; fill<i64, vl>(t, b.x, b.y, b.z, b.id, mx(x0, b.x0), mx(y0, b.y0), mn(x1, b.x1), mn(y1, b.y1), sided(g.mat[g.cl[v.cl].toff])); } else { u32 id = pick[c * CH + r]; k += draw_cluster(t, C, vis[id], id, C.scr[r], x0, y0, x1, y1); } }
     __atomic_fetch_add(&total, k, __ATOMIC_RELAXED); });
   st.tris += total; st.clusters += n;
 }
 static void build_hiz(const Cam& cam, const Target& t, HiZ& h) { h.w = cam.w / 8; h.h = cam.h / 8; h.z.resize(h.w * h.h); h.cam = cam; h.valid = true; parallel(h.h, [&](int y) { for (int x = 0; x < h.w; x++) { float m = 1e30f; for (int j = 0; j < 8; j++) for (int i = 0; i < 8; i++) m = mn(m, t.z[(size_t)(y * 8 + j) * t.stride + x * 8 + i]); h.z[y * h.w + x] = m; } }); }
 
-void raster(const Cam& cam, Target& t, Vec<Vis>* visp, HiZ* hz, float tau, RasterStats& st, bool cast_only) {
-  static Vec<Vis> own; Vec<Vis>& vis = visp ? *visp : own; vis.clear(); t.w = cam.w; t.h = cam.h; t.stride = (cam.w + 15) & ~15; t.z.resize((size_t)t.stride * t.h + 64); t.id.resize((size_t)t.stride * t.h + 64); parallel(t.h, [&](int y) { memset(&t.z[(size_t)y * t.stride], 0, t.stride * 4); memset(&t.id[(size_t)y * t.stride], 0, t.stride * 4); });
-  const int CH = 64; int nc = (g_inst.n + CH - 1) / CH; if ((int)chunks.n < nc) { u32 o = chunks.n; chunks.resize(nc); memset((void*)(chunks.d + o), 0, (nc - o) * sizeof(Chunk)); } u64 src = 0;
-  parallel(nc, [&](int c) { chunks[c].vis.clear(); chunks[c].late.clear(); u64 s = 0; cull(cam, hz, tau, c * CH, mn((c + 1) * CH, (int)g_inst.n), chunks[c], s, cast_only); __atomic_fetch_add(&src, s, __ATOMIC_RELAXED); }); st.src_tris = src;
-  static Vec<Vis> late; late.clear(); for (int c = 0; c < nc; c++) { for (u32 i = 0; i < chunks[c].vis.n; i++) vis.push(chunks[c].vis[i]); for (u32 i = 0; i < chunks[c].late.n; i++) late.push(chunks[c].late[i]); }
-  draw(cam, t, vis, 0, st);
-  if (hz) { build_hiz(cam, t, *hz); if (late.n) { u32 from = vis.n; for (u32 i = 0; i < late.n; i++) { const Inst& in = g_inst[late[i].inst]; const Sphere& s = g_geos[in.geo]->cl[late[i].cl].cull; if (!hidden(*hz, to_world(in, f3{s.x, s.y, s.z} * in.scale) + in.p, s.r * in.scale)) vis.push(late[i]); } draw(cam, t, vis, from, st); build_hiz(cam, t, *hz); } }
+void raster(const Cam& cam, Target& t, Vec<Vis>* visp, HiZ* hz, float tau, RasterStats& st, bool cast_only, int first, int last, Vec<u8>* dirty) {
+  if (last < 0) last = g_inst.n;
+  static Vec<Vis> own; Vec<Vis>& vis = visp ? *visp : own; vis.clear(); t.w = cam.w; t.h = cam.h; t.stride = (cam.w + 15) & ~15; t.z.resize((size_t)t.stride * t.h + 64); t.id.resize((size_t)t.stride * t.h + 64); if (!dirty) parallel(t.h, [&](int y) { memset(&t.z[(size_t)y * t.stride], 0, t.stride * 4); memset(&t.id[(size_t)y * t.stride], 0, t.stride * 4); });
+  const int CH = 64; int nc = (last - first + CH - 1) / CH; if ((int)chunks.n < nc) { u32 o = chunks.n; chunks.resize(nc); memset((void*)(chunks.d + o), 0, (nc - o) * sizeof(Chunk)); } u64 src = 0;
+  parallel(nc, [&](int c) { chunks[c].vis.clear(); chunks[c].late.clear(); u64 s = 0; cull(cam, hz, tau, first + c * CH, mn(first + (c + 1) * CH, last), chunks[c], s, cast_only); __atomic_fetch_add(&src, s, __ATOMIC_RELAXED); }); st.src_tris = src;
+  // Every cluster in view gets a number, in a fixed order, whether or not it ends up drawn: equal depths are settled by number,
+  // so the picture does not depend on what was hidden in the picture before.
+  static Vec<u32> now, late; now.clear(); late.clear(); for (int c = 0; c < nc; c++) for (u32 i = 0; i < chunks[c].vis.n; i++) { (chunks[c].late[i] ? late : now).push(vis.n); vis.push(chunks[c].vis[i]); }
+  draw(cam, t, vis, now, st, dirty);
+  if (hz) { build_hiz(cam, t, *hz); if (late.n) { now.clear(); for (u32 i = 0; i < late.n; i++) { const Inst& in = g_inst[vis[late[i]].inst]; const Sphere& s = g_geos[in.geo]->cl[vis[late[i]].cl].cull; if (!hidden(*hz, to_world(in, f3{s.x, s.y, s.z} * in.scale) + in.p, s.r * in.scale)) now.push(late[i]); } draw(cam, t, vis, now, st); build_hiz(cam, t, *hz); } }
 }
