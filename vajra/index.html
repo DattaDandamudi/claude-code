@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Vajra: Song of the Seven Rivers</title>
+<meta name="claude:search" content="A third-person mythological action game set in the India of the Rig Veda. You play Arani, who carries the bone thunderbolt from a desert ashram through a stepwell and a forge-temple to the mountain where the serpent Vritra holds back the rivers. Realistic 3D with ray-traced reflections, volumetric light and a photo mode; keyboard and mouse, gamepad or touch.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0b0d12">
+<link rel="stylesheet" href="src/ui/styles.css">
+<style>html,body{margin:0;height:100%;background:#0b0d12;color:#efe6d2;overflow:hidden}#view{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none}#ui{position:fixed;inset:0}</style>
+<script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/":"./vendor/three/addons/","three/examples/jsm/":"./vendor/three/addons/","three-mesh-bvh":"./vendor/three-mesh-bvh.module.js","three-gpu-pathtracer":"./vendor/three-gpu-pathtracer.module.js","xatlas-web":"./vendor/xatlas-web.stub.js"}}</script>
+</head>
+<body>
+<canvas id="view" aria-label="Game view"></canvas>
+<div id="ui"></div>
+<noscript>Vajra needs JavaScript and WebGL2.</noscript>
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

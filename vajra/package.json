@@ -1,0 +1,17 @@
+{
+  "name": "vajra",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "VAJRA: Song of the Seven Rivers. A third-person action game drawn from the Vedic myth of Vritra.",
+  "scripts": {
+    "start": "node tools/serve.mjs --open",
+    "shot": "node tools/shot.mjs",
+    "test": "node --test tools/tests/"
+  },
+  "devDependencies": {
+    "three": "0.180.0",
+    "three-mesh-bvh": "0.9.1",
+    "three-gpu-pathtracer": "0.0.23"
+  }
+}
