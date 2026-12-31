@@ -81,6 +81,9 @@ struct Painter {
     moved_x: u64
     moved_y: u64
     bright: u64
+    /// shade and bounced light from what is close by
+    near_shade: u64
+    near_light: u64
     fog: u64
     fog_left: u64
     air: u64
@@ -212,7 +215,7 @@ fn Painter.new(wide: u64, high: u64, small_wide: u64, small_high: u64) -> Painte
     let p = Painter {
         given: blank(PLACES_BYTES), places: move places, steps: move steps,
         joined: [full.at, Sheet.new(wide, high, 1).at], weights: [Sheet.new(wide, high, 1).at, Sheet.new(wide, high, 1).at], now: 0,
-        usual: blank(n), varied: blank(n), moved_x: blank(n), moved_y: blank(n), bright: blank(n),
+        usual: blank(n), varied: blank(n), moved_x: blank(n), moved_y: blank(n), bright: blank(n), near_shade: blank(n), near_light: blank(n),
         fog: blank(FOG_WIDE * FOG_HIGH * (FOG_DEEP + 1) * 12), fog_left: blank(FOG_WIDE * FOG_HIGH * (FOG_DEEP + 1) * 4),
         air: blank(256 * 65 * 12), many: blank(32 * 33 * 12), sky: blank(192 * 105 * 12), mirror: blank(384 * 97 * 12),
         clouds: [blank(CLOUD_PLACES * 16), blank(CLOUD_PLACES * 16)],
@@ -254,6 +257,8 @@ fn Painter.fixed(p: Painter) needs { std.Unsafe, Machine } {
     p.whole("moved_y", p.moved_y)
     p.whole("moved_y_in", p.moved_y)
     p.whole("bright", p.bright)
+    p.whole("near_shade", p.near_shade)
+    p.whole("near_light", p.near_light)
     p.whole("screen", p.screen)
     p.whole("folded", p.folded)
     p.whole("glow", p.folded)
@@ -478,6 +483,7 @@ fn Painter.round(mut p: Painter, e: Eye, still: bool, wish: f32) needs { std.Uns
     p.number("exposure", p.exposure)
     p.run("fog", FOG_WIDE, FOG_HIGH, 2)
     p.look_around(e)
+    p.run("close", p.small.wide, p.small.high, 8)
     p.light()
     if first {
         // The first look tells how bright it is; the second is the picture.
@@ -557,6 +563,13 @@ fn Painter.get_used(mut p: Painter, wish: f32, share: f32) needs { std.Unsafe, M
 @overflow(wrap)
 fn Painter.finish(p: Painter, bloom: f32) needs { std.Unsafe, Machine, Steps } {
     p.whole("finished", p.joined[1 - p.now])
+    // What lies in the open gets this light. A picture keeps half of its color: an evening stays warm, but not orange.
+    // At night that is the light of the lamps.
+    let light: [f32; 3] = [0.4 * p.sun.night, 0.29 * p.sun.night, 0.17 * p.sun.night]
+    for c in 0..3u64 { light[c] += std.f32.max(p.sun.key_light[c] * std.f32.max(p.sun.key[1], 0.2) + p.sun.mean_sky[c] * 3.0, 0.000001) }
+    let bright = 0.2126f32 * light[0] + 0.7152f32 * light[1] + 0.0722f32 * light[2]
+    for c in 0..3u64 { light[c] = std.f32.min(std.f32.max(std.f32.sqrt(bright / light[c]), 0.62), 1.6) }
+    p.three("white", light)
     p.number("glow_share", std.f32.min(std.f32.max(0.035f32 * bloom, 0.0), 0.8))
     if bloom > 0.0 {
         p.number("spill_share", 0.62)

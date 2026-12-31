@@ -29,7 +29,7 @@ struct Level {
     triangles: u64
     starts: Row<u32>
     firsts: Row<u32>
-    /// numbers of points in the mesh, and which of their directions; a point is there once for each direction it needs
+    /// numbers of points in the mesh, and the direction of the surface there; a point is there once for each it needs
     names: Row<u32>
     ways: Row<u32>
     /// three for each triangle: places among the points of its cluster
@@ -419,6 +419,7 @@ fn cut(g: Grown, points: Row<Point>, np: u64, corners: Row<u32>, materials: Row<
     let starts = Pile.new<u32>()
     let scratch = claim(nt * 16 + np * 4 + 512)
     let s = Shelf { at: scratch }
+    let packed = Pile.new<u32>()
     let order = s.take<u32>(nt)
     let splits = s.take<u32>(nt * 3)
     // The directions of point v get the numbers from first[v] on
@@ -430,20 +431,28 @@ fn cut(g: Grown, points: Row<Point>, np: u64, corners: Row<u32>, materials: Row<
         ns += g.first_normal.get(o + 1) - g.first_normal.get(o)
     }
     first.set(np, ns)
+    packed.reserve(ns.to_u64() + nt)
+    packed.count = ns.to_u64()
     let solid: u64 = 0
     for t in 0..nt {
         let v: [u64; 3] = [corners.get(t * 3).to_u64(), corners.get(t * 3 + 1).to_u64(), corners.get(t * 3 + 2).to_u64()]
-        let way = point(0.0, 0.0, 0.0)
-        if first.get(v[0] + 1) - first.get(v[0]) > 1 || first.get(v[1] + 1) - first.get(v[1]) > 1 || first.get(v[2] + 1) - first.get(v[2]) > 1 {
-            let a = points.get(v[0])
-            way = points.get(v[1]).minus(a).cross(points.get(v[2]).minus(a)).unit()
-        }
+        let a = points.get(v[0])
+        let way = points.get(v[1]).minus(a).cross(points.get(v[2]).minus(a)).unit()
         for k in 0..3u64 {
             let o = if names.at == 0 { v[k] } else { names.get(v[k]).to_u64() }
-            splits.set(t * 3 + k, first.get(v[k]) + g.nearest_normal(o, way) - g.first_normal.get(o))
+            let (near, fits) = g.nearest_normal(o, way)
+            if fits < TOO_FAR {
+                splits.set(t * 3 + k, packed.count.to_u32())
+                packed.push(packed_normal(if fits < -0.7 { way } else { way.plus(g.normals.get(near.to_u64())).unit() }))
+                continue
+            }
+            let split = first.get(v[k]) + near - g.first_normal.get(o)
+            splits.set(t * 3 + k, split)
+            packed.row().set(split.to_u64(), g.packed.get(near.to_u64()))
         }
         if !is_thin(materials.get(t)) { solid += 1 }
     }
+    ns = packed.count.to_u32()
     if solid == nt {
         let _ = clusterize(points, np, corners, splits, ns.to_u64(), nt, order, mut starts)
     } else {
@@ -481,8 +490,7 @@ fn cut(g: Grown, points: Row<Point>, np: u64, corners: Row<u32>, materials: Row<
                     e = mark | k
                     seen.set(split.to_u64(), e)
                     l.names.set(o + k.to_u64(), v)
-                    // the number among the directions of the point, until the names are those of the mesh
-                    l.ways.set(o + k.to_u64(), split - first.get(v.to_u64()))
+                    l.ways.set(o + k.to_u64(), packed.get(split.to_u64()))
                     b.add(points.get(v.to_u64()))
                     k += 1
                 }
@@ -492,19 +500,15 @@ fn cut(g: Grown, points: Row<Point>, np: u64, corners: Row<u32>, materials: Row<
         }
         l.boxes.set(c, b)
         l.around.set(c, ball_of(points, l.names.from(o), k.to_u64(), b))
-        for i in o..o + k.to_u64() {
-            let v = l.names.get(i)
-            if names.at != 0 {
-                v = names.get(v.to_u64())
-                l.names.set(i, v)
-            }
-            l.ways.set(i, g.first_normal.get(v.to_u64()) + l.ways.get(i))
+        if names.at != 0 {
+            for i in o..o + k.to_u64() { l.names.set(i, names.get(l.names.get(i).to_u64())) }
         }
         o += k.to_u64()
     }
     l.firsts.set(l.count, o.to_u32())
     seen.release()
     starts.release()
+    packed.release()
     release(scratch)
     l
 }

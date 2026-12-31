@@ -162,7 +162,7 @@ to find taken(color, way): give (quick_pow(color.x, way), quick_pow(color.y, way
 # ---- the models of the program, as they were built: see player/world
 # For every corner: where it stands in the model at rest, the direction of the surface, and how it looks.
 given has_models: whole
-table corner_at: threes
+table corner_x, corner_y, corner_z: numbers
 table corner_normal, corner_look, corner_more: whole
 # The corners in this picture: meters from the eye along right, up and ahead, and which corner of the models each one is.
 table seen_x, seen_y, seen_z: numbers
@@ -182,6 +182,14 @@ to find weights(a, b, c, q):
     all = max(u + v, 1)
     give u / all, v / all
 to find seen_at(i): give (seen_x[i], seen_y[i], seen_z[i])
+# The direction of a round surface at a pixel, between those of the three corners, in the space of the mesh.
+to find between_corners(seen, way):
+    t = seen - 128
+    ia = drawn_a[t]
+    ib = drawn_b[t]
+    ic = drawn_c[t]
+    u, v = weights(seen_at(ia), seen_at(ib), seen_at(ic), (dot(way, right), dot(way, up), dot(way, ahead)))
+    give unit(unpacked(corner_normal[seen_corner[ia]]) * u + unpacked(corner_normal[seen_corner[ib]]) * v + unpacked(corner_normal[seen_corner[ic]]) * (1 - u - v))
 # The look of a model at a pixel: `way` leads from the eye to the place, along the directions of the world.
 to find model_look(seen, k, way, foot):
     t = seen - 128
@@ -197,9 +205,9 @@ to find model_look(seen, k, way, foot):
     ca = seen_corner[ia]
     cb = seen_corner[ib]
     cc = seen_corner[ic]
-    pa = corner_at[ca]
-    pb = corner_at[cb]
-    pc = corner_at[cc]
+    pa = (corner_x[ca], corner_y[ca], corner_z[ca])
+    pb = (corner_x[cb], corner_y[cb], corner_z[cb])
+    pc = (corner_x[cc], corner_y[cc], corner_z[cc])
     p = pa * u + pb * v + pc * w
     rest = unit(unpacked(corner_normal[ca]) * u + unpacked(corner_normal[cb]) * v + unpacked(corner_normal[cc]) * w)
     now = unit(unpacked(seen_normal[ia]) * u + unpacked(seen_normal[ib]) * v + unpacked(seen_normal[ic]) * w)

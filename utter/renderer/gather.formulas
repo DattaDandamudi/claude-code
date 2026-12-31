@@ -183,6 +183,8 @@ table finished: whole
 table screen: whole, changing
 table glow: whole
 given glow_share, sharp: number
+# The eye takes the light around it for white, but not all of it.
+given white: three
 to find film(v):
     t = sat((quick_log2(max(v, 0.0000000001)) + 12.47393) * 0.0606060606)
     r = (((((15.5 * t - 40.14) * t + 31.96) * t - 6.868) * t + 0.4298) * t + 0.1191) * t - 0.00232
@@ -211,7 +213,7 @@ for each pixel show:
         c += (opened(unpacked_curve(glow[whole(gy) * spill_stride + whole(gx)])) - c) * glow_share
     vx = (real(x) + 0.5) / real(full_wide) - 0.5
     vy = (real(y) + 0.5) / real(full_high) - 0.5
-    c = max(c * (1 - (vx * vx + vy * vy) * 0.3), 0)
+    c = max(c * white * (1 - (vx * vx + vy * vy) * 0.3), 0)
     v = (film(0.5448 * c.x + 0.3738 * c.y + 0.0814 * c.z), film(0.1404 * c.x + 0.7541 * c.y + 0.1054 * c.z), film(0.0888 * c.x + 0.1789 * c.y + 0.7323 * c.z))
     l = brightness(v)
     v = max((v - l) * 1.2 + l, 0)

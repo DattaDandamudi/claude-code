@@ -134,7 +134,7 @@ pub fn pool_nodes(index: i64, argument: u64) {
                 for e in 0..(nv + 15) & ~15 {
                     let own = std.num.min(e, nv - 1)
                     let p = g.place(names.get(own).to_u64(), level)
-                    row<u32>(w.corner_normal).set(v0 + e, g.packed.get(ways.get(own).to_u64()))
+                    row<u32>(w.corner_normal).set(v0 + e, ways.get(own))
                     row<f32>(w.vx).set(v0 + e, p.x)
                     row<f32>(w.vy).set(v0 + e, p.y)
                     row<f32>(w.vz).set(v0 + e, p.z)

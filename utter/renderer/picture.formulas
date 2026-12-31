@@ -74,6 +74,71 @@ to find mirrored(rel, n, r, z, rough, chance, sx, sy):
         share_of = either(there, sat(edge) * smooth(0.42, 0.25, rough), 0)
     give c, share_of
 
+# The direction of a triangle of a model as it stands now, which bones may have turned.
+to find turned_by_bones(seen):
+    t = seen - 128
+    a = seen_at(drawn_a[t])
+    n = cross(seen_at(drawn_b[t]) - a, seen_at(drawn_c[t]) - a)
+    n = n / max(length(n), 1e-12)
+    give right * n.x + up * n.y + ahead * n.z
+
+# What is close by: how much it shades each pixel, and the light that bounces off it.
+table near_shade: numbers, changing
+table near_light: whole, changing
+for each pixel close:
+    here = y * stride + x
+    seen = id[here]
+    hit = seen != 0
+    sx = real(x) + 0.5
+    sy = real(y) + 0.5
+    near = 0
+    bounced = (0, 0, 0)
+    when hit:
+        v = (seen >> 7) - 1
+        i = vis_inst[v]
+        tri = vis_tri[v] + (seen & 127)
+        z = 1 / max(depth[here], 1e-9)
+        rel = ray(sx, sy) * z
+        flat = turned_back(unpacked(tri_normal[tri]), inst_sin[i], inst_cos[i])
+        when has_models != 0:
+            when tri_mat[tri] >= 32: flat = turned_by_bones(seen)
+        flat = flat * either(dot(flat, rel) > 0, -1, 1)
+        chance = speckle(x, y, turn)
+        ca = cos(chance * 6.2831853)
+        sa = sin(chance * 6.2831853)
+        # Shade where things touch.
+        reach = clamp(focus * 0.9 / z, 3, 60)
+        for each k from 0 to 3:
+            rr = reach * (k + fract(chance * 5.13 + k * 0.618)) * 0.25 + 0.7
+            a = k * 2.39996
+            ax = sx + (cos(a) * ca - sin(a) * sa) * rr
+            ay = sy + (sin(a) * ca + cos(a) * sa) * rr
+            ok = ax > 0 and ay > 0 and ax < real(wide) and ay < real(high)
+            az = depth[either(ok, whole(ay) * stride + whole(ax), whole(0))]
+            w = ray(ax, ay) / max(az, 1e-9) - rel
+            dd = dot(w, w)
+            near += either(ok and az > 0, max(0, dot(w, flat) - 0.0012 * z - 0.01) / (dd + 0.04) * sat(1.6 - dd), 0)
+        # Light that bounces off surfaces up to 5 meters away, as far as the picture before shows them.
+        when has_before != 0:
+            reach = clamp(focus * 5 / z, 6, real(high) * 0.4)
+            for each k from 0 to 1:
+                a = k * 3.1415927 + 0.7
+                spread = sqrt((k + fract(chance * 3.77 + 0.31)) * 0.5)
+                rr = reach * spread
+                ax = sx + (cos(a) * ca - sin(a) * sa) * rr
+                ay = sy + (sin(a) * ca + cos(a) * sa) * rr
+                ok = ax > 0 and ay > 0 and ax < real(wide) and ay < real(high)
+                az = depth[either(ok, whole(ay) * stride + whole(ax), whole(0))]
+                spot = ray(ax, ay) / max(az, 1e-9)
+                w = spot - rel
+                dd = dot(w, w) + 0.01
+                facing = max(dot(w, flat), 0) / sqrt(dd)
+                color_there, known = seen_before(eye + spot)
+                m = either(ok and az > 0 and known and dd < 36, facing * 5 / (dd + 1.6), 0)
+                bounced += min(color_there, 12) * m
+    near_shade[here] = near
+    near_light[here] = packed(curved(bounced * before_exposure), speckle(x, y, 17))
+
 for each pixel light:
     here = y * stride + x
     seen = id[here]
@@ -111,7 +176,12 @@ for each pixel light:
                 flat = unit((-slope_x, 2 * e, -slope_z))
         mat = whole(tri_mat[tri])
         model = has_models != 0 and mat >= 32
-        color, rough, metal, glow, thin, n = surface(either(model, whole(2), mat), inst_ent[i], rnd, p, n0, dir0, wp, flat, foot, s, c)
+        # Round things are round between their corners too.
+        even = flat
+        when mat != 10 and not model:
+            even = between_corners(seen, rel)
+            even = turned_back(even * either(dot(even, n0) > 0, 1, -1), s, c)
+        color, rough, metal, glow, thin, n = surface(either(model, whole(2), mat), inst_ent[i], rnd, p, n0, dir0, wp, even, foot, s, c)
         view = -dir
         made = whole(0)
         bend = 0
@@ -129,6 +199,7 @@ for each pixel light:
                     rough = clamp(rough, 0.02, 1)
                     metal = sat(metal)
                     glow *= 2.1
+                flat = turned_by_bones(seen)
                 flat = either(dot(flat, soft) > 0, flat, -flat)
                 # Seen from a very flat angle, a leaned direction can look away from the eye.
                 n = unit(n + view * max(0.02 - dot(n, view), 0))
@@ -143,42 +214,26 @@ for each pixel light:
         f0 = lerp(either(skin, (0.028, 0.028, 0.028), (0.04, 0.04, 0.04)), color, metal)
         dif = color * (1 - metal)
 
-        # Shade where things touch.
+        # What is close by: shade and bounced light from `close`, taken together from 16 pixels of the same plane. Each of
+        # them has looked another way, so together they know all ways.
+        down = min(dot(flat, rel), -1e-6)
+        slope_x = dot(flat, right) / (focus * down)
+        slope_y = -dot(flat, up) / (focus * down)
         near = 0
-        reach = clamp(focus * 0.9 / z, 3, 60)
+        bounced = (0, 0, 0)
+        total = 0
+        for each j from -2 to 1:
+            line_at = clamp(y + j, 0, high - 1) * stride + x
+            for each i from -2 to 1:
+                fits = either(abs(depth[line_at + i] - (iz + i * slope_x + j * slope_y)) < iz * 0.02, 1, 0)
+                near += near_shade[line_at + i] * fits
+                bounced += unpacked_curve(near_light[line_at + i]) * fits
+                total += fits
+        near = near / max(total, 1)
+        bounced = opened(bounced / max(total, 1.0001)) / before_exposure
+        ao = open / (1 + near * 0.84)
         ca = cos(chance * 6.2831853)
         sa = sin(chance * 6.2831853)
-        for each k from 0 to 3:
-            rr = reach * (k + fract(chance * 5.13 + k * 0.618)) * 0.25 + 0.7
-            a = k * 2.39996
-            ax = sx + (cos(a) * ca - sin(a) * sa) * rr
-            ay = sy + (sin(a) * ca + cos(a) * sa) * rr
-            ok = ax > 0 and ay > 0 and ax < real(wide) and ay < real(high)
-            az = depth[either(ok, whole(ay) * stride + whole(ax), whole(0))]
-            w = ray(ax, ay) / max(az, 1e-9) - rel
-            dd = dot(w, w)
-            near += either(ok and az > 0, max(0, dot(w, flat) - 0.0012 * z - 0.01) / (dd + 0.04) * sat(1.6 - dd), 0)
-        ao = open / (1 + near * 0.84)
-
-        # Light that bounces off surfaces up to 5 meters away, as far as the picture before shows them.
-        bounced = (0, 0, 0)
-        when has_before != 0:
-            reach = clamp(focus * 5 / z, 6, real(high) * 0.4)
-            for each k from 0 to 1:
-                a = k * 3.1415927 + 0.7
-                spread = sqrt((k + fract(chance * 3.77 + 0.31)) * 0.5)
-                rr = reach * spread
-                ax = sx + (cos(a) * ca - sin(a) * sa) * rr
-                ay = sy + (sin(a) * ca + cos(a) * sa) * rr
-                ok = ax > 0 and ay > 0 and ax < real(wide) and ay < real(high)
-                az = depth[either(ok, whole(ay) * stride + whole(ax), whole(0))]
-                spot = ray(ax, ay) / max(az, 1e-9)
-                w = spot - rel
-                dd = dot(w, w) + 0.01
-                facing = max(dot(w, flat), 0) / sqrt(dd)
-                color_there, known = seen_before(eye + spot)
-                m = either(ok and az > 0 and known and dd < 36, facing * 5 / (dd + 1.6), 0)
-                bounced += min(color_there, 12) * m
         back = n * (2 * dot(n, view)) - view
         from_sky, from_walls, open_there, walls_there, trusted = light_around(wp + flat * 1.2, n, back)
         see = 1

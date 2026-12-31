@@ -164,6 +164,17 @@ fn Show.hand_over_view(s: Show) needs { std.Unsafe, Machine } {
     p.whole("depth", w.depth)
     p.whole("id", w.id)
     p.whole("vis_inst", w.vis_inst)
+    p.whole("corner_x", w.vx)
+    p.whole("corner_y", w.vy)
+    p.whole("corner_z", w.vz)
+    p.whole("corner_normal", w.corner_normal)
+    p.whole("seen_x", w.seen_x)
+    p.whole("seen_y", w.seen_y)
+    p.whole("seen_z", w.seen_z)
+    p.whole("seen_corner", w.seen_corner)
+    p.whole("drawn_a", w.drawn_a)
+    p.whole("drawn_b", w.drawn_b)
+    p.whole("drawn_c", w.drawn_c)
     p.whole("vis_tri", w.vis_tri)
 }
 fn Spent.all(t: Spent) -> f64 { t.sky + t.shadows + t.view + t.light + t.end }

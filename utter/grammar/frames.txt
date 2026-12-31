@@ -65,11 +65,11 @@ sent (always (le $0 $1)) = {0:e} not|never greater|above {1:e} [must be always t
 sent (always $0) = {0:c} always|must
 
 # When things happen
-sent (start @ (set position $1)) = {0:o} {1:v} [be start all position make must set exist own begin]
+sent (start @ (seq (set position $1))) = {0:o} {1:v} [be start all position make must set exist own begin]
 sent (start @ $0) = {0:S} start [all]
-sent (start @ (set $0 $1)) = {0:P} {1:e} start [be all set make must begin own]
-sent (start @ (set $0 $1)) = {0:P} {1:e} begin [be all set make must own] +0.1
-sent (start @ (set $0 $1)) = {0:P} {1:e} be|must|make [all set make must be] +0.3
+sent (start @ (seq (set $0 $1))) = {0:P} {1:e} start [be all set make must begin own]
+sent (start @ (seq (set $0 $1))) = {0:P} {1:e} begin [be all set make must own] +0.1
+sent (start @ (seq (set $0 $1))) = {0:P} {1:e} be|must|make [all set make must be] +0.3
 sent (each @ $0) = {0:S} [everytick always]
 sent (each $0 $1) = {0:k} {1:S} for|everytick|always [all everytick always for do] +0.05
 sent (tick $0) = {0:S} everytick|always
@@ -81,6 +81,7 @@ act vanish = {o?} vanish [all be must make set want do]
 act appear = {o?} appear [all be must make do want]
 act (seq (addps velocity (vec 0 -9.81 0)) (move (its velocity))) = {o?} fall [down to all must ground make always be do decrease below want] +0.1
 act (move (along $0 $1)) = {o?} move|rise|make|fall {0:d} {1:e} [persec with speed by be all must own its in rise to spin set do]
+act (move (times facing $0)) = {o?} advance {0:e} [with speed by be all must own its in to do move persec forward]
 act (move (along $0 $1)) = {o?} {0:d} {1:e} persec [with speed by be all must own its in to do increase rise]
 act (move $0) = {o?} move {0:v} persec [by with all must be to]
 act (move (its velocity)) = {o?} move velocity [with by its persec all must own be]
@@ -88,15 +89,15 @@ act (set velocity (vec 0 0 0)) = {o?} stop [move still be all must make do want 
 act (addps heading $0) = {o?} spin {0:A} [persec by with all must be make always its own move speed to]
 act (set position (vec 0 0 0)) = {o?} origin [position set make to its move be all must reset own backward]
 act (set position $0) = {o?} position|move|make|set {0:v} [position set make to its move be all must own]
-act (add $0 $1) = {0:P} increase {1:e} [by to be make all must set and]
-act (sub $0 $1) = {0:P} decrease {1:e} [by to be make all must set from]
-act (addps $0 $1) = {0:P} increase {1:e} persec [by to be make all must set]
-act (addps $0 (negof $1)) = {0:P} decrease {1:e} persec [by to be make all must set from own]
-act (set $0 (times (its $0) 2)) = {0:P} double [be make all must set to]
-act (set $0 (times (its $0) 0.5)) = {0:P} halve [be make all must set to by decrease in]
-act (set $0 0) = {0:P} reset [be make all must to set]
-act (set $0 $1) = {0:P} set|make|be|equal {1:e} [to be make all must set by]
-act (if (gt (its $0) $1) (set $0 $1)) = {0:P} {1:e} limit|atmost [be to all must by never greater not than high]
+act (add $0 $1) = {o?} {0:P} increase {1:e} [by to be make all must set and]
+act (sub $0 $1) = {o?} {0:P} decrease {1:e} [by to be make all must set from]
+act (addps $0 $1) = {o?} {0:P} increase {1:e} persec [by to be make all must set]
+act (addps $0 (negof $1)) = {o?} {0:P} decrease {1:e} persec [by to be make all must set from own]
+act (set $0 (times (its $0) 2)) = {o?} {0:P} double [be make all must set to]
+act (set $0 (times (its $0) 0.5)) = {o?} {0:P} halve [be make all must set to by decrease in]
+act (set $0 0) = {o?} {0:P} reset [be make all must to set]
+act (set $0 $1) = {o?} {0:P} set|make|be|equal {1:e} [to be make all must set by]
+act (if (gt (its $0) $1) (seq (set $0 $1))) = {o?} {0:P} {1:e} limit|atmost [be to all must by never greater not than high]
 
 # Values that change
 act (gadd $0 $1) = {0:l} increase {1:e} [by to be make must set and with up]
@@ -162,7 +163,7 @@ cond (contains $1 $0) = {0:e} {1:L} in|contain [be exist own]
 cond (not $0) = {0:c} not +0.1
 
 # Values
-val (len $0) = {0:L} howmany|length [exist be in of item own]
+val (len $0) = {0:L} howmany|length [exist be in of item own title number]
 val (countall $0) = {0:k} howmany [exist be in of own all]
 val (times $0 2) = {0:e} double [of]
 val (times $0 3) = {0:e} triple [of]
@@ -190,3 +191,4 @@ val (sumall $0 $1) = {0:p} {1:k} sum [of all]
 val (maxall $0 $1) = {0:p} {1:k} highest [of all]
 val (minall $0 $1) = {0:p} {1:k} lowest [of all]
 val (vec 0 0 0) = origin
+val facing = {o?} direction|heading [of own its] +0.05

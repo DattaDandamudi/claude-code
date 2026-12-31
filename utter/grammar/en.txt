@@ -4,6 +4,7 @@
 @comma thousands
 @articles the a an
 @apart and
+@same a an
 prop.position = position
 prop.velocity = velocity
 prop.heading = heading

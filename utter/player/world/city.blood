@@ -11,7 +11,8 @@ pub const CONCRETE: u8 = 3
 pub const ROOF: u8 = 4
 pub const METAL: u8 = 5
 pub const LAWN: u8 = 6
-pub const ROAD: u8 = 7
+/// the picture on a poster
+pub const POSTER: u8 = 7
 pub const WALK: u8 = 8
 pub const WATER: u8 = 9
 pub const GROUND: u8 = 10
@@ -123,7 +124,7 @@ fn Yard.cooler(mut y: Yard, s: Side, x: f32, h: f32) needs { std.Unsafe, player.
         for i in 0..12u64 {
             let a = (i * 2).to_f32() * PI / 12.0
             let b = ((i + 1) * 2).to_f32() * PI / 12.0
-            y.m.stroke(s, c + cos(a) * q, h + 0.3 + sin(a) * q, c + cos(b) * q, h + 0.3 + sin(b) * q, 0.01, 0.42, 0.432, FRAME)
+            y.m.band(s, [[c + cos(a) * q, h + 0.3 + sin(a) * q], [c + cos(b) * q, h + 0.3 + sin(b) * q]], false, 0.01, 0.42, 0.432, FRAME)
         }
     }
     for i in 0..5u64 { y.m.bar(s, x + 0.2, x + 0.36, h + 0.12 + i.to_f32() * 0.08, h + 0.14 + i.to_f32() * 0.08, 0.42, 0.43, FRAME) }

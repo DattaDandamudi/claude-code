@@ -14,26 +14,45 @@ fn new_yard(seed: u32) -> Yard { Yard { m: Mesh.new(), r: Random { state: seed *
 pub fn street_lamp() -> Mesh needs { std.Unsafe, player.Machine } {
     let m = Mesh.new()
     let o = point(0.0, 0.0, 0.0)
-    m.turned_part(o, [[0.0, 0.21], [0.03, 0.21], [0.05, 0.15], [0.5, 0.135], [1.05, 0.125], [1.09, 0.135], [1.13, 0.125], [1.16, 0.1], [4.0, 0.085], [7.4, 0.062]], 18, LAMP)
+    m.turned_part(o, [[0.0, 0.17], [0.03, 0.17], [0.05, 0.118], [0.5, 0.108], [1.05, 0.1], [1.075, 0.108], [1.1, 0.1], [1.12, 0.082], [4.0, 0.068], [7.4, 0.048]], 24, LAMP)
     for i in 0..4u64 {
         let a = i.to_f32() * PI / 2.0 + 0.78
-        m.turned_part(point(cos(a) * 0.175, 0.03, sin(a) * 0.175), [[0.0, 0.022], [0.03, 0.022], [0.045, 0.0]], 6, METAL)
+        m.turned_part(point(cos(a) * 0.143, 0.03, sin(a) * 0.143), [[0.0, 0.022], [0.03, 0.022], [0.045, 0.0]], 6, METAL)
     }
     let f = upright(o)
-    m.block(f, -0.055, 0.055, 0.55, 0.85, 0.11, 0.142, 0.006, LAMP)
-    let p = point(0.0, 7.4, 0.0)
-    for i in 0..12u64 {
-        let a = (i + 1).to_f32() * PI / 24.0
-        let q = point(sin(a) * 1.0 + a * 0.55, 7.4 + (1.0 - cos(a)) * 0.7, 0.0)
-        m.tube(p, q, 0.062 - i.to_f32() * 0.0012, 0.0608 - i.to_f32() * 0.0012, 12, LAMP)
-        p = q
+    m.block(f, -0.045, 0.045, 0.55, 0.82, 0.085, 0.113, 0.006, LAMP)
+    // The arm leaves the pole upwards and bends over the street
+    let p = point(0.0, 7.3, 0.0)
+    let places: Vec<Point> = [p]
+    let radii: Vec<f32> = [0.047]
+    for i in 0..13u64 {
+        let a = i.to_f32() * PI / 24.0
+        p = point((1.0 - cos(a)) * 1.86, 7.42 + sin(a) * 0.72, 0.0)
+        places.push(p)
+        radii.push(0.0465 - i.to_f32() * 0.0009)
     }
+    m.limb(places, radii, 14, LAMP)
     // The head: flat, with ribs above that lose the heat, and a pane below
     let g = upright(p)
     m.block(g, -0.12, 0.78, -0.045, 0.045, -0.16, 0.16, 0.02, LAMP)
     for i in 0..9u64 { m.slab(g, 0.12 + i.to_f32() * 0.065, 0.13 + i.to_f32() * 0.065, 0.045, 0.075, -0.13, 0.13, LAMP) }
     m.slab(g, 0.1, 0.7, -0.056, -0.045, -0.12, 0.12, BULB)
     m
+}
+/// A poster for trips to the sea: sky and water, a low sun, hills on both sides, and the words.
+@overflow(wrap)
+fn Mesh.poster(mut m: Mesh, s: Side) needs { std.Unsafe, player.Machine } {
+    m.flat(s, -0.5, 0.5, 0.4, 2.1, 0.082, POSTER)
+    m.tube(s.at(0.1, 1.02, 0.0825), s.at(0.1, 1.02, 0.083), 0.13, 0.0005, 28, PLASTIC)
+    let hills: [[f32; 6]; 5] = [[-0.5, 0.95, -0.5, 1.16, -0.18, 0.95], [-0.5, 0.95, -0.34, 1.23, -0.02, 0.95], [0.5, 0.95, 0.5, 1.1, 0.2, 0.95], [0.5, 0.95, 0.42, 1.17, 0.26, 0.95], [-0.5, 0.95, -0.5, 1.21, -0.3, 1.16]]
+    for h in hills {
+        let c = s.at(h[4], h[5], 0.0835)
+        m.quad(s.at(h[0], h[1], 0.0835), s.at(h[2], h[3], 0.0835), c, c, LAMP)
+        m.quad(s.at(h[2], h[3], 0.0835), s.at(h[0], h[1], 0.0835), c, c, LAMP)
+    }
+    m.word(s, "COAST", -0.4, 1.76, 0.185, 0.0825, 0.084, PLASTIC)
+    m.word(s, "EVERY HOUR FROM PIER 9", -0.4, 1.64, 0.043, 0.0825, 0.0835, PLASTIC)
+    m.word(s, "COAST LINE", -0.4, 0.47, 0.06, 0.0825, 0.0835, PLASTIC)
 }
 /// Signals on a mast with an arm over the street, and one for those who walk. It looks along z.
 @overflow(wrap)
@@ -160,9 +179,9 @@ pub fn furniture(which: u64) -> Mesh needs { std.Unsafe, player.Machine } {
         for e in 0..2u64 { y.m.slab(f, -1.2 + e.to_f32() * 1.7, -1.14 + e.to_f32() * 1.7, 0.0, 0.44, -0.5, -0.18, METAL) }
         let g = Side { o: f.at(1.9, 0.0, 0.0), r: f.n, n: f.r.times(-1.0) }
         y.m.block(g, -0.56, 0.56, 0.3, 2.2, -0.08, 0.08, 0.02, LAMP)
-        y.m.flat(g, -0.5, 0.5, 0.4, 2.1, 0.082, AWNING)
+        y.m.poster(g)
         let t = Side { o: f.at(1.9, 0.0, 0.0), r: f.n.times(-1.0), n: f.r }
-        y.m.flat(t, -0.5, 0.5, 0.4, 2.1, 0.082, AWNING)
+        y.m.poster(t)
         y.m.word(f, "BUS", -1.9, 2.6, 0.3, 0.8, 0.84, SIGN)
         y.m.slab(f, -2.0, -1.0, 2.52, 2.58, 0.79, 0.85, METAL)
     } else if which == 6 {
@@ -309,15 +328,16 @@ pub fn broad_tree(seed: u32) -> Mesh needs { std.Unsafe, player.Machine } {
         let p = b.at
         let w = b.way
         let step = b.long / parts.to_f32()
+        let places: Vec<Point> = [if b.level == 0 { point(0.0, 0.42, 0.0) } else { p }]
+        let radii: Vec<f32> = [b.thick]
         for i in 0..parts {
-            let t0 = i.to_f32() / parts.to_f32()
             let t1 = (i + 1).to_f32() / parts.to_f32()
             // Branches wander, and turn up to the light
             let bend: f32 = if b.level == 0 { 0.07 } else { 0.24 }
             w = w.plus(point(y.between(-bend, bend), y.between(-bend, bend) + 0.05, y.between(-bend, bend))).unit()
             let q = p.plus(w.times(step))
-            let sides: u64 = if b.level == 0 { 12 } else if b.level == 1 { 7 } else { 4 }
-            y.m.tube(p, q, b.thick * (1.0 - 0.72 * t0), b.thick * (1.0 - 0.72 * t1), sides, BARK)
+            places.push(q)
+            radii.push(b.thick * (1.0 - 0.72 * t1))
             let grows = if b.level == 0 { i >= 3 } else { i >= 1 }
             if grows && b.level < 3 {
                 let many: u64 = if b.level == 0 { 3 } else { 2 }
@@ -342,6 +362,7 @@ pub fn broad_tree(seed: u32) -> Mesh needs { std.Unsafe, player.Machine } {
             }
             p = q
         }
+        y.m.limb(places, radii, if b.level == 0 { 14 } else if b.level == 1 { 8 } else if b.level == 2 { 5 } else { 3 }, BARK)
     }
     open.release()
     // The grate around its foot

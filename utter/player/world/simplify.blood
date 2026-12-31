@@ -18,36 +18,45 @@ pub struct Group {
     count: u64
 }
 
-/// Sums of squared distances to planes: the ten different numbers of a symmetric matrix, and the weight.
+/// Sums of squared distances to planes: the ten different numbers of a symmetric matrix, and the weight, so that four
+/// can be added at once: xx yy zz xy, xz yz x y, z 1 weight and nothing.
 @derive(Copy)
-struct Quadric { a00: f64, a11: f64, a22: f64, a01: f64, a02: f64, a12: f64, b0: f64, b1: f64, b2: f64, c: f64, w: f64 }
+struct Quadric { a: simd<f64, 4>, b: simd<f64, 4>, c: simd<f64, 4> }
+/// What each of the ten numbers is multiplied by for the distance of a point: its squares and products.
+@derive(Copy)
+struct Powers { a: simd<f64, 4>, b: simd<f64, 4>, c: simd<f64, 4> }
+@inline(always)
+fn four(a: f64, b: f64, c: f64, d: f64) -> simd<f64, 4> { std.simd.f64x4.from_array([a, b, c, d]) }
 /// The plane with direction `n` at distance `d0`, as often as `w` says. `area` is what counts towards the weight.
+@inline(always)
 fn quadric_of(n: Point, d0: f32, w: f64, area: f64) -> Quadric {
     let x = n.x.to_f64()
     let y = n.y.to_f64()
     let z = n.z.to_f64()
     let d = d0.to_f64()
+    let u = std.simd.f64x4.splat(w)
     Quadric {
-        a00: w * x * x, a11: w * y * y, a22: w * z * z, a01: w * x * y, a02: w * x * z, a12: w * y * z,
-        b0: w * x * d, b1: w * y * d, b2: w * z * d, c: w * d * d, w: area,
+        a: four(x, y, z, x) * four(x, y, z, y) * u, b: four(x, y, x, y) * four(z, z, d, d) * u,
+        c: four(z * d * w, d * d * w, area, 0.0),
     }
 }
 @inline(always)
-fn Quadric.plus(q: Quadric, r: Quadric) -> Quadric {
-    Quadric {
-        a00: q.a00 + r.a00, a11: q.a11 + r.a11, a22: q.a22 + r.a22, a01: q.a01 + r.a01, a02: q.a02 + r.a02,
-        a12: q.a12 + r.a12, b0: q.b0 + r.b0, b1: q.b1 + r.b1, b2: q.b2 + r.b2, c: q.c + r.c, w: q.w + r.w,
-    }
-}
-/// The mean squared distance of p from the planes.
-@inline(always)
-fn Quadric.error(s: Quadric, p: Point) -> f64 {
+fn powers_of(p: Point) -> Powers {
     let x = p.x.to_f64()
     let y = p.y.to_f64()
     let z = p.z.to_f64()
-    let e = s.a00 * x * x + s.a11 * y * y + s.a22 * z * z + 2.0 * (s.a01 * x * y + s.a02 * x * z + s.a12 * y * z) +
-        2.0 * (s.b0 * x + s.b1 * y + s.b2 * z) + s.c
-    if e <= 0.0 { 0.0 } else { e / (if s.w > 1.0e-12 { s.w } else { 1.0e-12 }) }
+    Powers {
+        a: four(x * x, y * y, z * z, 2.0 * x * y), b: four(2.0 * x * z, 2.0 * y * z, 2.0 * x, 2.0 * y), c: four(2.0 * z, 1.0, 0.0, 0.0),
+    }
+}
+@inline(always)
+fn Quadric.plus(q: Quadric, r: Quadric) -> Quadric { Quadric { a: q.a + r.a, b: q.b + r.b, c: q.c + r.c } }
+/// The sum of the squared distances of a point from the planes, each as often as it counts. The mean is this divided
+/// by the weight.
+@inline(always)
+fn Quadric.sum_at(s: Quadric, p: Powers) -> f64 {
+    let e = std.simd.f64x4.reduce_add(s.a * p.a + s.b * p.b + s.c * p.c)
+    if e <= 0.0 { 0.0 } else { e }
 }
 @inline(always)
 fn add_to(q: Row<Quadric>, i: u64, r: Quadric) needs { std.Unsafe } { q.set(i, q.get(i).plus(r)) }
@@ -58,20 +67,24 @@ fn add_to(q: Row<Quadric>, i: u64, r: Quadric) needs { std.Unsafe } { q.set(i, q
 pub fn simplify(mut g: Group, target: u64) -> f32 needs { std.Unsafe, player.Machine } {
     let nv = g.count
     let most = g.triangles
-    let block = claim(nv * 148 + most * 72 + 2048 * 4 + 4096)
+    let block = claim(nv * 256 + most * 72 + 2048 * 4 + 4096)
     let s = Shelf { at: block }
     let q = s.take<Quadric>(nv)
+    let powers = s.take<Powers>(nv)
     let p = s.take<Point>(nv)
+    let near = s.take<Near>(nv)
     let first = s.take<u32>(nv + 2)
     let at = s.take<u32>(most * 3)
     let renamed = s.take<u32>(nv)
-    let seen = s.take<u32>(nv)
     let touched = s.take<u8>(nv)
     let moves = Moves { list: s.take<u64>(most * 3), spare: s.take<u64>(most * 3), starts: s.take<u32>(BUCKETS + 1), count: 0, low: 0, high: 0, shift: 0 }
     let counts = s.take<u32>(2048)
     // Near the origin the squares keep more digits
     let origin = g.points.get(0)
-    for i in 0..nv { p.set(i, g.points.get(i).minus(origin)) }
+    for i in 0..nv {
+        p.set(i, g.points.get(i).minus(origin))
+        powers.set(i, powers_of(p.get(i)))
+    }
     player.zero_bytes(q.at, nv * std.mem.size_of<Quadric>())
     let t = g.corners
     let worst: f32 = 0.0
@@ -80,10 +93,10 @@ pub fn simplify(mut g: Group, target: u64) -> f32 needs { std.Unsafe, player.Mac
         let nt = g.triangles
         list_triangles(t, nt, nv, first, at)
         if !begun {
-            measure(g, p, first, at, q, seen, moves.spare)
+            measure(g, p, first, at, q, near)
             begun = true
         }
-        price_moves(g, p, first, at, q, seen, mut moves)
+        price_moves(g, p, powers, first, at, q, near, mut moves)
         moves.sort_roughly()
         for i in 0..nv { renamed.set(i, i.to_u32()) }
         player.zero_bytes(touched.at, nv)
@@ -140,56 +153,70 @@ pub fn simplify(mut g: Group, target: u64) -> f32 needs { std.Unsafe, player.Mac
 @inline(always)
 fn cost_of(m: u64) -> f32 { std.f32.from_bits((m >> 24).to_u32()) }
 
+/// A neighbor of the point that is looked at now, `of`: how many triangles have both, and the first two of them.
+@derive(Copy)
+struct Near { of: u32, count: u32, one: u32, two: u32 }
+
 /// The planes of all triangles at each point, and planes that stand on open edges and on edges between materials.
 @overflow(wrap)
-fn measure(g: Group, p: Row<Point>, first: Row<u32>, at: Row<u32>, q: Row<Quadric>, seen: Row<u32>, list: Row<u64>) needs { std.Unsafe } {
+fn measure(g: Group, p: Row<Point>, first: Row<u32>, at: Row<u32>, q: Row<Quadric>, near: Row<Near>) needs { std.Unsafe } {
     let t = g.corners
     for i in 0..g.triangles {
-        let a = p.get(t.get(i * 3).to_u64())
-        let n = p.get(t.get(i * 3 + 1).to_u64()).minus(a).cross(p.get(t.get(i * 3 + 2).to_u64()).minus(a))
+        let (a, b, c) = (t.get(i * 3).to_u64(), t.get(i * 3 + 1).to_u64(), t.get(i * 3 + 2).to_u64())
+        let o = p.get(a)
+        let n = p.get(b).minus(o).cross(p.get(c).minus(o))
         let l = n.length()
         if l < 1.0e-12 { continue }
         n = n.times(1.0 / l)
         let w = l.to_f64() * 0.5
-        let r = quadric_of(n, -n.dot(a), w, w)
-        for k in 0..3u64 { add_to(q, t.get(i * 3 + k).to_u64(), r) }
+        let r = quadric_of(n, -n.dot(o), w, w)
+        add_to(q, a, r)
+        add_to(q, b, r)
+        add_to(q, c, r)
     }
-    // Edges from each point to those with larger numbers: other end << 24 | triangle, in rising order
+    // Every edge is looked at from its end with the smaller number
+    near.fill(g.count, Near { of: NONE, count: 0, one: 0, two: 0 })
     for a in 0..g.count {
-        let n: u64 = 0
-        for e in first.get(a).to_u64()..first.get(a + 1).to_u64() {
-            let tr = at.get(e).to_u64()
+        let from = first.get(a).to_u64()
+        let to = first.get(a + 1).to_u64()
+        for e in from..to {
+            let tr = at.get(e)
             for k in 0..3u64 {
-                let b = t.get(tr * 3 + k).to_u64()
-                if b > a {
-                    list.set(n, b << 24 | tr)
-                    n += 1
+                let b = t.get(tr.to_u64() * 3 + k).to_u64()
+                if b <= a { continue }
+                let n = near.get(b)
+                if n.of != a.to_u32() {
+                    near.set(b, Near { of: a.to_u32(), count: 1, one: tr, two: tr })
+                } else {
+                    near.set(b, Near { of: n.of, count: n.count + 1, one: n.one, two: if n.count == 1 { tr } else { n.two } })
                 }
             }
         }
-        sort_small(list, n)
-        let i: u64 = 0
-        while i < n {
-            let b = list.get(i) >> 24
-            let j = i + 1
-            while j < n && list.get(j) >> 24 == b { j += 1 }
-            let one = j - i == 1
-            let seam = j - i == 2 && g.materials.get(list.get(i) & 0xff_ffff) != g.materials.get(list.get(i + 1) & 0xff_ffff)
-            if one || seam {
-                for k in i..j {
-                    let tr = list.get(k) & 0xff_ffff
-                    let o = p.get(t.get(tr * 3).to_u64())
-                    let n = p.get(t.get(tr * 3 + 1).to_u64()).minus(o).cross(p.get(t.get(tr * 3 + 2).to_u64()).minus(o))
-                    let d = p.get(b).minus(p.get(a))
-                    let m = d.cross(n).unit()
-                    let r = quadric_of(m, -m.dot(p.get(a)), (d.dot(d) * 2.0).to_f64(), 0.0)
-                    add_to(q, a, r)
-                    add_to(q, b, r)
-                }
+        for e in from..to {
+            let tr = at.get(e)
+            for k in 0..3u64 {
+                let b = t.get(tr.to_u64() * 3 + k).to_u64()
+                if b <= a { continue }
+                let n = near.get(b)
+                // Each edge once, when its first triangle comes by
+                if n.one != tr || n.count > 2 { continue }
+                if n.count == 2 && g.materials.get(n.one.to_u64()) == g.materials.get(n.two.to_u64()) { continue }
+                stand_plane(t, p, q, n.one.to_u64(), a, b)
+                if n.count == 2 { stand_plane(t, p, q, n.two.to_u64(), a, b) }
             }
-            i = j
         }
     }
+}
+/// The plane on the edge from a to b, upright on a triangle.
+@overflow(wrap)
+fn stand_plane(t: Row<u32>, p: Row<Point>, q: Row<Quadric>, tr: u64, a: u64, b: u64) needs { std.Unsafe } {
+    let o = p.get(t.get(tr * 3).to_u64())
+    let n = p.get(t.get(tr * 3 + 1).to_u64()).minus(o).cross(p.get(t.get(tr * 3 + 2).to_u64()).minus(o))
+    let d = p.get(b).minus(p.get(a))
+    let m = d.cross(n).unit()
+    let r = quadric_of(m, -m.dot(p.get(a)), (d.dot(d) * 2.0).to_f64(), 0.0)
+    add_to(q, a, r)
+    add_to(q, b, r)
 }
 /// For each point the triangles that have it, in rising order: those of point i are at[first[i]..first[i + 1]].
 @overflow(wrap)
@@ -224,31 +251,38 @@ const BUCKETS: u64 = 1024
 
 /// What it costs to move one end of each edge onto the other, for the cheaper way.
 @overflow(wrap)
-fn price_moves(g: Group, p: Row<Point>, first: Row<u32>, at: Row<u32>, q: Row<Quadric>, seen: Row<u32>, mut moves: Moves)
-    needs { std.Unsafe }
-{
+fn price_moves(
+    g: Group, p: Row<Point>, powers: Row<Powers>, first: Row<u32>, at: Row<u32>, q: Row<Quadric>, near: Row<Near>, mut moves: Moves
+) needs { std.Unsafe } {
     let t = g.corners
     let n: u64 = 0
     let low: u32 = 0xffff_ffff
     let high: u32 = 0
-    seen.fill(g.count, NONE)
+    near.fill(g.count, Near { of: NONE, count: 0, one: 0, two: 0 })
     for a in 0..g.count {
+        let from = first.get(a).to_u64()
+        let to = first.get(a + 1).to_u64()
+        if from == to { continue }
         let stays_a = g.fixed.get(a) != 0
-        for e in first.get(a).to_u64()..first.get(a + 1).to_u64() {
+        let pa = p.get(a)
+        let qa = q.get(a)
+        let wa = powers.get(a)
+        for e in from..to {
             let tr = at.get(e).to_u64() * 3
             for k in 0..3u64 {
                 let b = t.get(tr + k).to_u64()
-                if b <= a || seen.get(b) == a.to_u32() { continue }
-                seen.set(b, a.to_u32())
+                if b <= a || near.get(b).of == a.to_u32() { continue }
+                near.set(b, Near { of: a.to_u32(), count: 0, one: 0, two: 0 })
                 let stays_b = g.fixed.get(b) != 0
                 if stays_a && stays_b { continue }
-                let s = q.get(a).plus(q.get(b))
-                let ab = if stays_a { 1.0e30 } else { s.error(p.get(b)) }
-                let ba = if stays_b { 1.0e30 } else { s.error(p.get(a)) }
-                let d = p.get(a).minus(p.get(b))
-                let tie = d.dot(d) * 1.0e-7 // flat areas: short edges first
+                let s = qa.plus(q.get(b))
+                let ab = if stays_a { 1.0e30 } else { s.sum_at(powers.get(b)) }
+                let ba = if stays_b { 1.0e30 } else { s.sum_at(wa) }
                 let forth = ab <= ba
-                let cost = ((if forth { ab } else { ba }).to_f32() + tie).to_bits()
+                let weight = std.simd.f64x4.lane(s.c, 2)
+                let d = pa.minus(p.get(b))
+                let tie = d.dot(d) * 1.0e-7 // flat areas: short edges first
+                let cost = (((if forth { ab } else { ba }) / (if weight > 1.0e-12 { weight } else { 1.0e-12 })).to_f32() + tie).to_bits()
                 low = std.num.min(low, cost)
                 high = std.num.max(high, cost)
                 moves.spare.set(n, cost.to_u64() << 24 | (if forth { a << NAME | b } else { b << NAME | a }))
@@ -333,7 +367,9 @@ fn try_move(t: Row<u32>, p: Row<Point>, renamed: Row<u32>, at: Row<u32>, from: u
         let pd = p.get(d)
         let n0 = pc.minus(pa).cross(pd.minus(pa))
         let n1 = pc.minus(pb).cross(pd.minus(pb))
-        if n0.dot(n1) <= 0.15 * n0.length() * n1.length() { return -1 }
+        // Turned by more than 81 degrees; without square roots, because this is asked millions of times
+        let along = n0.dot(n1)
+        if along <= 0.0 || along * along <= 0.0225 * n0.dot(n0) * n1.dot(n1) { return -1 }
     }
     gone
 }

@@ -11,6 +11,10 @@ const SAME_SIDE: f32 = 0.766
 const SAME_ROUND: f32 = -0.6
 /// Directions nearer than this to each other are one.
 const SAME_WAY: f32 = 0.9995
+/// On coarse levels a thin pole becomes a flat strip whose points only know directions to its sides, and now and then a
+/// thin triangle stands upright on a smooth surface. Where no direction is nearer than this (66 degrees), a corner takes
+/// the one halfway between the nearest and that of the triangle.
+const TOO_FAR: f32 = 0.4
 
 /// Fills in the rows of directions of `g`. `round` has 1 for the triangles of round parts, or is not there.
 @overflow(wrap)
@@ -114,23 +118,19 @@ fn angle_at(g: Grown, t: u64, p: u32) -> f32 needs { std.Unsafe } {
     let r = std.f32.sqrt(1.0 - x) * (1.5707288 + x * (-0.2121144 + x * (0.074261 - x * 0.0187293)))
     if c < 0.0 { PI - r } else { r }
 }
-/// Which direction of point `v` fits a triangle that looks along `way`.
+/// Which direction of point `v` fits a triangle that looks along `way`, and how well: the cosine between them.
 @overflow(wrap) @inline(always)
-fn Grown.nearest_normal(g: Grown, v: u64, way: Point) -> u32 needs { std.Unsafe } {
-    let from = g.first_normal.get(v)
-    let to = g.first_normal.get(v + 1)
-    let found = from
-    if to - from > 1 {
-        let best: f32 = -9.0
-        for i in from..to {
-            let d = g.normals.get(i.to_u64()).dot(way)
-            if d > best {
-                best = d
-                found = i
-            }
+fn Grown.nearest_normal(g: Grown, v: u64, way: Point) -> (u32, f32) needs { std.Unsafe } {
+    let found = g.first_normal.get(v)
+    let best = g.normals.get(found.to_u64()).dot(way)
+    for i in found + 1..g.first_normal.get(v + 1) {
+        let d = g.normals.get(i.to_u64()).dot(way)
+        if d > best {
+            best = d
+            found = i
         }
     }
-    found
+    (found, best)
 }
 
 // ---------------------------------------------------------------- leaves
