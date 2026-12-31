@@ -1,0 +1,11 @@
+[ Prime numbers below twenty million; one long list. ]
+This program uses the library "lists".
+When the program starts:
+    Let limit be 20000000.
+    Let crossed be a list with (limit) times 0.
+    Let count be 0.
+    For each n from 2 to limit:
+        If item n of crossed is 0:
+            Increase count by 1.
+            For each multiple from n times n to limit in steps of n: item multiple of crossed becomes 1.
+    Say count.

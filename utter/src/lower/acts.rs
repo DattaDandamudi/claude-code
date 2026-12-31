@@ -824,14 +824,14 @@ impl Low<'_> {
         }
         cx.rounds.push(Round { stops: vec![], nexts: vec![], stopped: 0, skipped: 0, owned });
         let (made, temps) = (std::mem::take(&mut cx.made), std::mem::take(&mut cx.temps));
+        // The test stands before the loop and again at the end of each round.
         let more: Vec<V> = (from != NONE).then_some(from).into_iter().collect();
-        let (h, p, id) = self.begin_loop(cx, &cells, &more);
-        let (go, end) = (cx.b.block(), cx.b.block());
-        let mut i = NONE;
-        if n.op == "while" {
-            self.branch(&k[0], cx, go, end)?;
-        } else {
-            i = p[0];
+        let test = |me: &mut Self, cx: &mut Cx, i: V| -> R<(B, B)> {
+            let (go, end) = (cx.b.block(), cx.b.block());
+            if n.op == "while" {
+                me.branch(&k[0], cx, go, end)?;
+                return Ok((go, end));
+            }
             let c = match n.op {
                 "foreach" => {
                     let len = Self::head(cx, list.v[0], 0);
@@ -841,11 +841,21 @@ impl Low<'_> {
                 _ => cx.b.bin(Op::Le, i, last),
             };
             cx.b.br(c, go, end);
-        }
-        let mut leave = vec![(end, cx.cells.clone())];
-        cx.b.cur = go;
+            Ok((go, end))
+        };
+        let mut leave = vec![];
         cx.b.scope();
-        cx.b.meet();
+        let (go, end) = test(self, cx, from)?;
+        if cx.b.goes(cx.b.cur, go) {
+            cx.b.cur = end;
+            cx.b.dead(); // there is always a first round
+        } else {
+            leave.push((end, cx.cells.clone()));
+        }
+        cx.b.cur = go;
+        let (h, p, id) = self.begin_loop(cx, &cells, &more);
+        cx.b.f.loops[id].turned = true;
+        let i = p.first().copied().unwrap_or(NONE);
         if cx.temps {
             self.wind(cx);
             cx.made = true;
@@ -886,7 +896,6 @@ impl Low<'_> {
             _ => {}
         }
         let r = self.act(body, cx);
-        cx.b.scope_end();
         cx.mark = inner;
         r?;
         if cx.b.open() {
@@ -903,14 +912,20 @@ impl Low<'_> {
             if cx.made {
                 self.wind(cx);
             }
-            let mut a: Vec<V> = cells.iter().map(|c| Self::get(cx, *c)).collect();
+            let mut next = NONE;
             if i != NONE {
                 let s = if by != NONE { by } else { cx.b.cl(step) };
-                a.push(cx.b.bin(Op::Add, i, s));
+                next = cx.b.bin(Op::Add, i, s);
             }
+            let (go, end) = test(self, cx, next)?;
+            leave.push((end, cx.cells.clone()));
+            let mut a: Vec<V> = cells.iter().map(|c| Self::get(cx, *c)).collect();
+            a.extend((next != NONE).then_some(next));
+            cx.b.cur = go;
             cx.b.jmp(h, a);
         }
         cx.b.loop_end(id);
+        cx.b.scope_end();
         leave.extend(round.stops);
         self.join(cx, leave);
         cx.vars.truncate(vars);

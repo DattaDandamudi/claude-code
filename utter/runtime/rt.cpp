@@ -60,7 +60,39 @@ static void* arena(size_t n) {
   return p;
 }
 static bool temporary(const void* p) { return (const u8*)p >= s_arena && (const u8*)p < s_arena_end; }
-static void* room(size_t n, i64 owned) { return owned ? os_alloc(n) : arena(n); }
+// Memory of variables. Only the main thread makes and frees texts, lists and tables, so small blocks need no lock.
+// 16 bytes before each block hold its size in steps of 16, or 0 for a block of os_alloc.
+static void* s_pool[33];
+static u8 *s_new, *s_new_end;
+static void* keep(size_t bytes) {
+  size_t k = (bytes + 31) / 16;
+  if (k > 32) {
+    u8* p = (u8*)os_alloc(bytes);
+    *(size_t*)(p - 16) = 0;
+    return p;
+  }
+  void* p = s_pool[k];
+  if (p) {
+    s_pool[k] = *(void**)p;
+    return p;
+  }
+  if (s_new + k * 16 > s_new_end) {
+    s_new = (u8*)os_alloc((256 << 10) - 64);
+    s_new_end = s_new + (256 << 10) - 64;
+  }
+  p = s_new + 16;
+  s_new += k * 16;
+  *(size_t*)((u8*)p - 16) = k;
+  return p;
+}
+static void drop(void* p) {
+  if (!p) return;
+  size_t k = *(size_t*)((u8*)p - 16);
+  if (!k) return os_free(p);
+  *(void**)p = s_pool[k];
+  s_pool[k] = p;
+}
+static void* room(size_t n, i64 owned) { return owned ? keep(n) : arena(n); }
 void rt_begin(int argc, char** argv) {
   s_argc = argc;
   s_argv = argv;
@@ -142,7 +174,7 @@ Text* rt_vec_text(double x, double y, double z) {
 }
 static Text* text_own(const Text* s, i64 cap) {
   if (cap < 15) cap = 15;
-  Text* t = (Text*)os_alloc(sizeof(Text) + cap + 1);
+  Text* t = (Text*)keep(sizeof(Text) + cap + 1);
   t->bytes = s->bytes;
   t->chars = s->chars;
   t->cap = cap;
@@ -157,7 +189,7 @@ void rt_append(Text** slot, const Text* b) {
     if (b == a)
       b = t;
     else
-      a->cap ? os_free(a) : (void)0;
+      a->cap ? drop(a) : (void)0;
     *slot = a = t;
   }
   i64 add = b->bytes, chars = b->chars;
@@ -189,8 +221,21 @@ Text* rt_char(const Text* t, double i, const char* where) {
 }
 static i64 find_bytes(const Text* t, const Text* w, i64 from) {
   if (!w->bytes) return from <= t->bytes ? from : -1;
-  for (i64 i = from; i + w->bytes <= t->bytes; i++)
-    if (t->d[i] == w->d[0] && !memcmp(t->d + i, w->d, w->bytes)) return i;
+  // 32 places at a time: where both the first and the last byte fit, look at the rest.
+  typedef u8 b32 __attribute__((ext_vector_type(32)));
+  i64 n = w->bytes, i = from;
+  b32 a = w->d[0], z = w->d[n - 1];
+  for (; i + n + 31 <= t->bytes; i += 32) {
+    b32 x, y;
+    memcpy(&x, t->d + i, 32);
+    memcpy(&y, t->d + i + n - 1, 32);
+    for (u32 m = (u32)__builtin_ia32_pmovmskb256((__attribute__((vector_size(32))) char)((x == a) & (y == z))); m; m &= m - 1) {
+      i64 j = i + __builtin_ctz(m);
+      if (!memcmp(t->d + j, w->d, n)) return j;
+    }
+  }
+  for (; i + n <= t->bytes; i++)
+    if (t->d[i] == w->d[0] && !memcmp(t->d + i, w->d, n)) return i;
   return -1;
 }
 double rt_find(const Text* t, const Text* w) {
@@ -336,25 +381,42 @@ static Table* table_make(Type type, i64 cap, i64 owned) {
   memset(t->index, 0, slots * 4);
   return t;
 }
+static u64 mix(u64 a, u64 b) {
+  unsigned __int128 r = (unsigned __int128)a * b;
+  return (u64)r ^ (u64)(r >> 64);
+}
+static u64 word(const u8* p) {
+  u64 w;
+  memcpy(&w, p, 8);
+  return w;
+}
 static u64 hash_key(i64 key, Type kt) {
-  u64 h;
-  if (kt == T_TEXT) {
-    const Text* t = (const Text*)key;
-    h = 0xcbf29ce484222325ull;
-    for (i64 i = 0; i < t->bytes; i++) h = (h ^ t->d[i]) * 0x100000001b3ull;
-  } else {
+  const u64 A = 0xa0761d6478bd642full, B = 0xe7037ed1a0b428dbull;
+  if (kt != T_TEXT) {
     double d;
     memcpy(&d, &key, 8);
     if (d == 0) d = 0;
-    memcpy(&h, &d, 8);
+    memcpy(&key, &d, 8);
+    return mix((u64)key ^ A, B) | 1;
   }
-  h ^= h >> 32;
-  h *= 0xd6e8feb86659fd93ull;
-  h ^= h >> 32;
-  return h | 1;
+  const Text* t = (const Text*)key;
+  const u8* p = t->d;
+  i64 n = t->bytes;
+  u64 h = A ^ (u64)n, last = 0;
+  if (n >= 8) {
+    for (i64 i = 0; i + 8 < n; i += 8) h = mix(h ^ word(p + i), B);
+    last = word(p + n - 8);
+  } else if (n >= 4) {
+    u32 x, y;
+    memcpy(&x, p, 4);
+    memcpy(&y, p + n - 4, 4);
+    last = x | (u64)y << 32;
+  } else if (n)
+    last = p[0] | p[n / 2] << 8 | p[n - 1] << 16;
+  return mix(h ^ last, B) | 1;
 }
 static bool same_key(i64 a, i64 b, Type kt) {
-  if (kt == T_TEXT) return !rt_compare((const Text*)a, (const Text*)b);
+  if (kt == T_TEXT) return ((const Text*)a)->bytes == ((const Text*)b)->bytes && !memcmp(((const Text*)a)->d, ((const Text*)b)->d, ((const Text*)a)->bytes);
   double x, y;
   memcpy(&x, &a, 8);
   memcpy(&y, &b, 8);
@@ -382,15 +444,15 @@ static i64 table_add(Table* t, i64 owned_key, u64 h) {
         index_put(n, n->used++);
       }
     if (t->owned) {
-      os_free(t->data);
-      os_free(t->index);
+      drop(t->data);
+      drop(t->index);
     }
     t->data = n->data;
     t->index = n->index;
     t->cap = cap;
     t->slots = n->slots;
     t->used = n->used;
-    if (t->owned) os_free(n);
+    if (t->owned) drop(n);
   }
   Entry& e = t->data[t->used];
   e.hash = h;
@@ -472,17 +534,17 @@ static void free_items(void* v, Type t) {
 void rt_free(void* v, Type t) {
   if (!v || temporary(v)) return;
   if (t == T_TEXT) {
-    if (((Text*)v)->cap) os_free(v);
+    if (((Text*)v)->cap) drop(v);
     return;
   }
   free_items(v, t);
   if ((t & 15) == T_LIST)
-    os_free(((List*)v)->data);
+    drop(((List*)v)->data);
   else {
-    os_free(((Table*)v)->data);
-    os_free(((Table*)v)->index);
+    drop(((Table*)v)->data);
+    drop(((Table*)v)->index);
   }
-  os_free(v);
+  drop(v);
 }
 void rt_clear(void* v, Type t) { free_items(v, t); }
 void* rt_empty(Type t, i64 owned) {
@@ -523,7 +585,7 @@ void rt_refill(void* box, const void* v, Type t) { rt_assign(&box, v, t); }
 void rt_keep(void* box, const void* v, Type t) {
   void* n = copy(v, t, 1);
   memcpy(box, n, (t & 15) == T_LIST ? sizeof(List) : sizeof(Table));
-  os_free(n);
+  drop(n);
 }
 i64 rt_equal(const void* a, const void* b, Type t) {
   if (t == T_TEXT) return !rt_compare((const Text*)a, (const Text*)b);
@@ -561,7 +623,7 @@ struct Build {
   }
   Text* done() {
     Text* r = text_of(t->d, t->bytes);
-    os_free(t);
+    drop(t);
     return r;
   }
 };
@@ -608,10 +670,15 @@ Text* rt_show(const void* v, Type t) {
 void rt_reserve(List* l) {
   if (l->len < l->cap) return;
   i64 z = size_of(l->item), cap = l->cap * 2 + 7;
-  u8* d = (u8*)room(cap * z, l->owned);
-  if (l->len) memcpy(d, l->data, l->len * z);
-  if (l->owned) os_free(l->data);
-  l->data = d;
+  if (l->owned && l->data && !*(size_t*)(l->data - 16)) {
+    l->data = (u8*)os_grow(l->data, l->len * z, cap * z);
+    *(size_t*)(l->data - 16) = 0;
+  } else {
+    u8* d = (u8*)room(cap * z, l->owned);
+    if (l->len) memcpy(d, l->data, l->len * z);
+    if (l->owned) drop(l->data);
+    l->data = d;
+  }
   l->cap = cap;
 }
 u8* rt_grow(List* l) {

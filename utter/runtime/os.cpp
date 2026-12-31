@@ -16,6 +16,8 @@ enum {
   OPEN = 2,
   CLOSE = 3,
   MMAP = 9,
+  MREMAP = 25,
+  MADVISE = 28,
   CLONE = 56,
   EXIT = 60,
   ARCH_PRCTL = 158,
@@ -57,12 +59,40 @@ void* memcpy(void* to, const void* from, size_t n) {
     return to;
   }
 #undef EDGES
+  if (n <= 1024) {
+    size_t i = 0;
+    b32 x, end;
+    __builtin_memcpy_inline(&end, s + n - 32, 32);
+    for (; i + 32 < n; i += 32) {
+      __builtin_memcpy_inline(&x, s + i, 32);
+      __builtin_memcpy_inline(d + i, &x, 32);
+    }
+    __builtin_memcpy_inline(d + n - 32, &end, 32);
+    return to;
+  }
   void* r = to;
   asm volatile("rep movsb" : "+D"(to), "+S"(from), "+c"(n) : : "memory");
   return r;
 }
 void* memset(void* to, int v, size_t n) {
   void* r = to;
+  u8* d = (u8*)to;
+  u64 w = 0x0101010101010101ull * (u8)v;
+  if (n < 8) {
+    for (size_t i = 0; i < n; i++) {
+      d[i] = (u8)v;
+      asm volatile("" : : : "memory");
+    }
+    return r;
+  }
+  if (n <= 256) {
+    for (size_t i = 0; i + 8 < n; i += 8) {
+      __builtin_memcpy_inline(d + i, &w, 8);
+      asm volatile("" : : : "memory");
+    }
+    __builtin_memcpy_inline(d + n - 8, &w, 8);
+    return r;
+  }
   asm volatile("rep stosb" : "+D"(to), "+c"(n) : "a"(v) : "memory");
   return r;
 }
@@ -70,6 +100,13 @@ void* memmove(void* to, const void* from, size_t n) {
   u8* d = (u8*)to;
   const u8* s = (const u8*)from;
   if (d <= s || d >= s + n) return memcpy(to, from, n);
+  typedef u8 b32 __attribute__((ext_vector_type(32)));
+  while (n >= 32) {
+    n -= 32;
+    b32 t;
+    __builtin_memcpy_inline(&t, s + n, 32);
+    __builtin_memcpy_inline(d + n, &t, 32);
+  }
   while (n >= 8) {
     n -= 8;
     u64 t;
@@ -84,7 +121,14 @@ void* memmove(void* to, const void* from, size_t n) {
 }
 int memcmp(const void* a, const void* b, size_t n) {
   const u8 *p = (const u8*)a, *q = (const u8*)b;
-  for (size_t i = 0; i < n; i++)
+  size_t i = 0;
+  for (; i + 8 <= n; i += 8) {
+    u64 x, y;
+    __builtin_memcpy_inline(&x, p + i, 8);
+    __builtin_memcpy_inline(&y, q + i, 8);
+    if (x != y) return __builtin_bswap64(x) < __builtin_bswap64(y) ? -1 : 1;
+  }
+  for (; i < n; i++)
     if (p[i] != q[i]) return p[i] - q[i];
   return 0;
 }
@@ -116,8 +160,10 @@ void* os_alloc(size_t bytes) {
   u8* p = (u8*)s_free[c];
   if (p)
     s_free[c] = *(void**)(p + 64);
-  else if (n >= 1 << 20)
+  else if (n >= 1 << 20) {
     p = (u8*)os_map(n);
+    if (p && n >= 4 << 20) sys(MADVISE, (long)p, n, 14);  // large pages: fewer to set up and to look up
+  }
   else {
     if (s_at + n > s_end) {
       s_at = (u8*)os_map(4 << 20);
@@ -133,6 +179,25 @@ void* os_alloc(size_t bytes) {
   }
   *(int*)p = c;
   return p + 64;
+}
+/// A larger block with the same contents; `used` bytes matter. Large ones move without being copied.
+void* os_grow(void* q, size_t used, size_t bytes) {
+  u8* p = (u8*)q - 64;
+  int c = *(int*)p, n = c;
+  while (((size_t)1 << n) < bytes + 64) n++;
+  if (n == c) return q;
+  if (c >= 20) {
+    long r = sys(MREMAP, (long)p, (long)1 << c, (long)1 << n, 1);
+    if (r > 0 || r < -4096) {
+      *(int*)r = n;
+      if (n >= 22) sys(MADVISE, r, (long)1 << n, 14);
+      return (u8*)r + 64;
+    }
+  }
+  void* t = os_alloc(bytes);
+  memcpy(t, q, used);
+  os_free(q);
+  return t;
 }
 void os_free(void* q) {
   if (!q) return;

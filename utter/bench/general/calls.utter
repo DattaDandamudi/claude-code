@@ -1,0 +1,6 @@
+[ Fibonacci by definition: hundreds of millions of calls. ]
+To find "fib (n)":
+    If n is less than 2, the answer is n.
+    The answer is (fib (n minus 1)) plus (fib (n minus 2)).
+When the program starts:
+    Say (fib 40).

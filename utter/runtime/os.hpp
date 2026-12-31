@@ -20,6 +20,7 @@ size_t strlen(const char* s);
 // Memory. Blocks are 64-byte aligned, come from power-of-two free lists, and are never returned to the system.
 void* os_alloc(size_t bytes);
 void os_free(void* p);
+void* os_grow(void* p, size_t used, size_t bytes);
 void* os_map(size_t bytes);  // fresh zeroed pages, or 0
 
 // Files are plain descriptors.

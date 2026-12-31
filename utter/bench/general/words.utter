@@ -1,0 +1,12 @@
+[ Counts how often each of many made-up words occurs; texts and a table. ]
+When the program starts:
+    Let counts be an empty table from texts to numbers.
+    Let n be 1.
+    5000000 times:
+        n becomes (n times 16807) modulo 2147483647.
+        Let word be "w" followed by (n modulo 200000) as text.
+        The entry for word in counts becomes (the entry for word in counts, or 0 if there is none) plus 1.
+    Let most be 0.
+    For each word in counts: most becomes the larger of most and the entry for word in counts.
+    Say (the length of counts).
+    Say most.

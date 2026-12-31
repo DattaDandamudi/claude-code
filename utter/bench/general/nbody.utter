@@ -1,0 +1,28 @@
+[ Five bodies pull on each other; numbers only. ]
+There is a list called places that starts as (an empty list of positions).
+There is a list called speeds that starts as (an empty list of positions).
+There is a list called weights that starts as (an empty list of numbers).
+To find "the energy":
+    Let sum be 0.
+    For each i from 1 to the length of weights:
+        Increase sum by 0.5 times item i of weights times ((the x of item i of speeds) to the power of 2 plus (the y of item i of speeds) to the power of 2 plus (the z of item i of speeds) to the power of 2).
+        For each j from i plus 1 to the length of weights:
+            Decrease sum by (item i of weights) times (item j of weights) divided by (the distance between item i of places and item j of places).
+    The answer is sum.
+To "move on by (step)":
+    For each i from 1 to the length of weights:
+        For each j from i plus 1 to the length of weights:
+            Let gap be (item i of places) minus item j of places.
+            Let far be the x of gap times the x of gap plus the y of gap times the y of gap plus the z of gap times the z of gap.
+            Let pull be step divided by (far times the square root of far).
+            Item i of speeds decreases by gap times (item j of weights times pull).
+            Item j of speeds increases by gap times (item i of weights times pull).
+    For each i from 1 to the length of weights:
+        Item i of places increases by step times item i of speeds.
+When the program starts:
+    Let mass be 4 times pi times pi.
+    places becomes a list of (0, 0, 0), (4.84143144246472090, -1.16032004402742839, -0.103622044471123109), (8.34336671824457987, 4.12479856412430479, -0.403523417114321381), (12.8943695621391310, -15.1111514016986312, -0.223307578892655734), (15.3796971148509165, -25.9193146099879641, 0.179258772950371181).
+    speeds becomes a list of (0, 0, 0), (0.606326392995832, 2.81198684491626, -0.0252183616598876), (-1.01077434617879, 1.82566237123041, 0.00841576137658415), (1.08279100644154, 0.868713018169608, -0.0108326374013636), (0.979090732243898, 0.594698998647676, -0.0347559555040781).
+    weights becomes a list of mass, 0.0376936749906259, 0.0112863261319688, 0.00172372405705971, 0.00203368686992463.
+    2000000 times: move on by 0.01.
+    Say the energy with 9 decimals.

@@ -178,6 +178,8 @@ pub struct Loop {
     pub before: B,
     pub first: B,
     pub last: B,
+    /// Its test stands at the end: once the loop is entered, there is a first round.
+    pub turned: bool,
 }
 #[derive(Clone)]
 pub struct Func {
@@ -192,12 +194,15 @@ pub struct Func {
     pub loops: Vec<Loop>,
 }
 
+type Outside = (B, Vec<HashMap<(Val, u32), V>>, Vec<Vec<V>>);
 /// Builds one function. Blocks are created in order; a loop's blocks are exactly those made between `loop_begin`
 /// and `loop_end`.
 pub struct Build {
     pub f: Func,
     pub cur: B,
     seen: Vec<HashMap<(Val, u32), V>>,
+    /// conditions that are certainly false from here on, because a check on them has passed; one set per scope
+    passed: Vec<Vec<V>>,
     version: [u32; 8],
     depth: u32,
 }
@@ -220,7 +225,7 @@ impl Build {
             slots: vec![],
             loops: vec![],
         };
-        let mut b = Build { f, cur: 0, seen: vec![HashMap::new()], version: [0; 8], depth: 0 };
+        let mut b = Build { f, cur: 0, seen: vec![HashMap::new()], passed: vec![vec![]], version: [0; 8], depth: 0 };
         b.block();
         b.f.params = params.iter().map(|t| b.raw(Op::Param, *t, [NONE; 3], 0)).collect();
         b
@@ -277,6 +282,10 @@ impl Build {
             None => self.end(Term::Br(c, t, e)),
         }
     }
+    /// Does block `b` go on to `to` and nowhere else?
+    pub fn goes(&self, b: B, to: B) -> bool {
+        matches!(self.f.blocks[b].term, Term::Jmp(t, _) if t == to)
+    }
     fn is_truth(&self, v: V) -> bool {
         matches!(self.val(v).op, Op::Lt | Op::Le | Op::Eq | Op::Ne | Op::Below)
     }
@@ -289,9 +298,18 @@ impl Build {
     /// Values found from here to the matching `scope_end` are not reused after it.
     pub fn scope(&mut self) {
         self.seen.push(HashMap::new());
+        self.passed.push(vec![]);
     }
     pub fn scope_end(&mut self) {
         self.seen.pop();
+        self.passed.pop();
+    }
+    /// Has a check that `bad` is false passed already on every way to here?
+    pub fn is_past(&self, bad: V) -> bool {
+        self.passed.iter().any(|s| s.contains(&bad))
+    }
+    pub fn past(&mut self, bad: V) {
+        self.passed.last_mut().unwrap().push(bad);
     }
     /// Closes the current block for now; `release` opens it again.
     pub fn hold(&mut self) {
@@ -301,11 +319,15 @@ impl Build {
         self.f.blocks[b].term = Term::None;
     }
     /// Continues in a block written earlier. Nothing worked out since is reused there, since it may not be known yet.
-    pub fn go_outside(&mut self, b: B) -> (B, Vec<HashMap<(Val, u32), V>>) {
-        (std::mem::replace(&mut self.cur, b), std::mem::replace(&mut self.seen, vec![HashMap::new()]))
+    pub fn go_outside(&mut self, b: B) -> Outside {
+        (
+            std::mem::replace(&mut self.cur, b),
+            std::mem::replace(&mut self.seen, vec![HashMap::new()]),
+            std::mem::replace(&mut self.passed, vec![vec![]]),
+        )
     }
-    pub fn come_back(&mut self, was: (B, Vec<HashMap<(Val, u32), V>>)) {
-        (self.cur, self.seen) = was;
+    pub fn come_back(&mut self, was: Outside) {
+        (self.cur, self.seen, self.passed) = was;
     }
     pub fn outside<X>(&mut self, b: B, f: impl FnOnce(&mut Self) -> X) -> X {
         let was = self.go_outside(b);
@@ -334,7 +356,7 @@ impl Build {
         self.cur = h;
         self.scope();
         self.meet();
-        self.f.loops.push(Loop { before, first: h, last: h });
+        self.f.loops.push(Loop { before, first: h, last: h, turned: false });
         (h, p, self.f.loops.len() - 1)
     }
     /// Ends the loop and continues in `exit`, which must have been made with `loop_exit`.
@@ -774,41 +796,242 @@ pub fn term_operands(t: &Term, mut see: impl FnMut(V)) {
 pub fn optimize(f: &mut Func) {
     hoist(f);
     sweep(f);
+    sink(f);
+}
+/// Moves work that only a failure message needs to where the message is made.
+fn sink(f: &mut Func) {
+    let ends = |f: &Func, b: B| b != 0 && matches!(f.blocks[b].term, Term::Dead);
+    // A counter as a number is often needed by several messages and nothing else. Each makes its own.
+    let mut calm = vec![true; f.vals.len()];
+    for (b, k) in f.blocks.iter().enumerate().filter(|(b, _)| !ends(f, *b)) {
+        let _ = b;
+        term_operands(&k.term, |a| calm[a as usize] = false);
+        k.ins.iter().for_each(|v| operands(f, *v, |a| calm[a as usize] = false));
+    }
+    for b in 0..f.blocks.len() {
+        if !ends(f, b) {
+            continue;
+        }
+        let own = f.blocks[b].ins.clone();
+        let mut new: Vec<(V, V)> = vec![];
+        for v in &own {
+            let mut need = vec![];
+            operands(f, *v, |a| need.push(a));
+            for a in need {
+                if f.vals[a as usize].op == Op::Cvt && calm[a as usize] && !own.contains(&a) && !new.iter().any(|n| n.0 == a) {
+                    f.vals.push(f.vals[a as usize]);
+                    new.push((a, f.vals.len() as V - 1));
+                }
+            }
+        }
+        if new.is_empty() {
+            continue;
+        }
+        for v in &own {
+            let to = |a: &mut V| {
+                if let Some(n) = new.iter().find(|n| n.0 == *a) {
+                    *a = n.1
+                }
+            };
+            f.vals[*v as usize].a.iter_mut().for_each(to);
+            if f.vals[*v as usize].op == Op::Call {
+                let i = f.vals[*v as usize].imm as usize;
+                f.calls[i].args.iter_mut().for_each(to);
+            }
+        }
+        f.blocks[b].ins = new.iter().map(|n| n.1).chain(own).collect();
+    }
+    // The only block that uses each value: none yet, one, or several.
+    let mut user: Vec<Option<B>> = vec![None; f.vals.len()];
+    const MANY: B = B::MAX;
+    fn note(user: &mut [Option<B>], a: V, b: B) {
+        let u = &mut user[a as usize];
+        *u = Some(if u.is_none() || *u == Some(b) { b } else { MANY });
+    }
+    for (b, k) in f.blocks.iter().enumerate() {
+        term_operands(&k.term, |a| note(&mut user, a, b));
+        k.ins.iter().filter(|v| f.vals[**v as usize].has_effect()).for_each(|v| operands(f, *v, |a| note(&mut user, a, b)));
+        k.params.iter().for_each(|p| user[*p as usize] = Some(MANY));
+    }
+    // Uses come after what they use, except in blocks written out of order; those just stay where they are.
+    let mut placed = vec![false; f.vals.len()];
+    let mut moved: Vec<Vec<V>> = vec![vec![]; f.blocks.len()];
+    let mut order = order(f);
+    order.sort_by_key(|b| !ends(f, *b)); // the messages themselves first, then the rest from the back
+    let split = order.iter().filter(|b| ends(f, **b)).count();
+    order[split..].reverse();
+    for b in order {
+        let ins = std::mem::take(&mut f.blocks[b].ins);
+        let mut keep = Vec::with_capacity(ins.len());
+        for v in ins.into_iter().rev() {
+            let x = f.vals[v as usize];
+            let to = match user[v as usize] {
+                Some(t) if t != MANY && t != b && ends(f, t) && !x.has_effect() && !x.is_mem() && x.op != Op::Sp => t,
+                _ => b,
+            };
+            if !x.has_effect() {
+                operands(f, v, |a| {
+                    if placed[a as usize] {
+                        user[a as usize] = Some(MANY)
+                    } else {
+                        note(&mut user, a, to)
+                    }
+                });
+            }
+            placed[v as usize] = true;
+            if to == b {
+                keep.push(v);
+            } else {
+                moved[to].push(v);
+            }
+        }
+        keep.reverse();
+        f.blocks[b].ins = keep;
+    }
+    for (b, mut m) in moved.into_iter().enumerate() {
+        if !m.is_empty() {
+            m.reverse();
+            m.append(&mut f.blocks[b].ins);
+            f.blocks[b].ins = m;
+        }
+    }
 }
 /// Moves work that gives the same result every time round to just before the loop, innermost loops first.
+/// Where the loop's test stands at its end, what the loop begins with happens for certain once it is entered. So
+/// checks that always give the same answer can move too, and with them the loads that they protect.
 fn hoist(f: &mut Func) {
     let mut home = vec![usize::MAX; f.vals.len()]; // block of each value; constants have none
+    let mut comes = vec![0u32; f.blocks.len()]; // how many ways lead to each block
     for (b, k) in f.blocks.iter().enumerate() {
         k.params.iter().chain(&k.ins).for_each(|v| home[*v as usize] = b);
+        match &k.term {
+            Term::Jmp(t, _) => comes[*t] += 1,
+            Term::Br(_, t, e) => {
+                comes[*t] += 1;
+                comes[*e] += 1;
+            }
+            _ => {}
+        }
     }
-    for l in f.loops.clone().iter().rev() {
-        let mut changed = 0u8;
+    // Blocks added on the way stand at the end for now; `like` is the block each one follows.
+    let old = f.blocks.len();
+    let mut like: Vec<B> = (0..old).collect();
+    for i in (0..f.loops.len()).rev() {
+        let l = f.loops[i].clone();
+        // Kinds of memory that change, and which items: numbers, or texts and lists.
+        let (mut changed, mut items) = (0u8, [false; 2]);
         for b in l.first..=l.last {
             for v in &f.blocks[b].ins {
                 let x = &f.vals[*v as usize];
-                changed |= match x.op {
-                    Op::Store | Op::AtomicAdd => x.kind,
-                    Op::Call => f.calls[x.imm as usize].writes,
-                    _ => 0,
-                };
+                match x.op {
+                    Op::Store | Op::AtomicAdd => {
+                        changed |= x.kind;
+                        items[(x.op == Op::Store && f.vals[x.a[2] as usize].ty == Ty::L) as usize] |= x.kind & mem::ITEM != 0;
+                    }
+                    Op::Call => {
+                        let w = f.calls[x.imm as usize].writes;
+                        changed |= w;
+                        items = items.map(|x| x || w & (mem::ITEM | mem::ARENA) != 0);
+                    }
+                    _ => {}
+                }
             }
         }
-        let inside = |home: &[usize], v: V| home[v as usize] != usize::MAX && (l.first..=l.last).contains(&home[v as usize]);
-        for b in l.first..=l.last {
+        let inside = |home: &[usize], like: &[B], v: V| {
+            home[v as usize] != usize::MAX && (l.first..=l.last).contains(&like[home[v as usize]])
+        };
+        let mut before = l.before;
+        // The blocks that every round passes first, as long as nothing has happened that others could see.
+        let (mut b, mut sure) = (l.first, l.turned);
+        let mut done = vec![false; l.last + 1 - l.first];
+        let mut rest = l.first..=l.last;
+        loop {
+            let first = sure;
+            if !sure {
+                match rest.next() {
+                    Some(r) => b = r,
+                    None => break,
+                }
+            }
+            if std::mem::replace(&mut done[b - l.first], true) {
+                sure = false;
+                continue;
+            }
             let ins = std::mem::take(&mut f.blocks[b].ins);
             let mut keep = Vec::with_capacity(ins.len());
             for v in ins {
                 let x = f.vals[v as usize];
-                let mut fixed = !x.has_effect() && !(x.is_mem() && (x.kind & changed != 0 || (x.kind & mem::ITEM != 0)));
-                operands(f, v, |a| fixed &= !inside(&home, a));
+                sure &= !x.has_effect();
+                let item = x.kind & mem::ITEM != 0;
+                let mut fixed = !x.has_effect();
+                if x.is_mem() && item {
+                    fixed &= first && sure && !items[(x.ty == Ty::L) as usize];
+                } else if x.is_mem() {
+                    fixed &= x.kind & changed == 0;
+                }
+                operands(f, v, |a| fixed &= !inside(&home, &like, a));
                 if fixed {
-                    home[v as usize] = l.before;
-                    f.blocks[l.before].ins.push(v);
+                    home[v as usize] = before;
+                    f.blocks[before].ins.push(v);
                 } else {
                     keep.push(v);
                 }
             }
             f.blocks[b].ins = keep;
+            if !first {
+                continue;
+            }
+            // Is this the end of a check?
+            let Term::Br(c, t, e) = f.blocks[b].term.clone() else {
+                sure = false;
+                continue;
+            };
+            let fails = |x: B| matches!(f.blocks[x].term, Term::Dead) && comes[x] == 1;
+            let (stop, go) = if fails(t) {
+                (t, e)
+            } else if fails(e) {
+                (e, t)
+            } else {
+                sure = false;
+                continue;
+            };
+            let mut fixed = sure && comes[go] == 1 && !inside(&home, &like, c);
+            for v in &f.blocks[stop].ins {
+                operands(f, *v, |a| fixed &= home[a as usize] == stop || !inside(&home, &like, a));
+            }
+            if fixed {
+                let depth = f.blocks[before].depth;
+                let n = f.blocks.len();
+                let term = std::mem::replace(&mut f.blocks[before].term, if stop == t { Term::Br(c, t, n) } else { Term::Br(c, n, e) });
+                f.blocks.push(Block { params: vec![], ins: vec![], term, depth });
+                like.push(like[before]);
+                comes.push(1);
+                f.blocks[b].term = Term::Jmp(go, vec![]);
+                before = n;
+                b = go;
+            } else {
+                sure = false;
+            }
+        }
+        f.loops[i].before = before;
+    }
+    if f.blocks.len() > old {
+        // Put the new blocks where they belong and number all blocks again.
+        let mut order: Vec<B> = (0..f.blocks.len()).collect();
+        order.sort_by_key(|b| (like[*b], *b));
+        let mut at = vec![0; order.len()];
+        order.iter().enumerate().for_each(|(i, b)| at[*b] = i);
+        let mut blocks: Vec<Option<Block>> = std::mem::take(&mut f.blocks).into_iter().map(Some).collect();
+        f.blocks = order.iter().map(|b| blocks[*b].take().unwrap()).collect();
+        for k in &mut f.blocks {
+            match &mut k.term {
+                Term::Jmp(t, _) => *t = at[*t],
+                Term::Br(_, t, e) => (*t, *e) = (at[*t], at[*e]),
+                _ => {}
+            }
+        }
+        for l in &mut f.loops {
+            *l = Loop { before: at[l.before], first: at[l.first], last: at[l.last], ..*l };
         }
     }
 }

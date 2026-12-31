@@ -618,11 +618,15 @@ impl<'a> Low<'a> {
     }
     /// Stops the program with a message if `bad` holds.
     fn guard(&mut self, cx: &mut Cx, bad: V, f: impl FnOnce(&mut Self, &mut Cx)) {
+        if cx.b.is_past(bad) {
+            return;
+        }
         let (stop, go) = (cx.b.block(), cx.b.block());
         cx.b.br(bad, stop, go);
         cx.b.cur = stop;
         f(self, cx);
         cx.b.cur = go;
+        cx.b.past(bad);
     }
 
     // ------------------------------------------------------------------ arithmetic

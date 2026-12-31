@@ -1,0 +1,23 @@
+[ Two matrices of 500 by 500, multiplied with three loops over lists of lists. ]
+This program uses the library "lists".
+When the program starts:
+    Let size be 500.
+    Let a be an empty list of lists of numbers.
+    Let b be an empty list of lists of numbers.
+    For each i from 1 to size:
+        Let row be an empty list of numbers.
+        Let other be an empty list of numbers.
+        For each j from 1 to size:
+            Add (i times j) modulo 7 to row.
+            Add (i plus j) modulo 5 to other.
+        Add row to a.
+        Add other to b.
+    Let trace be 0.
+    For each i from 1 to size:
+        Let line be a list with (size) times 0.
+        For each k from 1 to size:
+            Let factor be item k of item i of a.
+            For each j from 1 to size:
+                Item j of line increases by factor times item j of item k of b.
+        Increase trace by item i of line.
+    Say trace.

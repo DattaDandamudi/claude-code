@@ -1,0 +1,18 @@
+[ The Mandelbrot set, 1000 by 1000, up to 200 rounds each. ]
+When the program starts:
+    Let size be 1000.
+    Let inside be 0.
+    For each row from 0 to size minus 1:
+        For each column from 0 to size minus 1:
+            Let cx be column times 3 divided by size minus 2.
+            Let cy be row times 3 divided by size minus 1.5.
+            Let x be 0.
+            Let y be 0.
+            Let rounds be 0.
+            As long as rounds is less than 200 and x times x plus y times y is at most 4:
+                Let next be x times x minus y times y plus cx.
+                y becomes 2 times x times y plus cy.
+                x becomes next.
+                Increase rounds by 1.
+            If rounds is 200, increase inside by 1.
+    Say inside.

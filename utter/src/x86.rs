@@ -55,6 +55,7 @@ struct Gen<'a> {
     label: Vec<Label>,
     head: Vec<bool>,
     spill_at: i32,
+    wide: bool,
     slot_at: Vec<i32>,
     kept: Vec<u8>,
     frame: bool,
@@ -136,6 +137,7 @@ pub fn compile(f: &Func, v4: bool, m: &mut Module) -> (Vec<u8>, Vec<Reloc>) {
         label: vec![],
         head: vec![false; f.blocks.len()],
         spill_at: 0,
+        wide: false,
         slot_at: vec![],
         kept: vec![],
         frame: false,
@@ -522,7 +524,9 @@ impl Gen<'_> {
         for (v, kind, i) in spilled {
             self.loc[v as usize] = Loc::S(base[kind] + slots[kind].0 * i as i32);
         }
-        at = (at + 63) & !63;
+        // Only lanes and named slots need the stack aligned to 64; calls need 16.
+        self.wide = !slots[1].1.is_empty() || !slots[2].1.is_empty() || !self.f.slots.is_empty();
+        at = if self.wide { (at + 63) & !63 } else { (at + 15) & !15 };
         for s in &self.f.slots {
             self.slot_at.push(at);
             at += (*s as i32 + 63) & !63;
@@ -846,9 +850,15 @@ impl Gen<'_> {
             self.a.mov(RBP, RSP);
             kept.iter().for_each(|r| self.a.push(*r));
             // The spill area is measured from an aligned stack pointer.
-            let size = self.spill_at + 64;
-            self.a.arith_imm(5, Rm::R(RSP), size);
-            self.a.arith_imm(4, Rm::R(RSP), -64);
+            if self.wide {
+                self.a.arith_imm(5, Rm::R(RSP), self.spill_at + 64);
+                self.a.arith_imm(4, Rm::R(RSP), -64);
+            } else {
+                let size = self.spill_at + kept.len() as i32 % 2 * 8;
+                if size > 0 {
+                    self.a.arith_imm(5, Rm::R(RSP), size);
+                }
+            }
         }
         let tys: Vec<Ty> = self.f.params.iter().map(|p| self.val(*p).ty).collect();
         let list = self
@@ -874,10 +884,15 @@ impl Gen<'_> {
             if deepest {
                 self.a.align();
             }
+            // Every way into a block that only passes control on leads past it.
+            if i > 0 && self.target(b) != b {
+                continue;
+            }
+            let next = self.order[i + 1..].iter().copied().find(|n| self.target(*n) == *n);
             let l = self.label[b];
             self.a.bind(l);
             self.body(b);
-            self.term(b, self.order.get(i + 1).copied(), true);
+            self.term(b, next, true);
         }
     }
     fn body(&mut self, b: B) {
@@ -890,7 +905,8 @@ impl Gen<'_> {
     }
     /// Skips blocks that only pass control on.
     fn target(&self, mut b: B) -> B {
-        for _ in 0..8 {
+        // Every circle has a loop's first block in it, so this ends.
+        for _ in 0..self.f.blocks.len() {
             let k = &self.f.blocks[b];
             match &k.term {
                 Term::Jmp(t, a)
