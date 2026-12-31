@@ -1,0 +1,445 @@
+/// Formulas: the notation for everything that is worked out once for each pixel, the same in every human language.
+///
+///     to find smooth(a, b, x):
+///         t = sat((x - a) / (b - a))
+///         give t * t * (3 - 2 * t)
+///
+/// A text is read into a tree here. `emit.blood` turns the tree into the intermediate form, so the same formulas run
+/// on the processor, 16 pixels at a time, and on the graphics chip.
+namespace utter.formula
+
+@derive(Copy, Eq, Show)
+pub enum What {
+    Num
+    Name
+    /// text(kids..)
+    Call
+    /// kids[0].text
+    Part
+    /// text[kids[0]]
+    At
+    /// two kids; text is the sign
+    Two
+    Minus
+    Not
+    /// (x, y, z)
+    Three
+}
+pub struct Expr { pub what: What, pub text: str, pub num: f64, pub kids: Vec<u64>, pub line: u64 }
+
+@derive(Copy, Eq, Show)
+pub enum Do {
+    /// names = values
+    Set
+    /// names[0][index] = values[0]
+    Put
+    Give
+    /// when values[0]: body, otherwise: other
+    When
+    /// for each different names[0] in values[0]: body, once for each value, for the pixels that have it
+    Different
+    /// for each names[0] from values[0] to values[1]: body (both ends count)
+    For
+    /// while values[0], at most `most` times: body
+    While
+    /// a value on its own, for what it does
+    Just
+}
+pub struct Step {
+    pub what: Do
+    pub names: Vec<str>
+    pub values: Vec<u64>
+    pub index: u64
+    pub most: u64
+    pub body: Vec<Step>
+    pub other: Vec<Step>
+    pub line: u64
+}
+pub struct Rule { pub name: str, pub params: Vec<str>, pub body: Vec<Step>, pub line: u64, pub pixels: bool }
+
+/// A row of numbers in memory whose address is given at the start, or a single given number.
+@derive(Copy, Eq)
+pub struct Table {
+    /// its place among everything given at the start, 8 bytes each
+    pub slot: u64
+    pub whole: bool
+    /// the formulas write to it
+    pub changes: bool
+    /// one number instead of an address
+    pub single: bool
+    /// bytes of each number: 4, or 1 and 2 for small whole ones
+    pub wide: u64
+    /// x, y and z in three places one after the other
+    pub three: bool
+}
+pub struct Book {
+    pub exprs: Vec<Expr>
+    pub rules: Vec<Rule>
+    pub by_name: Map<str, u64>
+    pub tables: Map<str, Table>
+    pub consts: Map<str, f64>
+    pub slots: Vec<str>
+}
+pub fn Book.new() -> Book {
+    Book { exprs: [], rules: [], by_name: Map.new(), tables: Map.new(), consts: Map.new(), slots: [] }
+}
+
+@derive(Show)
+pub struct Unread { pub line: u64, pub what: str }
+
+@derive(Copy, Eq)
+enum Sort {
+    Word
+    Number
+    Sign
+}
+@derive(Copy)
+struct Tok { sort: Sort, from: u64, to: u64, num: f64 }
+struct Line { deep: u64, first: u64, end: u64, number: u64 }
+struct Reader { src: str, toks: Vec<Tok>, lines: Vec<Line>, line: u64, at: u64 }
+
+fn is_letter(c: u8) -> bool { c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == '_' }
+fn is_digit(c: u8) -> bool { c >= '0' && c <= '9' }
+
+fn cut_up(text: str) -> Reader fails { Unread } {
+    let r = Reader { src: text.clone(), toks: [], lines: [], line: 0, at: 0 }
+    let b = std.bytes.of_str(text)
+    let n = b.len()
+    let i: u64 = 0
+    let number: u64 = 0
+    while i < n {
+        number += 1
+        let start = i
+        while i < n && b[i] == ' ' { i += 1 }
+        let deep = i - start
+        let first = r.toks.len()
+        while i < n && b[i] != '\n' && b[i] != '#' {
+            let c = b[i]
+            let from = i
+            if c == ' ' {
+                i += 1
+            } else if is_letter(c) {
+                while i < n && (is_letter(b[i]) || is_digit(b[i])) { i += 1 }
+                r.toks.push(Tok { sort: .Word, from, to: i, num: 0.0 })
+            } else if c == '0' && i + 1 < n && b[i + 1] == 'x' {
+                i += 2
+                let v: u64 = 0
+                while i < n && (is_letter(b[i]) || is_digit(b[i])) {
+                    v = v * 16 + (if is_digit(b[i]) { b[i] - '0' } else { b[i] - 'a' + 10 }).to_u64()
+                    i += 1
+                }
+                r.toks.push(Tok { sort: .Number, from, to: i, num: v.to_f64() })
+            } else if is_digit(c) || c == '.' && i + 1 < n && is_digit(b[i + 1]) {
+                while i < n && (is_digit(b[i]) || b[i] == '.') { i += 1 }
+                if i + 1 < n && b[i] == 'e' && (is_digit(b[i + 1]) || b[i + 1] == '-') {
+                    i += 2
+                    while i < n && is_digit(b[i]) { i += 1 }
+                }
+                let num = std.num.parse_f64(text[from..i]) catch { _ => fail Unread { line: number, what: "this is not a number" } }
+                r.toks.push(Tok { sort: .Number, from, to: i, num })
+            } else {
+                i += 1
+                let two = i < n && match c {
+                    '<' => b[i] == '=' || b[i] == '<'
+                    '>' => b[i] == '=' || b[i] == '>'
+                    '=' | '!' | '+' | '-' | '*' | '/' | '|' | '&' => b[i] == '='
+                    _ => false
+                }
+                if two { i += 1 }
+                r.toks.push(Tok { sort: .Sign, from, to: i, num: 0.0 })
+            }
+        }
+        while i < n && b[i] != '\n' { i += 1 }
+        i += 1
+        if r.toks.len() > first { r.lines.push(Line { deep, first, end: r.toks.len(), number }) }
+    }
+    r
+}
+fn Reader.wrong(r: Reader, what: str) -> Unread { Unread { line: r.lines[std.num.min(r.line, r.lines.len() - 1)].number, what: what.clone() } }
+fn Reader.has(r: Reader) -> bool { r.at < r.lines[r.line].end }
+fn Reader.text(r: Reader, t: Tok) -> str { r.src[t.from..t.to].clone() }
+/// Is the next token this word or sign?
+fn Reader.sees(r: Reader, s: str) -> bool {
+    if !r.has() { return false }
+    let t = r.toks[r.at]
+    r.src[t.from..t.to] == s
+}
+fn Reader.takes(mut r: Reader, s: str) -> bool {
+    let yes = r.sees(s)
+    if yes { r.at += 1 }
+    yes
+}
+fn Reader.need(mut r: Reader, s: str) fails { Unread } { if !r.takes(s) { fail r.wrong("expected \"$s\"") } }
+fn Reader.word(mut r: Reader) -> str fails { Unread } {
+    if !r.has() || r.toks[r.at].sort != .Word { fail r.wrong("expected a name") }
+    r.at += 1
+    r.text(r.toks[r.at - 1])
+}
+fn Reader.number(mut r: Reader) -> f64 fails { Unread } {
+    let minus = r.takes("-")
+    if !r.has() || r.toks[r.at].sort != .Number { fail r.wrong("expected a number") }
+    r.at += 1
+    let v = r.toks[r.at - 1].num
+    if minus { -v } else { v }
+}
+
+fn Book.expr(mut b: Book, r: Reader, what: What, text: str, num: f64, move kids: Vec<u64>) -> u64 {
+    b.exprs.push(Expr { what, text: text.clone(), num, kids: move kids, line: r.lines[r.line].number })
+    b.exprs.len() - 1
+}
+fn strength(s: str) -> u64 {
+    match s {
+        "or" => 1
+        "and" => 2
+        "==" | "!=" | "<" | "<=" | ">" | ">=" => 3
+        "|" | "^" => 4
+        "&" => 5
+        "<<" | ">>" => 6
+        "+" | "-" => 7
+        "*" | "/" | "%" => 8
+        _ => 0
+    }
+}
+fn Book.read_expr(mut b: Book, mut r: Reader, least: u64) -> u64 fails { Unread } {
+    let left = b.read_one(mut r)?
+    while r.has() {
+        let sign = r.text(r.toks[r.at])
+        let s = strength(sign)
+        if s < least || s == 0 { break }
+        r.at += 1
+        let right = b.read_expr(mut r, s + 1)?
+        left = b.expr(r, .Two, sign, 0.0, [left, right])
+    }
+    left
+}
+fn Book.read_one(mut b: Book, mut r: Reader) -> u64 fails { Unread } {
+    if !r.has() { fail r.wrong("something is missing at the end of the line") }
+    if r.takes("-") {
+        let x = b.read_expr(mut r, 9)?
+        return b.expr(r, .Minus, "", 0.0, [x])
+    }
+    if r.takes("not") {
+        let x = b.read_expr(mut r, 3)?
+        return b.expr(r, .Not, "", 0.0, [x])
+    }
+    let left: u64 = 0
+    if r.toks[r.at].sort == .Number {
+        let v = r.number()?
+        left = b.expr(r, .Num, "", v, [])
+    } else if r.takes("(") {
+        left = b.read_expr(mut r, 1)?
+        if r.takes(",") {
+            let y = b.read_expr(mut r, 1)?
+            r.need(",")?
+            let z = b.read_expr(mut r, 1)?
+            left = b.expr(r, .Three, "", 0.0, [left, y, z])
+        }
+        r.need(")")?
+    } else {
+        let name = r.word()?
+        if r.takes("(") {
+            let kids: Vec<u64> = []
+            while !r.takes(")") {
+                if kids.len() > 0 { r.need(",")? }
+                kids.push(b.read_expr(mut r, 1)?)
+            }
+            left = b.expr(r, .Call, name, 0.0, move kids)
+        } else if r.takes("[") {
+            let i = b.read_expr(mut r, 1)?
+            r.need("]")?
+            left = b.expr(r, .At, name, 0.0, [i])
+        } else {
+            left = b.expr(r, .Name, name, 0.0, [])
+        }
+    }
+    while r.takes(".") {
+        let part = r.word()?
+        left = b.expr(r, .Part, part, 0.0, [left])
+    }
+    left
+}
+fn Book.read_list(mut b: Book, mut r: Reader) -> Vec<u64> fails { Unread } {
+    let out: Vec<u64> = [b.read_expr(mut r, 1)?]
+    while r.takes(",") { out.push(b.read_expr(mut r, 1)?) }
+    out
+}
+fn Reader.line_ends(r: Reader) fails { Unread } { if r.has() { fail r.wrong("there is more on this line than expected") } }
+
+/// The lines that stand deeper than `deep`, from the current one on.
+fn Book.read_body(mut b: Book, mut r: Reader, deep: u64) -> Vec<Step> fails { Unread } {
+    let out: Vec<Step> = []
+    if r.line >= r.lines.len() || r.lines[r.line].deep <= deep { fail r.wrong("expected indented lines") }
+    let here = r.lines[r.line].deep
+    while r.line < r.lines.len() && r.lines[r.line].deep > deep {
+        if r.lines[r.line].deep != here { fail r.wrong("this line stands at the wrong depth") }
+        r.at = r.lines[r.line].first
+        out.push(b.read_step(mut r)?)
+    }
+    out
+}
+fn Step.of(what: Do, line: u64) -> Step {
+    Step { what, names: [], values: [], index: 0, most: 0, body: [], other: [], line }
+}
+/// After ":" at the end of a line.
+fn Book.read_inside(mut b: Book, mut r: Reader) -> Vec<Step> fails { Unread } {
+    let deep = r.lines[r.line].deep
+    r.need(":")?
+    if r.has() {
+        // On the same line.
+        let one = b.read_step(mut r)?
+        return [move one]
+    }
+    r.line += 1
+    b.read_body(mut r, deep)?
+}
+fn Book.read_step(mut b: Book, mut r: Reader) -> Step fails { Unread } {
+    let deep = r.lines[r.line].deep
+    let line = r.lines[r.line].number
+    if r.takes("when") {
+        let s = Step.of(.When, line)
+        s.values.push(b.read_expr(mut r, 1)?)
+        s.body = b.read_inside(mut r)?
+        if r.line < r.lines.len() && r.lines[r.line].deep == deep {
+            r.at = r.lines[r.line].first
+            if r.takes("otherwise") {
+                if r.sees("when") { s.other.push(b.read_step(mut r)?) } else { s.other = b.read_inside(mut r)? }
+            }
+        }
+        return s
+    }
+    if r.takes("for") {
+        r.need("each")?
+        let s = Step.of(.For, line)
+        if r.takes("different") {
+            s.what = .Different
+            s.names.push(r.word()?)
+            r.need("in")?
+            s.values.push(b.read_expr(mut r, 1)?)
+            s.body = b.read_inside(mut r)?
+            return s
+        }
+        s.names.push(r.word()?)
+        r.need("from")?
+        s.values.push(b.read_expr(mut r, 1)?)
+        r.need("to")?
+        s.values.push(b.read_expr(mut r, 1)?)
+        s.body = b.read_inside(mut r)?
+        return s
+    }
+    if r.takes("while") {
+        let s = Step.of(.While, line)
+        s.values.push(b.read_expr(mut r, 1)?)
+        if r.takes(",") {
+            r.need("at")?
+            r.need("most")?
+            s.most = r.number()?.to_u64()
+            r.need("times")?
+        }
+        s.body = b.read_inside(mut r)?
+        return s
+    }
+    let s = Step.of(.Just, line)
+    if r.takes("give") {
+        s.what = .Give
+        s.values = b.read_list(mut r)?
+    } else {
+        // names = values, name += value, name[place] = value, or a value on its own.
+        let start = r.at
+        let named = r.toks[r.at].sort == .Word
+        if named {
+            s.names.push(r.word()?)
+            while r.takes(",") { s.names.push(r.word()?) }
+        }
+        let sign = if r.has() { r.text(r.toks[r.at]) } else { "" }
+        if named && sign == "=" {
+            r.at += 1
+            s.what = .Set
+            s.values = b.read_list(mut r)?
+        } else if named && s.names.len() == 1 && (sign == "+=" || sign == "-=" || sign == "*=" || sign == "/=" || sign == "|=" || sign == "&=") {
+            r.at += 1
+            s.what = .Set
+            let was = b.expr(r, .Name, s.names[0], 0.0, [])
+            let by = b.read_expr(mut r, 1)?
+            let op = sign[0..1].clone()
+            s.values.push(b.expr(r, .Two, op, 0.0, [was, by]))
+        } else {
+            r.at = start
+            let e = b.read_expr(mut r, 1)?
+            if b.exprs[e].what == .At && r.takes("=") {
+                s.what = .Put
+                s.index = b.exprs[e].kids[0]
+                s.names = [b.exprs[e].text.clone()]
+                s.values.push(b.read_expr(mut r, 1)?)
+            } else {
+                s.names = []
+                s.values.push(e)
+            }
+        }
+    }
+    r.line_ends()?
+    r.line += 1
+    s
+}
+
+/// Reads a text and adds what it introduces.
+pub fn Book.read(mut b: Book, text: str) fails { Unread } {
+    let r = cut_up(text)?
+    while r.line < r.lines.len() {
+        r.at = r.lines[r.line].first
+        let line = r.lines[r.line].number
+        if r.takes("to") || r.takes("for") {
+            let pixels = r.takes("each")
+            r.need(if pixels { "pixel" } else { "find" })?
+            let name = r.word()?
+            let params: Vec<str> = []
+            if r.takes("(") {
+                while !r.takes(")") {
+                    if params.len() > 0 { r.need(",")? }
+                    params.push(r.word()?)
+                }
+            }
+            let body = b.read_inside(mut r)?
+            if b.by_name.contains(name) { fail Unread { line, what: "\"$name\" is there twice" } }
+            b.by_name.insert(name.clone(), b.rules.len())
+            b.rules.push(Rule { name: move name, params: move params, body: move body, line, pixels })
+            continue
+        }
+        if r.takes("let") {
+            let name = r.word()?
+            r.need("=")?
+            b.consts.insert(name, r.number()?)
+        } else {
+            // "table z: numbers", "table sum: numbers, changing", "given width: whole"
+            let single = r.takes("given")
+            if !single { r.need("table")? }
+            let names: Vec<str> = [r.word()?]
+            while r.takes(",") { names.push(r.word()?) }
+            r.need(":")?
+            let kind = r.word()?
+            let changes = false
+            if r.takes(",") {
+                r.need("changing")?
+                changes = true
+            }
+            let wide: u64 = match kind {
+                "numbers" | "number" | "whole" | "three" | "threes" => 4
+                "bytes" => 1
+                "halves" => 2
+                _ => fail r.wrong("expected numbers, threes, whole, halves or bytes")
+            }
+            let three = kind == "three" || kind == "threes"
+            let whole = !three && kind != "numbers" && kind != "number"
+            for n in names {
+                if b.tables.contains(n) { fail r.wrong("\"$n\" is there twice") }
+                b.tables.insert(n.clone(), Table { slot: b.slots.len(), whole, changes, single, wide, three })
+                if three {
+                    for part in ["_x", "_y", "_z"] { b.slots.push("$n$part") }
+                } else {
+                    b.slots.push(n.clone())
+                }
+            }
+        }
+        r.line_ends()?
+        r.line += 1
+    }
+}

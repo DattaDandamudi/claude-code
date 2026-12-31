@@ -1,0 +1,929 @@
+/// Turns formulas into the intermediate form.
+///
+/// Every formula speaks about one pixel. Here 16 pixels are worked out together: what differs between them becomes a
+/// value with 16 lanes, what is the same for all stays a single number, and a run of neighbours stays known as such,
+/// so that memory is read in one piece where it can be. "when" and "while" on lanes keep a mask, and values set under
+/// a mask change only where it is set.
+namespace utter.formula
+
+@derive(Copy, Eq, Show)
+pub enum Kind {
+    Nothing
+    /// a known number; it becomes what the place needs
+    Num
+    /// the same for all lanes: a whole number, a yes or no
+    U
+    B
+    /// neighbours: a, a + 1, a + 2, ...
+    R
+    /// lanes: whole numbers, numbers, yes or no
+    I
+    F
+    M
+    /// three numbers in lanes
+    V
+}
+@derive(Copy)
+pub struct Got { pub kind: Kind, pub num: f64, pub a: u64, pub b: u64, pub c: u64 }
+fn Got.of(kind: Kind, a: u64) -> Got { Got { kind, num: 0.0, a, b: utter.ir.NONE, c: utter.ir.NONE } }
+fn Got.known(num: f64) -> Got { Got { kind: .Num, num, a: utter.ir.NONE, b: utter.ir.NONE, c: utter.ir.NONE } }
+fn Got.three(a: u64, b: u64, c: u64) -> Got { Got { kind: .V, num: 0.0, a, b, c } }
+@derive(Copy)
+struct Var {
+    got: Got
+    /// where it was introduced: how deep, and under which mask
+    level: u64
+    mask: u64
+}
+/// A compiled function the formulas may call: it gets addresses of lanes and writes its results there.
+pub struct Outside { pub sym: u64, pub first: Vec<u64>, pub takes: u64, pub gives: u64 }
+pub struct Emit {
+    pub b: utter.ir.Build
+    envs: Vec<Map<str, Var>>
+    given: Map<str, u64>
+    mask: u64
+    level: u64
+    line: u64
+    answer: Vec<Got>
+    pub outside: Map<str, Outside>
+}
+
+fn Emit.wrong(e: Emit, what: str) -> Unread { Unread { line: e.line, what: what.clone() } }
+
+// ---- from one kind to another
+fn Emit.f(mut e: Emit, g: Got) -> u64 fails { Unread } {
+    match g.kind {
+        .Num => e.b.cf(g.num.to_f32())
+        .F => g.a
+        .I => e.b.cvt(g.a, .F)
+        .U | .R => {
+            let i = e.i(g)?
+            e.b.cvt(i, .F)
+        }
+        _ => fail e.wrong("a number is needed here, not ${g.kind}")
+    }
+}
+fn Emit.i(mut e: Emit, g: Got) -> u64 fails { Unread } {
+    let whole = std.f64.floor(g.num) == g.num
+    match g.kind {
+        .Num if whole => e.b.ci(utter.ir.low32(g.num.to_i64()))
+        .I => g.a
+        .U => e.b.splat(g.a)
+        .R => {
+            let s = e.b.splat(g.a)
+            let k = e.b.iota()
+            e.b.bin(.Add, s, k)
+        }
+        _ => fail e.wrong("a whole number is needed here, not ${g.kind}")
+    }
+}
+fn Emit.m(mut e: Emit, g: Got) -> u64 fails { Unread } {
+    match g.kind {
+        .M => g.a
+        .B => {
+            let s = e.b.splat(g.a)
+            let z = e.b.ci(0)
+            e.b.bin(.Ne, s, z)
+        }
+        _ => fail e.wrong("a yes or no is needed here, not ${g.kind}")
+    }
+}
+fn Emit.u(mut e: Emit, g: Got) -> u64 fails { Unread } {
+    let whole = std.f64.floor(g.num) == g.num
+    match g.kind {
+        .Num if whole => e.b.cl(g.num.to_i64())
+        .U | .B => g.a
+        _ => fail e.wrong("a whole number that is the same for all pixels is needed here, not ${g.kind}")
+    }
+}
+fn Emit.v(mut e: Emit, g: Got) -> Got fails { Unread } {
+    if g.kind == .V { return g }
+    let f = e.f(g)?
+    Got.three(f, f, f)
+}
+/// The same value as another kind.
+fn Emit.as_kind(mut e: Emit, g: Got, k: Kind) -> Got fails { Unread } {
+    if g.kind == k { return g }
+    match k {
+        .F => Got.of(k, e.f(g)?)
+        .I => Got.of(k, e.i(g)?)
+        .M => Got.of(k, e.m(g)?)
+        .U | .B => Got.of(k, e.u(g)?)
+        .V => e.v(g)?
+        _ => fail e.wrong("${g.kind} cannot become $k")
+    }
+}
+/// What a value that will change must be.
+fn settled(k: Kind) -> Kind { match k { .Num => .F, .R => .I, _ => k } }
+
+fn Emit.pick(mut e: Emit, mask: u64, yes: Got, no: Got) -> Got fails { Unread } {
+    let k: Kind = if yes.kind == .V || no.kind == .V {
+        .V
+    } else if yes.kind == .M || no.kind == .M || yes.kind == .B {
+        .M
+    } else if whole_kind(yes) && whole_kind(no) && !(yes.kind == .Num && no.kind == .Num) {
+        .I
+    } else {
+        .F
+    }
+    let y = e.as_kind(yes, k)?
+    let n = e.as_kind(no, k)?
+    if k != .V { return Got.of(k, e.b.sel(mask, y.a, n.a)) }
+    let a = e.b.sel(mask, y.a, n.a)
+    let b = e.b.sel(mask, y.b, n.b)
+    let c = e.b.sel(mask, y.c, n.c)
+    Got.three(a, b, c)
+}
+fn whole_kind(g: Got) -> bool { match g.kind { .U | .R | .I => true, .Num => std.f64.floor(g.num) == g.num, _ => false } }
+
+// ---- names
+fn Emit.set(mut e: Emit, name: str, g: Got) fails { Unread } {
+    let top = e.envs.len() - 1
+    let was = e.envs[top].get(name) catch { _ => {
+        e.envs[top].insert(name.clone(), Var { got: g, level: e.level, mask: e.mask })
+        return
+    } }
+    let next = g
+    if was.level != e.level { next = e.as_kind(g, was.got.kind)? }
+    if was.mask != e.mask { next = e.pick(e.mask, next, was.got)? }
+    e.envs[top].insert(name.clone(), Var { got: next, ..was })
+}
+/// Names that the steps change and that were there before.
+fn Emit.changed(e: Emit, steps: [Step], mut out: Vec<str>) {
+    let top = e.envs.len() - 1
+    for s in steps {
+        if s.what == .Set { for n in s.names { if e.envs[top].contains(n) && !out.contains(n) { out.push(n.clone()) } } }
+        e.changed(s.body, mut out)
+        e.changed(s.other, mut out)
+    }
+}
+/// Their values in a row, for handing over between blocks.
+fn Emit.row(mut e: Emit, names: [str]) -> Vec<u64> fails { Unread } {
+    let top = e.envs.len() - 1
+    let out: Vec<u64> = []
+    for n in names {
+        let v = e.envs[top].get(n) catch { _ => fail e.wrong("internal: $n is gone") }
+        let k = settled(v.got.kind)
+        if k != v.got.kind {
+            v = Var { got: e.as_kind(v.got, k)?, ..v }
+            e.envs[top].insert(n.clone(), v)
+        }
+        out.push(v.got.a)
+        if k == .V {
+            out.push(v.got.b)
+            out.push(v.got.c)
+        }
+    }
+    out
+}
+fn Emit.unrow(mut e: Emit, names: [str], ids: [u64]) {
+    let top = e.envs.len() - 1
+    let i: u64 = 0
+    for n in names {
+        if e.envs[top].lookup(n) is .Some(found) {
+            let v = found
+            let k = v.got.kind
+            v.got = if k == .V { Got.three(ids[i], ids[i + 1], ids[i + 2]) } else { Got.of(k, ids[i]) }
+            i += if k == .V { 3 } else { 1 }
+            e.envs[top].insert(n.clone(), v)
+        }
+    }
+}
+/// A new block where two ways meet, and what the names are there.
+fn Emit.join(mut e: Emit, names: [str], one: u64, move a: Vec<u64>, two: u64, move b: Vec<u64>) {
+    let to = e.b.block()
+    let ids: Vec<u64> = []
+    let from_one: Vec<u64> = []
+    let from_two: Vec<u64> = []
+    for i in 0..a.len() {
+        if a[i] == b[i] {
+            ids.push(a[i])
+        } else {
+            ids.push(e.b.param(to, e.b.ty(a[i])))
+            from_one.push(a[i])
+            from_two.push(b[i])
+        }
+    }
+    e.b.cur = one
+    e.b.jmp(to, move from_one)
+    e.b.cur = two
+    e.b.jmp(to, move from_two)
+    e.b.cur = to
+    e.b.meet()
+    e.unrow(names, ids)
+}
+fn Emit.any(mut e: Emit, m: u64) -> u64 {
+    let bits = e.b.bits(m)
+    let zero = e.b.cl(0)
+    e.b.bin(.Ne, bits, zero)
+}
+
+// ---- steps
+fn Emit.steps(mut e: Emit, book: Book, steps: [Step]) fails { Unread } {
+    for s in steps {
+        e.line = s.line
+        if e.answer.len() > 0 { fail e.wrong("nothing may follow \"give\"") }
+        match s.what {
+            .Set => e.set_all(book, s)?
+            .Put => {
+                let v = e.expr(book, s.values[0])?
+                let i = e.expr(book, s.index)?
+                e.put(book, s.names[0], i, v)?
+            }
+            .Give => {
+                let out: Vec<Got> = []
+                for v in s.values { out.push(e.expr(book, v)?) }
+                e.answer = move out
+            }
+            .Just => { let _ = e.many(book, s.values[0])? }
+            .When => e.when(book, s)?
+            .For => e.each(book, s)?
+            .Different => e.different(book, s)?
+            .While => e.rounds(book, s)?
+        }
+    }
+}
+fn Emit.set_all(mut e: Emit, book: Book, s: Step) fails { Unread } {
+    if s.values.len() == 1 && s.names.len() > 1 {
+        let all = e.many(book, s.values[0])?
+        if all.len() != s.names.len() { fail e.wrong("${s.names.len()} names, but ${all.len()} values") }
+        for i in 0..all.len() { e.set(s.names[i], all[i])? }
+        return
+    }
+    if s.values.len() != s.names.len() { fail e.wrong("${s.names.len()} names, but ${s.values.len()} values") }
+    let all: Vec<Got> = []
+    for v in s.values { all.push(e.expr(book, v)?) }
+    for i in 0..all.len() { e.set(s.names[i], all[i])? }
+}
+fn Emit.when(mut e: Emit, book: Book, s: Step) fails { Unread } {
+    let on = e.expr(book, s.values[0])?
+    if on.kind != .M {
+        // The same for all pixels: one side runs.
+        let c = e.u(on)?
+        if e.b.whole(c) is .Some(k) { return e.steps(book, if k != 0 { s.body } else { s.other })? }
+        return e.split(book, s, c)?
+    }
+    let m = on.a
+    let outer = e.mask
+    let yes = if outer == utter.ir.NONE { m } else { e.b.bin(.And, outer, m) }
+    e.under(book, s.body, yes)?
+    if s.other.len() > 0 {
+        let n = e.b.un(.Not, m)
+        let no = if outer == utter.ir.NONE { n } else { e.b.bin(.And, outer, n) }
+        e.under(book, s.other, no)?
+    }
+}
+/// Runs the steps for the lanes in `mask`, and not at all if there are none.
+fn Emit.under(mut e: Emit, book: Book, steps: [Step], mask: u64) fails { Unread } {
+    let names: Vec<str> = []
+    e.changed(steps, mut names)
+    let old = e.row(names)?
+    let some = e.any(mask)
+    let go = e.b.block()
+    let skip = e.b.block()
+    e.b.br(some, go, skip)
+    let outer = std.mem.replace(mut e.mask, mask)
+    e.level += 1
+    e.b.cur = go
+    e.b.scope()
+    e.steps(book, steps)?
+    let new = e.row(names)?
+    e.b.scope_end()
+    e.level -= 1
+    e.mask = outer
+    e.join(names, e.b.cur, move new, skip, move old)
+}
+fn Emit.split(mut e: Emit, book: Book, s: Step, c: u64) fails { Unread } {
+    let names: Vec<str> = []
+    e.changed(s.body, mut names)
+    e.changed(s.other, mut names)
+    let old = e.row(names)?
+    let yes = e.b.block()
+    let no = e.b.block()
+    e.b.br(c, yes, no)
+    e.level += 1
+    e.b.cur = yes
+    e.b.scope()
+    e.steps(book, s.body)?
+    let new = e.row(names)?
+    let end = e.b.cur
+    e.b.scope_end()
+    e.unrow(names, old)
+    e.b.cur = no
+    e.b.scope()
+    e.steps(book, s.other)?
+    let other = e.row(names)?
+    e.b.scope_end()
+    e.level -= 1
+    e.join(names, end, move new, e.b.cur, move other)
+}
+struct Rounds {
+    /// block to go to when there is no first round, and the values then
+    never: u64
+    before: Vec<u64>
+    first: u64
+    id: u64
+    at: u64
+}
+/// Starts counted rounds: `at` runs from `from` up to and including `last`.
+fn Emit.open(mut e: Emit, names: [str], from: u64, last: u64) -> Rounds fails { Unread } {
+    let before = e.row(names)?
+    e.b.scope()
+    let c = e.b.bin(.Le, from, last)
+    let go = e.b.block()
+    let never = e.b.block()
+    e.b.br(c, go, never)
+    if e.b.goes(e.b.cur, go) {
+        // There is always a first round.
+        e.b.cur = never
+        e.b.dead()
+        never = utter.ir.NONE
+    }
+    e.b.cur = go
+    let start = before.clone()
+    start.push(from)
+    let begun = e.b.loop_begin(start)
+    e.b.f.loops[begun.id].turned = true
+    e.unrow(names, begun.params)
+    e.level += 1
+    Rounds { never, before: move before, first: begun.first, id: begun.id, at: begun.params[begun.params.len() - 1] }
+}
+fn Emit.close(mut e: Emit, names: [str], move r: Rounds, last: u64, step: i64) fails { Unread } {
+    let k = e.b.cl(step)
+    let next = e.b.bin(.Add, r.at, k)
+    let c = e.b.bin(.Le, next, last)
+    e.close_on(names, move r, next, c)?
+}
+fn Emit.close_on(mut e: Emit, names: [str], move r: Rounds, next: u64, c: u64) fails { Unread } {
+    let Rounds { never, before, first, id, .. } = move r
+    let now = e.row(names)?
+    let go = e.b.block()
+    let end = e.b.block()
+    e.b.br(c, go, end)
+    e.b.cur = go
+    let args = now.clone()
+    args.push(next)
+    e.b.jmp(first, move args)
+    e.b.loop_end(id)
+    e.b.scope_end()
+    e.level -= 1
+    if never == utter.ir.NONE {
+        e.b.cur = end
+        e.b.meet()
+        e.unrow(names, now)
+        return
+    }
+    e.join(names, end, move now, never, move before)
+}
+fn Emit.each(mut e: Emit, book: Book, s: Step) fails { Unread } {
+    let from = e.expr(book, s.values[0])?
+    let to = e.expr(book, s.values[1])?
+    let name = s.names[0].clone()
+    if from.kind == .Num && to.kind == .Num && to.num - from.num < 8.0 {
+        // Few and known: written out one after the other.
+        let k = from.num
+        while k <= to.num {
+            e.rename(name, Got.known(k))
+            e.steps(book, s.body)?
+            k += 1.0
+        }
+        return
+    }
+    let first = e.u(from)?
+    let last = e.u(to)?
+    let names: Vec<str> = []
+    e.changed(s.body, mut names)
+    let r = e.open(names, first, last)?
+    e.rename(name, Got.of(.U, r.at))
+    e.steps(book, s.body)?
+    e.close(names, move r, last, 1)?
+}
+/// The steps once for each value that occurs, with the value the same for all pixels that take part.
+fn Emit.different(mut e: Emit, book: Book, s: Step) fails { Unread } {
+    let v = e.expr(book, s.values[0])?
+    if v.kind == .U || v.kind == .Num {
+        e.rename(s.names[0], v)
+        return e.steps(book, s.body)?
+    }
+    let all = e.i(v)?
+    let outer = e.mask
+    // The values and the pixels still to be served stand in memory, and one lane after the other is asked.
+    let to = e.b.slot(128)
+    let here = utter.ir.ptr(to, 0, utter.ir.STACK)
+    e.b.store(here, all)
+    let yes = e.b.ci(-1)
+    let no = e.b.ci(0)
+    e.b.store(here.off(64), if outer == utter.ir.NONE { yes } else { e.b.sel(outer, yes, no) })
+    let names: Vec<str> = []
+    e.changed(s.body, mut names)
+    let first = e.b.cl(0)
+    let last = e.b.cl(15)
+    let r = e.open(names, first, last)?
+    let wants = e.b.load32(here.off(64).idx(r.at, 4))
+    let zero = e.b.cl(0)
+    let c = e.b.bin(.Ne, wants, zero)
+    let old = e.row(names)?
+    let go = e.b.block()
+    let skip = e.b.block()
+    e.b.br(c, go, skip)
+    e.b.cur = go
+    e.b.scope()
+    let one = e.b.load32(here.idx(r.at, 4))
+    let left = e.b.load(.I, here.off(64))
+    let same = e.b.splat(one)
+    let is = e.b.bin(.Eq, all, same)
+    e.b.store(here.off(64), e.b.sel(is, no, left))
+    e.mask = if outer == utter.ir.NONE { is } else { e.b.bin(.And, outer, is) }
+    e.level += 1
+    e.rename(s.names[0], Got.of(.U, one))
+    e.steps(book, s.body)?
+    let new = e.row(names)?
+    let end = e.b.cur
+    e.b.scope_end()
+    e.level -= 1
+    e.mask = outer
+    e.join(names, end, move new, skip, move old)
+    e.close(names, move r, last, 1)?
+}
+/// Gives a name a value whatever it was before.
+fn Emit.rename(mut e: Emit, name: str, g: Got) {
+    let top = e.envs.len() - 1
+    e.envs[top].insert(name.clone(), Var { got: g, level: e.level, mask: e.mask })
+}
+fn Emit.rounds(mut e: Emit, book: Book, s: Step) fails { Unread } {
+    let names: Vec<str> = []
+    e.changed(s.body, mut names)
+    let outer = e.mask
+    let zero = e.b.cl(0)
+    let last = e.b.cl(if s.most > 0 { s.most.to_i64() - 1 } else { 1 << 60 })
+    let _ = e.row(names)?
+    let on = e.expr(book, s.values[0])?
+    if on.kind != .M { fail e.wrong("\"while\" needs something that differs between pixels") }
+    let m = if outer == utter.ir.NONE { on.a } else { e.b.bin(.And, outer, on.a) }
+    // Rounds go on while any pixel still wants them; the mask is handed on like the names.
+    let some = e.any(m)
+    let top = e.envs.len() - 1
+    let hidden = "while ${e.level}"
+    e.envs[top].insert(hidden.clone(), Var { got: Got.of(.M, m), level: e.level, mask: e.mask })
+    names.push(hidden.clone())
+    let one = e.b.cl(1)
+    let start = e.b.bin(.Sub, one, some)
+    // With no pixel left, the count starts behind the end.
+    let k = e.b.bin(.Mul, start, last)
+    let from = e.b.bin(.Add, k, start)
+    let r = e.open(names, from, last)?
+    let now = e.envs[top].get(hidden) catch { _ => fail e.wrong("internal: a mask is gone") }
+    e.mask = now.got.a
+    e.steps(book, s.body)?
+    let again = e.expr(book, s.values[0])?
+    let left = e.b.bin(.And, e.mask, again.a)
+    e.mask = outer
+    e.envs[top].insert(hidden.clone(), Var { got: Got.of(.M, left), ..now })
+    let some_left = e.any(left)
+    let next = e.b.bin(.Add, r.at, one)
+    let more = e.b.bin(.Le, next, last)
+    let c = e.b.bin(.And, some_left, more)
+    let go_on = e.b.bin(.Ne, c, zero)
+    e.close_on(names, move r, next, go_on)?
+    let _ = e.envs[top].remove(hidden)
+}
+
+// ---- values
+fn Emit.expr(mut e: Emit, book: Book, id: u64) -> Got fails { Unread } {
+    let x = book.exprs[id]
+    match x.what {
+        .Num => Got.known(x.num)
+        .Name => e.name(book, x.text)?
+        .Three => {
+            let a = e.number(book, x.kids[0])?
+            let b = e.number(book, x.kids[1])?
+            let c = e.number(book, x.kids[2])?
+            Got.three(a, b, c)
+        }
+        .Part => {
+            let v = e.expr(book, x.kids[0])?
+            if v.kind != .V { fail e.wrong("only three numbers together have an x, y and z") }
+            match x.text {
+                "x" => Got.of(.F, v.a)
+                "y" => Got.of(.F, v.b)
+                "z" => Got.of(.F, v.c)
+                _ => fail e.wrong("there is no part called ${x.text}")
+            }
+        }
+        .At => {
+            let i = e.expr(book, x.kids[0])?
+            e.read(book, x.text, i)?
+        }
+        .Minus => {
+            let v = e.expr(book, x.kids[0])?
+            if v.kind == .Num { return Got.known(-v.num) }
+            if v.kind == .F || v.kind == .V { return e.each_part(.Neg, v)? }
+            e.two("-", Got.known(0.0), v)?
+        }
+        .Not => {
+            let v = e.expr(book, x.kids[0])?
+            if v.kind == .B {
+                let z = e.b.cl(0)
+                return Got.of(.B, e.b.bin(.Eq, v.a, z))
+            }
+            let m = e.m(v)?
+            Got.of(.M, e.b.un(.Not, m))
+        }
+        .Two => {
+            let a = e.expr(book, x.kids[0])?
+            let b = e.expr(book, x.kids[1])?
+            e.two(x.text, a, b)?
+        }
+        .Call => {
+            let all = e.many(book, id)?
+            if all.len() != 1 { fail e.wrong("${x.text} gives ${all.len()} values here, not one") }
+            all[0]
+        }
+    }
+}
+fn Emit.number(mut e: Emit, book: Book, id: u64) -> u64 fails { Unread } {
+    let g = e.expr(book, id)?
+    e.f(g)?
+}
+fn Emit.name(mut e: Emit, book: Book, name: str) -> Got fails { Unread } {
+    let top = e.envs.len() - 1
+    if e.envs[top].lookup(name) is .Some(v) { return v.got }
+    if book.consts.lookup(name) is .Some(v) { return Got.known(v) }
+    if name == "yes" || name == "no" { return Got.of(.M, e.b.cm(name == "yes")) }
+    if book.tables.lookup(name) is .Some(t) {
+        if !t.single { fail e.wrong("$name is a row of numbers; say which one: $name[...]") }
+        if t.three {
+            let a = e.start_of(book, t.slot)?
+            let b = e.start_of(book, t.slot + 1)?
+            return Got.three(a, b, e.start_of(book, t.slot + 2)?)
+        }
+        let id = e.start_of(book, t.slot)?
+        return Got.of(if t.whole { .U } else { .F }, id)
+    }
+    fail e.wrong("there is nothing called $name here")
+}
+/// The same operation on a number or on each of three.
+fn Emit.each_part(mut e: Emit, op: utter.ir.Op, v: Got) -> Got fails { Unread } {
+    if v.kind != .V {
+        let f = e.f(v)?
+        return Got.of(.F, e.b.un(op, f))
+    }
+    let a = e.b.un(op, v.a)
+    let b = e.b.un(op, v.b)
+    let c = e.b.un(op, v.c)
+    Got.three(a, b, c)
+}
+fn asks(sign: str) -> bool { match sign { "<" | "<=" | ">" | ">=" | "==" | "!=" => true, _ => false } }
+fn op_of(sign: str) -> utter.ir.Op {
+    match sign {
+        "+" => .Add
+        "-" => .Sub
+        "*" => .Mul
+        "/" => .Div
+        "min" => .Min
+        "max" => .Max
+        "&" | "and" => .And
+        "|" | "or" => .Or
+        "^" => .Xor
+        "<" | ">" => .Lt
+        "<=" | ">=" => .Le
+        "==" => .Eq
+        _ => .Ne
+    }
+}
+fn known(sign: str, a: f64, b: f64) -> Option<f64> {
+    match sign {
+        "+" => .Some(a + b)
+        "-" => .Some(a - b)
+        "*" => .Some(a * b)
+        "/" => .Some(a / b)
+        "min" => .Some(if a < b { a } else { b })
+        "max" => .Some(if a > b { a } else { b })
+        "%" => .Some(a - b * std.f64.floor(a / b))
+        "<<" => .Some(a * std.f64.exp2(b))
+        "|" => .Some((a.to_u64() | b.to_u64()).to_f64())
+        "&" => .Some((a.to_u64() & b.to_u64()).to_f64())
+        _ => .None
+    }
+}
+fn Emit.two(mut e: Emit, sign: str, a: Got, b: Got) -> Got fails { Unread } {
+    let op = op_of(sign)
+    if a.kind == .Num && b.kind == .Num {
+        if known(sign, a.num, b.num) is .Some(v) { return Got.known(v) }
+        let x = e.b.cd(a.num)
+        let y = e.b.cd(b.num)
+        return Got.of(.B, if sign == ">" || sign == ">=" { e.b.bin(op, y, x) } else { e.b.bin(op, x, y) })
+    }
+    if a.kind == .V || b.kind == .V {
+        if asks(sign) { fail e.wrong("three numbers together cannot be compared; compare x, y or z") }
+        let x = e.v(a)?
+        let y = e.v(b)?
+        let p = e.b.bin(op, x.a, y.a)
+        let q = e.b.bin(op, x.b, y.b)
+        let r = e.b.bin(op, x.c, y.c)
+        return Got.three(p, q, r)
+    }
+    if a.kind == .M || b.kind == .M || a.kind == .B || b.kind == .B {
+        if op != .And && op != .Or && op != .Xor && op != .Eq && op != .Ne { fail e.wrong("\"$sign\" needs numbers") }
+        if a.kind == .B && b.kind == .B { return Got.of(.B, e.b.bin(op, a.a, b.a)) }
+        let x = e.m(a)?
+        let y = e.m(b)?
+        let differ = if op == .Eq || op == .Ne { utter.ir.Op.Xor } else { op }
+        let r = e.b.bin(differ, x, y)
+        return Got.of(.M, if op == .Eq { e.b.un(.Not, r) } else { r })
+    }
+    if sign == "<<" || sign == ">>" {
+        if b.kind != .Num { fail e.wrong("the number of places to shift by must be known") }
+        let n = b.num.to_i64()
+        let shift = if sign == "<<" { utter.ir.Op.Shl } else { utter.ir.Op.Shr }
+        if a.kind == .U { return Got.of(.U, e.b.shift(shift, a.a, n)) }
+        let x = e.i(a)?
+        return Got.of(.I, e.b.shift(shift, x, n))
+    }
+    let whole = whole_kind(a) && whole_kind(b) && op != .Div
+    if !whole {
+        if op == .And || op == .Or || op == .Xor { fail e.wrong("\"$sign\" needs whole numbers") }
+        let x = e.f(a)?
+        let y = e.f(b)?
+        if asks(sign) { return Got.of(.M, if sign == ">" || sign == ">=" { e.b.bin(op, y, x) } else { e.b.bin(op, x, y) }) }
+        return Got.of(.F, e.b.bin(op, x, y))
+    }
+    let single = (a.kind == .U || a.kind == .Num) && (b.kind == .U || b.kind == .Num)
+    if single {
+        let x = e.u(a)?
+        let y = e.u(b)?
+        if asks(sign) { return Got.of(.B, if sign == ">" || sign == ">=" { e.b.bin(op, y, x) } else { e.b.bin(op, x, y) }) }
+        if op == .Min || op == .Max {
+            let c = if op == .Min { e.b.bin(.Lt, x, y) } else { e.b.bin(.Lt, y, x) }
+            return Got.of(.U, e.b.sel(c, x, y))
+        }
+        return Got.of(.U, e.b.bin(op, x, y))
+    }
+    // A run of neighbours moved by the same for all stays one.
+    if sign == "+" && a.kind == .R && b.kind != .R && b.kind != .I {
+        let y = e.u(b)?
+        return Got.of(.R, e.b.bin(.Add, a.a, y))
+    }
+    if sign == "+" && b.kind == .R && a.kind != .R && a.kind != .I { return e.two(sign, b, a)? }
+    if sign == "-" && a.kind == .R && b.kind != .R && b.kind != .I {
+        let y = e.u(b)?
+        return Got.of(.R, e.b.bin(.Sub, a.a, y))
+    }
+    let x = e.i(a)?
+    let y = e.i(b)?
+    if asks(sign) { return Got.of(.M, if sign == ">" || sign == ">=" { e.b.bin(op, y, x) } else { e.b.bin(op, x, y) }) }
+    if sign == "%" { fail e.wrong("% needs known numbers; use & for powers of two") }
+    Got.of(.I, e.b.bin(op, x, y))
+}
+
+// ---- memory
+fn Emit.table(e: Emit, book: Book, name: str) -> utter.formula.Table fails { Unread } {
+    let t = book.tables.get(name) catch { _ => fail e.wrong("there is no row of numbers called $name") }
+    if t.single { fail e.wrong("$name is a single number") }
+    t
+}
+fn memory(t: Table) -> u8 { if t.changes { utter.ir.GRID } else { utter.ir.FIXED } }
+/// What was given at a place.
+fn Emit.start_of(e: Emit, book: Book, slot: u64) -> u64 fails { Unread } {
+    e.given.get(book.slots[slot]) catch { _ => fail e.wrong("internal: ${book.slots[slot]} was not given") }
+}
+fn Emit.read(mut e: Emit, book: Book, name: str, at: Got) -> Got fails { Unread } {
+    let t = e.table(book, name)?
+    if t.three {
+        let a = e.read_row(book, t, at)?
+        let b = e.read_row(book, Table { slot: t.slot + 1, ..t }, at)?
+        let c = e.read_row(book, Table { slot: t.slot + 2, ..t }, at)?
+        return Got.three(a.a, b.a, c.a)
+    }
+    e.read_row(book, t, at)?
+}
+fn Emit.read_row(mut e: Emit, book: Book, t: Table, at: Got) -> Got fails { Unread } {
+    let base = e.start_of(book, t.slot)?
+    let start = utter.ir.ptr(base, 0, memory(t))
+    let scale = t.wide.to_u8()
+    match at.kind {
+        .Num | .U => {
+            let i = e.u(at)?
+            let m = start.idx(i, scale)
+            if !t.whole { return Got.of(.F, e.b.load_splat(m)) }
+            if t.wide == 2 { fail e.wrong("halves cannot be read one at a time yet") }
+            Got.of(.U, if t.wide == 4 { e.b.load32(m) } else { e.b.load8(m) })
+        }
+        .R if t.wide == 4 => Got.of(if t.whole { .I } else { .F }, e.b.load(if t.whole { .I } else { .F }, start.idx(at.a, 4)))
+        _ => {
+            let i = e.i(at)?
+            // Pixels that are not asked may have no place in the row.
+            if e.mask != utter.ir.NONE {
+                let z = e.b.ci(0)
+                i = e.b.sel(e.mask, i, z)
+            }
+            let g = e.b.gather(start.idx(i, scale))
+            if !t.whole { return Got.of(.F, g) }
+            let w = e.b.bits_as(g, .I)
+            if t.wide == 4 { return Got.of(.I, w) }
+            let low = e.b.ci(if t.wide == 1 { 255 } else { 65535 })
+            Got.of(.I, e.b.bin(.And, w, low))
+        }
+    }
+}
+fn Emit.put(mut e: Emit, book: Book, name: str, at: Got, v: Got) fails { Unread } {
+    let t = e.table(book, name)?
+    if !t.changes || t.wide != 4 { fail e.wrong("$name is not said to be changing") }
+    if at.kind != .R { fail e.wrong("numbers can only be put at the pixel's own place") }
+    if t.three {
+        let three = e.v(v)?
+        e.put_row(book, t, at, Got.of(.F, three.a))?
+        e.put_row(book, Table { slot: t.slot + 1, ..t }, at, Got.of(.F, three.b))?
+        return e.put_row(book, Table { slot: t.slot + 2, ..t }, at, Got.of(.F, three.c))?
+    }
+    e.put_row(book, t, at, v)?
+}
+fn Emit.put_row(mut e: Emit, book: Book, t: Table, at: Got, v: Got) fails { Unread } {
+    let base = e.start_of(book, t.slot)?
+    let m = utter.ir.ptr(base, 0, memory(t)).idx(at.a, 4)
+    let ty: utter.ir.Ty = if t.whole { .I } else { .F }
+    let x = if t.whole { e.i(v)? } else { e.f(v)? }
+    if e.mask != utter.ir.NONE {
+        let old = e.b.load(ty, m)
+        x = e.b.sel(e.mask, x, old)
+    }
+    e.b.store(m, x)
+}
+
+// ---- named formulas
+fn Emit.need(e: Emit, name: str, got: [Got], n: u64) fails { Unread } {
+    if got.len() != n { fail e.wrong("$name needs $n values, not ${got.len()}") }
+}
+/// Everything a named formula gives.
+fn Emit.many(mut e: Emit, book: Book, id: u64) -> Vec<Got> fails { Unread } {
+    let x = book.exprs[id]
+    if x.what != .Call { return [e.expr(book, id)?] }
+    let got: Vec<Got> = []
+    for k in x.kids { got.push(e.expr(book, k)?) }
+    let line = e.line
+    if book.by_name.lookup(x.text) is .Some(r) {
+        if e.envs.len() > 60 { fail e.wrong("${x.text} uses itself") }
+        // Worked out ahead when everything is known.
+        if got.len() > 0 && got.all(|g| g.kind == .Num) {
+            if ahead(x.text, got[0].num, got[got.len() - 1].num) is .Some(v) { return [Got.known(v)] }
+        }
+        e.need(x.text, got, book.rules[r].params.len())?
+        e.envs.push(Map.new())
+        for i in 0..got.len() { e.rename(book.rules[r].params[i], got[i]) }
+        e.steps(book, book.rules[r].body) catch { Unread { line: at, what } => {
+            fail Unread { line: at, what: "$what (in ${x.text}, used in line $line)" }
+        } }
+        e.envs.truncate(e.envs.len() - 1)
+        e.line = line
+        return std.mem.replace(mut e.answer, [])
+    }
+    if e.outside.contains(x.text) { return e.call(x.text, got)? }
+    [e.basic(x.text, got)?]
+}
+fn ahead(name: str, a: f64, b: f64) -> Option<f64> {
+    match name {
+        "sin" => .Some(std.f64.sin(a))
+        "cos" => .Some(std.f64.cos(a))
+        "exp" => .Some(std.f64.exp(a))
+        "exp2" => .Some(std.f64.exp2(a))
+        "log2" => .Some(std.f64.log2(a))
+        "pow" => .Some(std.f64.pow(a, b))
+        _ => .None
+    }
+}
+fn Emit.basic(mut e: Emit, name: str, got: [Got]) -> Got fails { Unread } {
+    match name {
+        "min" | "max" => {
+            e.need(name, got, 2)?
+            e.two(name, got[0], got[1])?
+        }
+        "abs" | "floor" | "sqrt" => {
+            e.need(name, got, 1)?
+            let g = got[0]
+            if g.kind == .Num {
+                return Got.known(match name { "abs" => std.f64.abs(g.num), "floor" => std.f64.floor(g.num), _ => std.f64.sqrt(g.num) })
+            }
+            e.each_part(match name { "abs" => .Abs, "floor" => .Floor, _ => .Sqrt }, g)?
+        }
+        // cuts toward zero
+        "whole" => {
+            e.need(name, got, 1)?
+            if got[0].kind != .F { return Got.of(.I, e.i(got[0])?) }
+            Got.of(.I, e.b.cvt(got[0].a, .I))
+        }
+        "real" => {
+            e.need(name, got, 1)?
+            Got.of(.F, e.f(got[0])?)
+        }
+        // to the right, keeping the sign
+        "signed_shift" => {
+            e.need(name, got, 2)?
+            let i = e.i(got[0])?
+            Got.of(.I, e.b.shift(.Sar, i, got[1].num.to_i64()))
+        }
+        // the same 32 bits seen as the other kind
+        "bits_of" => {
+            e.need(name, got, 1)?
+            let f = e.f(got[0])?
+            Got.of(.I, e.b.bits_as(f, .I))
+        }
+        "from_bits" => {
+            e.need(name, got, 1)?
+            let i = e.i(got[0])?
+            Got.of(.F, e.b.bits_as(i, .F))
+        }
+        "either" => {
+            e.need(name, got, 3)?
+            if got[0].kind == .B && whole_kind(got[1]) && got[1].kind != .I && got[2].kind == .U {
+                let y = e.u(got[1])?
+                return Got.of(.U, e.b.sel(got[0].a, y, got[2].a))
+            }
+            let m = e.m(got[0])?
+            e.pick(m, got[1], got[2])?
+        }
+        // over the pixels worked out together: only for saving work, never for a result
+        "any" => {
+            e.need(name, got, 1)?
+            let m = e.m(got[0])?
+            let here = if e.mask == utter.ir.NONE { m } else { e.b.bin(.And, m, e.mask) }
+            Got.of(.B, e.any(here))
+        }
+        "dot" => {
+            e.need(name, got, 2)?
+            let a = e.v(got[0])?
+            let b = e.v(got[1])?
+            let x = e.b.bin(.Mul, a.a, b.a)
+            let y = e.b.bin(.Mul, a.b, b.b)
+            let z = e.b.bin(.Mul, a.c, b.c)
+            let s = e.b.bin(.Add, x, y)
+            Got.of(.F, e.b.bin(.Add, s, z))
+        }
+        _ => fail e.wrong("there is no formula called $name")
+    }
+}
+/// Calls compiled code: whole numbers first as they are, then the addresses of what it takes and of what it gives.
+fn Emit.call(mut e: Emit, name: str, got: [Got]) -> Vec<Got> fails { Unread } {
+    let o = e.outside.get_view(name) ?? fail e.wrong("internal: $name")
+    let sym = o.sym
+    let gives = o.gives
+    let first = o.first.len()
+    let args: Vec<u64> = []
+    let flat: Vec<u64> = []
+    for i in 0..got.len() {
+        if i < first {
+            args.push(e.u(got[i])?)
+        } else if got[i].kind == .V {
+            flat.push(got[i].a)
+            flat.push(got[i].b)
+            flat.push(got[i].c)
+        } else if got[i].kind == .I || got[i].kind == .R || got[i].kind == .U {
+            flat.push(e.i(got[i])?)
+        } else {
+            flat.push(e.f(got[i])?)
+        }
+    }
+    let to = e.b.slot((flat.len() + gives) * 64)
+    for i in 0..flat.len() { e.b.store(utter.ir.ptr(to, (i * 64).to_i64(), utter.ir.STACK), flat[i]) }
+    args.push(to)
+    args.push(e.b.bin(.Add, to, e.b.cl((flat.len() * 64).to_i64())))
+    let _ = e.b.call(sym, move args, [], utter.ir.STACK)
+    let out: Vec<Got> = []
+    for i in 0..gives {
+        out.push(Got.of(.F, e.b.load(.F, utter.ir.ptr(to, ((flat.len() + i) * 64).to_i64(), utter.ir.STACK))))
+    }
+    out
+}
+
+/// One step of a picture as a function of (given, x0, x1, y0, y1): it works on the pixels from x0 to before x1 of the
+/// rows from y0 to before y1. `given` is where the numbers and addresses of `Book.slots` stand, 8 bytes each. x0 is a
+/// multiple of 16, and rows have room up to the next one.
+pub fn pixels(book: Book, name: str, sym: u64, move outside: Map<str, Outside>) -> utter.ir.Func fails { Unread } {
+    let r = book.by_name.get(name) catch { _ => fail Unread { line: 0, what: "there is no step called $name" } }
+    let b = utter.ir.Build.new(name, sym, [.L, .L, .L, .L, .L], [])
+    let e = Emit {
+        b: move b, envs: [Map.new()], given: Map.new(), mask: utter.ir.NONE, level: 0, line: book.rules[r].line, answer: [], outside: move outside
+    }
+    let p = e.b.f.params.clone()
+    for t in book.tables.values_view() {
+        for i in t.slot..t.slot + (if t.three { 3 } else { 1 }) {
+            let m = utter.ir.ptr(p[0], (i * 8).to_i64(), utter.ir.FIXED)
+            let v = if t.single && !t.whole { e.b.load_splat(m) } else { e.b.load(.L, m) }
+            e.given.insert(book.slots[i].clone(), v)
+        }
+    }
+    let one = e.b.cl(1)
+    let last_x = e.b.bin(.Sub, p[2], one)
+    let last_y = e.b.bin(.Sub, p[4], one)
+    let none: [str; 0] = []
+    let rows = e.open(none, p[3], last_y)?
+    e.rename("y", Got.of(.U, rows.at))
+    let runs = e.open(none, p[1], last_x)?
+    e.rename("x", Got.of(.R, runs.at))
+    e.steps(book, book.rules[r].body)?
+    e.close(none, move runs, last_x, 16)?
+    e.close(none, move rows, last_y, 1)?
+    e.b.ret([])
+    let Emit { b: done, .. } = move e
+    let utter.ir.Build { f, .. } = move done
+    f
+}

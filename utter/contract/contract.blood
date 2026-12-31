@@ -1,0 +1,127 @@
+/// What compiled programs and the player agree on.
+///
+/// Compiled code stands at fixed addresses, so it needs no changes when it is loaded. It reaches a function of the
+/// player with an ordinary call to that function's place in a table of jumps, which the player fills in at the start.
+/// Tables both sides use have fixed addresses too.
+namespace contract
+
+/// Compiled code for processors with AVX2, and with AVX-512.
+pub const CODE_AT: [u64; 2] = [0x08000000, 0x18000000]
+/// One jump of 16 bytes for each name in `FUNCTIONS`, then their addresses, 8 bytes each.
+pub const JUMPS_AT: u64 = 0x04000000
+/// Tables both sides use; see `TABLES`.
+pub const TABLES_AT: u64 = 0x05000000
+/// Memory of the program, all zeros at the start.
+pub const ROOM_AT: u64 = 0x20000000
+pub const ROOM_END: u64 = 0x7fff0000
+
+/// Everything compiled code may call, in the order of the table of jumps.
+pub const FUNCTIONS: [str; 84] = [
+    "rt_adopt",
+    "rt_append",
+    "rt_assign",
+    "rt_atan2",
+    "rt_average",
+    "rt_chain",
+    "rt_char",
+    "rt_clear",
+    "rt_clock",
+    "rt_code",
+    "rt_compare",
+    "rt_cos",
+    "rt_count",
+    "rt_drop",
+    "rt_empty",
+    "rt_entry",
+    "rt_equal",
+    "rt_exp",
+    "rt_fail_answer",
+    "rt_fail_check",
+    "rt_fail_deep",
+    "rt_fail_index",
+    "rt_fail_step",
+    "rt_fail_thing",
+    "rt_fail_whole",
+    "rt_file_exists",
+    "rt_fill",
+    "rt_find",
+    "rt_fixed",
+    "rt_free",
+    "rt_from_code",
+    "rt_glue",
+    "rt_grid",
+    "rt_ground",
+    "rt_grow",
+    "rt_has",
+    "rt_input",
+    "rt_insert",
+    "rt_integrate",
+    "rt_is_number",
+    "rt_join",
+    "rt_keep",
+    "rt_keys",
+    "rt_lane_atan2",
+    "rt_lane_item",
+    "rt_lane_pow",
+    "rt_log",
+    "rt_look",
+    "rt_lower",
+    "rt_more_input",
+    "rt_most",
+    "rt_noise",
+    "rt_num_text",
+    "rt_own",
+    "rt_parallel",
+    "rt_parse",
+    "rt_part",
+    "rt_place",
+    "rt_pow",
+    "rt_quit",
+    "rt_random",
+    "rt_read_file",
+    "rt_refill",
+    "rt_remove",
+    "rt_replace",
+    "rt_reserve",
+    "rt_reversed",
+    "rt_rough",
+    "rt_say",
+    "rt_say_num",
+    "rt_show",
+    "rt_sin",
+    "rt_slice",
+    "rt_sorted",
+    "rt_split",
+    "rt_stop",
+    "rt_street",
+    "rt_sum",
+    "rt_temp",
+    "rt_trim",
+    "rt_upper",
+    "rt_vec_text",
+    "rt_words",
+    "rt_write_file",
+]
+/// A table both sides use: its name, its address and its size in bytes.
+pub struct Table { pub name: str, pub at: u64, pub bytes: u64 }
+/// Filled by the player: g_stack_low and the English texts of g_says. Filled by the compiler: g_game, and g_says for
+/// programs in another language. The rest starts at zero, except g_arena and g_random, which the player sets at the start.
+pub const TABLES: [Table; 9] = [
+    // functions and facts of the program; compiler/lower holds the places inside
+    Table { name: "g_game", at: 0x05000000, bytes: 224 },
+    // addresses of the messages of a running program, in the order of grammar/messages.txt; each ends with a zero byte
+    Table { name: "g_says", at: 0x05000100, bytes: 216 },
+    // next free byte of temporary memory
+    Table { name: "g_arena", at: 0x05000200, bytes: 8 },
+    // calculations that use themselves must stay above this address
+    Table { name: "g_stack_low", at: 0x05000208, bytes: 8 },
+    Table { name: "g_random", at: 0x05000210, bytes: 8 },
+    // seconds since the start, as f64 and as f32
+    Table { name: "g_time", at: 0x05000218, bytes: 8 },
+    Table { name: "g_ticks", at: 0x05000220, bytes: 8 },
+    Table { name: "g_timef", at: 0x05000228, bytes: 4 },
+    // one byte for each key: 1 while it is held down
+    Table { name: "g_keys", at: 0x05000240, bytes: 256 },
+]
+/// All of these tables together.
+pub const TABLES_BYTES: u64 = 0x1000

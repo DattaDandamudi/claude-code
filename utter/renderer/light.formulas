@@ -1,0 +1,211 @@
+# Light: what each pixel shows. Reads the picture of ids and depths and gives the light that reaches the eye.
+#
+# Each picture is worked out at fewer pixels than it is shown with, a little shifted every time, and with few samples;
+# `gather.formulas` puts several of them together. So everything drawn by chance here turns with `turn`.
+
+given eye, right, up, ahead: three
+given focus, middle_x, middle_y: number
+given wide, high, stride: whole
+given turn: number
+given time: number
+table id: whole
+table depth: numbers
+table light: threes, changing
+table vis_inst, vis_tri: whole
+table inst_at: threes
+table inst_sin, inst_cos, inst_scale: numbers
+table inst_kind, inst_ent, inst_rnd: whole
+table tri_normal: whole
+table tri_mat: bytes
+
+to find ray(sx, sy): give ahead + right * ((sx - middle_x) / focus) + up * ((middle_y - sy) / focus)
+to find turned(d, s, c): give (d.x * c - d.z * s, d.y, d.x * s + d.z * c)
+to find turned_back(d, s, c): give (d.x * c + d.z * s, d.y, d.z * c - d.x * s)
+# A direction in 32 bits.
+to find unpacked(n):
+    x = real(n & 65535) * 0.000030518043793392844 - 1
+    z = real(n >> 16) * 0.000030518043793392844 - 1
+    y = 1 - abs(x) - abs(z)
+    t = max(-y, 0)
+    give unit((x + either(x >= 0, -t, t), y, z + either(z >= 0, -t, t)))
+
+# ---- light from the sky and between things
+table ambient_light: threes
+to find ambient(n):
+    s = ambient_light[0] * 0.282095 + ambient_light[1] * (0.488603 * n.y) + ambient_light[2] * (0.488603 * n.z)
+    s += ambient_light[3] * (0.488603 * n.x) + ambient_light[4] * (1.092548 * n.x * n.y) + ambient_light[5] * (1.092548 * n.y * n.z)
+    s += ambient_light[6] * (0.315392 * (3 * n.z * n.z - 1)) + ambient_light[7] * (1.092548 * n.x * n.z)
+    s += ambient_light[8] * (0.546274 * (n.x * n.x - n.y * n.y))
+    give max(s, 0)
+table roof: numbers
+given roof_x, roof_z, roof_scale: number
+to find roof_height(x, z):
+    px = (x - roof_x) * roof_scale + 256
+    py = 256 - (z - roof_z) * roof_scale
+    inside = px >= 0 and py >= 0 and px < 512 and py < 512
+    d = roof[either(inside, whole(py) * 512 + whole(px), whole(0))]
+    give either(inside and d > 0, (2 * d - 1) * 1000, -1000)
+# How much of the light from the sky and from the ground reaches a point past the roofs around it.
+to find sky_seen(p, n, chance):
+    got = 0
+    full = 0.0001
+    open = 0
+    for each a from 0 to 1:
+        t = (a + chance) * PI
+        dx = cos(t)
+        dz = sin(t)
+        h = 0
+        far = 1.6
+        for each k from 0 to 5:
+            q = roof_height(p.x + n.x * 0.5 + dx * far, p.z + n.z * 0.5 + dz * far) - p.y - 0.15
+            h = max(h, q / far)
+            far *= 2.3
+        c = 1 / sqrt(1 + h * h)
+        s = h * c
+        nh = n.x * dx + n.z * dz
+        got += max(0, n.y * c * c * 0.5 + nh * ((1.5707963 - angle(h, 1)) * 0.5 - s * c * 0.5))
+        full += max(0, n.y * 0.5 + nh * 0.78539816)
+        open += c * c * 0.5
+    ground = (1 - n.y) * 0.2
+    give sat((got + ground * open) / (full + ground))
+
+# ---- shadows: four maps, each reaching further
+table shade_0, shade_1, shade_2, shade_3: numbers
+table shade_at: threes
+table shade_scale: numbers
+given shade_right, shade_up, shade_ahead: three
+given shade_wide, shade_stride: whole
+to find shade_of(which, i):
+    d = 0
+    when which == 0: d = shade_0[i]
+    when which == 1: d = shade_1[i]
+    when which == 2: d = shade_2[i]
+    when which == 3: d = shade_3[i]
+    give d
+to find in_map(k, p, n, chance, spread):
+    scale = shade_scale[k]
+    q = p + n * (1.6 / scale) - shade_at[k]
+    mid = real(shade_wide) * 0.5
+    x = dot(q, shade_right) * scale + mid
+    y = mid - dot(q, shade_up) * scale
+    z = 1 - (dot(q, shade_ahead) + 3000) / 6000
+    last = real(shade_wide) - 6
+    give x, y, z, x > 6 and y > 6 and x < last and y < last, 0.0002 / scale
+to find sun_seen(p, n, chance):
+    lit = 1
+    todo = yes
+    c = cos(chance * 6.2831853)
+    s = sin(chance * 6.2831853)
+    for each k from 0 to 3:
+        when any(todo):
+            x, y, z, inside, bias = in_map(k, p, n, chance, 1)
+            inside = inside and todo
+            todo = todo and not inside
+            when inside:
+                sum = 0
+                for each i from 0 to 3:
+                    r = sqrt((i + chance) * 0.25) * (2.6 - min(k, 1) * 0.8)
+                    a = i * 2.39996
+                    px = whole(x + (cos(a) * c - sin(a) * s) * r)
+                    py = whole(y + (sin(a) * c + cos(a) * s) * r)
+                    d = shade_of(k, py * shade_stride + px)
+                    sum += either(d > z + bias, 0, 0.25)
+                lit = sum
+    give lit
+# One sample, for the air.
+to find sun_seen_once(p):
+    lit = 1
+    todo = yes
+    for each k from 0 to 3:
+        when any(todo):
+            x, y, z, inside, bias = in_map(k, p, (0, 0, 0), 0, 1)
+            inside = inside and todo
+            todo = todo and not inside
+            when inside: lit = either(shade_of(k, whole(y) * shade_stride + whole(x)) > z + bias, 0, 1)
+    give lit
+
+# ---- lamps, in a grid that follows the view
+table lamp_at, lamp_color: threes
+table lamp_range: numbers
+table lamps_in, lamp_list: whole
+given lamps: whole
+to find lamp_cell(sx, sy, z):
+    x = min(whole(max(sx, 0) * (40 / real(wide))), 39)
+    y = min(whole(max(sy, 0) * (24 / real(high))), 23)
+    s = min(whole(max(log2(max(z, 1)) * 2.26935, 0)), 19)
+    give (s * 24 + y) * 40 + x
+
+# ---- how a surface returns light
+to find sharpness(nh, a):
+    d = nh * nh * (a * a - 1) + 1
+    give a * a / (PI * d * d + 1e-7)
+to find uncovered(nl, nv, a):
+    a2 = a * a
+    give 0.5 / (nl * sqrt(nv * nv * (1 - a2) + a2) + nv * sqrt(nl * nl * (1 - a2) + a2) + 0.00001)
+to find mirror_share(f0, r, nv):
+    a = 1 - r
+    q = min(a * a, exp2(-9.28 * nv)) * a - 0.0275 * r + 0.0425
+    b = 1.04 - 0.572 * r
+    give max(f0 * (b - 1.04 * q) + (1.04 * q + 0.022 * r - 0.04), 0)
+to find fifth(x):
+    s = x * x
+    give s * s * x
+
+# ---- fog, kept in a box of 160 x 90 x 64 cells in front of the eye
+table fog_light: threes
+table fog_left: numbers
+to find fogged(c, sx, sy, z):
+    u = clamp(sx * (160 / real(wide)) - 0.5, 0, 158.999)
+    v = clamp(sy * (90 / real(high)) - 0.5, 0, 88.999)
+    w = clamp(log2(max(z, 0.5) * 2) * 5.18455 - 1, 0, 62.999)
+    fu = floor(u)
+    fv = floor(v)
+    fw = floor(w)
+    i = (whole(fw) * 90 + whole(fv)) * 160 + whole(fu)
+    u -= fu
+    v -= fv
+    w -= fw
+    a, ta = fog_cell(i, u, v)
+    b, tb = fog_cell(i + 14400, u, v)
+    give c * lerp(ta, tb, w) + lerp(a, b, w)
+to find fog_cell(i, u, v):
+    a = lerp(lerp(fog_light[i], fog_light[i + 1], u), lerp(fog_light[i + 160], fog_light[i + 161], u), v)
+    give a, lerp(lerp(fog_left[i], fog_left[i + 1], u), lerp(fog_left[i + 160], fog_left[i + 161], u), v)
+table to_fog: threes, changing
+table to_left: numbers, changing
+given fog_thick, fog_deep, fog_uneven: number
+for each pixel fog:
+    sx = (real(x) + 0.5) * (real(wide) / 160)
+    sy = (real(y) + 0.5) * (real(high) / 90)
+    d = ray(sx, sy)
+    long = length(d)
+    nu = dot(d, key) / long
+    ph = forward(nu, 0.72) * 0.75 + 0.0198943679
+    sum = (0, 0, 0)
+    left = 1
+    near = 0
+    for each k from 0 to 63:
+        far = 0.5 * exp2(real(k + 1) * 0.19287952)
+        at = near + (far - near) * fract(turn + real(y * 7 + k * 3) * 0.618034)
+        p = eye + d * at
+        thick = fog_thick * exp(-max(p.y, 0) / fog_deep)
+        when fog_uneven > 0 and at < 400:
+            thick *= 0.75 + 0.5 * noise((p.x * 0.045 + time * 0.12, p.y * 0.09, p.z * 0.045))
+        s = key_light * (ph * sun_seen_once(p)) + mean_sky * 0.8
+        when lamps > 0 and at < 450:
+            for each different c in lamp_cell(sx, sy, at):
+                for each i from 0 to lamps_in[c] - 1:
+                    l = lamp_list[c * 40 + i]
+                    q = lamp_at[l] - p
+                    d2 = dot(q, q)
+                    r2 = lamp_range[l] * lamp_range[l]
+                    w = sat(1 - d2 * d2 / (r2 * r2))
+                    s += lamp_color[l] * (w * w / (d2 + 1.2) * 0.043767609)
+        od = thick * (far - near) * long
+        through = exp(-od)
+        sum += s * (left * either(od < 0.01, od * (1 - od * 0.5 + od * od * 0.16666667), 1 - through))
+        left *= through
+        near = far
+        cell = (k * 90 + y) * 160 + x
+        to_fog[cell] = sum
+        to_left[cell] = left

@@ -1,0 +1,5 @@
+/// Utter: a natural-language programming language for games and graphics, without an engine.
+Package {
+    name: "utter"
+    version: "0.2.0"
+}

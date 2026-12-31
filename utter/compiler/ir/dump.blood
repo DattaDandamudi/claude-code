@@ -1,0 +1,191 @@
+/// The intermediate form as text, one line for each value and block, and back from text. For looking at what a step
+/// did, and for comparing it with another compiler's.
+namespace utter.ir
+
+const OPS: [Op; 45] = [
+    .Param, .Const, .Iota, .Addr, .Slot, .Add, .Sub, .Mul, .Div, .Min, .Max, .Sqrt, .Floor, .Abs, .Neg, .And, .Or, .Xor, .Not
+    .Shl, .Shr, .Sar, .Lt, .Le, .Eq, .Ne, .Below, .Sel, .Cvt, .Splat, .Lane0, .Bits, .HSum, .FixSum, .Load, .Load32, .Load8
+    .LoadSplat, .Gather, .Store, .AtomicAdd, .Call, .Res, .Sp, .Copy
+]
+const TYPES: [Ty; 8] = [.F, .I, .M, .W, .D, .S, .L, .Void]
+
+/// The name without its type in front.
+fn push_op(mut out: std.bytes.Bytes, op: Op) { out.push_str("$op"["Op.".len()..]) }
+fn push_ty(mut out: std.bytes.Bytes, ty: Ty) { out.push_str("$ty"["Ty.".len()..]) }
+fn push_list(mut out: std.bytes.Bytes, xs: Vec<u64>) {
+    for i in 0..xs.len() {
+        if i > 0 { out.push_byte(',') }
+        out.push_u64(xs[i])
+    }
+}
+fn push_number(mut out: std.bytes.Bytes, x: u64) {
+    out.push_byte(' ')
+    out.push_u64(x)
+}
+pub fn Func.write(f: Func, mut out: std.bytes.Bytes) {
+    out.push_str("func ${f.sym} ${f.name}\nparams ")
+    push_list(mut out, f.params)
+    out.push_str("\nret ")
+    for i in 0..f.ret.len() {
+        if i > 0 { out.push_byte(',') }
+        push_ty(mut out, f.ret[i])
+    }
+    out.push_str("\nslots ")
+    push_list(mut out, f.slots)
+    out.push_byte('\n')
+    for l in f.loops { out.push_str("loop ${l.before} ${l.first} ${l.last} ${if l.turned { 1u64 } else { 0u64 }}\n") }
+    for c in f.calls {
+        out.push_str("call ${c.writes} ${if c.ends { 1u64 } else { 0u64 }} ")
+        push_list(mut out, c.args)
+        out.push_byte('\n')
+    }
+    for v in f.vals {
+        out.push_str("val ")
+        push_op(mut out, v.op)
+        out.push_byte(' ')
+        push_ty(mut out, v.ty)
+        for x in [v.a, v.b, v.c] { push_number(mut out, x) }
+        out.push_byte(' ')
+        out.push_i64(v.imm)
+        for x in [v.sym, v.scale.to_u64(), v.kind.to_u64()] { push_number(mut out, x) }
+        out.push_byte('\n')
+    }
+    for k in f.blocks {
+        out.push_str("block ${k.depth} | ")
+        push_list(mut out, k.params)
+        out.push_str(" | ")
+        push_list(mut out, k.ins)
+        out.push_str(" | ")
+        match k.term {
+            .None => out.push_str("none")
+            .Dead => out.push_str("dead")
+            .Jmp { to, args } => {
+                out.push_str("jmp $to ")
+                push_list(mut out, args)
+            }
+            .Br { on, yes, no } => out.push_str("br $on $yes $no")
+            .Ret(args) => {
+                out.push_str("ret ")
+                push_list(mut out, args)
+            }
+        }
+        out.push_byte('\n')
+    }
+    out.push_str("end\n")
+}
+
+struct Reader {
+    at: u64
+    ops: Map<str, Op>
+    types: Map<str, Ty>
+}
+/// The text up to the next space, comma or end of the line, and steps over one space or comma after it.
+fn Reader.word(mut r: Reader, text: str) -> str {
+    let from = r.at
+    while text.byte(r.at) != ' ' && text.byte(r.at) != ',' && text.byte(r.at) != '\n' { r.at += 1 }
+    let to = r.at
+    if text.byte(to) != '\n' { r.at += 1 }
+    text[from..to].clone()
+}
+fn Reader.number(mut r: Reader, text: str) -> u64 {
+    let n: u64 = 0
+    while text.byte(r.at) >= '0' && text.byte(r.at) <= '9' {
+        n = n * 10 + (text.byte(r.at) - '0').to_u64()
+        r.at += 1
+    }
+    if text.byte(r.at) == ' ' { r.at += 1 }
+    n
+}
+/// Numbers with commas between them.
+fn Reader.list(mut r: Reader, text: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    while text.byte(r.at) >= '0' && text.byte(r.at) <= '9' {
+        out.push(r.number(text))
+        if text.byte(r.at) == ',' { r.at += 1 }
+    }
+    if text.byte(r.at) == ' ' { r.at += 1 }
+    out
+}
+fn Reader.signed(mut r: Reader, text: str) -> i64 {
+    let word = r.word(text)
+    std.num.parse_i64(word) ?? 0
+}
+fn Reader.op(mut r: Reader, text: str) -> Op { r.ops.lookup(r.word(text)) ?? .Param }
+fn Reader.ty(mut r: Reader, text: str) -> Ty { r.types.lookup(r.word(text)) ?? .Void }
+fn Reader.line_end(mut r: Reader, text: str) {
+    while text.byte(r.at) != '\n' { r.at += 1 }
+    r.at += 1
+}
+/// The functions that `write` wrote one after the other. The text must be whole; what is unknown in it is skipped.
+pub fn read_funcs(text: str) -> Vec<Func> {
+    let r = Reader { at: 0, ops: Map.new(), types: Map.new() }
+    for op in OPS { r.ops.insert("$op"["Op.".len()..].clone(), op) }
+    for ty in TYPES { r.types.insert("$ty"["Ty.".len()..].clone(), ty) }
+    let out: Vec<Func> = []
+    let f = Func { name: "", sym: 0, params: [], ret: [], vals: [], blocks: [], calls: [], slots: [], loops: [] }
+    while r.at < text.len() {
+        match r.word(text) {
+            "func" => {
+                f.sym = r.number(text)
+                let from = r.at
+                while text.byte(r.at) != '\n' { r.at += 1 }
+                f.name = text[from..r.at].clone()
+            }
+            "params" => f.params = r.list(text)
+            "ret" => while text.byte(r.at) != '\n' { f.ret.push(r.ty(text)) }
+            "slots" => f.slots = r.list(text)
+            "loop" => {
+                let before = r.number(text)
+                let first = r.number(text)
+                let last = r.number(text)
+                f.loops.push(Loop { before, first, last, turned: r.number(text) == 1 })
+            }
+            "call" => {
+                let writes = r.number(text).to_u8()
+                let ends = r.number(text) == 1
+                f.calls.push(CallInfo { args: r.list(text), writes, ends })
+            }
+            "val" => {
+                let op = r.op(text)
+                let ty = r.ty(text)
+                let a = r.number(text)
+                let b = r.number(text)
+                let c = r.number(text)
+                let imm = r.signed(text)
+                let sym = r.number(text)
+                let scale = r.number(text).to_u8()
+                f.vals.push(Val { op, ty, a, b, c, imm, sym, scale, kind: r.number(text).to_u8() })
+            }
+            "block" => {
+                let depth = r.number(text)
+                r.at += 2
+                let params = r.list(text)
+                r.at += 2
+                let ins = r.list(text)
+                r.at += 2
+                let term: Term = match r.word(text) {
+                    "jmp" => {
+                        let to = r.number(text)
+                        .Jmp { to, args: r.list(text) }
+                    }
+                    "br" => {
+                        let on = r.number(text)
+                        let yes = r.number(text)
+                        .Br { on, yes, no: r.number(text) }
+                    }
+                    "ret" => .Ret(r.list(text))
+                    "dead" => .Dead
+                    _ => .None
+                }
+                f.blocks.push(Block { params: move params, ins: move ins, term: move term, depth })
+            }
+            "end" => {
+                let next = Func { name: "", sym: 0, params: [], ret: [], vals: [], blocks: [], calls: [], slots: [], loops: [] }
+                out.push(std.mem.replace(mut f, move next))
+            }
+            _ => {}
+        }
+        r.line_end(text)
+    }
+    out
+}

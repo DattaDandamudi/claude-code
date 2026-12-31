@@ -1,0 +1,5 @@
+/// What compiled programs and the player agree on: names, addresses and the layout of shared tables.
+Package {
+    name: "contract"
+    version: "0.2.0"
+}

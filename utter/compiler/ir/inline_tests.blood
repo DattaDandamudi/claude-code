@@ -1,0 +1,109 @@
+namespace utter.ir
+
+/// Calculation 2: its number times itself, `n` times over, plus one.
+fn small_one(n: u64) -> Func {
+    let b = Build.new("small", 2, [.D], [.D])
+    let x = b.f.params[0]
+    for _ in 0..n { x = b.bin(.Mul, x, x) }
+    let one = b.cd(1.0)
+    let sum = b.bin(.Add, x, one)
+    b.ret([sum])
+    b.f.clone()
+}
+/// Calls calculation 2 twice.
+fn caller() -> Func {
+    let b = Build.new("caller", 1, [.D], [.D])
+    let x = b.f.params[0]
+    let a = b.call(2, [x], [.D], 0)
+    let c = b.call(2, [a[0]], [.D], 0)
+    b.ret([c[0]])
+    b.f.clone()
+}
+test "a small calculation stands where it was called and goes itself" {
+    let funcs: Vec<Func> = [small_one(1), caller()]
+    inline(mut funcs, [2])
+    assert funcs.len() == 1 && funcs[0].sym == 1
+    let f = funcs[0]
+    assert count_op(f, .Call) == 0 && count_op(f, .Mul) == 2 && count_op(f, .Add) == 2
+    // What comes out of the first goes into the second, and the last is the answer.
+    let answer: Vec<u64> = []
+    for k in f.blocks { if k.term is .Ret(args) { answer = args.clone() } }
+    let sum = f.vals[answer[0]]
+    let square = f.vals[sum.a]
+    assert sum.op == .Add && square.op == .Mul && f.vals[square.a].op == .Add
+}
+test "a large one is called as before" {
+    let funcs: Vec<Func> = [small_one(SMALL), caller()]
+    inline(mut funcs, [2])
+    assert funcs.len() == 2 && count_op(funcs[1], .Call) == 2
+}
+test "a function that others may call from outside stays" {
+    let funcs: Vec<Func> = [small_one(1), caller()]
+    inline(mut funcs, [])
+    assert funcs.len() == 2 && count_op(funcs[1], .Call) == 2
+}
+/// Procedure 5: looks at the stack, then "if x is 0: 0, otherwise: x + itself of (x - 1)".
+fn counts_down() -> Func {
+    let b = Build.new("counts down", 5, [.L], [.L])
+    let x = b.f.params[0]
+    let go = b.block()
+    let sp = b.sp()
+    let low = b.load(.L, at(7, 0, FIXED))
+    let deep = b.bin(.Below, sp, low)
+    let stop = b.block()
+    b.br(deep, stop, go)
+    b.cur = stop
+    b.call_end(99, [])
+    b.cur = go
+    let zero = b.cl(0)
+    let done = b.bin(.Eq, x, zero)
+    let first = b.block()
+    let other = b.block()
+    b.br(done, first, other)
+    b.cur = first
+    b.ret([zero])
+    b.cur = other
+    let one = b.cl(1)
+    let less = b.bin(.Sub, x, one)
+    let rest = b.call(5, [less], [.L], 0)
+    let sum = b.bin(.Add, x, rest[0])
+    b.ret([sum])
+    b.f.clone()
+}
+test "one that uses itself is unfolded once, with one look at the stack" {
+    let funcs: Vec<Func> = [counts_down()]
+    inline(mut funcs, [])
+    let f = funcs[0]
+    // One call of itself and the one that fails.
+    assert count_op(f, .Call) == 2 && count_op(f, .Eq) == 2
+    assert count_op(f, .Sp) == 1 && count_op(f, .Below) == 1
+}
+test "a loop keeps its blocks when a call in it is replaced" {
+    let b = Build.new("sums", 1, [.D, .L, .L], [])
+    let x = b.f.params[0]
+    let out = b.f.params[1]
+    let l = count_up(mut b)
+    let i = b.cvt(l.params[0], .D)
+    let sum = b.bin(.Add, x, i)
+    let y = b.call(2, [sum], [.D], 0)
+    b.store(ptr(out, 0, ITEM).idx(l.params[0], 8), y[0])
+    let last = b.f.params[2]
+    count_on(mut b, l, last)
+    b.ret([])
+    let funcs: Vec<Func> = [small_one(1), b.f.clone()]
+    inline(mut funcs, [2])
+    let f = funcs[0]
+    assert count_op(f, .Call) == 0
+    let place = NONE
+    for i in 0..f.vals.len() { if f.vals[i].op == .Store { place = i } }
+    assert in_loop(f, place)
+    // It is entered once from outside, and goes round once from inside.
+    let l = f.loops[0]
+    let ways: u64 = 0
+    for b in 0..f.blocks.len() {
+        if !(f.blocks[b].term is .Jmp { to, .. } && to == l.first) { continue }
+        ways += 1
+        assert l.holds(b) == (b != l.before)
+    }
+    assert ways == 2
+}

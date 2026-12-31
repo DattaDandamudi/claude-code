@@ -1,0 +1,489 @@
+/// Builds one function of the intermediate form.
+namespace utter.ir
+
+@derive(Copy, Eq, Hash)
+struct Key {
+    v: Val
+    version: u64
+}
+/// What was known at a place, while building goes on somewhere else for a moment.
+pub struct Outside {
+    cur: u64
+    seen: Vec<Map<Key, u64>>
+    passed: Vec<Vec<u64>>
+}
+/// Blocks are created in order; a loop's blocks are exactly those made between `loop_begin` and `loop_end`.
+pub struct Build {
+    pub f: Func
+    pub cur: u64
+    seen: Vec<Map<Key, u64>>
+    /// conditions that are certainly false from here on, because a check on them has passed; one set per scope
+    passed: Vec<Vec<u64>>
+    version: [u64; 8]
+    depth: u64
+}
+pub struct Begun {
+    pub first: u64
+    pub params: Vec<u64>
+    pub id: u64
+}
+
+pub fn Build.new(name: str, sym: u64, params: [Ty], ret: [Ty]) -> Build {
+    let f = Func { name: name.clone(), sym, params: [], ret: ret.to_vec(), vals: [], blocks: [], calls: [], slots: [], loops: [] }
+    let b = Build { f: move f, cur: 0, seen: [Map.new()], passed: [[]], version: [0, 0, 0, 0, 0, 0, 0, 0], depth: 0 }
+    let _ = b.block()
+    for t in params {
+        let v = b.raw(.Param, t, 0)
+        b.f.params.push(v)
+    }
+    b
+}
+fn Build.raw(mut b: Build, op: Op, ty: Ty, imm: i64) -> u64 {
+    b.f.vals.push(Val.of(op, ty, NONE, NONE, NONE, imm))
+    b.f.vals.len() - 1
+}
+pub fn Build.ty(b: Build, v: u64) -> Ty { b.f.vals[v].ty }
+/// The whole number a value is, if it is known.
+pub fn Build.whole(b: Build, v: u64) -> Option<i64> {
+    let x = b.f.vals[v]
+    if x.op == .Const && x.ty == .L { .Some(x.imm) } else { .None }
+}
+pub fn Build.number(b: Build, v: u64) -> Option<f64> {
+    let x = b.f.vals[v]
+    if x.op == .Const && x.ty == .D { .Some(x.f64()) } else { .None }
+}
+
+// ---- blocks
+pub fn Build.block(mut b: Build) -> u64 {
+    b.f.blocks.push(Block { params: [], ins: [], term: .None, depth: b.depth })
+    b.f.blocks.len() - 1
+}
+pub fn Build.param(mut b: Build, to: u64, ty: Ty) -> u64 {
+    let v = b.raw(.Param, ty, 0)
+    b.f.blocks[to].params.push(v)
+    v
+}
+pub fn Build.open(b: Build) -> bool { b.f.blocks[b.cur].term is .None }
+fn Build.end(mut b: Build, move t: Term) {
+    if b.open() { b.f.blocks[b.cur].term = move t }
+}
+pub fn Build.jmp(mut b: Build, to: u64, move args: Vec<u64>) { b.end(.Jmp { to, args: move args }) }
+pub fn Build.br(mut b: Build, on: u64, yes: u64, no: u64) {
+    // "if not x" is "if x" with the sides exchanged.
+    let x = b.f.vals[on]
+    if x.op == .Eq && b.whole(x.b) == .Some(0) && b.f.vals[x.a].is_test() { return b.br(x.a, no, yes) }
+    match b.whole(on) {
+        .Some(0) => b.end(.Jmp { to: no, args: [] })
+        .Some(_) => b.end(.Jmp { to: yes, args: [] })
+        .None => b.end(.Br { on, yes, no })
+    }
+}
+/// Does block `from` go on to `to` and nowhere else?
+pub fn Build.goes(b: Build, from: u64, to: u64) -> bool {
+    match b.f.blocks[from].term { .Jmp { to: t, .. } => t == to, _ => false }
+}
+pub fn Build.ret(mut b: Build, move args: Vec<u64>) { b.end(.Ret(move args)) }
+pub fn Build.dead(mut b: Build) { b.end(.Dead) }
+/// Values found from here to the matching `scope_end` are not reused after it.
+pub fn Build.scope(mut b: Build) {
+    b.seen.push(Map.new())
+    b.passed.push([])
+}
+pub fn Build.scope_end(mut b: Build) {
+    b.seen.truncate(b.seen.len() - 1)
+    b.passed.truncate(b.passed.len() - 1)
+}
+/// Has a check that `bad` is false passed already on every way to here?
+pub fn Build.is_past(b: Build, bad: u64) -> bool {
+    for s in b.passed { if s.contains(bad) { return true } }
+    false
+}
+pub fn Build.past(mut b: Build, bad: u64) {
+    let n = b.passed.len() - 1
+    b.passed[n].push(bad)
+}
+/// Closes the current block for now; `release` opens it again.
+pub fn Build.hold(mut b: Build) { b.dead() }
+pub fn Build.release(mut b: Build, k: u64) { b.f.blocks[k].term = .None }
+/// Continues in a block written earlier. Nothing worked out since is reused there, since it may not be known yet.
+pub fn Build.go_outside(mut b: Build, k: u64) -> Outside {
+    let cur = b.cur
+    b.cur = k
+    Outside { cur, seen: std.mem.replace(mut b.seen, [Map.new()]), passed: std.mem.replace(mut b.passed, [[]]) }
+}
+pub fn Build.come_back(mut b: Build, move was: Outside) {
+    let Outside { cur, seen, passed } = move was
+    b.cur = cur
+    b.seen = move seen
+    b.passed = move passed
+}
+/// Memory may differ on the paths that meet here.
+pub fn Build.meet(mut b: Build) { b.clobber(ALL) }
+pub fn Build.clobber(mut b: Build, kinds: u8) {
+    for i in 0..8u64 { if (kinds.to_u64() >> i) & 1 != 0 { b.version[i] += 1 } }
+}
+/// Starts a loop: gives its first block, with one parameter per starting value.
+pub fn Build.loop_begin(mut b: Build, start: [u64]) -> Begun {
+    let before = b.cur
+    b.depth += 1
+    let first = b.block()
+    let params: Vec<u64> = []
+    for s in start { params.push(b.param(first, b.ty(s))) }
+    b.jmp(first, start.to_vec())
+    b.cur = first
+    b.scope()
+    b.meet()
+    b.f.loops.push(Loop { before, first, last: first, turned: false })
+    Begun { first, params: move params, id: b.f.loops.len() - 1 }
+}
+pub fn Build.loop_end(mut b: Build, id: u64) {
+    b.f.loops[id].last = b.f.blocks.len() - 1
+    b.depth -= 1
+    b.scope_end()
+    b.meet()
+}
+
+// ---- constants
+pub fn Build.cf(mut b: Build, v: f32) -> u64 { b.constant(.F, bits32(v)) }
+pub fn Build.ci(mut b: Build, v: i32) -> u64 { b.constant(.I, v.to_i64()) }
+pub fn Build.cd(mut b: Build, v: f64) -> u64 { b.constant(.D, bits64(v)) }
+pub fn Build.cl(mut b: Build, v: i64) -> u64 { b.constant(.L, v) }
+pub fn Build.cm(mut b: Build, v: bool) -> u64 { b.constant(.M, if v { -1 } else { 0 }) }
+fn Build.constant(mut b: Build, ty: Ty, imm: i64) -> u64 { b.pure(.Const, ty, NONE, NONE, NONE, imm) }
+pub fn Build.iota(mut b: Build) -> u64 { b.pure(.Iota, .I, NONE, NONE, NONE, 0) }
+pub fn Build.addr(mut b: Build, sym: u64, disp: i64) -> u64 { b.keyed(Val { sym, ..Val.of(.Addr, .L, NONE, NONE, NONE, disp) }, 0) }
+pub fn Build.slot(mut b: Build, bytes: u64) -> u64 {
+    b.f.slots.push(bytes)
+    let sym = b.f.slots.len() - 1
+    b.keyed(Val { sym, ..Val.of(.Slot, .L, NONE, NONE, NONE, 0) }, 0)
+}
+
+// ---- values
+fn Build.keyed(mut b: Build, v: Val, version: u64) -> u64 {
+    let key = Key { v, version }
+    let i = b.seen.len()
+    while i > 0 {
+        i -= 1
+        if b.seen[i].lookup(key) is .Some(x) { return x }
+    }
+    b.f.vals.push(v)
+    let id = b.f.vals.len() - 1
+    // Free values live outside the blocks.
+    if !v.is_free() { b.f.blocks[b.cur].ins.push(id) }
+    let depth = if v.is_free() { 0 } else { b.seen.len() - 1 }
+    b.seen[depth].insert(key, id)
+    id
+}
+fn Build.pure(mut b: Build, op: Op, ty: Ty, x: u64, y: u64, z: u64, imm: i64) -> u64 { b.keyed(Val.of(op, ty, x, y, z, imm), 0) }
+/// One operand that is known.
+fn fold1(op: Op, ty: Ty, x: Val) -> Option<i64> {
+    match ty {
+        .F => {
+            let v = x.f32()
+            match op {
+                .Sqrt => .Some(bits32(std.f32.sqrt(v)))
+                .Floor => .Some(bits32(std.f32.floor(v)))
+                .Abs => .Some(x.imm & 0x7fffffff)
+                .Neg => .Some((x.imm ^ 0x80000000) & 0xffffffff)
+                _ => .None
+            }
+        }
+        .D => {
+            let v = x.f64()
+            match op {
+                .Sqrt => .Some(bits64(std.f64.sqrt(v)))
+                .Floor => .Some(bits64(std.f64.floor(v)))
+                .Abs => .Some(x.imm & std.i64.MAX)
+                .Neg => .Some(x.imm ^ std.i64.MIN)
+                _ => .None
+            }
+        }
+        .M => if op == .Not { .Some(-1 - x.imm) } else { .None }
+        _ => .None
+    }
+}
+pub fn Build.un(mut b: Build, op: Op, a: u64) -> u64 {
+    let x = b.f.vals[a]
+    if x.op == .Const { if fold1(op, x.ty, x) is .Some(r) { return b.constant(x.ty, r) } }
+    if (op == .Neg || op == .Not) && x.op == op { return x.a }
+    b.pure(op, x.ty, a, NONE, NONE, 0)
+}
+/// The exact inverse of a power of two, if both are ordinary numbers.
+fn inverse32(v: f32) -> Option<f32> {
+    let r = 1.0 / v
+    let whole = std.f32.to_bits(v) & 0x7fffff == 0
+    if whole && normal32(v) && normal32(r) { .Some(r) } else { .None }
+}
+fn normal32(v: f32) -> bool {
+    let e = (std.f32.to_bits(v) >> 23) & 255
+    e != 0 && e != 255
+}
+fn inverse64(v: f64) -> Option<f64> {
+    let r = 1.0 / v
+    let whole = std.f64.to_bits(v) & 0xfffffffffffff == 0
+    if whole && normal64(v) && normal64(r) { .Some(r) } else { .None }
+}
+fn normal64(v: f64) -> bool {
+    let e = (std.f64.to_bits(v) >> 52) & 2047
+    e != 0 && e != 2047
+}
+pub fn Build.bin(mut b: Build, op: Op, left: u64, right: u64) -> u64 {
+    let a = left
+    let c = right
+    let ty = b.ty(a)
+    assert ty == b.ty(c)
+    let asks = match op { .Lt | .Le | .Eq | .Ne | .Below => true, _ => false }
+    let out: Ty = if !asks { ty } else if ty == .F || ty == .I { .M } else { .L }
+    let x = b.f.vals[a]
+    let y = b.f.vals[c]
+    if x.op == .Const && y.op == .Const { if fold(op, ty, x, y) is .Some(r) { return b.constant(out, r) } }
+    // Keep constants on the right where order does not matter.
+    if x.op == .Const {
+        match op {
+            .Add | .Mul | .And | .Or | .Xor | .Eq | .Ne => {
+                a = right
+                c = left
+                y = x
+            }
+            _ => {}
+        }
+    }
+    if y.op == .Const {
+        let real = ty == .F || ty == .D
+        let int = ty == .I || ty == .L || ty == .M
+        let one = match ty { .F => y.f32() == 1.0, .D => y.f64() == 1.0, _ => false }
+        let zero = real && y.imm == 0 || int && y.imm == 0
+        let minus_zero = ty == .F && y.imm == 0x80000000 || ty == .D && y.imm == std.i64.MIN
+        match op {
+            .Mul | .Div if one => return a
+            .Sub if zero => return a
+            .Add if minus_zero || int && zero => return a
+            .Or | .Xor if int && zero => return a
+            .And if int && y.imm == -1 => return a
+            .And if int && zero => return c
+            .Or if int && y.imm == -1 => return c
+            .Mul if int && y.imm == 1 => return a
+            .Mul if ty == .L && y.imm > 0 && y.imm & (y.imm - 1) == 0 => {
+                return b.shift(.Shl, a, std.u64.trailing_zeros(y.imm.cast_unsigned()).to_i64())
+            }
+            // Dividing by a power of two is multiplying by its exact inverse.
+            .Div if ty == .F => if inverse32(y.f32()) is .Some(r) {
+                let k = b.cf(r)
+                return b.bin(.Mul, a, k)
+            }
+            .Div if ty == .D => if inverse64(y.f64()) is .Some(r) {
+                let k = b.cd(r)
+                return b.bin(.Mul, a, k)
+            }
+            _ => {}
+        }
+    }
+    if a == c && (op == .And || op == .Or) { return a }
+    b.pure(op, out, a, c, NONE, 0)
+}
+@overflow(wrap)
+fn shifted(x: i64, n: i64) -> i64 { (x.cast_unsigned() << n.cast_unsigned()).cast_signed() }
+pub fn Build.shift(mut b: Build, op: Op, a: u64, n: i64) -> u64 {
+    let x = b.f.vals[a]
+    if n == 0 { return a }
+    if x.op == .Const && x.ty == .L && op == .Shl { return b.cl(shifted(x.imm, n)) }
+    b.pure(op, x.ty, a, NONE, NONE, n)
+}
+pub fn Build.sel(mut b: Build, on: u64, yes: u64, no: u64) -> u64 {
+    if yes == no { return yes }
+    let x = b.f.vals[on]
+    if x.op == .Const { return if x.imm != 0 { yes } else { no } }
+    if x.op == .Not { return b.sel(x.a, no, yes) }
+    let ty = b.ty(yes)
+    if ty == .M {
+        let n = b.un(.Not, on)
+        let p = b.bin(.And, on, yes)
+        let q = b.bin(.And, n, no)
+        return b.bin(.Or, p, q)
+    }
+    b.pure(.Sel, ty, on, yes, no, 0)
+}
+pub fn Build.cvt(mut b: Build, a: u64, to: Ty) -> u64 {
+    let x = b.f.vals[a]
+    if x.ty == to { return a }
+    if x.op == .Const {
+        if x.ty == .L && to == .D { return b.constant(to, bits64(x.imm.to_f64())) }
+        if x.ty == .D && to == .S { return b.constant(to, bits32(x.f64().to_f32())) }
+        if x.ty == .S && to == .D { return b.constant(to, bits64(x.f32().to_f64())) }
+        if x.ty == .I && to == .F { return b.constant(to, bits32(low32(x.imm).to_f32())) }
+    }
+    // There and back through f64 is exact for f32, and for the whole numbers used here.
+    if x.op == .Cvt && x.ty == .D && b.ty(x.a) == to { return x.a }
+    b.pure(.Cvt, to, a, NONE, NONE, 0)
+}
+/// The lowest 32 bits as a whole number with a sign.
+pub fn low32(x: i64) -> i32 { (x.cast_unsigned() & 0xffffffff).to_u32().cast_signed() }
+/// The same bits as another lane type.
+pub fn Build.bits_as(mut b: Build, a: u64, to: Ty) -> u64 {
+    let x = b.f.vals[a]
+    if x.ty == to { return a }
+    if x.op == .Const { return b.constant(to, if to == .I { low32(x.imm).to_i64() } else { x.imm & 0xffffffff }) }
+    b.pure(.Cvt, to, a, NONE, NONE, 1)
+}
+pub fn Build.splat(mut b: Build, a: u64) -> u64 {
+    let x = b.f.vals[a]
+    match x.ty {
+        .F | .I => a
+        .D => {
+            let s = b.cvt(a, .S)
+            b.splat(s)
+        }
+        .S => if x.op == .Const { b.cf(x.f32()) } else { b.pure(.Splat, .F, a, NONE, NONE, 0) }
+        _ => if x.op == .Const { b.ci(low32(x.imm)) } else { b.pure(.Splat, .I, a, NONE, NONE, 0) }
+    }
+}
+pub fn Build.lane0(mut b: Build, a: u64) -> u64 {
+    let x = b.f.vals[a]
+    match x.op {
+        .Splat => x.a
+        .Const => b.constant(.S, x.imm)
+        _ => b.pure(.Lane0, .S, a, NONE, NONE, 0)
+    }
+}
+pub fn Build.bits(mut b: Build, m: u64) -> u64 { b.pure(.Bits, .L, m, NONE, NONE, 0) }
+pub fn Build.fix_sum(mut b: Build, v: u64) -> u64 { b.pure(.FixSum, .L, v, NONE, NONE, 0) }
+pub fn Build.hsum(mut b: Build, v: u64) -> u64 { b.pure(.HSum, .S, v, NONE, NONE, 0) }
+
+// ---- memory
+fn Build.mem_val(b: Build, op: Op, ty: Ty, mem: Mem, c: u64) -> Val {
+    let m = mem
+    // Fold additions of constants into the address.
+    for _ in 0..4u64 {
+        if m.base != NONE {
+            let x = b.f.vals[m.base]
+            if x.op == .Addr && m.sym == NONE {
+                m = Mem { base: NONE, sym: x.sym, disp: m.disp + x.imm, ..m }
+            } else if x.op == .Add && b.f.vals[x.b].op == .Const {
+                m = Mem { base: x.a, disp: m.disp + b.f.vals[x.b].imm, ..m }
+            }
+        }
+        if m.index != NONE && op != .Gather {
+            let x = b.f.vals[m.index]
+            let scale = m.scale.to_i64()
+            if x.op == .Const {
+                m = Mem { index: NONE, disp: m.disp + x.imm * scale, scale: 1, ..m }
+            } else if x.op == .Add && b.f.vals[x.b].op == .Const {
+                m = Mem { index: x.a, disp: m.disp + b.f.vals[x.b].imm * scale, ..m }
+            } else if x.op == .Shl && x.imm <= 3 && shifted(scale, x.imm) <= 8 {
+                m = Mem { index: x.a, scale: shifted(scale, x.imm).to_u8(), ..m }
+            }
+        }
+    }
+    Val { op, ty, a: m.base, b: m.index, c, imm: m.disp, sym: m.sym, scale: m.scale, kind: m.kind }
+}
+fn Build.load_op(mut b: Build, op: Op, ty: Ty, m: Mem) -> u64 {
+    let v = b.mem_val(op, ty, m, NONE)
+    let version: u64 = 0
+    for i in 0..8u64 { if (m.kind.to_u64() >> i) & 1 != 0 { version += b.version[i] } }
+    b.keyed(v, version)
+}
+pub fn Build.load(mut b: Build, ty: Ty, m: Mem) -> u64 { b.load_op(.Load, ty, m) }
+pub fn Build.load32(mut b: Build, m: Mem) -> u64 { b.load_op(.Load32, .L, m) }
+pub fn Build.load8(mut b: Build, m: Mem) -> u64 { b.load_op(.Load8, .L, m) }
+pub fn Build.load_splat(mut b: Build, m: Mem) -> u64 { b.load_op(.LoadSplat, .F, m) }
+pub fn Build.gather(mut b: Build, m: Mem) -> u64 { b.load_op(.Gather, .F, m) }
+pub fn Build.sp(mut b: Build) -> u64 { b.pure(.Sp, .L, NONE, NONE, NONE, 0) }
+fn Build.write(mut b: Build, op: Op, m: Mem, x: u64) {
+    let v = b.mem_val(op, .Void, m, x)
+    b.f.vals.push(v)
+    b.f.blocks[b.cur].ins.push(b.f.vals.len() - 1)
+    b.clobber(m.kind)
+}
+pub fn Build.store(mut b: Build, m: Mem, x: u64) { if b.open() { b.write(.Store, m, x) } }
+pub fn Build.atomic_add(mut b: Build, m: Mem, x: u64) { b.write(.AtomicAdd, m, x) }
+/// Calls `sym`. `writes` says which kinds of memory it may change.
+pub fn Build.call(mut b: Build, sym: u64, move args: Vec<u64>, ret: [Ty], writes: u8) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if !b.open() {
+        for t in ret { out.push(b.raw(.Const, t, 0)) }
+        return out
+    }
+    b.f.calls.push(CallInfo { args: move args, writes, ends: false })
+    let n = std.num.max(ret.len(), 1)
+    for i in 0..n {
+        let ty: Ty = if ret.len() == 0 { .Void } else { ret[i] }
+        let v = if i == 0 { b.raw(.Call, ty, (b.f.calls.len() - 1).to_i64()) } else { b.raw(.Res, ty, i.to_i64()) }
+        b.f.vals[v].sym = sym
+        b.f.blocks[b.cur].ins.push(v)
+        out.push(v)
+    }
+    b.clobber(writes)
+    out
+}
+/// A call that never comes back.
+pub fn Build.call_end(mut b: Build, sym: u64, move args: Vec<u64>) {
+    let _ = b.call(sym, move args, [], 0)
+    let n = b.f.calls.len()
+    if n > 0 { b.f.calls[n - 1].ends = true }
+    b.dead()
+}
+
+fn yes(c: bool) -> Option<i64> { .Some(if c { 1 } else { 0 }) }
+fn lanes(c: bool) -> Option<i64> { .Some(if c { -1 } else { 0 }) }
+fn sure32(r: f32) -> Option<i64> { if std.f32.is_nan(r) { .None } else { .Some(bits32(r)) } }
+fn sure64(r: f64) -> Option<i64> { if std.f64.is_nan(r) { .None } else { .Some(bits64(r)) } }
+@overflow(wrap)
+fn fold(op: Op, ty: Ty, x: Val, y: Val) -> Option<i64> {
+    match ty {
+        .F => {
+            let a = x.f32()
+            let c = y.f32()
+            match op {
+                .Add => sure32(a + c)
+                .Sub => sure32(a - c)
+                .Mul => sure32(a * c)
+                .Div => sure32(a / c)
+                .Min => sure32(if a < c { a } else { c })
+                .Max => sure32(if a > c { a } else { c })
+                .Lt => lanes(a < c)
+                .Le => lanes(a <= c)
+                .Eq => lanes(a == c)
+                .Ne => lanes(a != c)
+                _ => .None
+            }
+        }
+        .D => {
+            let a = x.f64()
+            let c = y.f64()
+            match op {
+                .Add => sure64(a + c)
+                .Sub => sure64(a - c)
+                .Mul => sure64(a * c)
+                .Div => sure64(a / c)
+                .Min => sure64(if a < c { a } else { c })
+                .Max => sure64(if a > c { a } else { c })
+                .Lt => yes(a < c)
+                .Le => yes(a <= c)
+                .Eq => yes(a == c)
+                .Ne => yes(a != c)
+                _ => .None
+            }
+        }
+        .L => match op {
+            .Add => .Some(x.imm + y.imm)
+            .Sub => .Some(x.imm - y.imm)
+            .Mul => .Some(x.imm * y.imm)
+            .And => .Some(x.imm & y.imm)
+            .Or => .Some(x.imm | y.imm)
+            .Xor => .Some(x.imm ^ y.imm)
+            .Lt => yes(x.imm < y.imm)
+            .Le => yes(x.imm <= y.imm)
+            .Eq => yes(x.imm == y.imm)
+            .Ne => yes(x.imm != y.imm)
+            .Below => yes(x.imm.cast_unsigned() < y.imm.cast_unsigned())
+            _ => .None
+        }
+        .M => match op {
+            .And => .Some(x.imm & y.imm)
+            .Or => .Some(x.imm | y.imm)
+            .Xor => .Some(x.imm ^ y.imm)
+            _ => .None
+        }
+        _ => .None
+    }
+}

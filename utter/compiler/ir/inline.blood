@@ -1,0 +1,272 @@
+/// Puts small calculations and procedures where they are called, which saves the call and lets their work take part
+/// in what is around it. A small one that uses itself is unfolded once, so it calls itself less than half as often.
+namespace utter.ir
+
+/// The most work a function may hold to be copied, and the most that is copied into one function.
+const SMALL: u64 = 40
+const SMALL_AGAIN: u64 = 24
+const ROOM: u64 = 700
+
+/// If it begins by looking whether the stack is nearly full, as every function does that may call itself: the block
+/// where it goes on.
+fn asks_for_stack(f: Func) -> Option<u64> {
+    let .Br { on, no, .. } = f.blocks[0].term else { return .None }
+    let x = f.vals[on]
+    if x.op == .Below && f.vals[x.a].op == .Sp { .Some(no) } else { .None }
+}
+/// Its instructions, without those that only make failure messages.
+fn Func.size(f: Func) -> u64 {
+    let n: u64 = 0
+    for k in f.blocks { if !k.term.is_dead() { n += k.ins.len() + 1 } }
+    n
+}
+struct Paste {
+    b: Build
+    /// the place in the list of functions of the one that is written anew
+    own: u64
+    /// the place of what may be copied, for each symbol
+    known: Map<u64, u64>
+    room: u64
+    /// the block that stands behind each one
+    next: Vec<u64>
+    /// A call in the middle cuts a block in two. The first piece of each block, and the last piece of each first one.
+    head: Vec<u64>
+    tail: Vec<u64>
+    copied: bool
+}
+fn Paste.block(mut p: Paste, depth: u64, behind: u64) -> u64 {
+    let n = p.b.block()
+    p.b.f.blocks[n].depth = depth
+    p.next.push(p.next[behind])
+    p.next[behind] = n
+    p.head.push(n)
+    p.tail.push(n)
+    n
+}
+/// What to put in place of a call.
+fn Paste.callee(p: Paste, funcs: Vec<Func>, sym: u64, level: u64) -> Option<u64> {
+    if level > 0 { return .None }
+    let again = sym == funcs[p.own].sym
+    let i = if again { p.own } else { p.known.lookup(sym)? }
+    let most = std.num.min(if again { SMALL_AGAIN } else { SMALL }, p.room)
+    if funcs[i].size() <= most && (again || asks_for_stack(funcs[i]).is_none()) { .Some(i) } else { .None }
+}
+/// What value `v` of `g` has become. Free values are made when they are first asked for.
+fn Paste.value(mut p: Paste, g: Func, mut map: Vec<u64>, v: u64) -> u64 {
+    if v == NONE { return v }
+    if map[v] != NONE { return map[v] }
+    let x = g.vals[v]
+    assert x.is_free()
+    if x.op != .Slot {
+        map[v] = p.b.keyed(x, 0)
+        return map[v]
+    }
+    let n = p.b.slot(g.slots[x.sym])
+    for y in 0..map.len() { if g.vals[y].op == .Slot && g.vals[y].sym == x.sym { map[y] = n } }
+    n
+}
+fn Paste.values(mut p: Paste, g: Func, mut map: Vec<u64>, list: Vec<u64>) -> Vec<u64> {
+    let out: Vec<u64> = Vec.with_capacity(list.len())
+    for v in list { out.push(p.value(g, mut map, v)) }
+    out
+}
+/// Copies function number `i`, called with `given`, behind the current block and into it; continues after it and gives
+/// its answers.
+fn Paste.paste(mut p: Paste, funcs: Vec<Func>, i: u64, given: Vec<u64>, level: u64) -> Vec<u64> {
+    let g = funcs[i]
+    let from = p.b.cur
+    let depth = p.b.f.blocks[from].depth
+    let map: Vec<u64> = Vec.filled(g.vals.len(), NONE)
+    for n in 0..g.params.len() { map[g.params[n]] = given[n] }
+    let at: Vec<u64> = []
+    for k in g.blocks {
+        let behind = if at.is_empty() { from } else { at[at.len() - 1] }
+        let n = if level == 0 && at.is_empty() { 0 } else { p.block(depth + k.depth, behind) }
+        at.push(n)
+        for v in k.params { map[v] = p.b.param(n, g.vals[v].ty) }
+    }
+    for l in g.loops {
+        p.b.f.loops.push(Loop { before: at[l.before], first: at[l.first], last: at[l.last], turned: l.turned })
+    }
+    let order = order(g)
+    let reach = g.reached()
+    let answers: u64 = 0
+    for b in order { if reach[b] && g.blocks[b].term is .Ret { answers += 1 } }
+    // Where it goes on, with the answers unless there is only one way to them.
+    let after = NONE
+    let out: Vec<u64> = []
+    if level > 0 {
+        after = p.block(depth, at[at.len() - 1])
+        let h = p.head[from]
+        p.head[after] = h
+        p.tail[h] = after
+        if answers != 1 { for t in g.ret { out.push(p.b.param(after, t)) } }
+        p.b.jmp(at[0], [])
+    }
+    let start = asks_for_stack(g)
+    for b in order {
+        p.b.cur = at[b]
+        if b != 0 {
+            p.b.scope()
+            p.b.meet()
+        }
+        if reach[b] { p.fill(funcs, i, mut map, b, level) }
+        match g.blocks[b].term {
+            _ if !reach[b] => p.b.dead()
+            .Jmp { to, args } => {
+                let new = p.values(g, mut map, args)
+                p.b.jmp(at[to], move new)
+            }
+            .Br { on, yes, no } => {
+                if level > 0 && b == 0 && start is .Some(go) {
+                    p.b.jmp(at[go], [])
+                } else {
+                    let new = p.value(g, mut map, on)
+                    p.b.br(new, at[yes], at[no])
+                }
+            }
+            .Ret(args) => {
+                let new = p.values(g, mut map, args)
+                if level == 0 {
+                    p.b.ret(move new)
+                } else if answers == 1 {
+                    out = move new
+                    p.b.jmp(after, [])
+                } else {
+                    p.b.jmp(after, move new)
+                }
+            }
+            _ => p.b.dead()
+        }
+        if b != 0 { p.b.scope_end() }
+    }
+    if level > 0 {
+        if answers == 0 {
+            // It never comes back; what follows is never reached.
+            out.clear()
+            for t in g.ret { out.push(p.b.raw(.Const, t, 0)) }
+        }
+        p.b.cur = after
+        p.b.meet()
+    }
+    out
+}
+/// Copies the instructions of one block of function number `i`.
+fn Paste.fill(mut p: Paste, funcs: Vec<Func>, i: u64, mut map: Vec<u64>, block: u64, level: u64) {
+    let g = funcs[i]
+    let ins = g.blocks[block].ins
+    for n in 0..ins.len() {
+        let x = g.vals[ins[n]]
+        if x.op == .Res { continue } // with its call
+        if x.op == .Call {
+            let c = g.calls[x.imm.cast_unsigned()]
+            let args = p.values(g, mut map, c.args)
+            // It and its further results.
+            let end = n + 1
+            while end < ins.len() && g.vals[ins[end]].op == .Res { end += 1 }
+            let new: Vec<u64> = []
+            if p.callee(funcs, x.sym, level) is .Some(h) {
+                p.room -= funcs[h].size()
+                p.copied = true
+                new = p.paste(funcs, h, args, level + 1)
+            } else {
+                let ret: Vec<Ty> = []
+                for k in n..end {
+                    let ty = g.vals[ins[k]].ty
+                    if ty != .Void { ret.push(ty) }
+                }
+                new = p.b.call(x.sym, move args, ret, c.writes)
+                let last = p.b.f.calls.len() - 1
+                p.b.f.calls[last].ends = c.ends
+            }
+            for k in 0..std.num.min(end - n, new.len()) { map[ins[n + k]] = new[k] }
+            continue
+        }
+        let a = p.value(g, mut map, x.a)
+        let b = p.value(g, mut map, x.b)
+        let c = p.value(g, mut map, x.c)
+        let m = Mem { base: a, index: b, scale: x.scale, disp: x.imm, sym: x.sym, kind: x.kind }
+        map[ins[n]] = match x.op {
+            .Load | .Load32 | .Load8 | .LoadSplat | .Gather => p.b.load_op(x.op, x.ty, m)
+            .Store => {
+                p.b.store(m, c)
+                NONE
+            }
+            .AtomicAdd => {
+                p.b.atomic_add(m, c)
+                NONE
+            }
+            .Sqrt | .Floor | .Abs | .Neg | .Not => p.b.un(x.op, a)
+            .Shl | .Shr | .Sar if b == NONE => p.b.shift(x.op, a, x.imm)
+            .Add | .Sub | .Mul | .Div | .Min | .Max => p.b.bin(x.op, a, b)
+            .And | .Or | .Xor | .Lt | .Le | .Eq | .Ne | .Below => p.b.bin(x.op, a, b)
+            .Sel => p.b.sel(a, b, c)
+            .Cvt if x.imm == 0 => p.b.cvt(a, x.ty)
+            _ => p.b.keyed(Val { a, b, c, ..x }, 0)
+        }
+    }
+}
+/// The finished function, with its blocks numbered as they stand.
+fn Paste.done(move p: Paste) -> Func {
+    let Paste { b, next, tail, .. } = move p
+    let f = move b.f
+    // Until now a loop's ends were first pieces of blocks.
+    for i in 0..f.loops.len() {
+        let l = f.loops[i]
+        f.loops[i] = Loop { before: tail[l.before], first: l.first, last: tail[l.last], turned: l.turned }
+    }
+    let order: Vec<u64> = []
+    let b: u64 = 0
+    while b != NONE {
+        order.push(b)
+        b = next[b]
+    }
+    renumber(mut f, order)
+    f
+}
+/// `funcs` holds what is called before what calls it. The functions in `calculations` go once nobody calls them any
+/// more.
+pub fn inline(mut funcs: Vec<Func>, calculations: Vec<u64>) {
+    let only_called: Set<u64> = Set.new()
+    let known: Map<u64, u64> = Map.new()
+    for sym in calculations { let _ = only_called.insert(sym) }
+    for i in 0..funcs.len() {
+        let sym = funcs[i].sym
+        let calls = false
+        for v in funcs[i].vals { if v.op == .Call && (v.sym == sym || known.contains(v.sym)) { calls = true } }
+        if calls {
+            let f = funcs[i]
+            let types = f.params.map { p => f.vals[p].ty }
+            let b = Build.new(f.name, sym, types, f.ret)
+            let args = b.f.params.clone()
+            let p = Paste {
+                b: move b
+                own: i
+                known: std.mem.take(mut known)
+                room: ROOM
+                next: [NONE]
+                head: [0]
+                tail: [0]
+                copied: false
+            }
+            let _ = p.paste(funcs, i, args, 0)
+            known = std.mem.take(mut p.known)
+            if p.copied {
+                let new = Paste.done(move p)
+                optimize(mut new)
+                funcs[i] = move new
+            }
+        }
+        if only_called.contains(sym) && funcs[i].size() <= SMALL { known.insert(sym, i) }
+    }
+    // A symbol's number is looked for wherever values keep one.
+    let many: u64 = 0
+    for sym in calculations { many = std.num.max(many, sym + 1) }
+    let before = funcs.len() + 1
+    while funcs.len() < before {
+        before = funcs.len()
+        let used: Vec<bool> = Vec.filled(many, false)
+        for f in funcs { for v in f.vals { if v.sym < many && v.sym != f.sym { used[v.sym] = true } } }
+        funcs.retain { f => !only_called.contains(f.sym) || used[f.sym] }
+    }
+}

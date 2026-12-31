@@ -1,0 +1,47 @@
+namespace utter.ir
+
+fn as_text(funcs: Vec<Func>) -> str {
+    let out = std.bytes.Bytes.new()
+    for f in funcs { f.write(mut out) }
+    out.to_str() ?? ""
+}
+test "a function as text" {
+    let b = Build.new("add up", 3, [.D, .L], [.D])
+    let x = b.f.params[0]
+    let k = b.cl(-7)
+    b.store(ptr(b.f.params[1], 8, ITEM).idx(b.f.params[1], 4), x)
+    let r = b.call(9, [k, x], [.D], 5)
+    b.ret([r[0]])
+    assert as_text([b.f.clone()]) == """
+        func 3 add up
+        params 0,1
+        ret D
+        slots 
+        call 5 0 2,0
+        val Param D 4294967295 4294967295 4294967295 0 4294967295 1 0
+        val Param L 4294967295 4294967295 4294967295 0 4294967295 1 0
+        val Const L 4294967295 4294967295 4294967295 -7 4294967295 1 0
+        val Store Void 1 1 0 8 4294967295 4 2
+        val Call D 4294967295 4294967295 4294967295 0 9 1 0
+        block 0 |  | 3,4 | ret 4
+        end
+
+        """
+}
+test "read back, it is the same" {
+    let b = Build.new("f", 1, [.F, .L], [])
+    let _ = b.slot(64)
+    let l = count_up(mut b)
+    let zero = b.cl(0)
+    let bad = b.bin(.Lt, l.params[0], zero)
+    let _ = fail_if(mut b, bad, [])
+    let last = b.f.params[1]
+    count_on(mut b, l, last)
+    b.ret([])
+    let open = b.block()
+    assert b.f.blocks[open].term is .None
+    let text = as_text([b.f.clone(), small_one(2), counts_down()])
+    let again = read_funcs(text)
+    assert again.len() == 3 && again[0].loops.len() == 1
+    assert as_text(again) == text
+}

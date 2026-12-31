@@ -1,0 +1,247 @@
+namespace utter.ir
+
+// ---- shared by the tests of all passes
+/// Begins a loop that counts from 0 and is entered for certain. The first of `params` is its counter.
+fn count_up(mut b: Build) -> Begun {
+    let zero = b.cl(0)
+    let l = b.loop_begin([zero])
+    b.f.loops[l.id].turned = true
+    l
+}
+/// Goes round again while the next number is at most `last`; continues behind the loop.
+fn count_on(mut b: Build, l: Begun, last: u64) {
+    let one = b.cl(1)
+    let next = b.bin(.Add, l.params[0], one)
+    let more = b.bin(.Le, next, last)
+    let round = b.block()
+    let leave = b.block()
+    b.br(more, round, leave)
+    b.cur = round
+    b.jmp(l.first, [next])
+    b.cur = leave
+    b.loop_end(l.id)
+}
+/// Fails with a message made of `with` if `bad`; gives the block of the message.
+fn fail_if(mut b: Build, bad: u64, move with: Vec<u64>) -> u64 {
+    let stop = b.block()
+    let go = b.block()
+    b.br(bad, stop, go)
+    b.cur = stop
+    b.call_end(99, move with)
+    b.cur = go
+    stop
+}
+/// The block that holds value `v`.
+fn block_of(f: Func, v: u64) -> u64 {
+    for b in 0..f.blocks.len() { if f.blocks[b].ins.contains(v) { return b } }
+    NONE
+}
+/// How many instructions that can be reached do this.
+fn count_op(f: Func, op: Op) -> u64 {
+    let n: u64 = 0
+    let reach = f.reached()
+    for b in 0..f.blocks.len() { if reach[b] { for v in f.blocks[b].ins { if f.vals[v].op == op { n += 1 } } } }
+    n
+}
+fn in_loop(f: Func, v: u64) -> bool { f.loops[0].holds(block_of(f, v)) }
+
+// ---- optimize
+test "work that is the same every round leaves the loop" {
+    let b = Build.new("f", 1, [.D, .L, .L], [])
+    let x = b.f.params[0]
+    let out = b.f.params[1]
+    let l = count_up(mut b)
+    let square = b.bin(.Mul, x, x)
+    let i = b.cvt(l.params[0], .D)
+    let sum = b.bin(.Add, square, i)
+    b.store(ptr(out, 0, ITEM).idx(l.params[0], 8), sum)
+    let last = b.f.params[2]
+    count_on(mut b, l, last)
+    b.ret([])
+    let f = b.f.clone()
+    optimize(mut f)
+    assert block_of(f, square) == f.loops[0].before
+    assert in_loop(f, i) && in_loop(f, sum)
+}
+test "reads leave the loop only if nothing there writes such memory" {
+    let b = Build.new("f", 1, [.L, .L, .L], [])
+    let p = b.f.params[0]
+    let l = count_up(mut b)
+    let head = b.load(.L, ptr(p, 0, HEAD))
+    let shared = b.load(.D, at(7, 0, GLOB))
+    b.store(at(7, 8, GLOB), shared)
+    b.store(ptr(p, 0, THING), head)
+    let last = b.f.params[2]
+    count_on(mut b, l, last)
+    b.ret([])
+    let f = b.f.clone()
+    optimize(mut f)
+    assert !in_loop(f, head)
+    assert in_loop(f, shared)
+}
+/// A loop that begins by checking the length of a list and then reads its item 5.
+fn checked(turned: bool) -> (Func, u64) {
+    let b = Build.new("f", 1, [.L, .L, .L], [])
+    let p = b.f.params[0]
+    let l = count_up(mut b)
+    b.f.loops[l.id].turned = turned
+    let five = b.cl(5)
+    let len = b.load(.L, ptr(p, 0, HEAD))
+    let good = b.bin(.Below, five, len)
+    let zero = b.cl(0)
+    let bad = b.bin(.Eq, good, zero)
+    let _ = fail_if(mut b, bad, [len])
+    let data = b.load(.L, ptr(p, 16, HEAD))
+    let item = b.load(.D, ptr(data, 40, ITEM))
+    let out = b.f.params[1]
+    b.store(ptr(out, 0, THING).idx(l.params[0], 8), item)
+    let last = b.f.params[2]
+    count_on(mut b, l, last)
+    b.ret([])
+    let f = b.f.clone()
+    optimize(mut f)
+    (move f, item)
+}
+test "a check that always says the same leaves the loop, with the item it protects" {
+    let (f, item) = checked(true)
+    assert !in_loop(f, item)
+    // The check itself stands in front as well: only the loop's own question is left.
+    let l = f.loops[0]
+    let questions: u64 = 0
+    for b in l.first..=l.last { if f.blocks[b].term is .Br { questions += 1 } }
+    assert questions == 1
+    let (g, item) = checked(false)
+    assert in_loop(g, item)
+}
+test "what nobody uses goes" {
+    let b = Build.new("f", 1, [.L, .L], [.L])
+    let x = b.f.params[0]
+    let zero = b.cl(0)
+    let l = b.loop_begin([zero, zero])
+    // The second number only feeds itself.
+    let idle = b.bin(.Add, l.params[1], x)
+    let one = b.cl(1)
+    let next = b.bin(.Add, l.params[0], one)
+    let more = b.bin(.Lt, next, x)
+    let leave = b.block()
+    let round = b.block()
+    b.br(more, round, leave)
+    b.cur = round
+    b.jmp(l.first, [next, idle])
+    b.cur = leave
+    b.loop_end(l.id)
+    b.ret([next])
+    let lost = b.block()
+    b.cur = lost
+    let _ = b.bin(.Mul, x, x)
+    b.ret([x])
+    let f = b.f.clone()
+    optimize(mut f)
+    assert block_of(f, idle) == NONE
+    assert f.blocks[l.first].params == [l.params[0]]
+    assert f.blocks[round].term == .Jmp { to: l.first, args: [next] }
+    assert f.blocks[lost].ins.is_empty() && f.is_dead(lost)
+}
+test "what only a message needs is made there" {
+    let b = Build.new("f", 1, [.L, .L], [.L])
+    let x = b.f.params[0]
+    let y = b.f.params[1]
+    let shown = b.cvt(x, .D)
+    let sum = b.bin(.Add, x, y)
+    let zero = b.cl(0)
+    let bad = b.bin(.Lt, x, zero)
+    let first = fail_if(mut b, bad, [shown, sum])
+    let worse = b.bin(.Lt, y, zero)
+    let second = fail_if(mut b, worse, [shown])
+    b.ret([x])
+    let f = b.f.clone()
+    optimize(mut f)
+    assert block_of(f, sum) == first
+    // Each message makes the shown number itself.
+    assert block_of(f, shown) == NONE
+    for m in [first, second] {
+        let own: u64 = 0
+        for v in f.blocks[m].ins { if f.vals[v].op == .Cvt { own += 1 } }
+        assert own == 1
+    }
+}
+
+// ---- halve
+test "lanes are split in two and numbers that are the same everywhere are kept once" {
+    let b = Build.new("f", 1, [.L, .S], [.L])
+    let p = b.f.params[0]
+    let x = b.load(.F, ptr(p, 64, ITEM))
+    let s = b.f.params[1]
+    let all = b.splat(s)
+    let y = b.bin(.Mul, x, all)
+    b.store(ptr(p, 0, ITEM), y)
+    let m = b.bin(.Lt, x, y)
+    let bits = b.bits(m)
+    b.ret([bits])
+    let f = halve(b.f)
+    assert f.vals.filter({ v => v.op == .Load }).map({ v => v.imm }) == [64, 96]
+    assert f.vals.filter({ v => v.op == .Store }).map({ v => v.imm }) == [0, 32]
+    assert count_op(f, .Splat) == 1 && count_op(f, .Mul) == 2 && count_op(f, .Bits) == 2
+    // The upper half's bits stand above the lower half's.
+    assert f.vals[f.vals.len() - 1].op == .Or && count_op(f, .Shl) == 1
+}
+test "a lane number passed to a block becomes two" {
+    let b = Build.new("f", 1, [.L], [])
+    let first = b.cf(1.0)
+    let l = b.loop_begin([first])
+    let next = b.bin(.Add, l.params[0], first)
+    b.jmp(l.first, [next])
+    b.loop_end(l.id)
+    let f = halve(b.f)
+    assert f.blocks[1].params.len() == 2
+    let .Jmp { args, .. } = f.blocks[1].term else { fail std.NotFound {} }
+    assert args == f.blocks[1].ins && args.len() == 2
+}
+
+// ---- schedule
+test "values are made just before they are needed" {
+    let b = Build.new("f", 1, [.D, .L], [.D])
+    let x = b.f.params[0]
+    let p = b.f.params[1]
+    let one = b.bin(.Add, x, x)
+    let old = b.load(.D, ptr(p, 0, ITEM))
+    let two = b.bin(.Mul, x, x)
+    b.store(ptr(p, 0, ITEM), two)
+    let sum = b.bin(.Add, one, old)
+    b.ret([sum])
+    let store = b.f.blocks[0].ins[3]
+    let f = b.f.clone()
+    schedule(mut f)
+    // What the store overwrites is read before it.
+    assert f.blocks[0].ins == [old, two, store, one, sum]
+}
+test "a very deep expression is put in order" {
+    let b = Build.new("f", 1, [.D, .D], [.D])
+    let x = b.f.params[0]
+    let y = b.f.params[1]
+    let sum = x
+    for _ in 0..50000u64 { sum = b.bin(.Add, sum, y) }
+    b.ret([sum])
+    let f = b.f.clone()
+    let before = f.blocks[0].ins.clone()
+    schedule(mut f)
+    assert f.blocks[0].ins == before
+}
+test "every block comes after those that lead to it" {
+    let b = Build.new("f", 1, [.L, .L], [])
+    let x = b.f.params[0]
+    let y = b.f.params[1]
+    let last = b.block()
+    let left = b.block()
+    let right = b.block()
+    let lost = b.block()
+    let c = b.bin(.Lt, x, y)
+    b.br(c, left, right)
+    b.cur = left
+    b.jmp(last, [])
+    b.cur = right
+    b.jmp(last, [])
+    b.cur = last
+    b.ret([])
+    assert order(b.f) == [0, left, right, last, lost]
+}

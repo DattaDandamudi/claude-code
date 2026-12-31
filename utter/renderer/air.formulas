@@ -1,0 +1,179 @@
+# The air: how light is scattered and swallowed on its way (after Hillaire 2020), and clouds. Lengths in kilometers.
+let GROUND = 6360
+let TOP = 6460
+let REACH = 1132.2543883774528
+table air_is: threes
+table many_is: threes
+table sky_is: threes
+table to: threes, changing
+given sun: three
+given sun_power: number
+given key, key_light: three
+given mean_sky: three
+given night, clouds, sky_clock: number
+given moon: number
+
+to find air(u, v):
+    x = clamp(u * 256 - 0.5, 0, 254.999)
+    y = clamp(v * 64 - 0.5, 0, 62.999)
+    fx = floor(x)
+    fy = floor(y)
+    i = whole(fy) * 256 + whole(fx)
+    x -= fx
+    y -= fy
+    c = lerp(lerp(air_is[i], air_is[i + 1], x), lerp(air_is[i + 256], air_is[i + 257], x), y)
+    give c
+to find many_times(u, v):
+    x = clamp(u * 32 - 0.5, 0, 30.999)
+    y = clamp(v * 32 - 0.5, 0, 30.999)
+    fx = floor(x)
+    fy = floor(y)
+    i = whole(fy) * 32 + whole(fx)
+    x -= fx
+    y -= fy
+    c = lerp(lerp(many_is[i], many_is[i + 1], x), lerp(many_is[i + 32], many_is[i + 33], x), y)
+    give c
+# What a kilometer of air at this height does: scatters by air, scatters by dust, takes away.
+to find medium(height):
+    h = max(height, 0)
+    r = exp(h * -0.125)
+    m = exp(h * -0.8333333)
+    o = max(0, 1 - abs(h - 25) * 0.06666667)
+    by_air = (0.005802, 0.013558, 0.0331) * r
+    give by_air, 0.003996 * m, by_air + 0.00444 * m + (0.00065, 0.001881, 0.000085) * o
+to find to_top(r, mu): give max(0, -r * mu + sqrt(max(r * r * (mu * mu - 1) + TOP * TOP, 0)))
+to find to_ground(r, mu):
+    d = r * r * (mu * mu - 1) + GROUND * GROUND
+    give either(d >= 0 and mu < 0, -r * mu - sqrt(max(d, 0)), -1)
+to find through_air(r, mu):
+    rho = sqrt(max(r * r - GROUND * GROUND, 0))
+    a = TOP - r
+    b = rho + REACH
+    give air((to_top(r, mu) - a) / max(b - a, 0.001), rho / REACH)
+to find sunlight(r, mu):
+    give through_air(r, mu) * smooth(-0.0065, 0.0065, mu + sqrt(max(0, 1 - GROUND * GROUND / (r * r))))
+to find forward(c, g):
+    d = 1 + g * g - 2 * g * c
+    give (1 - g * g) / (4 * PI * d * sqrt(max(d, 0)))
+
+for each pixel air_table:
+    u = real(x) / 255
+    rho = real(y) / 63 * REACH
+    r = sqrt(rho * rho + GROUND * GROUND)
+    a = TOP - r
+    d = a + u * (rho + REACH - a)
+    mu = either(d < 0.001, 1, clamp((REACH * REACH - rho * rho - d * d) / max(2 * r * d, 0.000001), -1, 1))
+    sum = (0, 0, 0)
+    dt = d / 40
+    for each i from 0 to 39:
+        t = (real(i) + 0.5) * dt
+        by_air, by_dust, gone = medium(sqrt(r * r + t * t + 2 * r * mu * t) - GROUND)
+        sum += gone * dt
+    here = y * 256 + x
+    to[here] = exp3(-sum)
+
+for each pixel many_table:
+    ms = (real(x) + 0.5) / 16 - 1
+    r = GROUND + max(0.01, (real(y) + 0.5) / 32 * (TOP - GROUND))
+    light = (0, 0, 0)
+    again = (0, 0, 0)
+    for each k from 0 to 63:
+        cz = 1 - 2 * (real(k) + 0.5) / 64
+        nu = sqrt(max(1 - cz * cz, 0)) * cos(real(k) * 2.39996323) * sqrt(max(1 - ms * ms, 0)) + cz * ms
+        tg = to_ground(r, cz)
+        dt = either(tg > 0, tg, to_top(r, cz)) / 20
+        left = (1, 1, 1)
+        for each i from 0 to 19:
+            t = (real(i) + 0.3) * dt
+            rr = sqrt(r * r + t * t + 2 * r * cz * t)
+            by_air, by_dust, gone = medium(rr - GROUND)
+            st = exp3(-gone * dt)
+            sc = by_air + by_dust
+            in = (1 - st) / gone
+            light += left * sc * sunlight(rr, (r * ms + t * nu) / rr) * in * 0.0795774715
+            again += left * sc * in
+            left *= st
+        gm = (r * ms + tg * nu) / GROUND
+        light += either(tg > 0, left * sunlight(GROUND + 0.01, gm) * max(gm, 0) * 0.0954929659, (0, 0, 0))
+    out = light * 0.015625 / (1 - again * 0.015625)
+    here = y * 32 + x
+    to[here] = out
+
+to find exp3(v): give (exp(v.x), exp(v.y), exp(v.z))
+
+for each pixel sky_table:
+    v = (real(y) + 0.5) / 52 - 1
+    el = v * abs(v) * 1.5707963
+    az = (real(x) + 0.5) / 96 * PI
+    ce = cos(el)
+    d = (sin(az) * ce, sin(el), cos(az) * ce)
+    r0 = 6360.06
+    nu = dot(d, sun)
+    tg = to_ground(r0, d.y)
+    tm = either(tg > 0, tg, to_top(r0, d.y))
+    light = (0, 0, 0)
+    left = (1, 1, 1)
+    pr = 0.0596831037 * (1 + nu * nu)
+    pm = forward(nu, 0.8)
+    before = 0
+    for each i from 1 to 32:
+        t1 = tm * (real(i) / 32) * (real(i) / 32)
+        dt = t1 - before
+        t = before + dt * 0.5
+        before = t1
+        rr = sqrt(r0 * r0 + t * t + 2 * r0 * d.y * t)
+        sm = (r0 * sun.y + t * nu) / rr
+        by_air, by_dust, gone = medium(rr - GROUND)
+        st = exp3(-gone * dt)
+        ps = many_times(sm * 0.5 + 0.5, (rr - GROUND) / (TOP - GROUND))
+        light += left * (sunlight(rr, sm) * (by_air * pr + by_dust * pm) + ps * (by_air + by_dust)) * ((1 - st) / gone)
+        left *= st
+    here = y * 192 + x
+    to[here] = light * sun_power
+
+to find clear_sky(d):
+    az = fract(angle(d.x, d.z) * 0.15915494309)
+    el = angle(d.y, sqrt(d.x * d.x + d.z * d.z)) * 0.63661977236
+    v = sqrt(abs(el))
+    v = either(d.y < 0, -v, v) * 0.5 + 0.5
+    px = clamp(clamp(az, 0.0026041667, 0.9973958333) * 192 - 0.5, 0, 190.999)
+    py = clamp(v * 104 - 0.5, 0, 102.999)
+    fx = floor(px)
+    fy = floor(py)
+    i = whole(fy) * 192 + whole(fx)
+    px -= fx
+    py -= fy
+    c = lerp(lerp(sky_is[i], sky_is[i + 1], px), lerp(sky_is[i + 192], sky_is[i + 193], px), py)
+    give c + (0.0016, 0.0021, 0.0042) * night
+
+to find cloud(x, z, cover):
+    wx = x + sky_clock * 0.004
+    n = clouded2(wx * 0.42, z * 0.42, 6) + 0.22 * noise2(wx * 0.11 + 9, z * 0.11)
+    th = 0.34 - 0.72 * cover
+    give smooth(th, th + 0.34, n)
+to find with_clouds(light, d):
+    when clouds > 0 and d.y > 0.015:
+        t = 2.4 / max(d.y, 0.02)
+        x = d.x * t
+        z = d.z * t
+        thick = cloud(x, z, clouds) * smooth(0.015, 0.14, d.y)
+        when thick > 0:
+            shade = cloud(x + key.x * 0.55, z + key.z * 0.55, clouds) * 1.6 + thick * 1.1
+            nu = dot(d, key)
+            lit = key_light * (exp(-shade * 1.5) * (forward(nu, 0.7) * 5 + 0.32) + exp(-shade * 0.35) * 0.12)
+            light = lerp(light, lit * 0.75 + mean_sky * 0.75, 1 - exp(-thick * 3.2))
+    give light
+# The sky with the sun, the moon and the stars themselves: for looking at it.
+to find seen_sky(d):
+    light = clear_sky(d)
+    nu = dot(d, sun)
+    when nu > 0.9999 and d.y > -0.01:
+        light += sunlight(6360.06, max(d.y, -0.02)) * (smooth(0.99995, 0.99999, nu) * sun_power * 400)
+    when night > 0.3 and d.y > 0:
+        q = d * 180
+        c = floor(q)
+        h = lattice(whole(c.x), whole(c.y), whole(c.z))
+        light += either(h > 0.965, max(0, 1 - length(q - c - 0.5) * 3.2) * (h - 0.96) * 2.2 * (night - 0.3), 0)
+        m = dot(d, key) * moon
+        light += (0.6, 0.65, 0.7) * (smooth(0.99988, 0.99992, m) * 1.4 + pow(sat(m), 600) * 0.03)
+    give with_clouds(light, d)

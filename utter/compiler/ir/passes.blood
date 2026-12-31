@@ -1,0 +1,603 @@
+/// What is done to a whole function: work moves out of loops and into the failure messages that alone need it, what
+/// nobody uses goes, lanes are split in halves, and values are made just before they are needed.
+namespace utter.ir
+
+pub fn optimize(mut f: Func) {
+    hoist(mut f)
+    sweep(mut f)
+    sink(mut f)
+    sweep(mut f)
+}
+
+// ---- out of loops
+/// Kinds of memory that change in a loop, and which list items: numbers, or texts and lists.
+@derive(Copy)
+struct Changes { kinds: u8, numbers: bool, lists: bool }
+fn changes(f: Func, l: Loop) -> Changes {
+    let c = Changes { kinds: 0, numbers: false, lists: false }
+    for b in l.first..=l.last {
+        for v in f.blocks[b].ins {
+            let x = f.vals[v]
+            match x.op {
+                .Store | .AtomicAdd => {
+                    c.kinds |= x.kind
+                    if x.kind & ITEM != 0 {
+                        if x.op == .Store && f.vals[x.c].ty == .L { c.lists = true } else { c.numbers = true }
+                    }
+                }
+                .Call => {
+                    let w = f.calls[x.imm.cast_unsigned()].writes
+                    c.kinds |= w
+                    if w & (ITEM | ARENA) != 0 {
+                        c.numbers = true
+                        c.lists = true
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+    c
+}
+/// What is known while work moves out of loops. Blocks added on the way stand at the end for now.
+struct Homes {
+    /// block of each value; constants have none
+    home: Vec<u64>
+    /// how many ways lead to each block
+    comes: Vec<u64>
+    /// the block that each one follows; itself, except for added ones
+    like: Vec<u64>
+}
+fn Homes.inside(h: Homes, l: Loop, v: u64) -> bool {
+    let b = h.home[v]
+    if b == NONE { return false }
+    let at = h.like[b]
+    l.first <= at && at <= l.last
+}
+/// Does this block only make a failure message, for the one that leads to it?
+fn Homes.fails(h: Homes, f: Func, b: u64) -> bool { f.is_dead(b) && h.comes[b] == 1 }
+/// Moves work that gives the same result every time round to just before the loop, innermost loops first.
+/// Where the loop's test stands at its end, what the loop begins with happens for certain once it is entered. So
+/// checks that always give the same answer can move too, and with them the loads that they protect.
+fn hoist(mut f: Func) {
+    let old = f.blocks.len()
+    let h = Homes { home: Vec.filled(f.vals.len(), NONE), comes: Vec.filled(old, 0), like: [] }
+    let need: Vec<u64> = []
+    for b in 0..old {
+        let k = f.blocks[b]
+        for v in k.params { h.home[v] = b }
+        for v in k.ins { h.home[v] = b }
+        need.clear()
+        k.term.next(mut need)
+        for t in need { h.comes[t] += 1 }
+        h.like.push(b)
+    }
+    let i = f.loops.len()
+    while i > 0 {
+        i -= 1
+        hoist_loop(mut f, mut h, i, mut need)
+    }
+    if f.blocks.len() > old {
+        // Every added block goes behind the one it follows.
+        let starts: Vec<u64> = Vec.filled(old + 1, 0)
+        for b in h.like { starts[b + 1] += 1 }
+        for b in 0..old { starts[b + 1] += starts[b] }
+        let order: Vec<u64> = Vec.filled(h.like.len(), 0)
+        for b in 0..h.like.len() {
+            let k = h.like[b]
+            order[starts[k]] = b
+            starts[k] += 1
+        }
+        renumber(mut f, order)
+    }
+}
+fn hoist_loop(mut f: Func, mut h: Homes, i: u64, mut need: Vec<u64>) {
+    let l = f.loops[i]
+    let c = changes(f, l)
+    let before = l.before
+    // The blocks that every round passes first, as long as nothing has happened that others could see.
+    let b = l.first
+    let sure = l.turned
+    let done: Vec<bool> = Vec.filled(l.last + 1 - l.first, false)
+    let rest = l.first
+    loop {
+        let first = sure
+        if !sure {
+            if rest > l.last { break }
+            b = rest
+            rest += 1
+        }
+        if done[b - l.first] {
+            sure = false
+            continue
+        }
+        done[b - l.first] = true
+        let ins = std.mem.take(mut f.blocks[b].ins)
+        let keep: Vec<u64> = Vec.with_capacity(ins.len())
+        for v in ins {
+            let x = f.vals[v]
+            let acts = x.has_effect()
+            if acts { sure = false }
+            let fixed = !acts
+            if fixed && x.is_mem() {
+                let changing = if x.ty == .L { c.lists } else { c.numbers }
+                fixed = if x.kind & ITEM == 0 { x.kind & c.kinds == 0 } else { first && sure && !changing }
+            }
+            if fixed {
+                need.clear()
+                f.operands(v, mut need)
+                for a in need { if h.inside(l, a) { fixed = false } }
+            }
+            if fixed {
+                h.home[v] = before
+                f.blocks[before].ins.push(v)
+            } else {
+                keep.push(v)
+            }
+        }
+        f.blocks[b].ins = move keep
+        if !first { continue }
+        // Is this the end of a check?
+        sure = sure && f.blocks[b].term is .Br
+        if !sure { continue }
+        let .Br { on, yes, no } = f.blocks[b].term else { continue }
+        let stops = h.fails(f, yes)
+        if !stops && !h.fails(f, no) {
+            sure = false
+            continue
+        }
+        let stop = if stops { yes } else { no }
+        let go = if stops { no } else { yes }
+        let fixed = h.comes[go] == 1 && !h.inside(l, on)
+        for v in f.blocks[stop].ins {
+            need.clear()
+            f.operands(v, mut need)
+            for a in need { if h.home[a] != stop && h.inside(l, a) { fixed = false } }
+        }
+        if !fixed {
+            sure = false
+            continue
+        }
+        let n = f.blocks.len()
+        let depth = f.blocks[before].depth
+        let term = std.mem.replace(mut f.blocks[before].term, if stops { .Br { on, yes, no: n } } else { .Br { on, yes: n, no } })
+        f.blocks.push(Block { params: [], ins: [], term: move term, depth })
+        h.like.push(h.like[before])
+        h.comes.push(1)
+        f.blocks[b].term = .Jmp { to: go, args: [] }
+        before = n
+        b = go
+    }
+    f.loops[i].before = before
+}
+/// The same end, where block `b` is now at `at[b]`.
+fn Term.moved(move t: Term, at: Vec<u64>) -> Term {
+    match move t {
+        .Jmp { to, args } => .Jmp { to: at[to], args: move args }
+        .Br { on, yes, no } => .Br { on, yes: at[yes], no: at[no] }
+        other => other
+    }
+}
+/// Puts the blocks into this order.
+fn renumber(mut f: Func, order: Vec<u64>) {
+    let at: Vec<u64> = Vec.filled(f.blocks.len(), 0)
+    let blocks: Vec<Block> = Vec.with_capacity(order.len())
+    for i in 0..order.len() {
+        let b = order[i]
+        at[b] = i
+        blocks.push(std.mem.replace(mut f.blocks[b], Block { params: [], ins: [], term: .None, depth: 0 }))
+    }
+    for i in 0..blocks.len() {
+        let t = std.mem.replace(mut blocks[i].term, .None)
+        blocks[i].term = Term.moved(move t, at)
+    }
+    f.blocks = move blocks
+    for i in 0..f.loops.len() {
+        let l = f.loops[i]
+        f.loops[i] = Loop { before: at[l.before], first: at[l.first], last: at[l.last], turned: l.turned }
+    }
+}
+
+// ---- what nobody uses
+/// Which blocks can be reached at all.
+pub fn Func.reached(f: Func) -> Vec<bool> {
+    let reach: Vec<bool> = Vec.filled(f.blocks.len(), false)
+    let todo: Vec<u64> = [0]
+    while todo.try_pop() is .Some(b) {
+        if reach[b] { continue }
+        reach[b] = true
+        f.blocks[b].term.next(mut todo)
+    }
+    reach
+}
+/// Removes unreachable blocks' contents and values that nothing needs.
+fn sweep(mut f: Func) {
+    let reach = f.reached()
+    for b in 0..f.blocks.len() {
+        if !reach[b] {
+            f.blocks[b].ins.clear()
+            f.blocks[b].params.clear()
+            f.blocks[b].term = .Dead
+        }
+    }
+    let used: Vec<bool> = Vec.filled(f.vals.len(), false)
+    let todo: Vec<u64> = []
+    // A block parameter is needed only if something needs it; then so are the values passed for it. They stand in
+    // chains: the place in `passed` of a parameter's latest one, and with each the place of the one before.
+    let feeds: Vec<u64> = Vec.filled(f.vals.len(), NONE)
+    let passed: Vec<(u64, u64)> = []
+    for b in 0..f.blocks.len() {
+        let k = f.blocks[b]
+        for v in k.ins { if f.vals[v].has_effect() { todo.push(v) } }
+        if k.term is .Jmp { to, args } {
+            let params = f.blocks[to].params
+            for i in 0..args.len() {
+                passed.push((args[i], feeds[params[i]]))
+                feeds[params[i]] = passed.len() - 1
+            }
+        } else {
+            k.term.operands(mut todo)
+        }
+    }
+    while todo.try_pop() is .Some(v) {
+        if used[v] { continue }
+        used[v] = true
+        f.operands(v, mut todo)
+        let i = feeds[v]
+        while i != NONE {
+            let (a, more) = passed[i]
+            todo.push(a)
+            i = more
+        }
+    }
+    for b in 0..f.blocks.len() {
+        f.blocks[b].ins.retain { v => used[v] }
+        if !(f.blocks[b].term is .Jmp) { continue }
+        let t = std.mem.replace(mut f.blocks[b].term, .None)
+        if move t is .Jmp { to, args } {
+            let n: u64 = 0
+            for i in 0..args.len() {
+                if used[f.blocks[to].params[i]] {
+                    args[n] = args[i]
+                    n += 1
+                }
+            }
+            args.truncate(n)
+            f.blocks[b].term = .Jmp { to, args: move args }
+        }
+    }
+    for b in 0..f.blocks.len() { f.blocks[b].params.retain { v => used[v] } }
+}
+
+// ---- into failure messages
+/// "In more than one block".
+const MANY: u64 = 4294967294
+/// Is this a block that only makes a failure message?
+fn Func.stops(f: Func, b: u64) -> bool { b != 0 && f.is_dead(b) }
+/// Notes that block `b` uses value `a`.
+fn note(mut user: Vec<u64>, a: u64, b: u64) { user[a] = if user[a] == NONE || user[a] == b { b } else { MANY } }
+/// Moves work that only a failure message needs to where the message is made.
+fn sink(mut f: Func) {
+    let need: Vec<u64> = []
+    // A counter as a number is often needed by several messages and nothing else. Each makes its own.
+    let calm: Vec<bool> = Vec.filled(f.vals.len(), true)
+    for b in 0..f.blocks.len() {
+        if f.stops(b) { continue }
+        let k = f.blocks[b]
+        need.clear()
+        k.term.operands(mut need)
+        for v in k.ins { f.operands(v, mut need) }
+        for a in need { calm[a] = false }
+    }
+    for b in 0..f.blocks.len() { if f.stops(b) { own_numbers(mut f, b, calm, mut need) } }
+    // The only block that uses each value: none yet, one, or many.
+    let user: Vec<u64> = Vec.filled(f.vals.len(), NONE)
+    for b in 0..f.blocks.len() {
+        let k = f.blocks[b]
+        need.clear()
+        k.term.operands(mut need)
+        for v in k.ins { if f.vals[v].has_effect() { f.operands(v, mut need) } }
+        for a in need { note(mut user, a, b) }
+        for p in k.params { user[p] = MANY }
+    }
+    // The messages themselves first, then the rest from the back.
+    let list: Vec<u64> = []
+    let rest: Vec<u64> = []
+    for b in order(f) { if f.stops(b) { list.push(b) } else { rest.push(b) } }
+    rest.reverse()
+    list.append_copy(rest)
+    // Uses come after what they use, except in blocks written out of order; those just stay where they are.
+    let placed: Vec<bool> = Vec.filled(f.vals.len(), false)
+    let moved: Vec<Vec<u64>> = Vec.filled(f.blocks.len(), [])
+    for b in list {
+        let ins = std.mem.take(mut f.blocks[b].ins)
+        let keep: Vec<u64> = Vec.with_capacity(ins.len())
+        let i = ins.len()
+        while i > 0 {
+            i -= 1
+            let v = ins[i]
+            let x = f.vals[v]
+            let acts = x.has_effect()
+            let t = user[v]
+            let goes = t != NONE && t != MANY && t != b && f.stops(t) && !acts && !x.is_mem() && x.op != .Sp
+            let to = if goes { t } else { b }
+            if !acts {
+                need.clear()
+                f.operands(v, mut need)
+                for a in need { if placed[a] { user[a] = MANY } else { note(mut user, a, to) } }
+            }
+            placed[v] = true
+            if goes { moved[to].push(v) } else { keep.push(v) }
+        }
+        keep.reverse()
+        f.blocks[b].ins = move keep
+    }
+    for b in 0..moved.len() {
+        if moved[b].is_empty() { continue }
+        moved[b].reverse()
+        moved[b].append_copy(f.blocks[b].ins)
+        f.blocks[b].ins = std.mem.take(mut moved[b])
+    }
+}
+/// Gives the message in block `b` its own conversions of numbers that only messages need.
+fn own_numbers(mut f: Func, b: u64, calm: Vec<bool>, mut need: Vec<u64>) {
+    let new: Vec<(u64, u64)> = []
+    need.clear()
+    for v in f.blocks[b].ins { f.operands(v, mut need) }
+    for a in need {
+        if f.vals[a].op != .Cvt || !calm[a] || f.blocks[b].ins.contains(a) { continue }
+        if new.find_index({ n => n.0 == a }).is_some() { continue }
+        f.vals.push(f.vals[a])
+        new.push((a, f.vals.len() - 1))
+    }
+    if new.is_empty() { return }
+    let ins: Vec<u64> = []
+    for n in new { ins.push(n.1) }
+    for v in f.blocks[b].ins {
+        for n in new { f.exchange(v, n.0, n.1) }
+        ins.push(v)
+    }
+    f.blocks[b].ins = move ins
+}
+/// Lets value `v` use `new` wherever it uses `old`.
+fn Func.exchange(mut f: Func, v: u64, old: u64, new: u64) {
+    let x = f.vals[v]
+    if x.op == .Call {
+        for a in mut f.calls[x.imm.cast_unsigned()].args { if a == old { a = new } }
+        return
+    }
+    if x.a == old { x.a = new }
+    if x.b == old { x.b = new }
+    if x.c == old { x.c = new }
+    f.vals[v] = x
+}
+
+/// All blocks, each after those that every way to it passes through. Blocks are not stored in that order.
+pub fn order(f: Func) -> Vec<u64> {
+    let seen: Vec<bool> = Vec.filled(f.blocks.len(), false)
+    let out: Vec<u64> = Vec.with_capacity(f.blocks.len())
+    // `true`: everything behind it is done.
+    let todo: Vec<(u64, bool)> = [(0, false)]
+    while todo.try_pop() is .Some((b, left)) {
+        if left {
+            out.push(b)
+            continue
+        }
+        if seen[b] { continue }
+        seen[b] = true
+        todo.push((b, true))
+        match f.blocks[b].term {
+            .Jmp { to, .. } => todo.push((to, false))
+            .Br { yes, no, .. } => {
+                todo.push((yes, false))
+                todo.push((no, false))
+            }
+            _ => {}
+        }
+    }
+    out.reverse()
+    for b in 0..f.blocks.len() { if !seen[b] { out.push(b) } }
+    out
+}
+
+// ---- halves
+@derive(Copy)
+struct Pair { lo: u64, hi: u64 }
+fn Pair.both(v: u64) -> Pair { Pair { lo: v, hi: v } }
+struct Halves {
+    vals: Vec<Val>
+    map: Vec<Pair>
+    /// instructions of the block being written
+    ins: Vec<u64>
+}
+fn Halves.add(mut h: Halves, v: Val) -> u64 {
+    h.vals.push(v)
+    h.vals.len() - 1
+}
+fn Halves.put(mut h: Halves, v: Val) -> u64 {
+    let i = h.add(v)
+    h.ins.push(i)
+    i
+}
+fn Halves.low(h: Halves, v: u64) -> u64 { if v == NONE { NONE } else { h.map[v].lo } }
+fn Halves.high(h: Halves, v: u64) -> u64 { if v == NONE { NONE } else { h.map[v].hi } }
+/// What becomes of one instruction.
+fn Halves.value(mut h: Halves, f: Func, v: Val) -> Pair {
+    let lo = Val { a: h.low(v.a), b: h.low(v.b), c: h.low(v.c), ..v }
+    let hi = Val { a: h.high(v.a), b: h.high(v.b), c: h.high(v.c), ..v }
+    match v.op {
+        .Call => return Pair.both(h.put(v))
+        .Bits => {
+            let x = h.put(lo)
+            let y = h.put(hi)
+            let z = h.put(Val { op: .Shl, a: y, imm: 8, ..v })
+            return Pair.both(h.put(Val { op: .Or, a: x, b: z, ..v }))
+        }
+        .FixSum => {
+            let x = h.put(lo)
+            let y = h.put(hi)
+            return Pair.both(h.put(Val { op: .Add, a: x, b: y, ..v }))
+        }
+        .HSum => {
+            let s = h.put(Val { op: .Add, ty: .F, a: lo.a, b: hi.a, ..v })
+            return Pair.both(h.put(Val { a: s, ..v }))
+        }
+        .Load if v.ty.is_lanes() => {
+            let x = h.put(lo)
+            return Pair { lo: x, hi: h.put(Val { imm: v.imm + 32, ..lo }) }
+        }
+        .Store if f.vals[v.c].ty.is_lanes() => {
+            let x = h.put(lo)
+            return Pair { lo: x, hi: h.put(Val { imm: v.imm + 32, c: hi.c, ..lo }) }
+        }
+        .Gather => {
+            let x = h.put(lo)
+            return Pair { lo: x, hi: h.put(Val { b: hi.b, c: NONE, ..lo }) }
+        }
+        _ => {}
+    }
+    let differs = lo.a != hi.a || lo.b != hi.b || lo.c != hi.c
+    if v.ty.is_lanes() && v.op != .LoadSplat && differs {
+        let x = h.put(lo)
+        return Pair { lo: x, hi: h.put(hi) }
+    }
+    Pair.both(h.put(lo))
+}
+/// Splits every lane value into two halves, for processors whose registers hold 8 numbers.
+/// A value that is the same in every lane is kept once.
+pub fn halve(f: Func) -> Func {
+    let h = Halves { vals: Vec.with_capacity(f.vals.len()), map: Vec.filled(f.vals.len(), Pair.both(NONE)), ins: [] }
+    for i in 0..f.vals.len() {
+        let v = f.vals[i]
+        if v.op == .Iota {
+            let x = h.add(v)
+            h.map[i] = Pair { lo: x, hi: h.add(Val { imm: v.imm + 8, ..v }) }
+        } else if v.is_free() {
+            h.map[i] = Pair.both(h.add(v))
+        } else if v.op == .Param {
+            let x = h.add(v)
+            h.map[i] = Pair { lo: x, hi: if v.ty.is_lanes() { h.add(v) } else { x } }
+        }
+    }
+    let params = f.params.map { p => h.map[p].lo }
+    let calls = f.calls.clone()
+    let blocks: Vec<Block> = []
+    for k in f.blocks { blocks.push(Block { params: [], ins: [], term: .None, depth: k.depth }) }
+    for b in order(f) {
+        for p in f.blocks[b].params {
+            let m = h.map[p]
+            blocks[b].params.push(m.lo)
+            if m.hi != m.lo { blocks[b].params.push(m.hi) }
+        }
+        for id in f.blocks[b].ins {
+            let v = f.vals[id]
+            if v.op == .Call { for a in mut calls[v.imm.cast_unsigned()].args { a = h.map[a].lo } }
+            h.map[id] = h.value(f, v)
+        }
+        blocks[b].ins = std.mem.take(mut h.ins)
+    }
+    // Values passed to a block may be defined after it in the text, so jumps come last.
+    for b in 0..f.blocks.len() {
+        blocks[b].term = match f.blocks[b].term {
+            .Jmp { to, args } => {
+                let out: Vec<u64> = []
+                for i in 0..args.len() {
+                    let m = h.map[args[i]]
+                    out.push(m.lo)
+                    if f.vals[f.blocks[to].params[i]].ty.is_lanes() { out.push(m.hi) }
+                }
+                .Jmp { to, args: move out }
+            }
+            .Br { on, yes, no } => .Br { on: h.map[on].lo, yes, no }
+            .Ret(args) => .Ret(args.map { a => h.map[a].lo })
+            .None => .None
+            .Dead => .Dead
+        }
+    }
+    Func {
+        name: f.name.clone()
+        sym: f.sym
+        params: move params
+        ret: f.ret.clone()
+        vals: move h.vals
+        blocks: move blocks
+        calls: move calls
+        slots: f.slots.clone()
+        loops: f.loops.clone()
+    }
+}
+
+// ---- just in time
+struct Plan {
+    /// block of each value
+    home: Vec<u64>
+    done: Vec<bool>
+    /// the block being written
+    out: Vec<u64>
+    todo: Vec<(u64, bool)>
+    need: Vec<u64>
+}
+/// Writes a value of block `b` after everything it needs from there. Expressions can be nested very deeply, so this
+/// keeps its own list of what to do.
+fn Plan.emit(mut p: Plan, f: Func, wanted: u64, b: u64) {
+    if p.done[wanted] { return }
+    p.todo.push((wanted, false))
+    while p.todo.try_pop() is .Some((v, ready)) {
+        if p.done[v] || p.home[v] != b { continue }
+        if ready {
+            p.done[v] = true
+            p.out.push(v)
+            continue
+        }
+        p.todo.push((v, true))
+        p.need.clear()
+        f.operands(v, mut p.need)
+        let i = p.need.len()
+        while i > 0 {
+            i -= 1
+            let a = p.need[i]
+            p.todo.push((a, false))
+        }
+    }
+}
+/// Orders each block so that values are made just before they are needed, which keeps fewer of them alive at once.
+pub fn schedule(mut f: Func) {
+    let p = Plan { home: Vec.filled(f.vals.len(), NONE), done: Vec.filled(f.vals.len(), false), out: [], todo: [], need: [] }
+    for b in 0..f.blocks.len() { for v in f.blocks[b].ins { p.home[v] = b } }
+    let outside: Vec<bool> = Vec.filled(f.vals.len(), false)
+    let need: Vec<u64> = []
+    for b in 0..f.blocks.len() {
+        let k = f.blocks[b]
+        need.clear()
+        for v in k.ins { f.operands(v, mut need) }
+        for a in need { if p.home[a] != b { outside[a] = true } }
+        need.clear()
+        k.term.operands(mut need)
+        for a in need { outside[a] = true }
+    }
+    for b in 0..f.blocks.len() {
+        let ins = std.mem.take(mut f.blocks[b].ins)
+        p.out.reserve(ins.len())
+        let from: u64 = 0
+        for i in 0..ins.len() {
+            let x = f.vals[ins[i]]
+            if !x.has_effect() { continue }
+            let hits: u8 = match x.op {
+                .Call => f.calls[x.imm.cast_unsigned()].writes
+                .Res => 0
+                _ => x.ends()
+            }
+            if hits != 0 {
+                for j in from..i {
+                    let y = f.vals[ins[j]]
+                    if y.is_mem() && !y.has_effect() && y.kind & hits != 0 { p.emit(f, ins[j], b) }
+                }
+                if hits == ALL { from = i }
+            }
+            p.emit(f, ins[i], b)
+        }
+        for v in ins { if outside[v] { p.emit(f, v, b) } }
+        for v in ins { p.emit(f, v, b) }
+        f.blocks[b].ins = std.mem.take(mut p.out)
+    }
+}

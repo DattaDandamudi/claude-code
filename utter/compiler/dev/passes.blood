@@ -1,0 +1,99 @@
+/// Checks the steps between a program and its machine code against text files that the old compiler wrote.
+/// usage: passes FOLDER..     each with the files of one program: lowered.txt, optimized.txt, ..
+namespace utter.dev.passes
+
+struct Totals {
+    names: Vec<str>
+    nanoseconds: Vec<i64>
+    /// functions compared, and those that differ
+    seen: u64
+    wrong: u64
+}
+fn Totals.add(mut t: Totals, name: str, nanoseconds: i64) {
+    for i in 0..t.names.len() {
+        if t.names[i] == name {
+            t.nanoseconds[i] += nanoseconds
+            return
+        }
+    }
+    t.names.push(name.clone())
+    t.nanoseconds.push(nanoseconds)
+}
+fn text(funcs: Vec<utter.ir.Func>) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    for f in funcs { f.write(mut out) }
+    out
+}
+fn read(folder: str, name: str) -> str needs { std.sys.Fs } { std.sys.Fs.read_text("$folder/$name.txt") ?? "" }
+/// Compares with what the old compiler wrote after this step. Shows the first line that differs in each function.
+fn Totals.same(mut t: Totals, folder: str, step: str, funcs: Vec<utter.ir.Func>) needs { std.sys.Fs, std.sys.Stdio } {
+    let want = read(folder, step)
+    let got = text(funcs)
+    t.seen += funcs.len()
+    if got.view_of() == std.bytes.of_str(want) { return }
+    let a = (got.to_str() ?? "").lines()
+    let b = want.lines()
+    let name = ""
+    let told = false
+    let said: u64 = 0
+    for i in 0..std.num.max(a.len(), b.len()) {
+        let x = if i < a.len() { a[i].clone() } else { "" }
+        let y = if i < b.len() { b[i].clone() } else { "" }
+        if y.starts_with("func ") {
+            name = y.clone()
+            told = false
+        }
+        if x == y || told { continue }
+        told = true
+        t.wrong += 1
+        said += 1
+        if said <= 5 { std.sys.Stdio.eprintln("$folder $step, line $i, $name\n  old $y\n  new $x") }
+    }
+}
+fn check(mut t: Totals, folder: str) needs { std.sys.Fs, std.sys.Stdio } {
+    let funcs = utter.ir.read_funcs(read(folder, "lowered"))
+    if funcs.is_empty() {
+        std.sys.Stdio.eprintln("$folder: nothing to read")
+        t.wrong += 1
+        return
+    }
+    t.same(folder, "lowered", funcs)
+    let from = std.perf.now_ns()
+    for i in 0..funcs.len() { utter.ir.optimize(mut funcs[i]) }
+    t.add("optimize", (std.perf.now_ns() - from).to_i64())
+    t.same(folder, "optimized", funcs)
+    let calculations: Vec<u64> = []
+    for l in read(folder, "calculations").lines() { if l != "" { calculations.push(std.num.parse_u64(l) ?? 0) } }
+    let from = std.perf.now_ns()
+    utter.ir.inline(mut funcs, calculations)
+    t.add("inline", (std.perf.now_ns() - from).to_i64())
+    t.same(folder, "inlined", funcs)
+    for level in ["v3", "v4"] {
+        let small = level == "v3"
+        let from = std.perf.now_ns()
+        let list: Vec<utter.ir.Func> = []
+        for f in funcs { list.push(if small { utter.ir.halve(f) } else { f.clone() }) }
+        t.add("halve", (std.perf.now_ns() - from).to_i64())
+        t.same(folder, "$level-halved", list)
+        let from = std.perf.now_ns()
+        for i in 0..list.len() { utter.ir.widen(mut list[i], if small { 4 } else { 8 }) }
+        t.add("widen", (std.perf.now_ns() - from).to_i64())
+        t.same(folder, "$level-widened", list)
+        let from = std.perf.now_ns()
+        for i in 0..list.len() { utter.ir.schedule(mut list[i]) }
+        t.add("schedule", (std.perf.now_ns() - from).to_i64())
+        t.same(folder, "$level-scheduled", list)
+        let from = std.perf.now_ns()
+        for i in 0..list.len() { utter.ir.split(mut list[i]) }
+        t.add("split", (std.perf.now_ns() - from).to_i64())
+        t.same(folder, "$level-split", list)
+    }
+}
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Stdio, std.sys.Env } {
+    let t = Totals { names: [], nanoseconds: [], seen: 0, wrong: 0 }
+    let folders = std.os.args()
+    for folder in folders { check(mut t, folder) }
+    for i in 0..t.names.len() { std.sys.Stdio.eprintln("${t.names[i]}: ${t.nanoseconds[i] / 1000} microseconds") }
+    std.sys.Stdio.eprintln("${folders.len()} programs, ${t.seen} functions compared, ${t.wrong} differ")
+    if t.wrong == 0 { 0 } else { 1 }
+}

@@ -1,0 +1,106 @@
+namespace utter.ir
+
+/// "for i from 0 up to last: out[i] = from[i] * from[i] + i", where `out` starts `ahead` items further in its list.
+fn squares(ahead: i64) -> Func {
+    let b = Build.new("f", 1, [.L, .L, .L], [])
+    let from = b.f.params[0]
+    let out = b.f.params[1]
+    let l = count_up(mut b)
+    let i = l.params[0]
+    let x = b.load(.D, ptr(from, 0, ITEM).idx(i, 8))
+    let square = b.bin(.Mul, x, x)
+    let number = b.cvt(i, .D)
+    let sum = b.bin(.Add, square, number)
+    b.store(ptr(out, ahead * 8, ITEM).idx(i, 8), sum)
+    let last = b.f.params[2]
+    count_on(mut b, l, last)
+    b.ret([])
+    b.f.clone()
+}
+fn wide_ones(f: Func) -> u64 { f.vals.filter({ v => v.ty == .W }).len() }
+
+test "a loop over items gets a wide one in front" {
+    for lanes in [4u64, 8] {
+        let f = squares(2)
+        let old = f.blocks.len()
+        widen(mut f, lanes)
+        assert f.loops.len() == 2 && f.loops[1].turned
+        let (wide, plain) = (f.loops[1], f.loops[0])
+        assert wide.last < plain.first && f.blocks.len() > old
+        // The load, the square, the numbers of the rounds, and the sum.
+        let load = f.vals.filter { v => v.op == .Load && v.ty == .W }
+        assert load.len() == 1 && load[0].a == f.params[0]
+        assert count_op(f, .Splat) == 1 && count_op(f, .Store) == 2
+        // It goes on by as many items as it does at once.
+        let .Jmp { args, .. } = f.blocks[wide.last].term else { fail std.NotFound {} }
+        let next = f.vals[args[0]]
+        assert next.op == .Add && f.vals[next.b].imm == lanes.to_i64()
+    }
+}
+test "a loop is left alone where rounds depend on each other" {
+    let b = Build.new("f", 1, [.L, .L, .L], [.D])
+    let from = b.f.params[0]
+    let zero = b.cl(0)
+    let start = b.cd(0.0)
+    let l = b.loop_begin([zero, start])
+    b.f.loops[l.id].turned = true
+    let x = b.load(.D, ptr(from, 0, ITEM).idx(l.params[0], 8))
+    let sum = b.bin(.Add, l.params[1], x)
+    b.store(ptr(from, 0, ITEM).idx(l.params[0], 8), sum)
+    let one = b.cl(1)
+    let next = b.bin(.Add, l.params[0], one)
+    let last = b.f.params[2]
+    let more = b.bin(.Le, next, last)
+    let round = b.block()
+    let leave = b.block()
+    b.br(more, round, leave)
+    b.cur = round
+    b.jmp(l.first, [next, sum])
+    b.cur = leave
+    b.loop_end(l.id)
+    b.ret([sum])
+    let f = b.f.clone()
+    widen(mut f, 8)
+    assert f.loops.len() == 1 && wide_ones(f) == 0 && f.blocks.len() == b.f.blocks.len()
+}
+test "a call in a loop keeps it as it is" {
+    let b = Build.new("f", 1, [.L, .L], [])
+    let from = b.f.params[0]
+    let l = count_up(mut b)
+    let x = b.load(.D, ptr(from, 0, ITEM).idx(l.params[0], 8))
+    let y = b.call(9, [x], [.D], 0)
+    b.store(ptr(from, 0, ITEM).idx(l.params[0], 8), y[0])
+    let last = b.f.params[1]
+    count_on(mut b, l, last)
+    b.ret([])
+    let f = b.f.clone()
+    widen(mut f, 8)
+    assert f.loops.len() == 1 && wide_ones(f) == 0
+}
+test "a wide round never goes past the length that each round checks" {
+    let b = Build.new("f", 1, [.L, .L, .D], [])
+    let p = b.f.params[0]
+    let l = count_up(mut b)
+    let i = l.params[0]
+    let len = b.load(.L, ptr(p, 0, HEAD))
+    let zero = b.cl(0)
+    let good = b.bin(.Below, i, len)
+    let bad = b.bin(.Eq, good, zero)
+    let _ = fail_if(mut b, bad, [i])
+    let data = b.load(.L, ptr(p, 16, HEAD))
+    let y = b.f.params[2]
+    b.store(ptr(data, 0, ITEM).idx(i, 8), y)
+    let last = b.f.params[1]
+    count_on(mut b, l, last)
+    b.ret([])
+    let f = b.f.clone()
+    optimize(mut f)
+    widen(mut f, 8)
+    assert f.loops.len() == 2
+    // The smaller of the length and the counter's end is chosen before the wide loop, which checks nothing itself.
+    assert count_op(f, .Sel) == 1
+    let wide = f.loops[1]
+    for b in wide.first..=wide.last {
+        if f.blocks[b].term is .Br { yes, no, .. } { assert !f.is_dead(yes) && !f.is_dead(no) }
+    }
+}

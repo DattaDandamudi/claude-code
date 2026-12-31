@@ -1,0 +1,229 @@
+/// The intermediate form: typed values in single-assignment form, in blocks with parameters.
+///
+/// Lane types hold 16 numbers at once. Building already folds constants and never computes the same thing twice;
+/// `optimize` then moves work out of loops and removes what nobody uses. Every rewrite here is exact: no
+/// floating-point rule is used that could change a single bit of a result.
+namespace utter.ir
+
+/// "No value" and "no symbol". Values, blocks and symbols are numbered from 0.
+pub const NONE: u64 = 4294967295
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Ty {
+    /// 16 x f32, 16 x i32, 16 x yes/no
+    F
+    I
+    M
+    /// as many f64 as a register holds: 8, or 4 without AVX-512. Only `widen` makes these.
+    W
+    /// f64, f32, i64 (also addresses and yes/no as 1/0)
+    D
+    S
+    L
+    Void
+}
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Op {
+    Param
+    /// `imm` holds the bits, or the whole number
+    Const
+    /// lanes imm, imm+1, ...
+    Iota
+    /// address of `sym` + imm
+    Addr
+    /// address of stack slot `sym`
+    Slot
+    Add
+    Sub
+    Mul
+    Div
+    /// a < b ? a : b, and a > b ? a : b
+    Min
+    Max
+    Sqrt
+    Floor
+    Abs
+    Neg
+    And
+    Or
+    Xor
+    Not
+    Shl
+    Shr
+    Sar
+    Lt
+    Le
+    Eq
+    Ne
+    /// unsigned less-than, for checking a position against a length
+    Below
+    Sel
+    /// between number types; to whole numbers it cuts toward zero
+    Cvt
+    Splat
+    Lane0
+    /// lane signs as bits
+    Bits
+    HSum
+    /// lanes as whole millionths (2^-20), summed exactly
+    FixSum
+    Load
+    /// whole numbers stored in 4 bytes and 1 byte
+    Load32
+    Load8
+    /// one number to all lanes
+    LoadSplat
+    Gather
+    Store
+    AtomicAdd
+    Call
+    /// further results of the call just before
+    Res
+    /// the stack pointer
+    Sp
+    /// the same value in a second place
+    Copy
+}
+
+// What a memory access can touch. Accesses with no kind in common never overlap.
+/// Lengths and data addresses of lists.
+pub const HEAD: u8 = 1
+/// List items.
+pub const ITEM: u8 = 2
+/// Shared numbers and variables.
+pub const GLOB: u8 = 4
+/// Properties of things.
+pub const THING: u8 = 8
+pub const GRID: u8 = 16
+pub const STACK: u8 = 32
+/// Never changes while a rule runs.
+pub const FIXED: u8 = 64
+pub const ARENA: u8 = 128
+pub const ALL: u8 = 0xbf
+
+@derive(Copy, Eq, Hash)
+pub struct Val {
+    pub op: Op
+    pub ty: Ty
+    /// operands; for memory: base, index, stored value
+    pub a: u64
+    pub b: u64
+    pub c: u64
+    pub imm: i64
+    pub sym: u64
+    pub scale: u8
+    pub kind: u8
+}
+pub fn Val.of(op: Op, ty: Ty, a: u64, b: u64, c: u64, imm: i64) -> Val {
+    Val { op, ty, a, b, c, imm, sym: NONE, scale: 1, kind: 0 }
+}
+/// Memory whose reads must not be delayed past this store. Giving back temporary memory ends the life of the lists
+/// and texts in it.
+pub fn Val.ends(v: Val) -> u8 { if v.op == .Store && v.kind == ARENA { ARENA | HEAD | ITEM } else { v.kind } }
+pub fn Val.is_mem(v: Val) -> bool {
+    match v.op { .Load | .Load32 | .Load8 | .LoadSplat | .Gather | .Store | .AtomicAdd => true, _ => false }
+}
+/// Costs nothing where it stands: it becomes part of the instruction that uses it.
+pub fn Val.is_free(v: Val) -> bool { match v.op { .Const | .Addr | .Slot | .Iota => true, _ => false } }
+pub fn Val.has_effect(v: Val) -> bool { match v.op { .Store | .AtomicAdd | .Call | .Res => true, _ => false } }
+pub fn Val.is_test(v: Val) -> bool { match v.op { .Lt | .Le | .Eq | .Ne | .Below => true, _ => false } }
+pub fn Val.f32(v: Val) -> f32 { std.f32.from_bits((v.imm.cast_unsigned() & 0xffffffff).to_u32()) }
+pub fn Val.f64(v: Val) -> f64 { std.f64.from_bits(v.imm.cast_unsigned()) }
+pub fn bits32(x: f32) -> i64 { std.f32.to_bits(x).to_i64() }
+pub fn bits64(x: f64) -> i64 { std.f64.to_bits(x).cast_signed() }
+/// Do 16 of these make one value?
+pub fn Ty.is_lanes(t: Ty) -> bool { match t { .F | .I | .M => true, _ => false } }
+
+@derive(Copy, Eq)
+pub struct Mem {
+    pub base: u64
+    pub index: u64
+    pub scale: u8
+    pub disp: i64
+    pub sym: u64
+    pub kind: u8
+}
+pub fn at(sym: u64, disp: i64, kind: u8) -> Mem { Mem { base: NONE, index: NONE, scale: 1, disp, sym, kind } }
+pub fn ptr(base: u64, disp: i64, kind: u8) -> Mem { Mem { base, index: NONE, scale: 1, disp, sym: NONE, kind } }
+pub fn Mem.idx(m: Mem, index: u64, scale: u8) -> Mem { Mem { index, scale, ..m } }
+pub fn Mem.off(m: Mem, d: i64) -> Mem { Mem { disp: m.disp + d, ..m } }
+
+@derive(Eq)
+pub enum Term {
+    None
+    /// to a block, with the values of its parameters
+    Jmp { to: u64, args: Vec<u64> }
+    /// condition, then, otherwise; neither side passes values
+    Br { on: u64, yes: u64, no: u64 }
+    Ret { args: Vec<u64> }
+    /// after a call that never returns
+    Dead
+}
+pub fn Term.is_dead(t: Term) -> bool { t is .Dead }
+
+pub struct Block {
+    pub params: Vec<u64>
+    pub ins: Vec<u64>
+    pub term: Term
+    /// how many loops contain it
+    pub depth: u64
+}
+pub struct CallInfo {
+    pub args: Vec<u64>
+    /// kinds of memory it may change
+    pub writes: u8
+    pub ends: bool
+}
+@derive(Copy)
+pub struct Loop {
+    pub before: u64
+    pub first: u64
+    pub last: u64
+    /// Its test stands at the end: once the loop is entered, there is a first round.
+    pub turned: bool
+}
+pub struct Func {
+    pub name: str
+    pub sym: u64
+    pub params: Vec<u64>
+    pub ret: Vec<Ty>
+    pub vals: Vec<Val>
+    pub blocks: Vec<Block>
+    pub calls: Vec<CallInfo>
+    pub slots: Vec<u64>
+    pub loops: Vec<Loop>
+}
+
+/// Appends what a value uses to `out`.
+pub fn Func.operands(f: Func, v: u64, mut out: Vec<u64>) {
+    let x = f.vals[v]
+    if x.op == .Call {
+        for a in f.calls[x.imm.cast_unsigned()].args { out.push(a) }
+        return
+    }
+    if x.a != NONE { out.push(x.a) }
+    if x.b != NONE { out.push(x.b) }
+    if x.c != NONE { out.push(x.c) }
+}
+/// Appends what the end of a block uses to `out`.
+pub fn Term.operands(t: Term, mut out: Vec<u64>) {
+    match t {
+        .Jmp { args, .. } => for a in args { out.push(a) }
+        .Ret(args) => for a in args { out.push(a) }
+        .Br { on, .. } => out.push(on)
+        _ => {}
+    }
+}
+/// Appends the blocks that may follow to `out`.
+pub fn Term.next(t: Term, mut out: Vec<u64>) {
+    match t {
+        .Jmp { to, .. } => out.push(to)
+        .Br { yes, no, .. } => {
+            out.push(yes)
+            out.push(no)
+        }
+        _ => {}
+    }
+}
+pub fn Func.is_dead(f: Func, b: u64) -> bool { f.blocks[b].term is .Dead }

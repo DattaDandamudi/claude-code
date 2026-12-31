@@ -1,0 +1,44 @@
+namespace utter.formula
+
+fn show(b: Book, e: u64) -> str {
+    let x = b.exprs[e]
+    let kids = ""
+    for k in x.kids { kids.push(" ${show(b, k)}") }
+    match x.what {
+        .Num => "${x.num.to_i64()}"
+        .Name => x.text.clone()
+        _ => "(${x.text}$kids)"
+    }
+}
+test "formulas keep the order of mathematics" {
+    let b = Book.new()
+    b.read("""
+        table z: numbers
+        given wide: whole
+        let PI = 3.5   # about
+        to find f(a, b):
+            t = a + b * 2 - z[a + 1]
+            when t > 1 and a < 2 or b < 0:
+                t += 4
+            otherwise when a > 3: t = -a.x * 2
+            for each k from 0 to 3:
+                t = max(t, k)
+            give t, b
+        """)?
+    let w = b.tables.get("wide")?
+    assert w.single && w.slot == 1 && w.whole
+    assert b.consts.get("PI")? == 3.5
+    let f = b.rules[0]
+    assert f.params == ["a", "b"] && f.body.len() == 4
+    assert show(b, f.body[0].values[0]) == "(- (+ a (* b 2)) (z (+ a 1)))"
+    assert show(b, f.body[1].values[0]) == "(or (and (> t 1) (< a 2)) (< b 0))"
+    assert show(b, f.body[1].body[0].values[0]) == "(+ t 4)"
+    assert show(b, f.body[1].other[0].body[0].values[0]) == "(* ( (x a)) 2)"
+    assert f.body[2].what == .For && f.body[3].values.len() == 2
+}
+test "mistakes name their line" {
+    let b = Book.new()
+    let said = ""
+    b.read("to find f(a):\n    x = a +\n") catch { Unread { line, what } => { said = "$line: $what" } }
+    assert said == "2: something is missing at the end of the line"
+}

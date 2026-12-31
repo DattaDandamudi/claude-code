@@ -1,0 +1,176 @@
+# The picture itself: every pixel from what it shows to the light it sends.
+table before: whole
+given has_before: whole
+given before_eye, before_right, before_up, before_ahead: three
+given before_focus: number
+given full_wide, full_high, full_stride: whole
+
+# Colors of a finished picture in 32 bits: brightness on a curve, 11 + 11 + 10 bits.
+to find packed(c):
+    r = whole(sqrt(min(max(c.x, 0), 60000) * 0.0000166667) * 2047 + 0.5)
+    g = whole(sqrt(min(max(c.y, 0), 60000) * 0.0000166667) * 2047 + 0.5)
+    b = whole(sqrt(min(max(c.z, 0), 60000) * 0.0000166667) * 1023 + 0.5)
+    give r | (g << 11) | (b << 22)
+
+to find mirrored(rel, n, r, z, rough, chance, sx, sy):
+    # Follows the mirrored ray over the depths of this picture and takes the light from the picture before.
+    found = no
+    c = (0, 0, 0)
+    p = (dot(rel, right), dot(rel, up), dot(rel, ahead))
+    d = (dot(r, right), dot(r, up), dot(r, ahead))
+    st = z * 0.02 + 0.08
+    t = st * (0.4 + chance)
+    was = 0
+    live = yes
+    hu = 0
+    hv = 0
+    hz = 0
+    while live, at most 20 times:
+        q = p + d * t
+        qi = 1 / max(q.z, 0.05)
+        u = middle_x + focus * q.x * qi
+        v = middle_y - focus * q.y * qi
+        live = q.z > 0.05 and u > 0 and v > 0 and u < real(wide) and v < real(high)
+        si = depth[either(live, whole(v) * stride + whole(u), whole(0))]
+        hit = live and si > qi and q.z - 1 / max(si, 1e-9) < st * 2 + q.z * 0.04 + 0.3
+        when hit:
+            found = yes
+            live = no
+            lo = was
+            hi = t
+            for each k from 0 to 3:
+                mid = (lo + hi) * 0.5
+                w = p + d * mid
+                wi = 1 / max(w.z, 0.05)
+                hu = clamp(middle_x + focus * w.x * wi, 0, real(wide) - 1)
+                hv = clamp(middle_y - focus * w.y * wi, 0, real(high) - 1)
+                behind = depth[whole(hv) * stride + whole(hu)] > wi
+                hi = either(behind, mid, hi)
+                lo = either(behind, lo, mid)
+            hz = 1 / max(depth[whole(hv) * stride + whole(hu)], 1e-9)
+        was = t
+        t += st
+        st *= 1.4
+    share_of = 0
+    when found:
+        at = eye + ray(hu, hv) * hz - before_eye
+        bz = dot(at, before_ahead)
+        bu = real(full_wide) * 0.5 + before_focus * dot(at, before_right) / max(bz, 0.05)
+        bv = real(full_high) * 0.5 - before_focus * dot(at, before_up) / max(bz, 0.05)
+        there = bz > 0.05 and bu > 0 and bv > 0 and bu < real(full_wide) and bv < real(full_high)
+        when there:
+            c = unpacked_light(before[whole(bv) * full_stride + whole(bu)])
+            edge = min(min(hu, real(wide) - hu) / (real(wide) * 0.06), min(hv, real(high) - hv) / (real(high) * 0.06))
+            share_of = sat(edge) * smooth(0.42, 0.25, rough)
+    give c, share_of
+
+for each pixel light:
+    here = y * stride + x
+    seen = id[here]
+    hit = seen != 0
+    sx = real(x) + 0.5
+    sy = real(y) + 0.5
+    d = ray(sx, sy)
+    long = length(d)
+    dir = d / long
+    out = (0, 0, 0)
+    z = 2600
+    when hit:
+        v = (seen >> 7) - 1
+        i = vis_inst[v]
+        tri = vis_tri[v] + (seen & 127)
+        iz = depth[here]
+        z = 1 / max(iz, 1e-9)
+        rel = d * z
+        wp = eye + rel
+        s = inst_sin[i]
+        c = inst_cos[i]
+        scale = inst_scale[i]
+        rnd = inst_rnd[i]
+        n0 = unpacked(tri_normal[tri])
+        dir0 = turned(dir, s, c)
+        n0 = n0 * either(dot(n0, dir0) > 0, -1, 1)
+        p = turned(wp - inst_at[i], s, c) / scale
+        flat = turned_back(n0, s, c)
+        foot = z / focus / max(abs(dot(dir, flat)), 0.18)
+        color, rough, metal, glow, thin, n = surface(tri_mat[tri], inst_ent[i], rnd, p, n0, dir0, wp, flat, foot)
+        view = -dir
+        chance = speckle(x, y, turn)
+        nv = max(dot(n, view), 0.02)
+        r2 = max(rough, 0.03)
+        al = r2 * r2
+        f0 = lerp((0.04, 0.04, 0.04), color, metal)
+        dif = color * (1 - metal)
+
+        # Shade where things touch.
+        near = 0
+        reach = clamp(focus * 0.9 / z, 3, 60)
+        ca = cos(chance * 6.2831853)
+        sa = sin(chance * 6.2831853)
+        for each k from 0 to 3:
+            rr = reach * (k + 0.5) * 0.25
+            a = k * 2.39996
+            ax = sx + (cos(a) * ca - sin(a) * sa) * rr
+            ay = sy + (sin(a) * ca + cos(a) * sa) * rr
+            ok = ax > 0 and ay > 0 and ax < real(wide) and ay < real(high)
+            az = depth[either(ok, whole(ay) * stride + whole(ax), whole(0))]
+            w = ray(ax, ay) / max(az, 1e-9) - rel
+            dd = dot(w, w)
+            near += either(ok and az > 0, max(0, dot(w, flat) - 0.0012 * z - 0.01) / (dd + 0.04) * sat(1.6 - dd), 0)
+        ao = 1 / (1 + near * 0.84)
+        see = sky_seen(wp, flat, chance) * ao
+        amb = ambient(n) * see + ambient((0, 1, 0)) * ((1 - see) * ao * 0.16)
+        out = dif * amb + glow
+
+        # The sun or the moon.
+        nl = dot(n, key)
+        when nl > 0 or thin > 0:
+            lit = sun_seen(wp, flat, chance)
+            h = unit(key + view)
+            f = f0 + (1 - f0) * fifth(1 - sat(dot(view, h)))
+            ap = max(al, 0.012)
+            shine = min(f * (sharpness(sat(dot(n, h)), ap) * uncovered(sat(nl), nv, ap)), 60)
+            body = dif * (sat(nl) * smooth(-0.02, 0.05, dot(flat, key)) / PI + thin * sat(-nl) * 0.19098593)
+            out += key_light * lit * (body + shine * sat(nl))
+
+        # Lamps.
+        when lamps > 0 and z < 450:
+            ap = max(al, 0.02)
+            for each different cell in lamp_cell(sx, sy, z):
+                for each j from 0 to lamps_in[cell] - 1:
+                    l = lamp_list[cell * 40 + j]
+                    q = lamp_at[l] - wp
+                    d2 = dot(q, q)
+                    r2l = lamp_range[l] * lamp_range[l]
+                    when d2 < r2l:
+                        w = sat(1 - d2 * d2 / (r2l * r2l))
+                        w = w * w / (d2 + 0.35)
+                        q = q / sqrt(d2 + 0.000001)
+                        ql = sat(dot(n, q))
+                        h = unit(q + view)
+                        f = f0 + (1 - f0) * fifth(1 - sat(dot(view, h)))
+                        shine = f * min(sharpness(sat(dot(n, h)), ap) * uncovered(ql, nv, ap), 40)
+                        out += lamp_color[l] * 0.55 * ((dif / PI + shine) * (ql * w) + dif * (thin * w * 0.1))
+
+        # What it mirrors: the sky, or what is in the picture.
+        ks = mirror_share(f0, r2, nv)
+        when ks.x + ks.y + ks.z > 0.01:
+            rn = n
+            when r2 < 0.42:
+                k2 = fract(chance * 7.31 + 0.37)
+                rr = r2 * r2 * 0.5 * sqrt(k2 / max(1 - k2, 0.02))
+                rn = unit(n + (ca * rr, abs(sa) * rr * 0.3, sa * rr))
+            r = rn * (2 * dot(rn, view)) - view
+            up_only = unit((r.x, max(r.y, 0.005), r.z))
+            sky_part = lerp(with_clouds(clear_sky(up_only), up_only), mean_sky, sat(r2 * 1.4 - 0.25)) * sat(see * 1.5 + 0.02)
+            when has_before != 0 and r2 < 0.42:
+                there, part = mirrored(rel + flat * (z * 0.002 + 0.01), rn, r, z, r2, chance, sx, sy)
+                sky_part = lerp(sky_part, min(there, 40), part)
+            out += ks * sky_part
+    when not hit: out = seen_sky(dir)
+    light[here] = max(fogged(out, sx, sy, z), 0)
+to find unpacked_light(v):
+    r = real(v & 2047) * 0.000488519785
+    g = real((v >> 11) & 2047) * 0.000488519785
+    b = real(v >> 22) * 0.000977517106
+    give (r * r, g * g, b * b) * 60000

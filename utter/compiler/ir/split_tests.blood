@@ -1,0 +1,69 @@
+namespace utter.ir
+
+/// The values of this kind in one block.
+fn copies(f: Func, b: u64) -> Vec<u64> { f.blocks[b].ins.filter { v => f.vals[v].op == .Copy } }
+
+test "a number that outlasts a call is copied just before it" {
+    let b = Build.new("f", 1, [.D, .L], [.D])
+    let x = b.f.params[0]
+    let twice = b.bin(.Add, x, x)
+    let _ = b.call(9, [twice], [], 0)
+    let square = b.bin(.Mul, twice, twice)
+    let _ = b.call(9, [square], [], 0)
+    b.ret([twice])
+    let f = b.f.clone()
+    split(mut f)
+    let made = copies(f, 0)
+    assert made.len() == 1 && f.vals[made[0]].a == twice
+    // It stands behind the first use and in front of the call, and is used from there on.
+    let ins = f.blocks[0].ins
+    assert ins[0] == twice && ins[1] == made[0] && f.vals[ins[2]].op == .Call
+    assert f.calls[0].args == [twice]
+    assert f.vals[square].a == made[0] && f.vals[square].b == made[0]
+    assert f.blocks[0].term == .Ret(made)
+}
+test "without a call in between nothing happens" {
+    let b = Build.new("f", 1, [.D], [.D])
+    let x = b.f.params[0]
+    let square = b.bin(.Mul, x, x)
+    let _ = b.call(9, [square], [], 0)
+    b.ret([])
+    let f = b.f.clone()
+    split(mut f)
+    assert copies(f, 0).is_empty() && f.vals.len() == b.f.vals.len()
+}
+test "only the way with the call pays for it" {
+    let b = Build.new("f", 1, [.D, .L], [.D])
+    let x = b.f.params[0]
+    let c = b.f.params[1]
+    let calm = b.block()
+    let busy = b.block()
+    b.br(c, busy, calm)
+    b.cur = busy
+    let _ = b.call(9, [], [], 0)
+    b.ret([x])
+    b.cur = calm
+    let square = b.bin(.Mul, x, x)
+    b.ret([square])
+    let f = b.f.clone()
+    split(mut f)
+    assert copies(f, 0).is_empty() && copies(f, calm).is_empty()
+    assert f.blocks[busy].term == .Ret(copies(f, busy))
+    assert f.vals[square].a == x
+}
+test "a number from outside a loop with a call is copied before the loop" {
+    let b = Build.new("f", 1, [.D, .L], [])
+    let x = b.f.params[0]
+    let square = b.bin(.Mul, x, x)
+    // A use before the call, where it stays in its register.
+    let _ = b.bin(.Add, square, x)
+    let l = count_up(mut b)
+    let _ = b.call(9, [square], [], 0)
+    let last = b.f.params[1]
+    count_on(mut b, l, last)
+    b.ret([])
+    let f = b.f.clone()
+    split(mut f)
+    let made = copies(f, 0)
+    assert made.len() == 1 && f.calls[0].args == made
+}

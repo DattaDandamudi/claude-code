@@ -1,0 +1,418 @@
+/// A loop that does the same with every item of some lists of numbers can work on 8 items at once, or 4 without
+/// AVX-512. The loop as written stays: it does the last items, short lists, and everything unusual. In front of it
+/// comes a wide one, entered only if a look at the numbers shows that it would do exactly the same: every item
+/// exists, and what is written is read nowhere else. Sums are left alone, because adding in another order rounds
+/// differently.
+namespace utter.ir
+
+@derive(Copy)
+enum Step {
+    /// the same every round
+    Fixed(u64)
+    /// must be true, or false, and is the same every round
+    Sure { on: u64, yes: bool }
+    /// counter + `ahead` must be a place below this length
+    Place { ahead: i64, len: u64 }
+    /// works on items
+    Wide(u64)
+}
+struct Widening {
+    /// the block that enters the loop, and the values it passes
+    enter: u64
+    given: Vec<u64>
+    /// the counter, and which parameter of the loop it is
+    counter: u64
+    which: u64
+    /// what each round does, in order
+    steps: Vec<Step>
+    /// values that work on items
+    wide: Vec<bool>
+    /// the counter's last value, or one more
+    end: u64
+    before_end: bool
+}
+/// What a loop is made of, while it is looked at.
+struct Look {
+    home: Vec<u64>
+    range: Loop
+    counter: u64
+    /// parameters of the loop that never change
+    still: Vec<u64>
+    /// values made in the loop that are the same every round, as far as it has been looked at
+    fixed: Vec<bool>
+}
+/// Is it made in the loop?
+fn Look.inside(k: Look, v: u64) -> bool {
+    let h = k.home[v]
+    h != NONE && k.range.holds(h) && !k.still.contains(v)
+}
+/// Is it the same every round?
+fn Look.same(k: Look, v: u64) -> bool { k.fixed[v] || !k.inside(v) }
+/// Whole numbers small enough that adding a few of them is safe.
+const NEAR: i64 = 1048576
+fn small(f: Func, v: u64) -> Option<i64> {
+    if v == NONE { return .None }
+    let x = f.vals[v]
+    if x.op == .Const && x.imm > -NEAR && x.imm < NEAR { .Some(x.imm) } else { .None }
+}
+/// The number that this is more than the counter.
+fn Look.ahead(k: Look, f: Func, v: u64) -> Option<i64> {
+    if v == k.counter { return .Some(0) }
+    if v == NONE || !k.inside(v) { return .None }
+    let x = f.vals[v]
+    if x.ty != .L { return .None }
+    match x.op {
+        .Add => if small(f, x.b) is .Some(c) {
+            .Some(k.ahead(f, x.a)? + c)
+        } else {
+            .Some(k.ahead(f, x.b)? + small(f, x.a)?)
+        }
+        .Sub => .Some(k.ahead(f, x.a)? - small(f, x.b)?)
+        _ => .None
+    }
+}
+/// Does this load or store the item at the counter and a number, of a list that is the same every round?
+fn Look.item(k: Look, f: Func, x: Val) -> bool {
+    x.a != NONE && x.sym == NONE && k.same(x.a) && x.scale == 8 && k.ahead(f, x.b).is_some()
+}
+/// How the loop would run on many items at once, if it can.
+fn widening(f: Func, l: Loop) -> Option<Widening> {
+    for o in f.loops { if o.first > l.first && o.last <= l.last { return .None } }
+    // One way in, and one way round.
+    let from: Vec<u64> = []
+    let next: Vec<u64> = []
+    for b in 0..f.blocks.len() {
+        next.clear()
+        f.blocks[b].term.next(mut next)
+        for t in next { if t == l.first { from.push(b) } }
+    }
+    if from.len() != 2 { return .None }
+    let turns = l.holds(from[0])
+    let enter = if turns { from[1] } else { from[0] }
+    let round = if turns { from[0] } else { from[1] }
+    if l.holds(enter) || !l.holds(round) { return .None }
+    let .Jmp { args: given, .. } = f.blocks[enter].term else { return .None }
+    let .Jmp { args: back, .. } = f.blocks[round].term else { return .None }
+    let params = f.blocks[l.first].params
+    let which = NONE
+    for i in 0..params.len() {
+        if back[i] == params[i] { continue }
+        if which != NONE { return .None }
+        which = i
+    }
+    if which == NONE { return .None }
+    let many = f.vals.len()
+    let counter = params[which]
+    let k = Look { home: Vec.filled(many, NONE), range: l, counter, still: [], fixed: Vec.filled(many, false) }
+    for b in 0..f.blocks.len() {
+        for v in f.blocks[b].params { k.home[v] = b }
+        for v in f.blocks[b].ins { k.home[v] = b }
+    }
+    for i in 0..params.len() { if i != which { k.still.push(params[i]) } }
+    if f.vals[counter].ty != .L || k.ahead(f, back[which]) != .Some(1) { return .None }
+    let w = Widening {
+        enter
+        given: given.clone()
+        counter
+        which
+        steps: []
+        wide: Vec.filled(many, false)
+        end: NONE
+        before_end: false
+    }
+    let stores = false
+    let need: Vec<u64> = []
+    let b = l.first
+    loop {
+        for v in f.blocks[b].ins {
+            let x = f.vals[v]
+            // An operand made here is fine if it is itself the same every round.
+            need.clear()
+            f.operands(v, mut need)
+            let fixed = !x.has_effect()
+            for a in need { if !k.same(a) { fixed = false } }
+            if fixed {
+                // A number read again and again may be one that is written; that is looked at before the loop.
+                let plain = x.op == .Load && (x.ty == .L || x.ty == .D) && x.a != NONE && x.sym == NONE
+                if x.is_mem() && !plain { return .None }
+                w.steps.push(.Fixed(v))
+                k.fixed[v] = true
+                continue
+            }
+            if x.is_test() || k.ahead(f, v).is_some() { continue }
+            if !w.fits(f, k, x) { return .None }
+            if x.op == .Store { stores = true }
+            w.wide[v] = true
+            w.steps.push(.Wide(v))
+        }
+        match f.blocks[b].term {
+            .Jmp { to, args } => {
+                if !args.is_empty() || to <= b || !l.holds(to) { return .None }
+                b = to
+            }
+            .Br { on, yes, no } => {
+                let x = f.vals[on]
+                if yes == round || no == round {
+                    if !f.blocks[round].ins.is_empty() || x.op != .Lt && x.op != .Le { return .None }
+                    // "Next one below the end" goes round, or "the end below the next one" leaves.
+                    let next = if yes == round { x.a } else { x.b }
+                    w.end = if yes == round { x.b } else { x.a }
+                    w.before_end = (x.op == .Lt) == (yes == round)
+                    if k.ahead(f, next) != .Some(1) || k.inside(w.end) { return .None }
+                    break
+                }
+                let good = f.is_dead(no)
+                let go = if good { yes } else { no }
+                if f.is_dead(yes) == good || go <= b || !l.holds(go) { return .None }
+                if k.same(on) {
+                    w.steps.push(.Sure { on, yes: good })
+                } else if x.op == .Below && good && k.same(x.b) {
+                    w.steps.push(.Place { ahead: k.ahead(f, x.a)?, len: x.b })
+                } else {
+                    return .None
+                }
+                b = go
+            }
+            _ => return .None
+        }
+    }
+    if !stores { return .None }
+    .Some(move w)
+}
+/// Can this work on many items at once?
+fn Widening.fits(w: Widening, f: Func, k: Look, x: Val) -> bool {
+    match x.op {
+        .Load => x.ty == .D && k.item(f, x)
+        .Store => k.item(f, x) && w.number(f, k, x.c)
+        .Cvt => x.ty == .D && x.imm == 0 && k.ahead(f, x.a).is_some()
+        .Add | .Sub | .Mul | .Div | .Min | .Max => x.ty == .D && w.number(f, k, x.a) && w.number(f, k, x.b)
+        .Sqrt | .Floor | .Abs | .Neg => x.ty == .D && w.number(f, k, x.a)
+        _ => false
+    }
+}
+fn Widening.number(w: Widening, f: Func, k: Look, v: u64) -> bool { f.vals[v].ty == .D && (w.wide[v] || k.same(v)) }
+
+/// Writes new blocks. They stand at the end until all blocks are numbered again.
+struct Writer {
+    at: u64
+    depth: u64
+    /// the loop as written, as a way out for anything unusual
+    plain: u64
+    /// what values of the loop have become; those with no number here are the same as before
+    now: Vec<u64>
+}
+fn Writer.val(w: Writer, mut f: Func, x: Val) -> u64 {
+    f.vals.push(x)
+    let v = f.vals.len() - 1
+    if !x.is_free() { f.blocks[w.at].ins.push(v) }
+    v
+}
+fn Writer.op(w: Writer, mut f: Func, op: Op, ty: Ty, a: u64, b: u64) -> u64 { w.val(mut f, Val.of(op, ty, a, b, NONE, 0)) }
+fn Writer.int(w: Writer, mut f: Func, imm: i64) -> u64 { w.val(mut f, Val.of(.Const, .L, NONE, NONE, NONE, imm)) }
+@overflow(wrap)
+fn sum(a: i64, b: i64) -> i64 { a + b }
+fn Writer.more(w: Writer, mut f: Func, v: u64, by: i64) -> u64 {
+    let x = f.vals[v]
+    if x.op == .Const { return w.int(mut f, sum(x.imm, by)) }
+    let c = w.int(mut f, by)
+    w.op(mut f, .Add, .L, v, c)
+}
+fn Writer.block(w: Writer, mut f: Func) -> u64 {
+    f.blocks.push(Block { params: [], ins: [], term: .None, depth: w.depth })
+    f.blocks.len() - 1
+}
+/// From here on this is true, or false; otherwise the loop runs as written.
+fn Writer.must(mut w: Writer, mut f: Func, on: u64, yes: bool) {
+    let next = w.block(mut f)
+    f.blocks[w.at].term = if yes { .Br { on, yes: next, no: w.plain } } else { .Br { on, yes: w.plain, no: next } }
+    w.at = next
+}
+fn Writer.get(w: Writer, v: u64) -> u64 { if v < w.now.len() && w.now[v] != NONE { w.now[v] } else { v } }
+/// Where a round reads or writes: the address for a counter of zero, or one address for all rounds.
+@derive(Copy, Eq)
+struct Reach {
+    base: u64
+    index: u64
+    scale: u8
+    at: i64
+    moves: bool
+    writes: bool
+}
+/// The address that such a round uses when the counter, or the index, is `i`.
+fn Writer.address(w: Writer, mut f: Func, s: Reach, i: u64) -> u64 {
+    let place = if i == NONE { w.int(mut f, 0) } else { i }
+    let shift = std.u64.trailing_zeros(s.scale.to_u64()).to_i64()
+    let distance = w.val(mut f, Val.of(.Shl, .L, place, NONE, NONE, shift))
+    let a = w.op(mut f, .Add, .L, s.base, distance)
+    w.more(mut f, a, s.at)
+}
+/// The number that an index is more than the counter. Every index that got here is the counter and a number.
+fn Widening.offset(p: Widening, f: Func, index: u64) -> i64 {
+    let c: i64 = 0
+    let v = index
+    while v != p.counter {
+        let x = f.vals[v]
+        let y = f.vals[x.b]
+        if y.op != .Const {
+            c += f.vals[x.a].imm
+            v = x.b
+        } else {
+            c += if x.op == .Sub { -y.imm } else { y.imm }
+            v = x.a
+        }
+    }
+    c
+}
+/// Puts the wide loop in front of the loop that starts at block `first`.
+fn add_wide(mut f: Func, first: u64, p: Widening, lanes: u64) {
+    let old = f.blocks.len()
+    let inner = f.blocks[first].depth
+    let depth = f.blocks[p.enter].depth
+    let many = lanes.to_i64()
+    let w = Writer { at: old, depth, plain: old + 1, now: Vec.filled(f.vals.len(), NONE) }
+    let start = w.block(mut f)
+    let plain = w.block(mut f)
+    f.blocks[p.enter].term = .Jmp { to: start, args: [] }
+    f.blocks[plain].term = .Jmp { to: first, args: p.given.clone() }
+    for i in 0..p.given.len() { w.now[f.blocks[first].params[i]] = p.given[i] }
+    let from = p.given[p.which]
+    // Enough rounds to be worth it, and one for the loop as written, which knows where to go on afterwards.
+    let end = if p.before_end { w.more(mut f, p.end, -1) } else { p.end }
+    let enough = w.more(mut f, from, 2 * many)
+    let c = w.op(mut f, .Le, .L, enough, end)
+    w.must(mut f, c, true)
+    let last = w.more(mut f, end, -1)
+    let spots: Vec<Reach> = []
+    for s in p.steps {
+        match s {
+            .Fixed(v) => {
+                let x = f.vals[v]
+                if x.a != NONE { x.a = w.get(x.a) }
+                if x.b != NONE { x.b = w.get(x.b) }
+                if x.c != NONE { x.c = w.get(x.c) }
+                if x.op == .Load && x.ty == .D {
+                    let spot = Reach { base: x.a, index: x.b, scale: x.scale, at: x.imm, moves: false, writes: false }
+                    if !spots.contains(spot) { spots.push(spot) }
+                }
+                w.now[v] = w.val(mut f, x)
+            }
+            .Sure { on, yes } => {
+                let c = w.get(on)
+                w.must(mut f, c, yes)
+            }
+            .Place { ahead, len } => {
+                let at = w.more(mut f, from, ahead)
+                let zero = w.int(mut f, 0)
+                let c = w.op(mut f, .Le, .L, zero, at)
+                w.must(mut f, c, true)
+                let top = w.more(mut f, w.get(len), -1 - ahead)
+                let c = w.op(mut f, .Lt, .L, top, last)
+                last = w.val(mut f, Val.of(.Sel, .L, c, top, last, 0))
+            }
+            .Wide(v) => {
+                let x = f.vals[v]
+                if x.is_mem() {
+                    let at = x.imm + 8 * p.offset(f, x.b)
+                    let spot = Reach { base: w.get(x.a), index: NONE, scale: 8, at, moves: true, writes: x.op == .Store }
+                    if !spots.contains(spot) { spots.push(spot) }
+                }
+            }
+        }
+    }
+    // The counter's last value for a wide round.
+    let last = w.more(mut f, last, 1 - many)
+    let c = w.op(mut f, .Le, .L, from, last)
+    w.must(mut f, c, true)
+    apart(mut w, mut f, spots, from, last, many)
+    // Numbers that are the same every round, once in every lane.
+    let spread: Vec<u64> = Vec.filled(p.wide.len(), NONE)
+    for s in p.steps {
+        let .Wide(v) = s else { continue }
+        let x = f.vals[v]
+        for a in if x.is_mem() { [x.c, NONE, NONE] } else { [x.a, x.b, x.c] } {
+            if a == NONE || f.vals[a].ty != .D || p.wide[a] || spread[a] != NONE { continue }
+            spread[a] = w.op(mut f, .Splat, .W, w.get(a), NONE)
+        }
+    }
+    let before = w.at
+    w.depth = inner
+    let round = w.block(mut f)
+    let again = w.block(mut f)
+    let done = w.block(mut f)
+    f.blocks[done].depth = depth
+    f.blocks[before].term = .Jmp { to: round, args: [from] }
+    w.at = round
+    f.vals.push(Val { op: .Param, ..f.vals[p.counter] })
+    let counter = f.vals.len() - 1
+    f.blocks[round].params.push(counter)
+    for s in p.steps {
+        let .Wide(v) = s else { continue }
+        let x = f.vals[v]
+        if x.is_mem() {
+            x.imm += 8 * p.offset(f, x.b)
+            x.a = w.get(x.a)
+            x.b = counter
+            x.c = w.wide(spread, x.c)
+        } else if x.op == .Cvt {
+            // The counter as a number, and one more in each lane. It is the place of an item, so this is exact.
+            let i = w.more(mut f, counter, p.offset(f, x.a))
+            let i = w.op(mut f, .Cvt, .D, i, NONE)
+            let i = w.op(mut f, .Splat, .W, i, NONE)
+            let steps = w.val(mut f, Val.of(.Iota, .W, NONE, NONE, NONE, 0))
+            x = Val { op: .Add, a: i, b: steps, c: NONE, ..x }
+        } else {
+            x.a = w.wide(spread, x.a)
+            x.b = w.wide(spread, x.b)
+            x.c = w.wide(spread, x.c)
+        }
+        if x.op != .Store { x.ty = .W }
+        w.now[v] = w.val(mut f, x)
+    }
+    let next = w.more(mut f, counter, many)
+    let c = w.op(mut f, .Le, .L, next, last)
+    f.blocks[round].term = .Br { on: c, yes: again, no: done }
+    f.blocks[again].term = .Jmp { to: round, args: [next] }
+    let rest = p.given.clone()
+    rest[p.which] = next
+    f.blocks[done].term = .Jmp { to: first, args: move rest }
+    f.loops.push(Loop { before, first: round, last: again, turned: true })
+    // The new blocks belong right in front of the loop.
+    let order: Vec<u64> = []
+    for b in 0..first { order.push(b) }
+    for b in old..f.blocks.len() { order.push(b) }
+    for b in first..old { order.push(b) }
+    renumber(mut f, order)
+}
+/// The wide form of a number: the same in every lane, or one worked out in this round.
+fn Writer.wide(w: Writer, spread: Vec<u64>, v: u64) -> u64 {
+    if v == NONE { v } else if spread[v] != NONE { spread[v] } else { w.now[v] }
+}
+/// What is written must lie apart from everything else that is read or written, or be the very same item.
+fn apart(mut w: Writer, mut f: Func, spots: Vec<Reach>, from: u64, last: u64, many: i64) {
+    let low: Vec<u64> = Vec.filled(spots.len(), NONE)
+    let high: Vec<u64> = Vec.filled(spots.len(), NONE)
+    for i in 0..spots.len() {
+        for j in 0..spots.len() {
+            let a = spots[i]
+            let b = spots[j]
+            let same = a.moves && b.moves && a.base == b.base && a.at == b.at
+            if i == j || !a.writes || b.writes && j < i || same { continue }
+            for k in [i, j] {
+                if low[k] != NONE { continue }
+                let s = spots[k]
+                low[k] = w.address(mut f, s, if s.moves { from } else { s.index })
+                let top = if s.moves { w.address(mut f, s, last) } else { low[k] }
+                high[k] = w.more(mut f, top, if s.moves { 8 * many } else { 8 })
+            }
+            let x = w.op(mut f, .Le, .L, high[i], low[j])
+            let y = w.op(mut f, .Le, .L, high[j], low[i])
+            let c = w.op(mut f, .Or, .L, x, y)
+            w.must(mut f, c, true)
+        }
+    }
+}
+pub fn widen(mut f: Func, lanes: u64) {
+    for l in 0..f.loops.len() {
+        if widening(f, f.loops[l]) is .Some(p) { add_wide(mut f, f.loops[l].first, p, lanes) }
+    }
+}

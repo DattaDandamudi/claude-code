@@ -1,0 +1,4 @@
+/// Utter: the compiler, and the player that every finished program carries.
+Workspace {
+    members: ["contract", "compiler", "player"]
+}

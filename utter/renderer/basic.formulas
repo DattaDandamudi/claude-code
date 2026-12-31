@@ -1,0 +1,106 @@
+# Mathematics that every step of a picture uses.
+let PI = 3.14159265358979
+
+to find clamp(x, a, b): give min(max(x, a), b)
+to find sat(x): give min(max(x, 0), 1)
+to find lerp(a, b, t): give a + (b - a) * t
+to find fract(x): give x - floor(x)
+to find smooth(a, b, x):
+    t = sat((x - a) / (b - a))
+    give t * t * (3 - 2 * t)
+to find length(a): give sqrt(dot(a, a))
+to find cross(a, b): give (a.y * b.z - a.z * b.y, a.z * b.x - a.x * b.z, a.x * b.y - a.y * b.x)
+to find unit(a):
+    l = length(a)
+    give a * either(l > 1e-12, 1 / max(l, 1e-12), 0)
+to find brightness(c): give c.x * 0.2126 + c.y * 0.7152 + c.z * 0.0722
+
+to find sin(x):
+    k = floor(x * 0.318309886183791 + 0.5)
+    r = ((x - k * 3.140625) - k * 0.0009670257568359375) - k * 6.277114152908325e-7
+    s = r * r
+    p = r + r * s * (-0.166666597127914 + s * (0.00833307858556509 + s * (-0.000198106907191686 + s * 2.6083159809786593e-6)))
+    give from_bits(bits_of(p) ^ (whole(k) << 31))
+to find cos(x): give sin(x + 1.5707963267949)
+to find exp2(x):
+    c = clamp(x, -126, 126)
+    f = floor(c)
+    r = c - f
+    p = 1 + r * (0.693147180559945 + r * (0.240226506959101 + r * (0.0555041086648216 + r * (0.00961812910762848 + r * (0.00133335581464284 + r * 0.000154035303933816)))))
+    give p * from_bits((whole(f) + 127) << 23)
+to find exp(x): give exp2(x * 1.44269504088896)
+to find log2(x):
+    b = bits_of(max(x, 1e-37))
+    e = signed_shift(b - 1060439283, 23)
+    m = from_bits(b - (e << 23))
+    t = (m - 1) / (m + 1)
+    s = t * t
+    give real(e) + t * (2.88539008177793 + s * (0.961796693925976 + s * (0.577078016355585 + s * (0.412198583111132 + s * 0.4))))
+to find pow(a, b): give either(a <= 0, 0, exp2(b * log2(a)))
+
+# Chance: the same numbers for the same place, on every machine.
+to find mixed(h):
+    a = (h ^ (h >> 16)) * 0x7feb352d
+    b = (a ^ (a >> 15)) * 0x846ca68b
+    give b ^ (b >> 16)
+to find share(h): give real(h >> 8) * 5.9604644775390625e-8
+to find speckle(x, y, turn):
+    v = (real(x) + turn * 5.588238) * 0.06711056 + (real(y) + turn * 5.588238) * 0.00583715
+    give fract(52.9829189 * fract(v))
+to find chance_of(a, turn): give share(mixed(a + turn * 0x9e3779b1))
+
+to find angle(y, x):
+    ax = abs(x)
+    ay = abs(y)
+    a = min(ax, ay) / max(max(ax, ay), 1e-30)
+    s = a * a
+    r = a * (0.99999934 + s * (-0.33329856 + s * (0.19946536 + s * (-0.13908534 + s * (0.09642004 + s * (-0.05590983 + s * (0.02186123 - s * 0.00405406)))))))
+    r = either(ay > ax, 1.5707963267949 - r, r)
+    r = either(x < 0, PI - r, r)
+    give either(y < 0, -r, r)
+
+# Smooth noise between -1 and 1.
+to find lattice(x, y, z):
+    h = x * 0x9e3779b1 ^ y * 0x85ebca77 ^ z * 0xc2b2ae3d
+    h = (h ^ (h >> 15)) * 0x2c1b3c6d
+    h = h ^ (h >> 13)
+    give real(h >> 8) * 1.1920928955078125e-7 - 1
+to find eased(r): give r * r * r * (r * (r * 6 - 15) + 10)
+to find noise(p):
+    f = floor(p)
+    r = p - f
+    x = whole(f.x)
+    y = whole(f.y)
+    z = whole(f.z)
+    u = eased(r)
+    a = lerp(lattice(x, y, z), lattice(x + 1, y, z), u.x)
+    b = lerp(lattice(x, y + 1, z), lattice(x + 1, y + 1, z), u.x)
+    c = lerp(lattice(x, y, z + 1), lattice(x + 1, y, z + 1), u.x)
+    d = lerp(lattice(x, y + 1, z + 1), lattice(x + 1, y + 1, z + 1), u.x)
+    give lerp(lerp(a, b, u.y), lerp(c, d, u.y), u.z)
+to find noise2(px, pz):
+    fx = floor(px)
+    fz = floor(pz)
+    x = whole(fx)
+    z = whole(fz)
+    ux = eased(px - fx)
+    uz = eased(pz - fz)
+    give lerp(lerp(lattice(x, 7, z), lattice(x + 1, 7, z), ux), lerp(lattice(x, 7, z + 1), lattice(x + 1, 7, z + 1), ux), uz)
+to find clouded(p):
+    s = 0
+    a = 0.5
+    for each i from 0 to 4:
+        s += a * noise(p)
+        a *= 0.5
+        p = (p.x * 1.6 + p.z * 1.2 + 13.7, p.y * 2.03 + 7.1, p.z * 1.6 - p.x * 1.2 + 3.3)
+    give s
+to find clouded2(x, z, times):
+    s = 0
+    a = 0.5
+    for each i from 1 to times:
+        s += a * noise2(x, z)
+        a *= 0.5
+        t = x * 1.6 + z * 1.2 + 13.7
+        z = z * 1.6 - x * 1.2 + 3.3
+        x = t
+    give s

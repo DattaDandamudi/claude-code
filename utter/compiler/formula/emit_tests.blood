@@ -1,0 +1,38 @@
+namespace utter.formula
+
+fn made(text: str) -> utter.ir.Func fails { Unread } {
+    let b = Book.new()
+    b.read(text)?
+    pixels(b, "step", 0, Map.new())?
+}
+fn count(f: utter.ir.Func, op: utter.ir.Op) -> u64 { f.vals.count(|v| v.op == op) }
+
+test "neighbours are read and written in one piece" {
+    let f = made("""
+        table from: numbers
+        table out: numbers, changing
+        given wide: whole
+        for each pixel step:
+            here = y * wide + x
+            out[here] = from[here] * 2 + from[whole(from[here])]
+        """)?
+    assert count(f, .Gather) == 1 && count(f, .Store) == 1
+    assert f.vals.count(|v| v.op == .Load && v.ty == .F) == 1
+}
+test "a mask keeps the other pixels as they were" {
+    let f = made("""
+        table out: numbers, changing
+        for each pixel step:
+            a = 1
+            when real(x) > 4:
+                a = 2
+                b = a + 1
+            otherwise: a = 3
+            left = real(x)
+            while left > 1, at most 9 times: left = left / 2
+            out[x] = a + left
+        """)?
+    // One choice for each of the three places where a name changes.
+    assert count(f, .Sel) == 3
+    assert f.loops.len() == 3
+}

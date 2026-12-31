@@ -1,0 +1,209 @@
+/// A number that is needed again after a call has to wait for it in memory, because calls may use every number
+/// register. Here such a number is copied to memory as late as possible, just before the first call it has to
+/// outlast. Up to there, and on every way that makes no call, it stays in its register.
+namespace utter.ir
+
+/// A place in a block: before instruction `i`, or before what ends the block if that is their count.
+@derive(Copy)
+struct Spot { block: u64, i: u64 }
+
+/// Which ways lead where.
+struct Flow {
+    /// position of each block in an order where dominating blocks come first; NONE if it is never reached
+    rank: Vec<u64>
+    /// the closest block that every way to each one passes through
+    above: Vec<u64>
+    from: Vec<Vec<u64>>
+}
+fn Flow.new(f: Func) -> Flow {
+    let n = f.blocks.len()
+    let w = Flow { rank: Vec.filled(n, NONE), above: Vec.filled(n, NONE), from: Vec.filled(n, []) }
+    let reach = f.reached()
+    let list: Vec<u64> = []
+    let next: Vec<u64> = []
+    for b in order(f) {
+        if !reach[b] { continue }
+        w.rank[b] = list.len()
+        list.push(b)
+        next.clear()
+        f.blocks[b].term.next(mut next)
+        for t in next { w.from[t].push(b) }
+    }
+    w.above[0] = 0
+    let again = true
+    while again {
+        again = false
+        for i in 1..list.len() {
+            let b = list[i]
+            let new = NONE
+            for p in w.from[b] { if w.above[p] != NONE { new = if new == NONE { p } else { w.meet(new, p) } } }
+            if w.above[b] != new { again = true }
+            w.above[b] = new
+        }
+    }
+    w
+}
+/// The closest block that every way to `x` and every way to `y` passes through.
+fn Flow.meet(w: Flow, x: u64, y: u64) -> u64 {
+    let a = x
+    let b = y
+    while a != b { if w.rank[a] > w.rank[b] { a = w.above[a] } else { b = w.above[b] } }
+    a
+}
+fn Flow.dominates(w: Flow, a: u64, b: u64) -> bool {
+    let x = b
+    while w.rank[x] > w.rank[a] { x = w.above[x] }
+    x == a
+}
+/// The calls between where a value is made and some of its uses.
+struct Search {
+    /// places of the calls that come back, for each block
+    calls: Vec<Vec<u64>>
+    todo: Vec<Spot>
+    /// Blocks already looked at from their end hold the number of this search.
+    seen: Vec<u64>
+    round: u64
+}
+/// Appends them to `out`, for a value made in block `home` before instruction `start`.
+fn Search.run(mut s: Search, f: Func, w: Flow, home: u64, start: u64, uses: [Spot], mut out: Vec<Spot>) {
+    s.round += 1
+    s.todo.clear()
+    for u in uses { s.todo.push(u) }
+    while s.todo.try_pop() is .Some(at) {
+        let from = if at.block == home { start } else { 0 }
+        for i in s.calls[at.block] { if i >= from && i < at.i { out.push(Spot { block: at.block, i }) } }
+        if at.block == home { continue }
+        for b in w.from[at.block] {
+            if s.seen[b] == s.round { continue }
+            s.seen[b] = s.round
+            s.todo.push(Spot { block: b, i: f.blocks[b].ins.len() })
+        }
+    }
+}
+@derive(Copy)
+struct Made { v: u64, home: u64, start: u64 }
+/// Does it wait in a register for single numbers?
+fn Val.is_single(v: Val) -> bool { (v.ty == .D || v.ty == .S) && !v.is_free() }
+
+pub fn split(mut f: Func) {
+    let calls: Vec<Vec<u64>> = []
+    let any = false
+    for k in f.blocks {
+        let list: Vec<u64> = []
+        for i in 0..k.ins.len() {
+            let x = f.vals[k.ins[i]]
+            if x.op == .Call && !f.calls[x.imm.cast_unsigned()].ends { list.push(i) }
+        }
+        if !list.is_empty() { any = true }
+        calls.push(move list)
+    }
+    if !any { return }
+    let w = Flow.new(f)
+    let s = Search { calls: move calls, todo: [], seen: Vec.filled(f.blocks.len(), 0), round: 0 }
+    // Where each such number is made, and where it is used: those of value `v` are `uses[first[v]..first[v + 1]]`.
+    let made: Vec<Made> = []
+    for p in f.params { if f.vals[p].is_single() { made.push(Made { v: p, home: 0, start: 0 }) } }
+    for b in 0..f.blocks.len() {
+        if w.rank[b] == NONE { continue }
+        let k = f.blocks[b]
+        for p in k.params { if f.vals[p].is_single() { made.push(Made { v: p, home: b, start: 0 }) } }
+        for i in 0..k.ins.len() {
+            let v = k.ins[i]
+            if f.vals[v].is_single() { made.push(Made { v, home: b, start: i + 1 }) }
+        }
+    }
+    let first: Vec<u64> = []
+    let uses = f.uses(w, mut first)
+    let copies: Vec<(Spot, u64)> = []
+    let over: Vec<Spot> = []
+    for m in made {
+        let own = uses[first[m.v]..first[m.v + 1]]
+        if own.len() == 0 { continue }
+        over.clear()
+        s.run(f, w, m.home, m.start, own, mut over)
+        if over.is_empty() { continue }
+        let .Some(spot) = place(f, w, mut s, m, own, over) else { continue }
+        f.vals.push(Val.of(.Copy, f.vals[m.v].ty, m.v, NONE, NONE, 0))
+        let new = f.vals.len() - 1
+        copies.push((spot, new))
+        for u in own {
+            if !w.later(spot, u) { continue }
+            if u.i < f.blocks[u.block].ins.len() {
+                f.exchange(f.blocks[u.block].ins[u.i], m.v, new)
+            } else {
+                let t = std.mem.replace(mut f.blocks[u.block].term, .None)
+                f.blocks[u.block].term = Term.exchanged(move t, m.v, new)
+            }
+        }
+    }
+    // The last ones first, so that the places of the others stay true.
+    copies.sort_by { a, b => if a.0.block != b.0.block { b.0.block.cmp(a.0.block) } else { b.0.i.cmp(a.0.i) } }
+    for c in copies { f.blocks[c.0.block].ins.insert(c.0.i, c.1) catch { NotFound {} => assert false } }
+}
+/// Where all blocks that are reached use single numbers, one number after the other.
+fn Func.uses(f: Func, w: Flow, mut first: Vec<u64>) -> Vec<Spot> {
+    let list: Vec<(u64, Spot)> = []
+    let need: Vec<u64> = []
+    for b in 0..f.blocks.len() {
+        if w.rank[b] == NONE { continue }
+        let k = f.blocks[b]
+        for i in 0..=k.ins.len() {
+            need.clear()
+            if i < k.ins.len() { f.operands(k.ins[i], mut need) } else { k.term.operands(mut need) }
+            for a in need { if f.vals[a].is_single() { list.push((a, Spot { block: b, i })) } }
+        }
+    }
+    let count: Vec<u64> = Vec.filled(f.vals.len() + 1, 0)
+    for u in list { count[u.0 + 1] += 1 }
+    for v in 0..f.vals.len() { count[v + 1] += count[v] }
+    first = count.clone()
+    let out: Vec<Spot> = Vec.filled(list.len(), Spot { block: 0, i: 0 })
+    for u in list {
+        out[count[u.0]] = u.1
+        count[u.0] += 1
+    }
+    out
+}
+/// Is `u` certainly after `spot`?
+fn Flow.later(w: Flow, spot: Spot, u: Spot) -> bool {
+    if u.block == spot.block { u.i > spot.i } else { w.dominates(spot.block, u.block) }
+}
+/// Where to copy a number that has to outlast the calls in `over`.
+fn place(f: Func, w: Flow, mut s: Search, m: Made, uses: [Spot], over: Vec<Spot>) -> Option<Spot> {
+    let at = over[0].block
+    for c in over { at = w.meet(at, c.block) }
+    let early: Vec<Spot> = []
+    let missed: Vec<Spot> = []
+    loop {
+        let spot = Spot { block: at, i: f.blocks[at].ins.len() }
+        for c in over { if c.block == at { spot.i = std.num.min(spot.i, c.i) } }
+        early.clear()
+        for u in uses { if !w.later(spot, u) { early.push(u) } }
+        // Not inside a loop that the value comes from outside of.
+        let again = false
+        for l in f.loops { if l.holds(at) && !l.holds(m.home) { again = true } }
+        if !again {
+            missed.clear()
+            s.run(f, w, m.home, m.start, early, mut missed)
+            again = !missed.is_empty()
+        }
+        if at == m.home { return if !again && !early.is_empty() { .Some(spot) } else { .None } }
+        if !again { return .Some(spot) }
+        at = w.above[at]
+    }
+}
+fn Loop.holds(l: Loop, b: u64) -> bool { l.first <= b && b <= l.last }
+/// The same end, with `new` wherever `old` was passed on.
+fn Term.exchanged(move t: Term, old: u64, new: u64) -> Term {
+    match move t {
+        .Jmp { to, args } => {
+            for a in mut args { if a == old { a = new } }
+            .Jmp { to, args: move args }
+        }
+        .Ret(args) => {
+            for a in mut args { if a == old { a = new } }
+            .Ret(move args)
+        }
+        other => other
+    }
+}
