@@ -1,0 +1,27 @@
+There is a number called total that starts at 0.
+There is a list called primes that starts as an empty list of numbers.
+
+To decide whether "(n) is prime":
+    Let d be 2.
+    As long as d times d is at most n:
+        If n modulo d is 0, the answer is no.
+        d increases by 1.
+    The answer is whether n is greater than 1.
+
+When the program starts:
+    Say "Hello, world".
+    For each i from 1 to 5:
+        Total increases by i.
+    Say "The total is " followed by total.
+    For each i from 2 to 50:
+        If i is prime, add i to primes.
+    Say primes.
+    Say the length of primes.
+    Let words be a list of "one", "two" and "three".
+    For each word in words:
+        If word is "two":
+            Say word in capital letters.
+        Otherwise, if the length of word is greater than 3:
+            Say word in reverse followed by "!".
+        Otherwise:
+            Say word.

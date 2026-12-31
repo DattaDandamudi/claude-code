@@ -27,11 +27,9 @@ fn ty(t: Ty) -> &'static str {
 /// `name` gives the C++ expression for the address of a symbol.
 pub fn dump(funcs: &[Func], name: &dyn Fn(u32) -> String) -> String {
     let mut o = String::from(HEAD);
-    let rets = |f: &[Ty]| match f {
-        [] => "void".to_string(),
-        [t] => ty(*t).to_string(),
-        _ => panic!("several results are written through the address of the first"),
-    };
+    // The first result is returned; any others are left in `more`.
+    let _ = writeln!(o, "alignas(64) static thread_local char more[16][64];");
+    let rets = |f: &[Ty]| f.first().map_or("void", |t| ty(*t));
     let mut seen = std::collections::BTreeSet::new();
     for f in funcs {
         let args: Vec<&str> = f.params.iter().map(|p| ty(f.vals[*p as usize].ty)).collect();
@@ -47,6 +45,11 @@ pub fn dump(funcs: &[Func], name: &dyn Fn(u32) -> String) -> String {
                     let _ = writeln!(o, "extern \"C\" {} {}({});", ty(x.ty), name(x.sym), args.join(","));
                 }
             }
+        }
+    }
+    for x in funcs.iter().flat_map(|f| &f.vals) {
+        if (x.op == Op::Addr || x.is_mem()) && x.sym != NONE && seen.insert(x.sym) {
+            let _ = writeln!(o, "extern \"C\" char {}[];", name(x.sym));
         }
     }
     for f in funcs {
@@ -152,6 +155,7 @@ fn func(f: &Func, name: &dyn Fn(u32) -> String, o: &mut String) {
                     name(x.sym),
                     f.calls[x.imm as usize].args.iter().map(|v| free(*v)).collect::<Vec<_>>().join(",")
                 ),
+                Op::Res => format!("ld<{}>((L)more[{}])", ty(x.ty), x.imm),
                 Op::Sp => "L(__builtin_frame_address(0))".into(),
                 o => panic!("{o:?} has no C++ form"),
             };
@@ -173,7 +177,10 @@ fn func(f: &Func, name: &dyn Fn(u32) -> String, o: &mut String) {
             match &k.term {
                 Term::Jmp(t, a) => jump(*t, a),
                 Term::Br(c, t, e) => format!("if({})goto b{t};else goto b{e};", free(*c)),
-                Term::Ret(a) => format!("return {};", a.first().map_or(String::new(), |v| free(*v))),
+                Term::Ret(a) => {
+                    let more = a.iter().enumerate().skip(1).map(|(i, v)| format!("st((L)more[{i}],{});", free(*v)));
+                    format!("{}return {};", more.collect::<String>(), a.first().map_or(String::new(), |v| free(*v)))
+                }
                 Term::Dead => "__builtin_unreachable();".into(),
                 Term::None => panic!("open block"),
             }

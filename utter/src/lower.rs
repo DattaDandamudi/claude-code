@@ -98,6 +98,8 @@ struct Var {
     t: T,
     home: Home,
     input: bool,
+    /// place in the list of all names
+    name: usize,
 }
 /// One question about the neighbours; numbers are a property and one of its parts.
 #[derive(Clone, Copy, PartialEq)]
@@ -181,11 +183,12 @@ struct Inst {
 }
 /// A calculation or procedure as written.
 struct Unit {
-    inputs: usize,
+    inputs: Vec<String>,
     body: N,
     kind: UnitKind,
     file: usize,
     line: usize,
+    lib: bool,
 }
 #[derive(Clone, Copy, PartialEq)]
 enum UnitKind {
@@ -229,6 +232,8 @@ pub struct Low<'a> {
     file: usize,
     may_read: bool,
     may_write: bool,
+    lang: &'a Lang,
+    called: Vec<String>,
     words: [u32; 2],
     ticks: u32,
     empty_text: u32,
@@ -330,7 +335,7 @@ fn within(n: &N, f: &mut impl FnMut(&N) -> bool) -> bool {
 }
 
 impl<'a> Low<'a> {
-    pub fn new(p: &'a Program, files: &'a [String], l: &Lang) -> Self {
+    pub fn new(p: &'a Program, files: &'a [String], l: &'a Lang) -> Self {
         let mut m = Module::default();
         let words = ["yes", "no"].map(|w| text_blob(&mut m, l.msgs.get(w).map_or(w, |s| s)));
         let empty_text = text_blob(&mut m, "");
@@ -365,6 +370,8 @@ impl<'a> Low<'a> {
             file: 0,
             may_read: false,
             may_write: false,
+            lang: l,
+            called: vec![],
             words,
             ticks,
             empty_text,
@@ -429,8 +436,12 @@ impl<'a> Low<'a> {
         let s = self.place();
         cx.b.addr(s, 0)
     }
-    fn quote(&self, n: &N) -> String {
-        format!(": {}", meaning(n).chars().take(80).collect::<String>())
+    /// The words of a part of the program, for messages.
+    fn quote(&self, cx: &Cx, n: &N) -> String {
+        let scope: Vec<String> = cx.vars.iter().map(|v| v.map_or("?".into(), |v| self.called[v.name].clone())).collect();
+        let w = Writer { l: self.lang, names: &self.p.names, parens: false, quoted: false, blocks: false };
+        let t = w.any(n, &scope);
+        format!(": {}", t.trim_end_matches(['.', '。', '।']))
     }
 
     // ------------------------------------------------------------------ building functions
@@ -519,8 +530,8 @@ impl<'a> Low<'a> {
         // What each runtime function can change.
         let writes = match name {
             "rt_equal" | "rt_compare" | "rt_find" | "rt_is_number" | "rt_place" | "rt_has" | "rt_file_exists" | "rt_say_num"
-            | "rt_say" | "rt_look" | "rt_sum" | "rt_count" | "rt_average" | "rt_sin" | "rt_cos" | "rt_exp" | "rt_log"
-            | "rt_pow" | "rt_atan2" | "rt_clock" | "rt_more_input" | "rt_write_file" | "rt_parse" | "rt_code" => 0,
+            | "rt_say" | "rt_look" | "rt_sum" | "rt_most" | "rt_count" | "rt_average" | "rt_sin" | "rt_cos" | "rt_exp"
+            | "rt_log" | "rt_pow" | "rt_atan2" | "rt_clock" | "rt_more_input" | "rt_write_file" | "rt_parse" | "rt_code" => 0,
             "rt_random" => mem::ARENA,
             "rt_noise" | "rt_rough" | "rt_lane_pow" | "rt_lane_atan2" | "rt_ground" | "rt_street" | "rt_lane_item" => mem::STACK,
             "rt_own" | "rt_empty_own" => mem::ARENA,

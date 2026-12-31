@@ -1,0 +1,40 @@
+[ Loops, calculations and conditions that run for 16 things at once. ]
+An ant is a kind of thing.
+There are 1000 ants.
+Each ant has a food that starts at its number modulo 7.
+Each ant has a path that starts at 0.
+Each ant has a sum that starts at 0.
+There is a number called rounds that starts at 0.
+
+To find "steps to one from (n)":
+    Let steps be 0.
+    While n is greater than 1:
+        If n modulo 2 is 0, set n to n divided by 2, otherwise set n to n times 3 plus 1.
+        Increase steps by 1.
+    The answer is steps.
+To find "cube of (x)", use x times x times x.
+To decide whether "(x) is a multiple of (y)", check whether x modulo y is 0.
+To find "digit sum of (n)":
+    Let left be n.
+    Let total be 0.
+    Repeat 4 times:
+        If left is 0, leave the loop.
+        Increase total by left modulo 10.
+        Left becomes the whole part of (left divided by 10).
+    The answer is total.
+
+At the start, for each ant: its path becomes the steps to one from (its number plus 1).
+At the start, for each ant, if its number is a multiple of 3, its sum becomes the digit sum of its number, otherwise its sum becomes the cube of its food.
+Every tick: rounds increases by 1.
+Every tick, if rounds is 3:
+    Say the path of ant number 26.
+    Say the sum of ant number 999.
+    Say the sum of ant number 1000.
+    Say the total sum of all ants.
+    Say the highest path of all ants.
+    Say the lowest sum of all ants.
+    Say the number of all ants where its sum is greater than 100 and its number is less than 500.
+    The sum of ant number 5 becomes -4.
+Every tick, if rounds is 4, say the lowest sum of all ants.
+After 0.1 seconds, it must be true that the lowest sum of all ants is -4.
+It must always be true that rounds is less than 1000.

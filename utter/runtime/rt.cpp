@@ -31,14 +31,17 @@ void rt_fail_index(double i, i64 n, const char* where) {
   fail(where, n ? "there is no item #; the items are numbered 1 to @" : "there is no item #; the list is empty", 0, i, n);
 }
 void rt_fail_thing(double i, i64 n, const char* where) {
-  fail(where, "there is no number #; they are numbered 0 to @", 0, i, n - 1);
+  fail(where, n ? "there is no number #; they are numbered 1 to @" : "there is no number #; there are none", 0, i, n);
 }
 void rt_fail_deep(const char* where) { fail(where, "this calculation uses itself too many times; it may never end"); }
 void rt_fail_answer(const char* where) { fail(where, "this calculation ended without an answer"); }
 void rt_fail_step(double i, const char* where) { fail(where, "a step of # would never get to the end", 0, i); }
 void rt_fail_whole(double i, const char* where) { fail(where, "counting needs whole numbers, but this is #", 0, i); }
 void rt_quit() { os_exit(0); }
-void rt_fail_check(const char* where) { fail(where, "this should be true, but it is not"); }
+void rt_fail_check(const char* where, const char* what) {
+  complain("%s: this should be true, but it is not%s\n", where, what);
+  os_exit(1);
+}
 
 // ---------------------------------------------------------------- the arena
 // In the data segment, not the zeroed one, so the compiler can fill it in inside the file.
@@ -1030,6 +1033,15 @@ double rt_sum(const float* a, const float* alive, i64 n) {
     t += hsum(s);
   }
   return t;
+}
+// The largest (sign 1) or smallest (sign -1); 0 if there is nothing.
+double rt_most(const float* a, const float* alive, i64 n, double sign) {
+  vf m = F(-__builtin_inff()), s = F((float)sign);
+  for (i64 j = 0; j < n; j += 16) m = vmax(m, sel(alive_at(alive, j, n), load(a + j) * s, F(-__builtin_inff())));
+  float v[16], best = -__builtin_inff();
+  store(v, m);
+  for (float x : v) best = x > best ? x : best;
+  return best == -__builtin_inff() ? 0 : best * sign;
 }
 double rt_count(const float* alive, i64 n) {
   i64 t = 0;

@@ -3,10 +3,12 @@
 @spaced yes
 @comma thousands
 @articles the a an
+@apart and
 prop.position = position
 prop.velocity = velocity
 prop.heading = heading
 prop.size = size
+infix.followed = followed by
 infix.join = joined with
 infix.cut = cut by
 infix.common = overlapped with
@@ -24,11 +26,19 @@ seq = , and
  | , then
  | ;
  | , and then
+list.next = ,
+list.last = and
+ | , and
+otherwise = otherwise
+otherwise.if = otherwise, if {0}
 msg.stuck = I do not understand this sentence.
 msg.expected = I understood it up to the mark. Next I expected one of:
 msg.ambiguous = This sentence has more than one meaning. Add parentheses to choose one.
 msg.reading = It could mean:
 msg.unknown_word = I do not know this word yet. Introduce it in an earlier sentence:
+
+msg.yes = yes
+msg.no = no
 
 title = this game is called {0}
  | this world is called {0}
@@ -58,8 +68,18 @@ prop = each {0} has a {1} that starts at {2}
 count = there are {0} {1}
  | there is {0} {1}
 global = there is a number called {0} that starts at {1}
-func1 = to find the {0} of {1}, use {2}
-func2 = to find the {0} of {1} and {2}, use {3}
+globtext = there is a text called {0} that starts as {1}
+globpos = there is a position called {0} that starts at {1}
+globtruth = there is a yes or no called {0} that starts as {1}
+globlist = there is a list called {0} that starts as {1}
+globtable = there is a table called {0} that starts as {1}
+func = to find the {0} of {1}, use {2}
+calc = to find the {0} of {1}: {2}
+valueis = to find {0}, use {1}
+value = to find {0}: {1}
+testis = to decide whether {0}, check whether {1}
+test = to decide whether {0}: {1}
+action = to {0}: {1}
 reach = a {0} is at most {1} big
 shape = the shape of a {0} is {1}
 color = the color of a {0} is {1}
@@ -68,28 +88,85 @@ glow = the glow of a {0} is {1}
 rough = the roughness of a {0} is {1}
 metal = the metalness of a {0} is {1}
 shine = each {0} shines with color {1} as far as {2}
+begin = when the program starts: {0}
+ | when the program starts, {0}
 start = at the start, for each {0}: {1}
 each = every tick, for each {0}: {1}
 tick = every tick: {0}
 check = after {0}, it must be true that {1}
 always = it must always be true that {0}
+use = this program uses the library {0}
+ | use the library {0}
+usefile = this program continues in the file {0}
+allowread = this program may read files
+allowwrite = this program may write files
+
 set = its {0} becomes {1}
 add = its {0} increases by {1}
+sub = its {0} decreases by {1}
 addps = its {0} increases by {1} per second
 move = it moves by {0} per second
+let = let {0} be {1}
 gset = {0} becomes {1}
+ | set {0} to {1}
 gadd = {0} increases by {1}
+ | {0} grows by {1}
+ | increase {0} by {1}
+gsub = {0} decreases by {1}
+ | {0} shrinks by {1}
+ | decrease {0} by {1}
 vanish = it disappears
 appear = it appears
 if = if {0}, {1}
  | when {0}, {1}
 ifelse = if {0}, {1}, otherwise {2}
+while = as long as {0}: {1}
+ | while {0}: {1}
+repeat = {0} times: {1}
+ | repeat {0} times: {1}
+foreach = for each {0} in {1}: {2}
+ | for every {0} in {1}: {2}
+countup = for each {0} from {1} to {2}: {3}
+ | for every {0} from {1} to {2}: {3}
+countstep = for each {0} from {1} to {2} in steps of {3}: {4}
+ | for every {0} from {1} to {2} in steps of {3}: {4}
+countdown = for each {0} from {1} down to {2}: {3}
+ | for every {0} from {1} down to {2}: {3}
+stop = leave the loop
+next = go on with the next round
+answer = the answer is {0}
+finish = finish here
+say = say {0}
+append = add {0} to {1}
+insert = insert {0} at place {1} of {2}
+remove = remove item {0} of {1}
+ | remove item {0} from {1}
+drop = remove the entry for {0} from {1}
+empty = empty {0}
+write = write {0} to the file {1}
+appendfile = add {0} to the file {1}
+halt = stop the program because {0}
+quit = end the program
+assert = make sure that {0}
+
 gt = {0} is greater than {1}
  | {0} is more than {1}
 lt = {0} is less than {1}
 ge = {0} is at least {1}
 le = {0} is at most {1}
 between = {0} is between {1} and {2}
+eq = {0} is {1}
+ | {0} is equal to {1}
+ | {0} equals {1}
+ne = {0} is not {1}
+istrue = {0} is true
+contains = {0} contains {1}
+ | {1} is in {0}
+hasentry = {0} has an entry for {1}
+isempty = {0} is empty
+isnumber = {0} can be read as a number
+moreinput = there is more input
+fileexists = the file {0} exists
 near = there is a {0} within {1}
  | there is another {0} within {1}
 key = the key {0} is held
@@ -108,8 +185,13 @@ distnear = the distance to the nearest {0} within {1}
 pushnear = the push from {0} within {1}
 avgall = the average {0} of all {1}
 sumall = the total {0} of all {1}
+ | the sum of the {0} of all {1}
+maxall = the highest {0} of all {1}
+minall = the lowest {0} of all {1}
 countall = the number of all {0}
+countif = the number of all {0} where {1}
 first = the {0} of the first {1}
+propof = the {0} of {1} number {2}
 groundat = the ground height at {0}
 street = the nearest street to {0}
 x = the x of {0}
@@ -117,6 +199,8 @@ y = the y of {0}
 z = the z of {0}
 sin = the sine of {0}
 cos = the cosine of {0}
+exp = the exponential of {0}
+log = the natural logarithm of {0}
 abs = the absolute value of {0}
 sqrt = the square root of {0}
 floor = the whole part of {0}
@@ -127,9 +211,13 @@ min = the smaller of {0} and {1}
 max = the larger of {0} and {1}
 dist = the distance between {0} and {1}
 mix = the blend from {0} to {1} by {2}
+bitand = the bits shared by {0} and {1}
+bitor = the bits of {0} or {1}
+bitxor = the bits that differ between {0} and {1}
 noise = the noise at {0}
 rough_noise = the rough noise at {0}
 random = a random number between {0} and {1}
+pick = a random whole number between {0} and {1}
 choose = either, when {0}, {1} or else {2}
 angle = the angle of {0}
 neg = minus {0}
@@ -137,8 +225,43 @@ ball = a ball of radius {0}
 box = a box of size {0}
 cylinder = a cylinder of radius {0} and height {1}
 blend = a smooth union of {0} and {1} by {2}
-call1 = the {0} of {1}
-call2 = the {0} of {1} and {2}
+call = the {0} of {1}
+whether = whether {0}
+yes = yes
+no = no
+
+newline = a new line
+char = character {0} of {1}
+part = the part of {0} from {1} to {2}
+place = the place of {0} in {1}
+upper = {0} in capital letters
+lower = {0} in small letters
+trim = {0} without spaces around it
+replace = {0} with {1} replaced by {2}
+split = {0} split at {1}
+glue = the items of {0} joined by {1}
+tonum = the number written in {0}
+fixed = {0} with {1} decimals
+astext = {0} as text
+code = the character code of {0}
+fromcode = the character with the code {0}
+list = a list of {0}
+ | the list of {0}
+nolist = an empty list of {0}
+notable = an empty table from {0} to {1}
+ | an empty table of {0} to {1}
+item = item {0} of {1}
+last = the last item of {0}
+entry = the entry for {0} in {1}
+entryor = the entry for {0} in {1}, or {2} if there is none
+keys = the keys of {0}
+sorted = {0} in order
+reversed = {0} in reverse
+input = the next line of input
+file = the text of the file {0}
+args = the words given to the program
+stopwatch = the clock in seconds
+
 m = {0} meters
  | {0} meter
  | {0} metres
@@ -161,3 +284,10 @@ kmh = {0} kilometers per hour
 pct = {0} percent
  | {0} %
 mb = {0} megabytes
+
+t_number = numbers
+t_text = texts
+t_position = positions
+t_truth = yes or no
+t_list = lists of {0}
+t_table = tables from {0} to {1}

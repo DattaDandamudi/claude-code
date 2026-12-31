@@ -1,0 +1,31 @@
+[ Input, words given to the program, files, bits, and an end with a reason. ]
+This program may read files.
+This program may write files.
+There is a number called total that starts at 0.
+There is a list called seen that starts as an empty list of texts.
+
+When the program starts:
+    Say the words given to the program.
+    While there is more input:
+        Let line be the next line of input.
+        If line can be read as a number:
+            Add the number written in line to total.
+        Otherwise:
+            Add line to seen.
+    Say total.
+    Say seen.
+    Write "one
+two" to the file "files.txt".
+    Add "!" to the file "files.txt".
+    Say the text of the file "files.txt".
+    If the file "nowhere/at all" exists, say "bad", otherwise say "no such file".
+    Say the bits shared by 12 and 10.
+    Say the bits of 12 or 10.
+    Say the bits that differ between 12 and 10.
+    Say 1 divided by 0.
+    Say -1 divided by 0.
+    Say 1000000 times 1000000.
+    Say 0.1 plus 0.2.
+    Say 1 divided by 3.
+    Make sure that total is 10.
+    Stop the program because "enough".

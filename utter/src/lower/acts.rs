@@ -39,7 +39,7 @@ pub(super) fn effects(n: &N, inputs: usize, known: &[Effects], out: &mut Effects
     if let Some(i) = target(n.op) {
         hit(&n.kids[i]);
     }
-    if let Some(("do", _)) = family(n.op) {
+    if n.op == "do" {
         let f = &known[n.kids[0].id()];
         n.kids[1..].iter().zip(&f.inputs).filter(|x| *x.1).for_each(|x| hit(x.0));
         out.shared |= f.shared;
@@ -87,7 +87,11 @@ impl Low<'_> {
     }
 
     // ------------------------------------------------------------------ variables
-    fn declare(&mut self, cx: &mut Cx, v: Val) {
+    fn call_it(&mut self, name: &str) -> usize {
+        self.called.push(name.into());
+        self.called.len() - 1
+    }
+    fn declare(&mut self, cx: &mut Cx, v: Val, name: &str) {
         let home = match v.t & 15 {
             NUM | VEC | TRUTH => {
                 let first = cx.base.len();
@@ -103,7 +107,8 @@ impl Low<'_> {
                 self.keep(cx, p, v.t)
             }
         };
-        cx.vars.push(Some(Var { t: v.t, home, input: false }));
+        let name = self.call_it(name);
+        cx.vars.push(Some(Var { t: v.t, home, input: false, name }));
     }
     /// The function now owns `p` and will free it.
     fn keep(&mut self, cx: &mut Cx, p: V, t: T) -> Home {
@@ -211,10 +216,10 @@ impl Low<'_> {
                 Self::only_scripts(cx, "changing a list")?;
                 let i = if n.op == "item" { Some(self.num(&k[0], cx)?) } else { None };
                 let Place::Box(p, t) = self.place_of(&k[k.len() - 1], cx, make)? else {
-                    return e(format!("a list is needed here{}", self.quote(n)));
+                    return e(format!("a list is needed here{}", self.quote(cx, n)));
                 };
                 if t & 15 != LIST {
-                    return e(format!("a list is needed here, but this is {}{}", type_name(t), self.quote(&k[k.len() - 1])));
+                    return e(format!("a list is needed here, but this is {}{}", type_name(t), self.quote(cx, &k[k.len() - 1])));
                 }
                 let l = one(t, p);
                 let m = match i {
@@ -226,10 +231,10 @@ impl Low<'_> {
             "entry" => {
                 Self::only_scripts(cx, "changing a table")?;
                 let Place::Box(p, t) = self.place_of(&k[1], cx, make)? else {
-                    return e(format!("a table is needed here{}", self.quote(n)));
+                    return e(format!("a table is needed here{}", self.quote(cx, n)));
                 };
                 if t & 15 != TABLE {
-                    return e(format!("a table is needed here, but this is {}{}", type_name(t), self.quote(&k[1])));
+                    return e(format!("a table is needed here, but this is {}{}", type_name(t), self.quote(cx, &k[1])));
                 }
                 let (key, m, w) = (self.key(cx, &k[0], t)?, cx.b.cl(make as i64), self.here(cx));
                 let p = self.rt(cx, "rt_entry", vec![p, key, m, w], &[Ty::L]);
@@ -247,7 +252,7 @@ impl Low<'_> {
                 let (t, m) = self.thing(cx, k[1].id(), k[0].id(), i)?;
                 Place::Thing(m, t)
             }
-            _ => return e(format!("only something with a name can be changed{}", self.quote(n))),
+            _ => return e(format!("only something with a name can be changed{}", self.quote(cx, n))),
         })
     }
     fn value_at(&mut self, cx: &mut Cx, p: &Place) -> Val {
@@ -274,7 +279,7 @@ impl Low<'_> {
             Place::Shared(_) => return e("many things would write this shared number at once, and only one could win; use \"increases by\", or change it in a rule without \"for each\""),
         };
         if t != v.t {
-            return e(format!("this holds {}, so it cannot become {}{}", type_name(t), type_name(v.t), self.quote(n)));
+            return e(format!("this holds {}, so it cannot become {}{}", type_name(t), type_name(v.t), self.quote(cx, n)));
         }
         match p {
             Place::Cells(c, _) => {
@@ -332,7 +337,7 @@ impl Low<'_> {
         let k = &n.kids;
         let lanes = Self::lanes(cx);
         let kind = if let At::Each(kd) = cx.at { Some(kd) } else { None };
-        if let Some(("do", _)) = family(n.op) {
+        if n.op == "do" {
             return self.perform(n, cx);
         }
         match n.op {
@@ -411,7 +416,7 @@ impl Low<'_> {
                 if lanes && is_ref(v.t) {
                     Self::texts_only_in_scripts(cx)?;
                 }
-                self.declare(cx, v);
+                self.declare(cx, v, &k[0].text);
             }
             "gset" => {
                 // "x becomes x followed by ..." adds to the end instead of copying everything.
@@ -468,14 +473,14 @@ impl Low<'_> {
                         "this holds {}, so {} cannot be added to it{}",
                         type_name(old.t),
                         type_name(v.t),
-                        self.quote(&k[1])
+                        self.quote(cx, &k[1])
                     ));
                 }
                 let x = Self::op2(cx, if n.op == "gadd" { Op::Add } else { Op::Sub }, old, v);
                 self.change(cx, p, x, &k[1])?;
             }
-            "while" | "repeat" | "foreach" | "count" | "countstep" | "countdown" if lanes => return self.lane_loop(n, cx),
-            "while" | "repeat" | "foreach" | "count" | "countstep" | "countdown" => return self.a_loop(n, cx),
+            "while" | "repeat" | "foreach" | "countup" | "countstep" | "countdown" if lanes => return self.lane_loop(n, cx),
+            "while" | "repeat" | "foreach" | "countup" | "countstep" | "countdown" => return self.a_loop(n, cx),
             "stop" | "next" => {
                 let Some(r) = cx.rounds.last() else { return e("there is no loop here to leave or to go on with") };
                 if lanes {
@@ -502,7 +507,7 @@ impl Low<'_> {
                         "this calculation answers with {} elsewhere, but this is {}{}",
                         type_name(t),
                         type_name(v.t),
-                        self.quote(&k[0])
+                        self.quote(cx, &k[0])
                     ));
                 }
                 cx.ret = Some(v.t);
@@ -560,6 +565,13 @@ impl Low<'_> {
                 }
             }
             "append" => {
+                // "add 3 to the score"
+                if matches!(self.type_of(&k[1], cx), Some(NUM | VEC)) {
+                    return self.act(
+                        &Node { op: "gadd", kids: vec![k[1].clone(), k[0].clone()], num: n.num, text: String::new() }.into(),
+                        cx,
+                    );
+                }
                 Self::only_scripts(cx, "changing a list")?;
                 let v = self.ex(&k[0], cx)?;
                 let (l, _) = self.list_place(&k[1], cx, v.t, &k[0])?;
@@ -596,7 +608,7 @@ impl Low<'_> {
                 Self::only_scripts(cx, "changing a list")?;
                 let i = self.num(&k[0], cx)?;
                 let Place::Box(l, t) = self.place_of(&k[1], cx, false)? else {
-                    return e(format!("a list is needed here{}", self.quote(&k[1])));
+                    return e(format!("a list is needed here{}", self.quote(cx, &k[1])));
                 };
                 if t & 15 != LIST {
                     return e("a table has entries, not items: say \"remove the entry …\"");
@@ -607,7 +619,7 @@ impl Low<'_> {
             "drop" => {
                 Self::only_scripts(cx, "changing a table")?;
                 let Place::Box(l, t) = self.place_of(&k[1], cx, false)? else {
-                    return e(format!("a table is needed here{}", self.quote(&k[1])));
+                    return e(format!("a table is needed here{}", self.quote(cx, &k[1])));
                 };
                 if t & 15 != TABLE {
                     return e("a list has items, not entries: say \"remove item …\"");
@@ -626,7 +638,7 @@ impl Low<'_> {
                         let v = one(TEXT, cx.b.addr(self.empty_text, 0));
                         self.change(cx, p, v, n)?;
                     }
-                    _ => return e(format!("only a text, a list or a table can be emptied{}", self.quote(&k[0]))),
+                    _ => return e(format!("only a text, a list or a table can be emptied{}", self.quote(cx, &k[0]))),
                 }
             }
             "write" | "appendfile" => {
@@ -663,7 +675,9 @@ impl Low<'_> {
                 cx.b.cur = no;
                 let w = self.here(cx);
                 let f = self.m.runtime("rt_fail_check");
-                cx.b.call_end(f, vec![w]);
+                let what = self.m.constant(format!("{}\0", self.quote(cx, &k[0])).as_bytes());
+                let what = cx.b.addr(what, 0);
+                cx.b.call_end(f, vec![w, what]);
                 cx.b.cur = yes;
                 cx.b.meet();
             }
@@ -672,12 +686,14 @@ impl Low<'_> {
         Ok(())
     }
     fn list_place(&mut self, n: &N, cx: &mut Cx, item: T, what: &N) -> R<(V, T)> {
-        let Place::Box(l, t) = self.place_of(n, cx, true)? else { return e(format!("a list is needed here{}", self.quote(n))) };
+        let Place::Box(l, t) = self.place_of(n, cx, true)? else {
+            return e(format!("a list is needed here{}", self.quote(cx, n)));
+        };
         if t & 15 != LIST {
-            return e(format!("a list is needed here, but this is {}{}", type_name(t), self.quote(n)));
+            return e(format!("a list is needed here, but this is {}{}", type_name(t), self.quote(cx, n)));
         }
         if t >> 4 != item {
-            return e(format!("this is {}, so {} cannot be added to it{}", type_name(t), type_name(item), self.quote(what)));
+            return e(format!("this is {}, so {} cannot be added to it{}", type_name(t), type_name(item), self.quote(cx, what)));
         }
         Ok((l, t))
     }
@@ -737,7 +753,7 @@ impl Low<'_> {
                 from = cx.b.cl(1);
                 last = self.limit(cx, v);
             }
-            "count" | "countstep" | "countdown" => {
+            "countup" | "countstep" | "countdown" => {
                 let (a, b) = (self.num(&k[1], cx)?, self.num(&k[2], cx)?);
                 from = self.whole_number(cx, a);
                 if n.op == "countdown" {
@@ -773,7 +789,7 @@ impl Low<'_> {
                     return e(format!(
                         "a list, a table or a text is needed here, but this is {}{}",
                         type_name(list.t),
-                        self.quote(&k[1])
+                        self.quote(cx, &k[1])
                     ));
                 } else if matches!(k[1].op, "item" | "last" | "entry" | "entryor") && self.risky(body, cx) {
                     // The list belongs to another one, which the body might change.
@@ -833,7 +849,7 @@ impl Low<'_> {
                 };
                 let mut v = Self::load_item(cx, m, it);
                 if !is_ref(it) {
-                    self.declare(cx, v);
+                    self.declare(cx, v, &k[0].text);
                 } else {
                     if self.risky(body, cx) {
                         let t = cx.b.cl(it);
@@ -843,12 +859,13 @@ impl Low<'_> {
                         cx.temps = false;
                         cx.made = true;
                     }
-                    cx.vars.push(Some(Var { t: it, home: Home::Lent(v.v[0]), input: false }));
+                    let name = self.call_it(&k[0].text);
+                    cx.vars.push(Some(Var { t: it, home: Home::Lent(v.v[0]), input: false, name }));
                 }
             }
-            "count" | "countstep" | "countdown" => {
+            "countup" | "countstep" | "countdown" => {
                 let d = cx.b.cvt(i, Ty::D);
-                self.declare(cx, one(NUM, d));
+                self.declare(cx, one(NUM, d), &k[0].text);
             }
             _ => {}
         }
@@ -923,7 +940,7 @@ impl Low<'_> {
         within(n, &mut |x| match target(x.op) {
             Some(i) => self.type_of(root(&x.kids[i]), cx).is_none_or(is_ref),
             None => {
-                matches!(family(x.op), Some(("do", _))) && {
+                x.op == "do" && {
                     let f = &self.effects[x.kids[0].id()];
                     f.shared || f.inputs.contains(&true)
                 }
@@ -961,7 +978,7 @@ impl Low<'_> {
                 Self::put(cx, x, one_);
                 cells.insert(x);
             }
-            "count" | "countstep" | "countdown" => {
+            "countup" | "countstep" | "countdown" => {
                 let a = self.num(&k[1], cx)?;
                 last = self.num(&k[2], cx)?;
                 if n.op == "countstep" {
@@ -970,7 +987,7 @@ impl Low<'_> {
                     let one_ = cx.b.cf(1.0);
                     step = cx.b.bin(Op::Max, step, one_);
                 }
-                self.declare(cx, one(NUM, a));
+                self.declare(cx, one(NUM, a), &k[0].text);
                 let Some(Some(Var { home: Home::Cells(c), .. })) = cx.vars.last() else { unreachable!() };
                 x = *c;
                 cells.insert(x);
@@ -1063,6 +1080,9 @@ impl Low<'_> {
         if kind == UnitKind::Calc && !Self::lanes(cx) {
             return self.call_unit(f, &n.kids[1..], cx).map(|v| v.unwrap());
         }
+        if cx.inlined.contains(&f) && kind == UnitKind::Formula {
+            return e("a calculation that uses itself needs steps: write \"to find the … of …:\" and below it the simplest case first (\"if …, the answer is …\")");
+        }
         if cx.inlined.contains(&f) {
             return e("a calculation can only use itself in rules without \"for each\"");
         }
@@ -1071,7 +1091,9 @@ impl Low<'_> {
         }
         let args = n.kids[1..].iter().map(|a| self.ex(a, cx)).collect::<R<Vec<_>>>()?;
         let mut vars = vec![];
-        for a in args {
+        let names = self.units[f].as_ref().unwrap().inputs.clone();
+        for (a, name) in args.into_iter().zip(names) {
+            let name = self.call_it(&name);
             let home = if is_ref(a.t) {
                 Home::Lent(a.v[0])
             } else {
@@ -1082,7 +1104,7 @@ impl Low<'_> {
                 }
                 Home::Cells(c)
             };
-            vars.push(Some(Var { t: a.t, home, input: true }));
+            vars.push(Some(Var { t: a.t, home, input: true, name }));
         }
         let old = (std::mem::replace(&mut cx.vars, vars), std::mem::replace(&mut self.file, file), self.line);
         cx.inlined.push(f);
@@ -1228,7 +1250,9 @@ impl Low<'_> {
                     Home::Cells(c)
                 }
             };
-            cx.vars.push(Some(Var { t: *t, home, input: true }));
+            let name = self.units[*f].as_ref().unwrap().inputs[i].clone();
+            let name = self.call_it(&name);
+            cx.vars.push(Some(Var { t: *t, home, input: true, name }));
         }
         let r = self.act(&body, &mut cx);
         let (line, file) = (self.line, self.file);

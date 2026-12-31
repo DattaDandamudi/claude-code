@@ -432,3 +432,9 @@ pub fn run(seed: u64, n: usize, size: usize) {
     }
     std::fs::remove_dir_all(&dir).ok();
 }
+/// `UTTER_FUZZ=1000 cargo test --release fuzz` tries more; every program names its seed when it fails.
+#[test]
+fn compiled_code_agrees_with_clang() {
+    let n = std::env::var("UTTER_FUZZ").ok().and_then(|n| n.parse().ok()).unwrap_or(120);
+    run(1, n, 60);
+}

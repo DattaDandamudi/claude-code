@@ -183,7 +183,7 @@ fn arithmetic() {
 #[test]
 fn things_vanish_return_and_add_up() {
     passes("life", "The seed is 4. A coin is a kind of thing. There are 1000 coins. Each coin has a value that starts at 3. There is a number called purse that starts at 0. There is a number called marks that starts at 0.
-Every tick, for each coin: if its number is less than 400 and the time is less than 0.5, purse increases by its value, and it disappears.
+Every tick, for each coin: if its number is less than 401 and the time is less than 0.5, purse increases by its value, and it disappears.
 Every tick, for each coin: marks increases by 0.001.
 Every tick, for each coin: if the time is greater than 0.7, it appears.
 After 0.02 seconds, it must be true that purse is between 1199.9 and 1200.1 and the number of all coins is between 600 and 600.

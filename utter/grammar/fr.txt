@@ -3,6 +3,7 @@
 @spaced yes
 @comma decimal
 @articles le la les un une des l'
+@apart et
 @same le la les l'
 @same un une
 @same son sa ses
@@ -77,8 +78,6 @@ prop = chaque {0} possède {1}, qui commence à {2}
  | chaque {0} (a|possède) {1} qui commence à {2}
 count = il y a {0} {1}
 global = il y a un nombre appelé {0} qui commence à {1}
-func1 = pour trouver {0} de {1}, utiliser {2}
-func2 = pour trouver {0} de {1} et {2}, utiliser {3}
 reach = chaque {0} mesure au plus {1}
 shape = la forme de chaque {0} est {1}
  | la forme (de|du|d') {0} est {1}
@@ -135,7 +134,12 @@ pushnear = la poussée de {0} à moins de {1}
  | la poussée des {0} à moins de {1}
 avgall = la moyenne de {0} de tous les {1}
 sumall = le total de {0} de tous les {1}
+maxall = le plus grand {0} de tous les {1}
+ | la plus grande {0} de toutes les {1}
+minall = le plus petit {0} de tous les {1}
+ | la plus petite {0} de toutes les {1}
 countall = le nombre total de {0}
+countif = le nombre de {0} où {1}
 first = {0} de premier {1}
  | {0} (du|de la) (premier|première) {1}
 groundat = la hauteur du sol en {0}
@@ -165,8 +169,6 @@ ball = une boule de rayon {0}
 box = une boîte de taille {0}
 cylinder = un cylindre de rayon {0} et de hauteur {1}
 blend = une union douce de {0} et {1} de {2}
-call1 = {0} de {1}
-call2 = {0} de {1} et {2}
 m = {0} mètres
  | {0} mètre
 km = {0} kilomètres
@@ -184,3 +186,123 @@ kmh = {0} kilomètres par heure
 pct = {0} pour cent
  | {0} %
 mb = {0} mégaoctets
+
+infix.followed = suivi de
+ | suivie de
+list.next = ,
+list.last = et
+ | , et
+otherwise = sinon
+otherwise.if = sinon, si {0}
+msg.yes = oui
+msg.no = non
+
+globtext = il y a un texte appelé {0} qui commence par {1}
+globpos = il y a une position appelée {0} qui commence à {1}
+globtruth = il y a un oui ou non appelé {0} qui commence par {1}
+globlist = il y a une liste appelée {0} qui commence par {1}
+globtable = il y a un tableau appelé {0} qui commence par {1}
+func = pour trouver {0} de {1}, utiliser {2}
+calc = pour trouver {0} de {1} : {2}
+valueis = pour trouver {0}, utiliser {1}
+value = pour trouver {0} : {1}
+testis = pour décider si {0}, vérifier si {1}
+test = pour décider si {0} : {1}
+action = pour {0} : {1}
+
+begin = quand le programme démarre : {0}
+use = ce programme utilise la bibliothèque {0}
+ | utiliser la bibliothèque {0}
+usefile = ce programme continue dans le fichier {0}
+allowread = ce programme peut lire des fichiers
+allowwrite = ce programme peut écrire des fichiers
+
+sub = (son|sa|ses) {0} diminue de {1}
+let = soit {0} égal à {1}
+gsub = {0} diminue de {1}
+while = tant que {0} : {1}
+repeat = {0} fois : {1}
+ | répéter {0} fois : {1}
+foreach = pour chaque {0} dans {1} : {2}
+countup = pour chaque {0} de {1} à {2} : {3}
+countstep = pour chaque {0} de {1} à {2} par pas de {3} : {4}
+countdown = pour chaque {0} de {1} en descendant à {2} : {3}
+stop = quitter la boucle
+next = passer au tour suivant
+answer = la réponse est {0}
+finish = terminer ici
+say = dire {0}
+append = ajouter {0} à {1}
+insert = insérer {0} à la place {1} de {2}
+remove = retirer l'élément {0} de {1}
+drop = retirer l'entrée pour {0} de {1}
+empty = vider {0}
+write = écrire {0} dans le fichier {1}
+appendfile = ajouter {0} au fichier {1}
+halt = arrêter le programme car {0}
+quit = finir le programme
+assert = vérifier que {0}
+
+eq = {0} est {1}
+ | {0} est (égal|égale) à {1}
+ | {0} vaut {1}
+ne = {0} n'est pas {1}
+ | {0} est (différent|différente) de {1}
+istrue = {0} est (vrai|vraie)
+contains = {0} contient {1}
+ | {1} est dans {0}
+hasentry = {0} a une entrée pour {1}
+isempty = {0} est vide
+isnumber = {0} se lit comme un nombre
+moreinput = il reste des données en entrée
+fileexists = le fichier {0} existe
+
+propof = {0} de {1} numéro {2}
+exp = l'exponentielle de {0}
+log = le logarithme naturel de {0}
+bitand = les bits communs à {0} et {1}
+bitor = les bits de {0} ou de {1}
+bitxor = les bits qui diffèrent entre {0} et {1}
+pick = un nombre entier au hasard entre {0} et {1}
+call = {0} de {1}
+whether = si {0}
+yes = oui
+no = non
+
+newline = un saut de ligne
+char = le caractère {0} de {1}
+part = la partie de {0} allant de {1} à {2}
+place = la place de {0} dans {1}
+upper = {0} en majuscules
+lower = {0} en minuscules
+trim = {0} sans espaces autour
+replace = {0} avec {1} remplacé par {2}
+split = {0} (découpé|découpée) à {1}
+glue = les éléments de {0} joints par {1}
+tonum = le nombre écrit dans {0}
+fixed = {0} avec {1} décimales
+astext = {0} en texte
+code = le code du caractère {0}
+fromcode = le caractère de code {0}
+list = une liste de {0}
+ | la liste de {0}
+nolist = une liste vide de {0}
+notable = un tableau vide de {0} vers {1}
+item = l'élément {0} de {1}
+last = le dernier élément de {0}
+entry = l'entrée pour {0} dans {1}
+entryor = l'entrée pour {0} dans {1}, ou {2} à défaut
+keys = les clés de {0}
+sorted = {0} dans l'ordre
+reversed = {0} à l'envers
+input = la ligne d'entrée suivante
+file = le texte du fichier {0}
+args = les mots donnés au programme
+stopwatch = l'horloge en secondes
+
+t_number = nombres
+t_text = textes
+t_position = positions
+t_truth = oui ou non
+t_list = listes de {0}
+t_table = tableaux de {0} vers {1}

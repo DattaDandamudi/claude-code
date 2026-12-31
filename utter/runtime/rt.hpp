@@ -103,7 +103,7 @@ double rt_random();
 [[noreturn]] void rt_fail_step(double i, const char* where);
 [[noreturn]] void rt_fail_whole(double i, const char* where);
 [[noreturn]] void rt_quit();
-[[noreturn]] void rt_fail_check(const char* where);
+[[noreturn]] void rt_fail_check(const char* where, const char* what);
 
 // ---------------------------------------------------------------- double-precision mathematics, the same bits on every machine
 double rt_sin(double x);
@@ -129,6 +129,7 @@ void rt_parallel(void (*fn)(i64), i64 count);
 void rt_fill(float* a, i64 n, double v);
 void rt_integrate(float* pos, const float* vel, i64 stride, i64 n);
 double rt_sum(const float* a, const float* alive, i64 n);
+double rt_most(const float* a, const float* alive, i64 n, double sign);
 double rt_count(const float* alive, i64 n);
 double rt_average(const float* a, const float* alive, i64 n);
 void rt_noise(const V3* p, vf* out);

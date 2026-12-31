@@ -1,5 +1,5 @@
 //! Tests of the language itself. Tests of built programs are in tests/.
-use crate::{langs, ops::*, program::*, syntax::*};
+use crate::{ops::*, program::*, syntax::*};
 
 struct Dice(u64);
 impl Dice {
@@ -15,26 +15,14 @@ impl Dice {
 }
 const NUMS: &[f64] = &[0.0, 1.0, 2.0, 0.5, 14.0, 0.02, 1200.0, 1200300.0, 3.25, 100.0, 0.001];
 
-/// Any tree the grammar allows, with no regard for whether it makes a sensible game.
-fn grow(d: &mut Dice, ty: char, deep: usize, params: usize) -> N {
-    let class = |d: &mut Dice, c: Class, deep: usize, params: usize| -> N {
-        let o: Vec<_> = OPS
-            .iter()
-            .filter(|o| {
-                o.class == c
-                    && !(params > 0 && o.name.starts_with("call"))
-                    && (deep > 0 || o.slots.chars().all(|s| !matches!(s, 'e' | 't' | 'c' | 'S')))
-            })
-            .collect();
+/// Any tree the grammar allows, with no regard for whether it makes a sensible program. `scope` holds the
+/// names known at this place.
+fn grow(d: &mut Dice, ty: char, deep: usize, scope: &mut Vec<String>) -> N {
+    let class = |d: &mut Dice, c: Class, deep: usize, scope: &mut Vec<String>| -> N {
+        let nested = |s: char| matches!(s, 'e' | 't' | 'c' | 'S' | 'a');
+        let o: Vec<_> = OPS.iter().filter(|o| o.class == c && (deep > 0 || !o.slots.chars().any(nested))).collect();
         let o = o[d.below(o.len())];
-        let mut k: Vec<N> = o.slots.chars().map(|s| grow(d, s, deep.saturating_sub(1), params)).collect();
-        if o.name == "call1" {
-            k[0] = Node::sym("func#", 0);
-        }
-        if o.name == "call2" {
-            k[0] = Node::sym("func#", 1);
-        }
-        Node::new(o.name, k)
+        node(d, o, deep, scope)
     };
     match ty {
         '#' => Node::num(NUMS[d.below(NUMS.len())]),
@@ -42,10 +30,19 @@ fn grow(d: &mut Dice, ty: char, deep: usize, params: usize) -> N {
         's' => Node::text("text", ["W", "Harbor City", "One, two: three (four)", "a.b, c", "それ、を"][d.below(5)]),
         'k' | 'K' | 'W' => Node::sym("kind#", d.below(2)),
         'p' => Node::sym("prop#", d.below(PROPS.len() + 2)),
-        'g' => Node::sym("glob#", d.below(2)),
         'f' => Node::sym("func#", 0),
+        'y' if deep > 0 => class(d, Class::Type, deep, scope),
+        'y' => Node::new(["t_number", "t_text"][d.below(2)], vec![]),
+        'l' => match if deep > 0 { d.below(6) } else { d.below(2) } {
+            0 if !scope.is_empty() => Node::sym("param#", d.below(scope.len())),
+            2 => Node::new("item", vec![grow(d, 'e', deep - 1, scope), grow(d, 'l', deep - 1, scope)]),
+            3 => Node::new("entry", vec![grow(d, 'e', deep - 1, scope), grow(d, 'l', deep - 1, scope)]),
+            4 => Node::new("last", vec![grow(d, 'l', deep - 1, scope)]),
+            5 => Node::new("propof", vec![grow(d, 'p', 0, scope), grow(d, 'k', 0, scope), grow(d, 'e', deep - 1, scope)]),
+            _ => Node::sym("glob#", d.below(2)),
+        },
         'n' => {
-            let v = grow(d, '#', 0, 0);
+            let v = grow(d, '#', 0, scope);
             let v = if d.below(3) == 0 {
                 v
             } else {
@@ -59,87 +56,160 @@ fn grow(d: &mut Dice, ty: char, deep: usize, params: usize) -> N {
             }
         }
         'S' => {
-            let n = 1 + d.below(3);
-            Node::new("seq", (0..n).map(|_| class(d, Class::Act, deep, params)).collect())
+            let known = scope.len();
+            let mut v = vec![];
+            for _ in 0..1 + d.below(3) {
+                let a = match d.below(12) {
+                    0 => Node::new(
+                        "do",
+                        vec![Node::sym("func#", 4), grow(d, 'e', deep.min(1), scope), grow(d, 'e', deep.min(1), scope)],
+                    ),
+                    // names that end with a list in parentheses
+                    1 if deep > 0 => {
+                        let n = scope.len();
+                        let first = node(d, def("let").unwrap(), deep, scope);
+                        scope.push(first.kids[0].text.clone());
+                        let second = class(d, Class::Act, deep - 1, scope);
+                        scope.truncate(n);
+                        Node::new("seq", vec![first, second])
+                    }
+                    _ => class(d, Class::Act, deep, scope),
+                };
+                if a.op == "let" {
+                    scope.push(a.kids[0].text.clone());
+                }
+                v.push(a);
+            }
+            scope.truncate(known);
+            Node::new("seq", v)
         }
-        'c' => match if deep > 0 { d.below(4) } else { 9 } {
-            0 => Node::new("and", vec![grow(d, 'c', deep - 1, params), grow(d, 'c', deep - 1, params)]),
-            1 => Node::new("or", vec![grow(d, 'c', deep - 1, params), grow(d, 'c', deep - 1, params)]),
-            _ => class(d, Class::Cond, deep, params),
+        'c' => match if deep > 0 { d.below(5) } else { 9 } {
+            0 => Node::new("and", vec![grow(d, 'c', deep - 1, scope), grow(d, 'c', deep - 1, scope)]),
+            1 => Node::new("or", vec![grow(d, 'c', deep - 1, scope), grow(d, 'c', deep - 1, scope)]),
+            2 => Node::new("istrue", vec![Node::new("call", vec![Node::sym("func#", 3), grow(d, 'e', deep - 1, scope)])]),
+            _ => class(d, Class::Cond, deep, scope),
         },
-        _ => match if deep > 0 { d.below(8) } else { 7 } {
+        _ => match if deep > 0 { d.below(9) } else { 7 } {
             0 | 1 => {
                 let o = INFIX[d.below(INFIX.len())].0;
-                Node::new(o, vec![grow(d, 'e', deep - 1, params), grow(d, 'e', deep - 1, params)])
+                Node::new(o, vec![grow(d, 'e', deep - 1, scope), grow(d, 'e', deep - 1, scope)])
             }
-            2 => Node::new("vec", (0..3).map(|_| grow(d, 'e', deep - 1, params)).collect()),
-            7 => match d.below(4) {
-                0 => grow(d, 'n', 0, 0),
-                1 if params > 0 => Node::sym("param#", d.below(params)),
+            2 => Node::new("vec", (0..3).map(|_| grow(d, 'e', deep - 1, scope)).collect()),
+            3 => Node::new("call", vec![Node::sym("func#", 2), grow(d, 'e', deep - 1, scope), grow(d, 'e', deep - 1, scope)]),
+            7 => match d.below(5) {
+                0 => grow(d, 'n', 0, scope),
+                1 if !scope.is_empty() => Node::sym("param#", d.below(scope.len())),
                 2 => Node::sym("glob#", d.below(2)),
-                _ => Node::new("its", vec![grow(d, 'p', 0, 0)]),
+                3 => Node::text(
+                    "text",
+                    ["", "one", " two, and three. ", "a \"quoted\" word", "speed", "score", "x: (y)"][d.below(7)],
+                ),
+                _ => Node::new("its", vec![grow(d, 'p', 0, scope)]),
             },
-            _ => class(d, Class::Expr, deep, params),
+            _ => class(d, Class::Expr, deep, scope),
         },
     }
 }
+fn node(d: &mut Dice, o: &'static OpDef, deep: usize, scope: &mut Vec<String>) -> N {
+    let less = deep.saturating_sub(1);
+    let known = scope.len();
+    let mut k: Vec<N> = vec![];
+    let mut name = None;
+    for s in o.slots.chars() {
+        match s {
+            'u' => {
+                let mut t = ["i", "old amount", "left", "Wert"][d.below(4)].to_string();
+                while scope.contains(&t) {
+                    t += "x";
+                }
+                name = Some(t.clone());
+                k.push(Node::text("new", &t));
+            }
+            'a' => {
+                let n = 1 + d.below(if o.name == "call" { 2 } else { 4 });
+                if o.name == "call" {
+                    k[0] = Node::sym("func#", n - 1);
+                }
+                k.extend((0..n).map(|_| grow(d, 'e', less, scope)));
+            }
+            'S' => {
+                scope.extend(name.clone());
+                k.push(grow(d, s, less, scope));
+                scope.truncate(known);
+            }
+            _ => k.push(grow(d, s, less, scope)),
+        }
+    }
+    Node::new(o.name, k)
+}
+const WORLD: &str = "A car is a kind of thing. A street light is a kind of thing. Each car has a speed that starts at 1.
+Each street light has a top speed that starts at 2. There is a number called flight height that starts at 60.
+There is a number called score that starts at 0.";
 /// `parse(print(tree)) = tree` for random programs, in every language. `write` proves each sentence as it
 /// goes and fails if it cannot; the whole text is then read again from nothing.
 macro_rules! survives { ($($c:ident)*) => { $(mod $c { #[test] fn any_program_survives() { super::survives(stringify!($c)); } })* } }
 survives!(en es fr de pt hi ja zh);
+/// `UTTER_ROUNDS=3000 cargo test --release` looks harder.
+fn rounds() -> usize {
+    std::env::var("UTTER_ROUNDS").ok().and_then(|r| r.parse().ok()).unwrap_or(300)
+}
 fn survives(code: &str) {
-    let ls = langs();
     let mut d = Dice(0x9e3779b97f4a7c15);
-    let mut plain = 0;
-    let mut total = 0;
     let mut used = std::collections::BTreeSet::new();
-    for round in 0..400 {
-        let mut p = Program::new();
-        let en = &ls[0];
-        p.read("A car is a kind of thing. A street light is a kind of thing. Each car has a speed that starts at 1. Each street light has a top speed that starts at 2. There is a number called flight height that starts at 60. There is a number called score that starts at 0.", en, 0, "pre").unwrap();
-        let b1 = grow(&mut d, 'e', 3, 1);
-        let b2 = grow(&mut d, 'e', 3, 2);
+    let l = crate::language(code).unwrap();
+    let (mut plain, mut total) = (0, 0);
+    for round in 0..rounds() {
+        let mut p = read("en", WORLD).unwrap();
         let new = |t: &str| Node::text("new", t);
-        for f in [
-            Node::new("func1", vec![new("wave"), new("input"), b1]),
-            Node::new("func2", vec![new("big wave"), new("left side"), new("amount"), b2]),
-        ] {
-            let n = p.declare(f, en).unwrap();
-            p.sents.push(Sent { n, file: 0, line: 0 });
+        let phrase = |t: &str, inputs: &[&str]| {
+            std::rc::Rc::new(Node { op: "phrase", kids: inputs.iter().map(|i| new(i)).collect(), num: 0.0, text: t.into() })
+        };
+        let mut body = |ty, names: &[&str]| grow(&mut d, ty, 3, &mut names.iter().map(|s| s.to_string()).collect());
+        let (one, two) = (["input"], ["left side", "amount"]);
+        let long = round % 2 == 1;
+        let units = [
+            Node::new(["func", "calc"][long as usize], vec![new("wave"), new("input"), body(['e', 'S'][long as usize], &one)]),
+            Node::new("func", vec![new("big wave"), new("left side"), new("amount"), body('e', &two)]),
+            Node::new(
+                ["value", "valueis"][long as usize],
+                vec![phrase("the way from (left side) to (amount)", &two), body(['S', 'e'][long as usize], &two)],
+            ),
+            Node::new(
+                ["testis", "test"][long as usize],
+                vec![phrase("(input) is rather big", &one), body(['c', 'S'][long as usize], &one)],
+            ),
+            Node::new("action", vec![phrase("shake (left side) by (amount)", &two), body('S', &two)]),
+        ];
+        let en = crate::language("en").unwrap();
+        let names: Vec<N> = units.iter().map(|u| p.declare(u, en).unwrap()).collect();
+        for (u, s) in units.iter().zip(names) {
+            let mut k = u.kids.clone();
+            k[0] = s;
+            p.sents.push(Sent { n: u.with(k), file: 0, line: 0, lib: false });
         }
-        let sent: Vec<_> = OPS
-            .iter()
-            .filter(|o| o.class == Class::Sent && !matches!(o.name, "kind" | "prop" | "global" | "func1" | "func2"))
-            .collect();
+        let sent: Vec<_> = OPS.iter().filter(|o| o.class == Class::Sent && introduced(o.name).is_none()).collect();
         for i in 0..12 {
-            let o = sent[(round * 12 + i) % sent.len()];
-            let n = Node::new(o.name, o.slots.chars().map(|s| grow(&mut d, s, 3, 0)).collect());
-            p.sents.push(Sent { n, file: 0, line: 0 });
+            let n = node(&mut d, sent[(round * 12 + i) % sent.len()], 4, &mut vec![]);
+            p.sents.push(Sent { n, file: 0, line: 0, lib: false });
         }
+        let g = OPS.iter().filter(|o| o.name.starts_with("glob")).nth(round % 6).unwrap();
+        let n = Node::new(g.name, vec![new("late"), grow(&mut d, 'e', 2, &mut vec![])]);
+        let k = vec![p.declare(&n, en).unwrap(), n.kids[1].clone()];
+        p.sents.push(Sent { n: n.with(k), file: 0, line: 0, lib: false });
         fn walk(n: &N, u: &mut std::collections::BTreeSet<&'static str>) {
             u.insert(n.op);
-            for k in &n.kids {
-                walk(k, u);
-            }
+            n.kids.iter().for_each(|k| walk(k, u));
         }
-        for s in &p.sents {
-            walk(&s.n, &mut used);
-        }
+        p.sents.iter().for_each(|s| walk(&s.n, &mut used));
         total += p.sents.len();
-        for l in ls.iter().filter(|l| l.code == code) {
-            let t = p.write(l, false).unwrap_or_else(|e| panic!("{} round {round}: {e}", l.code));
-            let mut q = Program::new();
-            q.read(&t, l, 0, "again").unwrap_or_else(|e| panic!("{}: {}", l.code, e.join("\n")));
-            assert_eq!(p.hash(), q.hash(), "{} round {round}\n{t}", l.code);
-            plain += p
-                .sents
-                .iter()
-                .filter(|s| t.contains(&Writer { l, names: &p.names, parens: false, quoted: false }.sentence(&s.n)))
-                .count();
-            let t = p.write(l, true).unwrap();
-            let mut q = Program::new();
-            q.read(&t, l, 0, "explained").unwrap();
-            assert_eq!(p.hash(), q.hash());
+        for parens in [false, true] {
+            let t = p.write(l, parens).unwrap_or_else(|e| panic!("{code} round {round}: {e}"));
+            let q = read(code, &t).unwrap_or_else(|e| panic!("{code} round {round}: {e}\n{t}"));
+            assert_eq!(p.hash(), q.hash(), "{code} round {round}\n{t}");
+            if !parens {
+                let w = Writer { l, names: &p.names, parens: false, quoted: false, blocks: true };
+                plain += p.sents.iter().filter(|s| t.contains(&w.sentence(&s.n))).count();
+            }
         }
     }
     let never: Vec<_> = OPS.iter().map(|o| o.name).chain(INFIX.iter().map(|o| o.0)).filter(|o| !used.contains(o)).collect();
@@ -147,32 +217,29 @@ fn survives(code: &str) {
     println!("{code}: {plain} of {total} random sentences needed no extra parentheses");
 }
 
-fn read(l: &str, t: &str) -> Result<Program, String> {
-    let ls = langs();
-    let l = ls.iter().find(|x| x.code == l).unwrap();
+fn read(code: &str, t: &str) -> Result<Program, String> {
     let mut p = Program::new();
-    p.read(t, l, 0, "t").map_err(|e| e.join("\n"))?;
+    let lang = crate::language(code).unwrap();
+    p.read(&[Input { name: "t".into(), text: t.into(), lang, wording: None }], 0).map_err(|e| e.join("\n"))?;
     Ok(p)
 }
 /// Compiles without writing a program; gives the notes for the author.
 fn lower(t: &str) -> Result<Vec<String>, String> {
     let p = read("en", t)?;
-    let (ls, files) = (langs(), ["t".to_string()]);
-    let r = crate::lower::Low::new(&p, &files, &ls[0]).run(&|_| String::new());
+    let files = ["t".to_string()];
+    let r = crate::lower::Low::new(&p, &files, crate::language("en").unwrap()).run(&|_| String::new());
     r.map(|r| r.warnings).map_err(|e| e.into_iter().map(|x| x.2).collect::<Vec<_>>().join("\n"))
 }
 
 /// Eight programs written by hand with natural names, one per language, are one program.
 #[test]
 fn hand_written_programs_agree() {
-    let ls = langs();
     let h: Vec<_> = ["en", "es", "fr", "de", "pt", "hi", "ja", "zh"]
         .iter()
         .map(|c| {
             let f = format!("{}/examples/hello/{c}.utter", env!("CARGO_MANIFEST_DIR"));
             let t = std::fs::read_to_string(&f).unwrap();
-            let base = Program::new();
-            let l = crate::detect(&ls, &t, &base);
+            let l = crate::detect(&t);
             assert_eq!(l.code, *c, "language detection of {f}");
             let p = read(c, &t).unwrap_or_else(|e| panic!("{c}: {e}"));
             (c, p.hash())
@@ -250,8 +317,11 @@ fn numbers_must_make_sense() {
     }
 }
 #[test]
-fn recursion_is_impossible() {
-    assert!(read("en", "To find the loop of x, use the loop of x.").is_err());
+fn recursion_needs_steps() {
+    let bad = lower("To find the loop of x, use the loop of x. Every tick: say the loop of 1.").err().unwrap();
+    assert!(bad.contains("steps"), "{bad}");
+    let bad = lower("To find the loop of x: the answer is the loop of x. Every tick: say the loop of 1.").err().unwrap();
+    assert!(bad.contains("simplest case first"), "{bad}");
 }
 #[test]
 fn omissions_are_pointed_out() {

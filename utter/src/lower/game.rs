@@ -49,7 +49,7 @@ impl Low<'_> {
         Ok(())
     }
     /// One rule for all things of a kind: 16 things at a time, in chunks that threads share out.
-    fn each(&mut self, kd: usize, body: &N, name: &str) -> R<u32> {
+    pub(super) fn each(&mut self, kd: usize, body: &N, name: &str) -> R<u32> {
         let sym = self.m.code();
         let mut cx = self.cx(&format!("{name} chunk"), sym, &[Ty::L], &[], At::Each(kd));
         let grains = [cx.b.f.params[0], 0]; // known once the body shows whether it looks around
@@ -397,25 +397,30 @@ impl Low<'_> {
             }
             self.may_read |= s.n.op == "allowread";
             self.may_write |= s.n.op == "allowwrite";
-            if let (Some((kind, inputs)), k) = (family(s.n.op), &s.n.kids) {
-                let kind = match kind {
-                    "func" => UnitKind::Formula,
-                    "calc" => UnitKind::Calc,
-                    _ => UnitKind::Proc,
+            if is_unit(s.n.op) {
+                let kind = match s.n.op {
+                    "func" | "valueis" | "testis" => UnitKind::Formula,
+                    "action" => UnitKind::Proc,
+                    _ => UnitKind::Calc,
                 };
-                self.units[k[0].id()] = Some(Unit { inputs, body: k[k.len() - 1].clone(), kind, file: s.file, line: s.line });
+                let mut body = s.n.kids.last().unwrap().clone();
+                if s.n.op == "testis" {
+                    body = Node::new("whether", vec![body]);
+                }
+                let unit = Unit { inputs: inputs(&s.n), body, kind, file: s.file, line: s.line, lib: s.lib };
+                self.units[s.n.kids[0].id()] = Some(unit);
             }
         }
         self.effects = self
             .units
             .iter()
-            .map(|u| Effects { shared: false, inputs: vec![false; u.as_ref().map_or(0, |u| u.inputs)] })
+            .map(|u| Effects { shared: false, inputs: vec![false; u.as_ref().map_or(0, |u| u.inputs.len())] })
             .collect();
         loop {
             let mut next = self.effects.clone();
             for (u, f) in self.units.iter().zip(&mut next) {
                 if let Some(u) = u {
-                    effects(&u.body, u.inputs, &self.effects, f);
+                    effects(&u.body, u.inputs.len(), &self.effects, f);
                 }
             }
             if next == self.effects {
@@ -467,7 +472,7 @@ impl Low<'_> {
                     | "fit"
                     | "use"
                     | "usefile"
-            ) && family(n.op).is_none();
+            ) && !is_unit(n.op);
             let r = (|| -> R<()> {
                 let me = &mut self;
                 limits(n)?;
@@ -609,7 +614,7 @@ impl Low<'_> {
                         me.finish(cx);
                         checks.push((if n.op == "check" { constant(&k[0]).unwrap() } else { -1.0 }, sym, si));
                     }
-                    o if family(o).is_some() => {}
+                    o if is_unit(o) => {}
                     o => return e(format!("internal: {o}")),
                 }
                 Ok(())
@@ -648,12 +653,9 @@ impl Low<'_> {
             self.warnings.push("no camera: using a default view".into());
         }
         for (i, u) in self.units.iter().enumerate() {
-            if u.as_ref().is_some_and(|u| u.kind != UnitKind::Formula && u.file < self.files.len())
+            if u.as_ref().is_some_and(|u| u.kind != UnitKind::Formula && !u.lib)
                 && !self.insts.keys().any(|k| k.0 == i)
-                && !p
-                    .sents
-                    .iter()
-                    .any(|s| within(&s.n, &mut |n| matches!(family(n.op), Some(("call" | "do", _))) && n.kids[0].id() == i))
+                && !p.sents.iter().any(|s| within(&s.n, &mut |n| matches!(n.op, "call" | "do") && n.kids[0].id() == i))
             {
                 self.warnings
                     .push(format!("\"{}\" is never used, so its meaning was not checked", p.names.name(Sym::Func, i, false)));
@@ -742,7 +744,11 @@ impl Low<'_> {
             if n.op == "global" {
                 self.num(&n.kids[1], &mut cx)?;
             }
-            return e(format!("this starts as {}, which does not fit the sentence{}", type_name(v.t), self.quote(&n.kids[1])));
+            return e(format!(
+                "this starts as {}, which does not fit the sentence{}",
+                type_name(v.t),
+                self.quote(&cx, &n.kids[1])
+            ));
         }
         let g = n.kids[0].id();
         let room = match v.t & 15 {

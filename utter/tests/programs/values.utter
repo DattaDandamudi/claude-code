@@ -1,0 +1,106 @@
+There is a text called log that starts as "".
+There is a table called ages that starts as an empty table from texts to numbers.
+There is a yes or no called busy that starts as no.
+There is a position called home that starts at (1, 2, 3).
+There is a list called rows that starts as an empty list of lists of numbers.
+
+To find the double of n, use n times 2.
+To find the mean of a and b, use (a plus b) divided by 2.
+To find the factorial of n:
+    If n is at most 1, the answer is 1.
+    The answer is n times the factorial of (n minus 1).
+To find "the fibonacci number (n)":
+    If n is less than 2, the answer is n.
+    The answer is (the fibonacci number (n minus 1)) plus the fibonacci number (n minus 2).
+To find "(a) to the nearest (b)", use the whole part of (a divided by b plus 0.5) times b.
+To decide whether "(n) is even", check whether n modulo 2 is 0.
+To "note (what)":
+    log becomes log followed by what followed by ";".
+To "double everything in (numbers)":
+    For each i from 1 to the length of numbers:
+        Item i of numbers increases by item i of numbers.
+To "sort (numbers) by hand":
+    For each i from 2 to the length of numbers:
+        Let j be i.
+        As long as j is greater than 1 and item (j minus 1) of numbers is greater than item j of numbers:
+            Let old be item j of numbers.
+            Item j of numbers becomes item (j minus 1) of numbers.
+            Item (j minus 1) of numbers becomes old.
+            j decreases by 1.
+
+When the program starts:
+    Say the double of 21.
+    Say the mean of 3 and 4.
+    Say the factorial of 20.
+    Say the fibonacci number 25.
+    Say 17 to the nearest 5.
+    If 4 is even and it is not true that 5 is even, say "even works".
+    Note "one".
+    Note 2.
+    Note (1, 2, 3).
+    Say log.
+    Let xs be a list of 5, 3, 9, 1 and 7.
+    Double everything in xs.
+    Say xs.
+    Sort xs by hand.
+    Say xs.
+    Say xs in reverse followed by a list of 100.
+    Say (a list of 3, 1 and 2) in order.
+    The entry for "Ann" in ages becomes 31.
+    The entry for "Bob" in ages becomes 25.
+    The entry for "Cid" in ages becomes 77.
+    The entry for "Ann" in ages increases by 1.
+    Say ages.
+    Say the keys of ages.
+    Remove the entry for "Bob" from ages.
+    If ages has an entry for "Bob", say "wrong", otherwise say "Bob is gone".
+    Say the entry for "Bob" in ages, or -1 if there is none.
+    For each name in ages:
+        Say name followed by " is " followed by the entry for name in ages.
+    Say "a,b,,c" split at ",".
+    Say the length of "naïve café".
+    Say character 3 of "naïve".
+    Say the part of "abcdef" from 2 to 4.
+    Say the place of "cd" in "abcdef".
+    Say "  hi  " without spaces around it followed by "|".
+    Say "a-b-c" with "-" replaced by "+".
+    Say the items of (a list of "x", "y" and "z") joined by ", ".
+    Say the number written in "12.5" plus 1.
+    Say 3.14159 with 2 decimals.
+    Say "abc" in reverse.
+    busy becomes yes.
+    Say busy.
+    If busy is true, say "busy".
+    home increases by (1, 1, 1).
+    Say home.
+    Say the x of home.
+    Add a list of 1 and 2 to rows.
+    Add a list of 3 to rows.
+    Add 4 to item 2 of rows.
+    Say rows.
+    Say item 2 of item 2 of rows.
+    Remove item 1 of rows.
+    Say rows.
+    Insert 99 at place 1 of item 1 of rows.
+    Say rows.
+    3 times: say "ho".
+    For each i from 10 down to 7: say i.
+    For each i from 0 to 20 in steps of 5:
+        If i is 10, go on with the next round.
+        If i is 20, leave the loop.
+        Say i.
+    Let words be "the cat and the dog and the bird" split at " ".
+    Let counts be an empty table from texts to numbers.
+    For each word in words:
+        If counts has an entry for word:
+            The entry for word in counts increases by 1.
+        Otherwise:
+            The entry for word in counts becomes 1.
+    Say counts.
+    Say either, when 1 is less than 2, "yes" or else "no".
+    Say whether 1 is less than 2.
+    Say the character with the code 9731.
+    Say 1 divided by 3.
+    Say 0.1 plus 0.2.
+    Say 2 to the power of 100.
+    If "cat" is in words, say "found".
