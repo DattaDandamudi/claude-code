@@ -7,7 +7,7 @@
   "scripts": {
     "start": "node tools/serve.mjs --open",
     "shot": "node tools/shot.mjs",
-    "test": "node --test tools/tests/"
+    "test": "node --test \"tools/tests/**/*.test.mjs\""
   },
   "devDependencies": {
     "three": "0.180.0",

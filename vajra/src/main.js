@@ -74,6 +74,7 @@ const ready = boot().then(() => {
 window.__H = {
   G, ready, errors,
   step(n = 1, dt = 1 / 60) { for (let i = 0; i < n; i++) { G.time.frame++; if (G.input?.poll) safe(G.input, 'poll'); simulate(dt); } },
+  async play(sec, dt = 1 / 60) { const ch = new MessageChannel(); const tick = () => new Promise((r) => { ch.port1.onmessage = r; ch.port2.postMessage(0); }); for (let i = 0, n = Math.round(sec / dt); i < n; i++) { this.step(1, dt); await tick(); } },
   render(accum = 1) { for (let i = 0; i < accum; i++) { G.time.frame++; safe(G.render, 'render', 1 / 60); } },
   setCam(x, y, z, tx, ty, tz, fov) { G.camOverride = { pos: [x, y, z], target: [tx, ty, tz], fov }; const c = G.camera; c.position.set(x, y, z); if (fov) { c.fov = fov; c.updateProjectionMatrix(); } c.lookAt(tx, ty, tz); c.updateMatrixWorld(true); },
   state() { const o = { chapter: G.chapter, t: +G.time.t.toFixed(2) }; for (const s of G.systems) if (s.debugState) try { o[s.__id] = s.debugState(); } catch (e) { o[s.__id] = 'ERR ' + e.message; } return o; },

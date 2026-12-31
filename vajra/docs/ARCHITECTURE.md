@@ -165,3 +165,28 @@ Triangles on screen <= 3 M (shadow passes included 6 M); draw calls <= 900; text
 Edit only the files your brief says you own. Need something elsewhere? Use the contract as written, null-check, and report the gap. Never `git commit`, `git add`, switch branches or reformat others' files. Only CC0, public-domain, MIT, Apache or OFL sources; log every third-party item in
 `docs/credits/<your-id>.md` (name, author, URL, licence). Do not spend the user's paid credits: no Higgsfield, ElevenLabs or other paid connector.
 Run Blender only through `tools/bl.sh your_script.py [-- args]`: it queues behind a lock (three at once, two threads each). Keep each command under about a minute: split big jobs, bake at low samples while iterating, run long ones in the background.
+
+# Gameplay contracts (wave 2)
+## Animator (`src/game/anim.js`, owned by the player specialist, used by player, enemies, bosses)
+```
+const an = new Animator(G, root, {clips?, events?, hipScale?})      // defaults: anim_humanoid.glb + anim_events.json
+an.play(name, {fade=.15, loop=false, speed=1, layer='base'|'upper'|'full', weight=1, onEnd}) -> handle {time, done, stop(fade)}
+an.locomotion({idle,walk,run,sprint}, metresPerSecond, {strafeAngle})   // phase-synced blend, foot speed matched
+an.on('hit0'|'hit1'|'cancel'|'step'|'sound'|'end', fn(clip,data))   an.window(clip,'hit')->bool   an.update(dt)   an.setLod(k)
+```
+## Player (G.player): `{pos, vel, yaw, state, hp, maxHp, tejas, ojas, control:bool, sockets:{handR,handL,back,hip}, root, animator, lockTarget, invulnerable}`; `setControl(on)`, `teleport(pos,yaw)`,
+`action(clip,{rootMotion,cancelInto,faceDir,turnRate,moveScale,layer,onHit,onEnd})->handle|null` (null when the state machine refuses), `takeHit(hit)`, `heal(n)`, `addTejas(n)`, `addOjas(n)`, `canAct()`.
+## Combat (G.combat, G.vajra, G.astra): `G.vajra.{form:'none'|'asthi'|'vajra', state:'hand'|'aim'|'flight'|'stuck'|'recall', object, pos, setForm(f), throwAt(dir), recall()}`; `G.combat.pickTarget({pos,dir,maxDist,cone})`; `G.astra.unlock(id)`, `.cast(id)`.
+## Enemies: `G.enemies.spawn(type,{pos,yaw,elite,asleep})->e`; `await G.enemies.encounter({id, arena:{x,z,r}, waves:[{at:'start'|'cleared'|seconds, spawns:[{type,pos:[x,y,z]}...]}], seal:true})`; `clear()`; attack tokens limit simultaneous attackers by difficulty.
+## Bosses: `src/game/boss/boss.js` loads `./shushna.js`, `./yantra.js`, `./vritra.js` (default export class with `static id`, `constructor(G,opts)`, `async load()`, `start()`, `fixedUpdate(h)`, `update(dt)`, `dispose()`, `debugState()`). `await G.boss.fight(id,{arena,phase})` resolves on victory.
+## Story: each chapter file also exports `beats`, run by `G.quest`:
+```js
+export const beats = [ { id:'ch1_wake', checkpoint:'ashram_fire', async run(S) {
+  S.mood('ch1_dusk', 0); await S.cine('prologue'); S.objective('obj.ch1.fire'); await S.reach('fire_circle'); await S.say('ch1.dad.01'); await S.interact('bone_stand'); S.give('asthi');
+  await S.encounter({...}); S.unlock('agni'); await S.boss('shushna'); } }, ... ];
+```
+`S`: `G, mood(name,sec), objective(key|null), say(key)->Promise (voice + subtitle), bark(key), reach(triggerId), interact(id), encounter(spec), boss(id,opts), cine(id), wait(sec), until(fn), give(form), unlock(astra), tutorial(key,doneFn), checkpoint(id), fade(k,sec), control(on), next()`.
+Every awaited call rejects with `S.Abort` when the player dies, quits or a load happens; the engine then restarts from the last checkpoint beat, so `run` must be re-entrant: set state, do not toggle it. A beat with `checkpoint` must fully describe the world it starts in (`setup(S)` optional).
+Clocks: only game time (`fixedUpdate`), never setTimeout, so pause, slow motion and the harness work.
+Harness: `await __H.play(seconds)` steps the simulation and lets promises settle between steps (`step(n)` does not); `shot.mjs --play s`. Bot input through `G.input.script`.
+## Cinematics: `src/cinematics/sequences/<id>.js` default export `{id, dur, skippable, tracks|async run(C)}`; `await G.cine.play(id)`. Ids: prologue, bone_wakes, riverbed_reveal, baori_reveal, shushna_intro, pool_rises, gopuram_reveal, yantra_intro, tvashtr_confession, reforge, summit_reveal, vritra_intro, yawn, sandhya, release, epilogue.

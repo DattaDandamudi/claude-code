@@ -9,6 +9,7 @@ let code = 0;
 try {
   await page.evaluate(() => window.__H.ready); const tBoot = Date.now() - t0;
   if (a.t) await page.evaluate((s) => window.__H.step(Math.round(s * 60)), +a.t);
+  if (a.play) await page.evaluate((s) => window.__H.play(s), +a.play);
   if (a.eval) { const r = await page.evaluate(`(async()=>{const G=__G,H=__H;${/\breturn\b/.test(a.eval) ? a.eval : 'return ' + a.eval}})()`); if (r !== undefined && r !== null) console.log('eval:', typeof r === 'string' ? r : JSON.stringify(r)); }
   if (a.cam) await page.evaluate((c) => window.__H.setCam(...c), a.cam.split(',').map(Number));
   if (a.out || a.cam) {
