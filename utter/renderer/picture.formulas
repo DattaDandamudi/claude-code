@@ -57,7 +57,19 @@ to find mirrored(rel, n, r, z, rough, chance, sx, sy):
         st *= 1.4
     share_of = 0
     when found:
-        c, there = seen_before(eye + ray(hu, hv) * hz)
+        spot = eye + ray(hu, hv) * hz
+        c, there = seen_before(spot)
+        # A rough surface mirrors a whole patch: four places in it say more than one.
+        wide_patch = rough * rough * t * 0.45
+        when wide_patch > hz / focus:
+            ca = cos(chance * 6.2831853) * wide_patch
+            sa = sin(chance * 6.2831853) * wide_patch
+            c0, t0 = seen_before(spot + right * ca + up * sa)
+            c1, t1 = seen_before(spot - right * sa + up * ca)
+            c2, t2 = seen_before(spot - right * ca - up * sa)
+            c3, t3 = seen_before(spot + right * sa - up * ca)
+            many = real(either(t0, 1, 0)) + either(t1, 1, 0) + either(t2, 1, 0) + either(t3, 1, 0)
+            c = either(many > 0, (c0 + c1 + c2 + c3) / max(many, 1), c)
         edge = min(min(hu, real(wide) - hu) / (real(wide) * 0.06), min(hv, real(high) - hv) / (real(high) * 0.06))
         share_of = either(there, sat(edge) * smooth(0.42, 0.25, rough), 0)
     give c, share_of

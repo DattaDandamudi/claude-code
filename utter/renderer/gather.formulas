@@ -67,11 +67,23 @@ for each pixel gather:
     ix = clamp(floor(sx - shift_x), 0, real(wide) - 1)
     iy = clamp(floor(sy - shift_y), 0, real(high) - 1)
     at = whole(iy) * stride + whole(ix)
-    dx = ix + 0.5 + shift_x - sx
-    dy = iy + 0.5 + shift_y - sy
-    now = unpacked_curve(small[at])
-    # How well this sample fits the large pixel.
-    fits = exp(-(dx * dx + dy * dy) * 1.1 * grown * grown) + 0.02
+    # The four samples around the large pixel, each as much as it is near.
+    fx = clamp(floor(sx - shift_x - 0.5), 0, real(wide) - 2)
+    fy = clamp(floor(sy - shift_y - 0.5), 0, real(high) - 2)
+    left_far = fx + 0.5 + shift_x - sx
+    high_far = fy + 0.5 + shift_y - sy
+    sharper = -1.1 * grown * grown
+    wl = quick_exp2(left_far * left_far * sharper * 1.4427)
+    wr = quick_exp2((left_far + 1) * (left_far + 1) * sharper * 1.4427)
+    wt = quick_exp2(high_far * high_far * sharper * 1.4427)
+    wb = quick_exp2((high_far + 1) * (high_far + 1) * sharper * 1.4427)
+    four = whole(fy) * stride + whole(fx)
+    line_high = unpacked_curve(small[four]) * wl + unpacked_curve(small[four + 1]) * wr
+    line_low = unpacked_curve(small[four + stride]) * wl + unpacked_curve(small[four + stride + 1]) * wr
+    near_ones = (wl + wr) * (wt + wb)
+    now = (line_high * wt + line_low * wb) / max(near_ones, 0.0001)
+    # How well these samples fit the large pixel.
+    fits = min(near_ones, 1) + 0.02
     total = fits
     around_it = unpacked_curve(usual_in[at])
     out = lerp(now, around_it, 0.6)
@@ -85,11 +97,11 @@ for each pixel gather:
         when there:
             ux = clamp(bx - 0.5, 0, real(full_wide) - 1.01)
             uy = clamp(by - 0.5, 0, real(full_high) - 1.01)
-            fx = floor(ux)
-            fy = floor(uy)
-            b = whole(fy) * full_stride + whole(fx)
-            ux -= fx
-            uy -= fy
+            cx = floor(ux)
+            cy = floor(uy)
+            b = whole(cy) * full_stride + whole(cx)
+            ux -= cx
+            uy -= cy
             top_one = lerp(unpacked_curve(before[b]), unpacked_curve(before[b + 1]), ux)
             low_one = lerp(unpacked_curve(before[b + full_stride]), unpacked_curve(before[b + full_stride + 1]), ux)
             old = lerp(top_one, low_one, uy)
