@@ -1,0 +1,181 @@
+/// Printing, and stopping a program with a reason.
+namespace player
+
+/// The messages of a running program, in the order of the last part of grammar/messages.txt: # and @ are filled in.
+/// The compiler puts those of another language in their place in `g_says`.
+const ENGLISH: [str; 27] = [
+    "there is no item #; the items are numbered 1 to @",
+    "there is no item #; the list is empty",
+    "there is no number #; they are numbered 1 to @",
+    "there is no number #; there are none",
+    "this calculation uses itself too many times; it may never end",
+    "this calculation ended without an answer",
+    "a step of # would never get to the end",
+    "counting needs whole numbers, but this is #",
+    "this should be true, but it is not",
+    "there is no character #; the text has @",
+    "there is no character #; the text is empty",
+    "this is not a number: ",
+    "an empty text has no first character",
+    "there is no character with the code #",
+    "the place # does not exist; it can be 1 to @",
+    "there is no entry for ",
+    "cannot read ",
+    "cannot write ",
+    "out of memory",
+    "no such file or folder",
+    "permission denied",
+    "it is a folder",
+    "the disk is full",
+    "the disk is read-only",
+    "a folder on the way is a file",
+    "too many open files",
+    "the system refused",
+]
+const NO_ITEM: u64 = 0
+const NO_ITEM_EMPTY: u64 = 1
+const NO_THING: u64 = 2
+const NO_THING_NONE: u64 = 3
+const TOO_DEEP: u64 = 4
+const NO_ANSWER: u64 = 5
+const BAD_STEP: u64 = 6
+const NOT_WHOLE: u64 = 7
+const NOT_TRUE: u64 = 8
+const NO_CHARACTER: u64 = 9
+const NO_CHARACTER_EMPTY: u64 = 10
+const NOT_A_NUMBER: u64 = 11
+const NO_FIRST: u64 = 12
+const NO_SUCH_CODE: u64 = 13
+const NO_PLACE: u64 = 14
+const NO_ENTRY: u64 = 15
+const CANNOT_READ: u64 = 16
+const CANNOT_WRITE: u64 = 17
+const OUT_OF_MEMORY: u64 = 18
+const NO_FILE: u64 = 19
+
+/// The address of a message.
+@inline
+fn message(k: u64) -> u64 needs { std.Unsafe } { u64_at(G_SAYS + k * 8) }
+
+// ---------------------------------------------------------------- standard output, gathered in 64 KB, and standard error
+@overflow(wrap)
+fn write_file(file: u64, at: u64, n: u64) -> bool needs { std.Unsafe, Machine } {
+    let from = at
+    let left = n
+    while left > 0 {
+        let r = system(WRITE, file, from, left, 0)
+        if r == -4 { continue } // interrupted
+        if r <= 0 { return false }
+        from += r.to_u64()
+        left -= r.to_u64()
+    }
+    true
+}
+fn print_flush() needs { std.Unsafe, Machine } {
+    let n = u64_at(PRINTED)
+    put_u64(PRINTED, 0)
+    if n > 0 && !write_file(1, PRINT_BUFFER, n) { leave(1) }
+}
+@overflow(wrap)
+fn print_memory(at: u64, n: u64) needs { std.Unsafe, Machine } {
+    if u64_at(PRINTED) + n > PRINT_BYTES {
+        print_flush()
+        if n > PRINT_BYTES / 2 {
+            if !write_file(1, at, n) { leave(1) }
+            return
+        }
+    }
+    copy_bytes(PRINT_BUFFER + u64_at(PRINTED), at, n)
+    put_u64(PRINTED, u64_at(PRINTED) + n)
+}
+/// To standard output.
+fn print(s: str) needs { std.Unsafe, Machine } {
+    print_memory(SCRATCH, put_short(s))
+}
+/// To standard error, after everything that was printed before.
+fn complain(s: str) needs { std.Unsafe, Machine } {
+    complain_memory(SCRATCH, put_short(s))
+}
+fn complain_memory(at: u64, n: u64) needs { std.Unsafe, Machine } {
+    print_flush()
+    let _ = write_file(2, at, n)
+}
+/// The same for a text that ends with a zero byte.
+fn complain_at(at: u64) needs { std.Unsafe, Machine } { complain_memory(at, length_at(at)) }
+fn put_short(s: str) -> u64 needs { std.Unsafe } {
+    if s.len() <= SCRATCH_BYTES { put_bytes(SCRATCH, s) } else { put_bytes(SCRATCH, s[0..SCRATCH_BYTES]) }
+}
+/// Ends the program. This never comes back.
+fn leave(code: u64) needs { std.Unsafe, Machine } {
+    let n = u64_at(PRINTED)
+    put_u64(PRINTED, 0)
+    let whole = n == 0 || write_file(1, PRINT_BUFFER, n)
+    system(EXIT, if whole { code } else { 1 }, 0, 0, 0)
+    while true {}
+}
+
+// ---------------------------------------------------------------- stopping with a reason
+/// Prints "where: message", with `a` for # and `b` for @, then the text `t` unless that is 0.
+@overflow(wrap)
+fn fail_with(place: u64, k: u64, a: f64, b: i64, t: u64) needs { std.Unsafe, Machine } {
+    complain_at(place)
+    complain(": ")
+    let from = message(k)
+    let i = from
+    while true {
+        let c = u8_at(i)
+        if c == 0 || c == '#' || c == '@' {
+            complain_memory(from, i - from)
+            if c == 0 { break }
+            if c == '#' { complain_memory(SCRATCH, format_number(a, -1, SCRATCH)) } else { complain("$b") }
+            from = i + 1
+        }
+        i += 1
+    }
+    if t != 0 { complain_memory(t + LETTERS, u64_at(t)) }
+    complain("\n")
+    leave(1)
+}
+fn stop_with(why: u64, place: u64) needs { std.Unsafe, Machine } {
+    complain_at(place)
+    complain(": ")
+    complain_memory(why + LETTERS, u64_at(why))
+    complain("\n")
+    leave(1)
+}
+fn fail_index(i: f64, n: i64, place: u64) needs { std.Unsafe, Machine } {
+    fail_with(place, if n != 0 { NO_ITEM } else { NO_ITEM_EMPTY }, i, n, 0)
+}
+fn fail_thing(i: f64, n: i64, place: u64) needs { std.Unsafe, Machine } {
+    fail_with(place, if n != 0 { NO_THING } else { NO_THING_NONE }, i, n, 0)
+}
+fn fail_check(place: u64, what: u64) needs { std.Unsafe, Machine } {
+    complain_at(place)
+    complain(": ")
+    complain_at(message(NOT_TRUE))
+    complain_at(what)
+    complain("\n")
+    leave(1)
+}
+fn fail_file(place: u64, k: u64, path: u64, error: i64) needs { std.Unsafe, Machine } {
+    complain_at(place)
+    complain(": ")
+    complain_at(message(k))
+    complain_at(path)
+    complain(": ")
+    complain_at(message(error_message(error)))
+    complain("\n")
+    leave(1)
+}
+/// The message for an error of Linux.
+fn error_message(code: i64) -> u64 {
+    let c = if code < 0 { 0 - code } else { code }
+    if c == 2 { NO_FILE }
+    else if c == 13 || c == 1 { NO_FILE + 1 }
+    else if c == 21 { NO_FILE + 2 }
+    else if c == 28 { NO_FILE + 3 }
+    else if c == 30 { NO_FILE + 4 }
+    else if c == 20 { NO_FILE + 5 }
+    else if c == 24 { NO_FILE + 6 }
+    else { NO_FILE + 7 }
+}

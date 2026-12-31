@@ -1,0 +1,16 @@
+/// The jobs of this folder that run on many threads, and the functions of the compiled program it calls.
+namespace player.world
+
+pub shareable extern service Work {
+    @c_symbol("player_simplify_group") fn simplify_group() -> std.ffi.CFn<fn(i64, u64)>
+    @c_symbol("player_look_at_slice") fn look_at_slice() -> std.ffi.CFn<fn(i64, u64)>
+    @c_symbol("player_sample_slice") fn sample_slice() -> std.ffi.CFn<fn(i64, u64)>
+    @c_symbol("player_place_points") fn place_points() -> std.ffi.CFn<fn(i64, u64)>
+    @c_symbol("player_height_row") fn height_row() -> std.ffi.CFn<fn(i64, u64)>
+    @c_symbol("player_make_mesh") fn make_mesh() -> std.ffi.CFn<fn(i64, u64)>
+    @c_symbol("player_pool_mesh") fn pool_mesh() -> std.ffi.CFn<fn(i64, u64)>
+    /// The distance to the surface of a kind of thing at 16 places: x, y, z with 16 numbers each, `out` takes 16.
+    @indirect fn shape(at: u64, kind: i64, place: u64, out: u64)
+    /// The light of 16 things of a kind from number `first` on: r, g, b with 16 numbers each.
+    @indirect fn light(at: u64, kind: i64, first: i64, out: u64)
+}

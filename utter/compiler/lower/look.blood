@@ -1,0 +1,139 @@
+/// The look of things: shapes, colors, light, ground, sound and camera. The player calls these with places in memory
+/// where it keeps the points of 16 lanes, and where it wants the answers.
+namespace utter.lower
+
+/// Bytes of the three lanes of a position.
+const V3: i64 = 192
+// Distances in what the player tells about a surface.
+const SURF_WP: i64 = 192
+const SURF_ENT: i64 = 576
+const SURF_COLOR: i64 = 640
+
+fn Cx.load3(mut cx: Cx, p: u64, from: i64) -> Value {
+    let v = one(VEC, NONE)
+    for c in 0..3u64 { v.v[c] = cx.b.load(.F, ptr(p, from + c.to_i64() * 64, FIXED)) }
+    v
+}
+fn Cx.store3(mut cx: Cx, p: u64, to: i64, v: Value) {
+    for c in 0..3u64 { cx.b.store(ptr(p, to + c.to_i64() * 64, STACK), if v.t == VEC { v.v[c] } else { v.v[0] }) }
+}
+/// A function the player calls with a kind first: goes to the one for that kind.
+fn Low.by_kind(mut me: Low, name: str, params: [utter.ir.Ty], list: [Made]) -> u64 {
+    let sym = me.m.code()
+    let cx = me.context(name, sym, params, [], .Rule)
+    let p = cx.b.f.params.clone()
+    for x in list {
+        let k = cx.b.cl(x.kind.to_i64())
+        let c = cx.b.bin(.Eq, p[0], k)
+        let yes = cx.b.block()
+        let no = cx.b.block()
+        cx.b.br(c, yes, no)
+        cx.b.cur = yes
+        let _ = cx.b.call(x.sym, p.view_of()[1..].to_vec(), [], ALL)
+        cx.b.ret([])
+        cx.b.cur = no
+    }
+    if name == "shape" {
+        let far = cx.b.cf(1.0e9)
+        cx.b.store(ptr(p[2], 0, STACK), far)
+    }
+    me.finish(move cx)
+    sym
+}
+fn Low.shape(mut me: Low, n: u64) -> u64 fails { utter.Say } {
+    let sym = me.m.code()
+    let cx = me.context("shape", sym, [.L, .L], [], .Shape)
+    let from = cx.b.f.params[0]
+    let to = cx.b.f.params[1]
+    cx.point = cx.load3(from, 0)
+    let v = me.num(n, mut cx)?
+    cx.b.store(ptr(to, 0, STACK), v)
+    me.finish(move cx)
+    sym
+}
+fn Low.shine(mut me: Low, kd: u64, n: u64) -> u64 fails { utter.Say } {
+    let sym = me.m.code()
+    let cx = me.context("light", sym, [.L, .L], [], .Light(kd))
+    let thing = cx.b.f.params[0]
+    let to = cx.b.f.params[1]
+    cx.first = thing
+    let i = cx.b.iota()
+    let l = cx.b.splat(thing)
+    cx.id = cx.b.bin(.Add, i, l)
+    let v = me.vec(n, mut cx)?
+    cx.store3(to, 0, v)
+    me.finish(move cx)
+    sym
+}
+fn Low.ground(mut me: Low, n: u64) fails { utter.Say } {
+    let sym = me.m.code()
+    let cx = me.context("ground", sym, [.L, .L], [], .Ground)
+    let from = cx.b.f.params[0]
+    let to = cx.b.f.params[1]
+    cx.point = cx.load3(from, 0)
+    let v = me.num(n, mut cx)?
+    cx.b.store(ptr(to, 0, STACK), v)
+    me.finish(move cx)
+    me.place_function(GROUND, sym)
+}
+fn Low.ground_color(mut me: Low, n: u64) fails { utter.Say } {
+    let sym = me.m.code()
+    let cx = me.context("ground color", sym, [.L, .L, .L], [], .GroundColor)
+    let from = cx.b.f.params[0]
+    let normal = cx.b.f.params[1]
+    let to = cx.b.f.params[2]
+    cx.point = cx.load3(from, 0)
+    cx.normal = .Some(cx.load3(normal, 0))
+    let v = me.vec(n, mut cx)?
+    cx.store3(to, 0, v)
+    me.finish(move cx)
+    me.place_function(GROUND_COLOR, sym)
+}
+fn Low.sound(mut me: Low, n: u64) fails { utter.Say } {
+    let sym = me.m.code()
+    let cx = me.context("sound", sym, [.L, .L], [], .Sound)
+    let from = cx.b.f.params[0]
+    let to = cx.b.f.params[1]
+    cx.time = cx.b.load(.F, ptr(from, 0, FIXED))
+    let v = me.num(n, mut cx)?
+    cx.b.store(ptr(to, 0, STACK), v)
+    me.finish(move cx)
+    me.place_function(SOUND, sym)
+}
+/// The look of one kind; with `sym` 0 the code is thrown away.
+fn Low.looks(mut me: Low, kd: u64, list: [u64], sym: u64) fails { utter.Say } {
+    let cx = me.context("surface", sym, [.L], [], .Surface(kd))
+    let s = cx.b.f.params[0]
+    cx.point = cx.load3(s, 0)
+    cx.normal = .Some(cx.load3(s, SURF_WP + V3))
+    cx.id = cx.b.load(.I, ptr(s, SURF_ENT, FIXED))
+    for n in list {
+        let k = me.kid(n, 1)
+        let v = me.ex(k, mut cx)?
+        if v.t > VEC { v = me.vec(k, mut cx)? }
+        match me.t.op(n) {
+            "color" => cx.store3(s, SURF_COLOR, v)
+            "glow" => cx.store3(s, SURF_COLOR + V3 + 128, v)
+            op => {
+                if v.t == VEC { fail utter.say("this must be a single number") }
+                cx.b.store(ptr(s, SURF_COLOR + V3 + if op == "rough" { 0 } else { 64 }, STACK), v.v[0])
+            }
+        }
+    }
+    if sym != 0 { me.finish(move cx) }
+}
+fn Low.camera(mut me: Low, from: u64, to: u64) fails { utter.Say } {
+    let sym = me.m.code()
+    let cx = me.context("camera", sym, [.L], [], .View)
+    let q = cx.b.f.params[0]
+    let a = me.vec(from, mut cx)?
+    let b = me.vec(to, mut cx)?
+    let i: i64 = 0
+    for v in [a.v[0], a.v[1], a.v[2], b.v[0], b.v[1], b.v[2]] {
+        cx.b.store(ptr(q, i * 8, STACK), v)
+        i += 1
+    }
+    if cx.temps { me.wind(mut cx) }
+    me.finish(move cx)
+    me.place_function(CAMERA, sym)
+}

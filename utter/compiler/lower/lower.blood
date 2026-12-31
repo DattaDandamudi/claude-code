@@ -1,0 +1,588 @@
+/// From sentences to the intermediate form: types, checks of meaning, and code.
+///
+/// The same sentences are compiled in two ways. Rules "for each" thing, shapes, colors, light and sound work on
+/// 16 things or points at once in single precision; everything else works on one value at a time in double
+/// precision.
+///
+/// Timing model: every "for each" rule sees other things as they were when the tick began and may change only the
+/// thing it runs for. Changes to shared numbers are summed as whole numbers. So rules run in parallel, in any
+/// order, on any number of threads, with one possible result.
+namespace utter.lower
+
+const NONE: u64 = utter.ir.NONE
+/// "Not a cell".
+const NOWHERE: u64 = 18446744073709551615
+const HEAD: u8 = utter.ir.HEAD
+const ITEM: u8 = utter.ir.ITEM
+const GLOB: u8 = utter.ir.GLOB
+const THING: u8 = utter.ir.THING
+const GRID: u8 = utter.ir.GRID
+const STACK: u8 = utter.ir.STACK
+const FIXED: u8 = utter.ir.FIXED
+const ARENA: u8 = utter.ir.ARENA
+const ALL: u8 = utter.ir.ALL
+/// Whole numbers a loop counts with stay below this.
+const MOST: f64 = 4503599627370496.0
+
+// ---- types
+// The type of a value is a number, the same as in the player: lists and tables carry their parts in the higher digits.
+pub const NUM: i64 = 1
+pub const VEC: i64 = 2
+pub const TRUTH: i64 = 3
+pub const TEXT: i64 = 4
+pub const LIST: i64 = 5
+pub const TABLE: i64 = 6
+fn list_of(t: i64) -> i64 { LIST | t << 4 }
+fn table_of(k: i64, v: i64) -> i64 { TABLE | k << 4 | v << 8 }
+fn is_ref(t: i64) -> bool { t & 15 >= TEXT }
+fn is_box(t: i64) -> bool { t & 15 >= LIST }
+pub fn type_name(t: i64) -> str {
+    match t & 15 {
+        1 => "a number"
+        2 => "three parts (x, y, z)"
+        3 => "yes or no"
+        4 => "a text"
+        5 => match t >> 4 {
+            1 => "a list of numbers"
+            2 => "a list of positions"
+            3 => "a list of truths"
+            4 => "a list of texts"
+            _ => "a list of lists"
+        }
+        _ => "a table"
+    }
+}
+/// How many numbers a value consists of.
+fn parts(t: i64) -> u64 { if t == VEC { 3 } else { 1 } }
+
+/// Where a sentence part runs, which decides what it may use.
+@derive(Copy, Eq)
+enum At {
+    /// for each thing of this kind
+    Each(u64)
+    /// "every tick" without "for each"
+    Rule
+    /// when the program starts, and procedures called from there
+    Script
+    /// camera and checks: may look but not change
+    View
+    Shape
+    Ground
+    Surface(u64)
+    GroundColor
+    Light(u64)
+    Sound
+}
+@derive(Copy, Eq)
+struct Value { t: i64, v: [u64; 3] }
+fn one(t: i64, v: u64) -> Value { Value { t, v: [v, NONE, NONE] } }
+@derive(Copy)
+enum Home {
+    /// numbers, positions, truths: cells of the current state
+    Cells(u64)
+    /// a text: the address where its address is kept
+    Text(u64)
+    /// a list or table, which never moves
+    Box(u64)
+    /// a text passed in: may only be read
+    Lent(u64)
+}
+@derive(Copy)
+struct Var {
+    t: i64
+    home: Home
+    input: bool
+    /// place in the list of all names
+    name: u64
+}
+/// One question about the neighbours; numbers are a property and one of its parts.
+@derive(Copy, Eq)
+enum Found {
+    Count
+    Best
+    Sum(u64, u64)
+    Nearest(u64, u64)
+    Push(u64)
+}
+struct Query {
+    sym: u64
+    me: u64
+    kind: u64
+    radius: f64
+    cols: Vec<Found>
+    out: u64
+    /// is the nearest one asked for?
+    best: bool
+}
+/// The end of a path: its last block, and what every cell holds there.
+struct End { block: u64, cells: Vec<u64> }
+struct Round {
+    /// states at "leave the loop" and "go to the next round"
+    stops: Vec<End>
+    nexts: Vec<End>
+    /// for lanes: cells saying which lanes did so
+    stopped: u64
+    skipped: u64
+    /// how many texts and lists the function owned before the loop
+    owned: u64
+}
+/// A value worked out before a rule or picture begins, and where it is kept.
+struct Uniform { n: u64, meaning: str, sym: u64 }
+/// A property of the current thing: its first cell, and whether it changes.
+@derive(Copy)
+struct Held { p: u64, cell: u64, written: bool }
+/// A shared number that things add to, and where this chunk's total is.
+@derive(Copy)
+struct Total { glob: u64, slot: u64 }
+/// Something the function must free.
+@derive(Copy)
+struct Owned { v: u64, t: i64 }
+
+/// Everything about the function being built.
+struct Cx {
+    b: utter.ir.Build
+    at: At
+    /// Current values of everything that can change; joined where paths meet. A cell not yet here has its first
+    /// value from `base`.
+    cells: Vec<u64>
+    base: Vec<u64>
+    /// where values needed by all of the code are made: block 0, or the start of a round of 16 things
+    entry: u64
+    vars: Vec<Var>
+    /// the properties used so far, by number
+    props: Vec<Held>
+    live: u64
+    mask: u64
+    /// numbers of the 16 things, and of the first of them
+    id: u64
+    lo: u64
+    first: u64
+    point: Value
+    normal: Option<Value>
+    time: u64
+    /// changes with every round of a loop, so that random numbers do too
+    salt: u64
+    queries: Vec<Query>
+    uniforms: Vec<Uniform>
+    adds: Vec<Total>
+    vanishes: bool
+    owned: Vec<Owned>
+    rounds: Vec<Round>
+    ret: Option<i64>
+    ret_cells: u64
+    answered: u64
+    in_calc: bool
+    recursive: bool
+    inlined: Vec<u64>
+    inst: Option<Key>
+    /// the end of memory for temporary values when the current statement began
+    mark: u64
+    /// the same when the whole calculation began
+    start: u64
+    /// did this statement make temporary values, and did any since the loop began?
+    temps: bool
+    made: bool
+    /// Whoever asks for the next value will keep it. A calculation that made a list then hands over the list itself:
+    /// this one.
+    keeps: bool
+    handed: u64
+}
+/// A calculation or procedure for one combination of input types: its place in `Low.insts`.
+@derive(Copy)
+struct Key { unit: u64, inst: u64 }
+struct Inst {
+    types: Vec<i64>
+    script: bool
+    sym: u64
+    ret: Option<i64>
+    open: bool
+    recursive: bool
+}
+@derive(Copy, Eq)
+enum UnitKind {
+    Formula
+    Calc
+    Proc
+}
+/// A calculation or procedure as written.
+struct Unit {
+    inputs: Vec<str>
+    body: u64
+    kind: UnitKind
+    file: u64
+    line: u64
+    lib: bool
+}
+/// The grid that things of a kind are sorted into: the widest look around, and the properties it needs, by number.
+struct Grid { radius: f64, props: Vec<u64> }
+/// Where in memory something about things is: kind, property, part.
+@derive(Copy, Eq, Hash)
+struct Column { kind: u64, prop: u64, part: u64 }
+
+pub struct Lowered {
+    pub funcs: Vec<utter.ir.Func>
+    pub module: utter.link.Module
+    pub warnings: Vec<utter.Say>
+    /// megabytes the program may have
+    pub fit: Option<f64>
+}
+/// A mistake: the numbers of the file and the line, and what to say about it.
+pub struct Mistake { pub file: u64, pub line: u64, pub say: utter.Say }
+pub struct Mistakes { pub list: Vec<Mistake> }
+
+struct Low {
+    t: utter.syntax.Trees
+    p: view utter.Program
+    files: view Vec<str>
+    lang: view utter.syntax.Lang
+    m: utter.link.Module
+    funcs: Vec<utter.ir.Func>
+    /// how many things of each kind there are
+    count: Vec<u64>
+    prop_ty: Vec<Option<i64>>
+    glob_ty: Vec<Option<i64>>
+    glob_at: Vec<u64>
+    cols: Map<Column, u64>
+    alive: Vec<u64>
+    grids: Vec<Option<Grid>>
+    grid_at: Map<u64, u64>
+    grid_cols: Map<Column, u64>
+    grid_ids: Map<u64, u64>
+    units: Vec<Option<Unit>>
+    effects: Vec<Effects>
+    /// of each calculation and procedure
+    insts: Vec<Vec<Inst>>
+    /// averages and the like that pictures need, worked out after every tick
+    frame: Vec<Uniform>
+    moves: Vec<bool>
+    /// where the mistake just reported is, if not in the current sentence
+    trouble: Option<(u64, u64)>
+    site: u64
+    seed: u64
+    line: u64
+    file: u64
+    may_read: bool
+    may_write: bool
+    called: Vec<str>
+    /// "yes" and "no" in the language of the program
+    words: [u64; 2]
+    ticks: u64
+    empty_text: u64
+    warnings: Vec<utter.Say>
+}
+
+// ---- small helpers
+fn at(sym: u64, disp: i64, kind: u8) -> utter.ir.Mem { utter.ir.at(sym, disp, kind) }
+fn ptr(base: u64, disp: i64, kind: u8) -> utter.ir.Mem { utter.ir.ptr(base, disp, kind) }
+fn is_whole(v: f64) -> bool { v - std.f64.trunc(v) == 0.0 }
+/// Puts a number into a list of rising numbers, if it is not there yet.
+fn put_in_order(mut v: Vec<u64>, x: u64) {
+    if v.contains(x) { return }
+    v.push(x)
+    let i = v.len() - 1
+    while i > 0 && v[i - 1] > x {
+        v[i] = v[i - 1]
+        i -= 1
+    }
+    v[i] = x
+}
+/// Bytes that end with a zero, as the player reads them.
+fn ended(s: str) -> Vec<u8> {
+    let b = std.bytes.of_str(s)
+    b.push(0)
+    b
+}
+fn push_long(mut b: Vec<u8>, v: i64) {
+    let x = v.cast_unsigned()
+    for i in 0..8u64 { b.push(((x >> (i * 8)) & 255).to_u8()) }
+}
+fn push_int(mut b: Vec<u8>, v: u64) { for i in 0..4u64 { b.push(((v >> (i * 8)) & 255).to_u8()) } }
+fn push_float(mut b: Vec<u8>, v: f64) { push_int(mut b, std.f32.to_bits(v.to_f32()).to_u64()) }
+/// A text that never changes, in the player's layout.
+fn text_blob(mut m: utter.link.Module, s: str) -> u64 {
+    let bytes = std.bytes.of_str(s)
+    let letters: i64 = 0
+    for c in bytes { if c & 0xc0 != 0x80 { letters += 1 } }
+    let b: Vec<u8> = []
+    push_long(mut b, bytes.len().to_i64())
+    push_long(mut b, letters)
+    push_long(mut b, 0)
+    for c in bytes { b.push(c) }
+    b.push(0)
+    while b.len() % 8 != 0 { b.push(0) }
+    m.constant(b)
+}
+
+// ---- trees
+fn Low.kid(me: Low, n: u64, i: u64) -> u64 { me.t.nodes[n].kids[i] }
+fn Low.kids(me: Low, n: u64) -> u64 { me.t.nodes[n].kids.len() }
+fn Low.id(me: Low, n: u64) -> u64 { me.t.nodes[n].num.to_u64() }
+/// The number of the name that part `i` is.
+fn Low.kid_id(me: Low, n: u64, i: u64) -> u64 { me.id(me.kid(n, i)) }
+fn Low.is(me: Low, n: u64, op: str) -> bool { me.t.nodes[n].op == op }
+/// The variable at the bottom of "item 2 of item 3 of x".
+fn Low.root(me: Low, n: u64) -> u64 {
+    match me.t.nodes[n].op {
+        "item" | "entry" => me.root(me.kid(n, 1))
+        "last" => me.root(me.kid(n, 0))
+        _ => n
+    }
+}
+/// Does any part of `n` satisfy `f`?
+fn within(t: utter.syntax.Trees, n: u64, f: u64 -> bool) -> bool {
+    if f(n) { return true }
+    for k in t.nodes[n].kids { if within(t, k, f) { return true } }
+    false
+}
+fn looks_around(op: str) -> bool {
+    match op { "near" | "countnear" | "avgnear" | "nearest" | "distnear" | "pushnear" => true, _ => false }
+}
+
+// ---- names and places
+fn Low.pname(me: Low, i: u64) -> str {
+    if i < utter.syntax.PROPS.len() { if me.lang.props.lookup(utter.syntax.PROPS[i]) is .Some(name) { return name } }
+    me.p.names.name(.Prop, i, false)
+}
+fn Low.kname(me: Low, i: u64) -> str { me.p.names.name(.Kind, i, false) }
+/// The type of a property.
+fn Low.pty(me: Low, i: u64) -> i64 fails { utter.Say } {
+    if me.prop_ty[i] is .Some(t) { return t }
+    fail utter.say_with("\"{}\" is used before it is introduced", [.Own(me.pname(i))])
+}
+fn Low.has(me: Low, k: u64, p: u64) fails { utter.Say } {
+    if !me.p.kind_props[k].contains(p) { fail utter.say_with("a {} has no {}", [.Own(me.kname(k)), .Own(me.pname(p))]) }
+}
+/// Things are kept in groups of 16.
+fn Low.stride(me: Low, k: u64) -> u64 { std.num.max((me.count[k] + 15) / 16 * 16, 16) }
+/// Memory of one property of a kind, one column per part.
+fn Low.col(mut me: Low, k: u64, p: u64, c: u64) -> u64 {
+    // The three parts of a position lie at equal distances; the player relies on it.
+    if !me.cols.contains(Column { kind: k, prop: p, part: 0 }) {
+        let n = me.stride(k) * 4
+        let count = if me.prop_ty[p] is .Some(t) { parts(t) } else { 1 }
+        for i in 0..count {
+            let s = me.m.room(n, 64)
+            me.cols.insert(Column { kind: k, prop: p, part: i }, s)
+        }
+    }
+    let .Some(s) = me.cols.lookup(Column { kind: k, prop: p, part: c }) else { assert false; return NONE }
+    s
+}
+fn Low.grid_col(mut me: Low, k: u64, p: u64, c: u64) -> u64 {
+    let key = Column { kind: k, prop: p, part: c }
+    if me.grid_cols.lookup(key) is .Some(s) { return s }
+    let s = me.m.room((me.count[k] + 32) * 4, 64)
+    me.grid_cols.insert(key, s)
+    s
+}
+fn Low.grid(mut me: Low, k: u64) -> u64 {
+    if me.grid_at.lookup(k) is .Some(s) { return s }
+    let s = me.m.room(128, 64)
+    me.grid_at.insert(k, s)
+    s
+}
+fn Low.grid_id(mut me: Low, k: u64) -> u64 {
+    if me.grid_ids.lookup(k) is .Some(s) { return s }
+    let s = me.m.room((me.count[k] + 32) * 4, 64)
+    me.grid_ids.insert(k, s)
+    s
+}
+/// The address of a text that says where in the program we are.
+fn Low.here(mut me: Low, mut cx: Cx) -> u64 {
+    let file = if me.file < me.files.len() { me.files[me.file].clone() } else { "" }
+    let s = me.m.constant(ended("$file:${me.line}"))
+    cx.b.addr(s, 0)
+}
+/// The words of a part of the program, for messages.
+fn Low.quote(me: Low, cx: Cx, n: u64) -> str {
+    let scope: Vec<str> = []
+    for v in cx.vars { scope.push(me.called[v.name].clone()) }
+    let w = utter.syntax.Writer { l: me.lang, names: me.p.names, parens: false, quoted: false, blocks: false }
+    let t = w.any(me.t, n, scope)
+    let colon = match me.lang.code { "fr" => " : ", "ja" | "zh" => "：", _ => ": " }
+    let end = t.len()
+    while end > 0 {
+        let rest: view str = t[..end]
+        let cut: u64 = if rest.ends_with(".") { 1 } else if rest.ends_with("。") || rest.ends_with("।") { 3 } else { 0 }
+        if cut == 0 { break }
+        end -= cut
+    }
+    "$colon${t[..end]}"
+}
+
+// ---- building functions
+fn Low.context(mut me: Low, name: str, sym: u64, params: [utter.ir.Ty], ret: [utter.ir.Ty], place: At) -> Cx {
+    let b = utter.ir.Build.new(name, sym, params, ret)
+    // Block 0 holds what every path needs, added as it turns out to be needed; code begins in block 1.
+    let first = b.block()
+    b.cur = first
+    let lanes = !(place is .Rule | .Script | .View)
+    let mask = if lanes { b.cm(true) } else { NONE }
+    let mark = NONE
+    if !lanes {
+        let s = me.arena()
+        let was = b.go_outside(0)
+        mark = b.load(.L, at(s, 0, ARENA))
+        b.come_back(move was)
+    }
+    Cx {
+        b: move b, at: place, cells: [], base: [], entry: 0, vars: [], props: [], live: NOWHERE, mask, id: NONE, lo: NONE,
+        first: NONE, point: one(VEC, NONE), normal: .None, time: NONE, salt: NONE, queries: [], uniforms: [], adds: [],
+        vanishes: false, owned: [], rounds: [], ret: .None, ret_cells: 0, answered: NOWHERE, in_calc: false, recursive: false,
+        inlined: [], inst: .None, mark, start: mark, temps: false, made: false, keeps: false, handed: NONE,
+    }
+}
+/// Closes a function: frees what its variables own and fills in block 0.
+fn Low.finish(mut me: Low, move cx: Cx) {
+    if cx.b.open() {
+        me.free_from(mut cx, 0)
+        cx.b.ret([])
+    }
+    let _ = cx.b.go_outside(0)
+    if cx.recursive {
+        let low = me.m.runtime("g_stack_low")
+        let sp = cx.b.sp()
+        let deep = cx.b.bin(.Below, sp, cx.b.load(.L, at(low, 0, FIXED)))
+        let bad = cx.b.block()
+        cx.b.br(deep, bad, 1)
+        cx.b.cur = bad
+        let w = me.here(mut cx)
+        cx.b.call_end(me.m.runtime("rt_fail_deep"), [w])
+    } else {
+        cx.b.jmp(1, [])
+    }
+    let Cx { b, .. } = move cx
+    let utter.ir.Build { f, .. } = move b
+    utter.ir.optimize(mut f)
+    me.funcs.push(move f)
+}
+/// What each function of the player can change.
+fn writes(name: str) -> Option<u8> {
+    match name {
+        "rt_equal" | "rt_compare" | "rt_find" | "rt_is_number" | "rt_place" | "rt_has" | "rt_file_exists" | "rt_say_num"
+        | "rt_say" | "rt_look" | "rt_sum" | "rt_most" | "rt_count" | "rt_average" | "rt_sin" | "rt_cos" | "rt_exp"
+        | "rt_log" | "rt_pow" | "rt_atan2" | "rt_clock" | "rt_more_input" | "rt_write_file" | "rt_parse" | "rt_code" => .Some(0)
+        "rt_random" => .Some(ARENA)
+        "rt_noise" | "rt_rough" | "rt_lane_pow" | "rt_lane_atan2" | "rt_ground" | "rt_street" | "rt_lane_item" => .Some(STACK)
+        "rt_own" | "rt_empty_own" => .Some(ARENA)
+        "rt_adopt" => .Some(ALL)
+        "rt_append" => .Some(STACK | GLOB | ITEM | HEAD | ARENA)
+        "rt_assign" | "rt_refill" | "rt_keep" | "rt_free" | "rt_clear" | "rt_grow" | "rt_reserve" | "rt_insert"
+        | "rt_remove" | "rt_drop" | "rt_entry" | "rt_parallel" | "rt_grid" | "rt_integrate" | "rt_fill" => .Some(ALL)
+        // The others make temporary values.
+        _ => .None
+    }
+}
+/// Calls a function of the player.
+fn Low.rt(mut me: Low, mut cx: Cx, name: str, move args: Vec<u64>, ret: [utter.ir.Ty]) -> u64 {
+    let s = me.m.runtime(if name == "rt_empty_own" { "rt_empty" } else { name })
+    let changes = writes(name) ?? {
+        cx.temps = true
+        if name == "rt_temp" { ARENA | ITEM } else { ARENA }
+    }
+    cx.b.call(s, move args, ret, changes)[0]
+}
+fn Cx.lanes(cx: Cx) -> bool { cx.mask != NONE }
+/// A number that never changes.
+fn Cx.k(mut cx: Cx, v: f64) -> u64 { if cx.lanes() { cx.b.cf(v.to_f32()) } else { cx.b.cd(v) } }
+
+// ---- joining paths
+/// Continues in a new block reached from `ends`; cells that differ get a value there.
+fn Cx.join(mut cx: Cx, move ends: Vec<End>) {
+    let end = cx.b.block()
+    if ends.len() == 0 {
+        cx.b.cur = end
+        // Nothing gets here.
+        cx.b.dead()
+        return
+    }
+    let n: u64 = 0
+    for e in ends { n = std.num.max(n, e.cells.len()) }
+    for i in 0..ends.len() { for k in ends[i].cells.len()..n { ends[i].cells.push(cx.base[k]) } }
+    cx.cells = ends[0].cells.clone()
+    let pass: Vec<u64> = []
+    for i in 0..n {
+        let first = ends[0].cells[i]
+        let differs = false
+        let unknown = false
+        for e in ends {
+            if e.cells[i] != first { differs = true }
+            if e.cells[i] == NONE { unknown = true }
+        }
+        if !differs { continue }
+        // A name that only one path knows is known to none afterwards.
+        if unknown {
+            cx.cells[i] = NONE
+        } else {
+            pass.push(i)
+            cx.cells[i] = cx.b.param(end, cx.b.ty(first))
+        }
+    }
+    for e in ends {
+        cx.b.cur = e.block
+        cx.b.jmp(end, [e.cells[i] for i in pass])
+    }
+    cx.b.cur = end
+    cx.b.meet()
+}
+/// Begins one of several paths; what it works out is unknown outside.
+fn Cx.path(mut cx: Cx, start: u64) {
+    cx.b.cur = start
+    cx.b.scope()
+    cx.b.meet()
+}
+fn Cx.state(cx: Cx) -> End { End { block: cx.b.cur, cells: cx.cells.clone() } }
+/// Stops the program with a message from the player if `bad` holds.
+fn Low.guard(mut me: Low, mut cx: Cx, bad: u64, name: str, move args: Vec<u64>) {
+    if cx.b.is_past(bad) { return }
+    let stop = cx.b.block()
+    let go = cx.b.block()
+    cx.b.br(bad, stop, go)
+    cx.b.cur = stop
+    args.push(me.here(mut cx))
+    cx.b.call_end(me.m.runtime(name), move args)
+    cx.b.cur = go
+    cx.b.past(bad)
+}
+
+// ---- cells
+fn Cx.cell(mut cx: Cx, base: u64) -> u64 {
+    cx.base.push(base)
+    cx.base.len() - 1
+}
+fn Cx.get(cx: Cx, i: u64) -> u64 { if i < cx.cells.len() { cx.cells[i] } else { cx.base[i] } }
+fn Cx.put(mut cx: Cx, i: u64, v: u64) {
+    while cx.cells.len() <= i { cx.cells.push(cx.base[cx.cells.len()]) }
+    cx.cells[i] = v
+}
+/// New cells that hold a value; gives the first.
+fn Cx.cells_for(mut cx: Cx, v: Value) -> u64 {
+    let first = cx.base.len()
+    for i in 0..parts(v.t) {
+        let _ = cx.cell(NONE)
+        cx.put(first + i, v.v[i])
+    }
+    first
+}
+fn Cx.read_cells(cx: Cx, first: u64, t: i64) -> Value {
+    let v = one(t, NONE)
+    for c in 0..parts(t) { v.v[c] = cx.get(first + c) }
+    v
+}
+/// The lanes that take part right now.
+fn Cx.now(mut cx: Cx) -> u64 {
+    let m = cx.mask
+    let out: Vec<u64> = []
+    let n = cx.rounds.len()
+    if n > 0 {
+        out.push(cx.rounds[n - 1].stopped)
+        out.push(cx.rounds[n - 1].skipped)
+    }
+    if cx.answered != NOWHERE { out.push(cx.answered) }
+    for c in out { m = cx.b.bin(.And, m, cx.b.un(.Not, cx.get(c))) }
+    m
+}
+fn Cx.now_alive(mut cx: Cx) -> u64 {
+    let m = cx.now()
+    cx.b.bin(.And, m, cx.get(cx.live))
+}

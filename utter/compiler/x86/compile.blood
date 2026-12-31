@@ -1,0 +1,11 @@
+/// From a function in the compiler's own form to machine code.
+namespace utter.x86
+
+/// `v4` is for processors with AVX-512, otherwise AVX2. New constants go into `m`.
+pub fn compile(f: utter.ir.Func, v4: bool, mut m: utter.link.Module) -> utter.link.Code {
+    let g = if v4 { f.clone() } else { utter.ir.halve(f) }
+    utter.ir.widen(mut g, if v4 { 8 } else { 4 })
+    utter.ir.schedule(mut g)
+    utter.ir.split(mut g)
+    generate(move g, v4, mut m)
+}

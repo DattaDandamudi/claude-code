@@ -1,0 +1,134 @@
+/// What the compiler, and the programs it makes, say about mistakes, in the language of the program.
+///
+/// Messages are written in English where they arise; `grammar/messages.txt` holds them in the other languages.
+namespace utter
+
+/// Something filled into a message.
+pub enum With {
+    /// a message itself, such as "a list of numbers"
+    Word(str)
+    Own(str)
+}
+pub struct Say {
+    pub text: str
+    pub with: Vec<With>
+}
+pub fn say(text: str) -> Say { Say { text: text.clone(), with: [] } }
+/// A message with its gaps `{}` filled in, still open to any language.
+pub fn say_with(text: str, move with: Vec<With>) -> Say { Say { text: text.clone(), with: move with } }
+pub fn With.num(v: f64) -> With { .Own(utter.syntax.decimal(v)) }
+/// Between the messages of the compiler and those of a running program.
+const RUNNING: str = "# While a program runs"
+
+/// Gives every language its wordings. After each English text the table has one line for each other language.
+pub fn teach(mut all: Vec<utter.syntax.Lang>, table: str) {
+    let running = false
+    let text = ""
+    for line in table.lines() {
+        if line.starts_with("#") {
+            running = running || line.starts_with(RUNNING)
+        } else if line.starts_with("  ") {
+            for l in mut all {
+                if l.code == line[2..4] { l.says.insert(text.clone(), line[5..].clone()) }
+            }
+        } else {
+            text = line.clone()
+            if running {
+                for l in mut all { l.runs.push(line.clone()) }
+            }
+        }
+    }
+}
+/// The messages of a running program, in the order of the player's table.
+pub fn running(l: utter.syntax.Lang) -> Vec<str> {
+    let out: Vec<str> = []
+    for t in l.runs { out.push(wording(t, l)) }
+    out
+}
+fn small_letters(s: str) -> bool {
+    for i in 0..s.len() {
+        if s.byte(i) < 'a' || s.byte(i) > 'z' { return false }
+    }
+    s.len() > 0
+}
+/// One message in a language, with sentence forms in place but its gaps still open.
+pub fn wording(text: str, l: utter.syntax.Lang) -> str {
+    let .Some(t) = l.says.get_cloned(text) else { return text.clone() }
+    let s = ""
+    let at: u64 = 0
+    while (try t.find_from("[", at)) is .Ok(a) {
+        s.push(t[at..a])
+        let b = t.find_from("]", a) ?? a
+        let op = if b > a { t[a + 1..b].clone() } else { "" }
+        if small_letters(op) {
+            s.push(form(op, l))
+            at = b + 1
+        } else {
+            s.push("[")
+            at = a + 1
+        }
+    }
+    s.push(t[at..])
+    s
+}
+/// How a sentence form looks, with "…" for what goes into it.
+fn form(op: str, l: utter.syntax.Lang) -> str {
+    for i in l.infix {
+        if i.op == op { return "… ${shown(i.alts[0], l)} …" }
+    }
+    for c in l.by_class {
+        for e in c {
+            if e.op != op { continue }
+            let s = shown(e.alts[0], l)
+            let n = e.alts[0].len()
+            if n > 0 && e.alts[0][n - 1] is .Slot { ty, .. } && ty != 'S' { s.push(if l.spaced { " …" } else { "…" }) }
+            return move s
+        }
+    }
+    "?"
+}
+fn shown(p: Vec<utter.syntax.Pat>, l: utter.syntax.Lang) -> str {
+    let words: Vec<str> = []
+    for x in p {
+        match x {
+            .Lit(w) => words.push(w.text.clone())
+            .Slot { .. } => words.push("…")
+        }
+    }
+    let s = l.joined(words)
+    let cut = true
+    while cut {
+        cut = false
+        for end in ["…", " ", ":", ","] {
+            if s.ends_with(end) {
+                s = s[..s.len() - end.len()].clone()
+                cut = true
+            }
+        }
+    }
+    s
+}
+/// The whole message in a language.
+pub fn Say.to(m: Say, l: utter.syntax.Lang) -> str {
+    let t = wording(m.text, l)
+    let s = ""
+    let n: u64 = 0
+    let at: u64 = 0
+    while (try t.find_from("{", at)) is .Ok(a) {
+        let b = t.find_from("}", a) ?? a
+        if b == a { break }
+        s.push(t[at..a])
+        // "{}" is the next one, "{0}" the first
+        let i = std.num.parse_u64(t[a + 1..b]) ?? n
+        if i < m.with.len() {
+            match m.with[i] {
+                .Word(w) => s.push(wording(w, l))
+                .Own(w) => s.push(w)
+            }
+        }
+        n += 1
+        at = b + 1
+    }
+    s.push(t[at..])
+    s
+}

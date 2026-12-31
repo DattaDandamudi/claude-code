@@ -6,6 +6,16 @@ given before_focus: number
 given full_wide, full_high, full_stride: whole
 given exposure, before_exposure: number
 
+# The light that a place in the world sent to the eye in the picture before, and whether it was in that picture.
+to find seen_before(p):
+    at = p - before_eye
+    bz = dot(at, before_ahead)
+    bu = real(full_wide) * 0.5 + before_focus * dot(at, before_right) / max(bz, 0.05)
+    bv = real(full_high) * 0.5 - before_focus * dot(at, before_up) / max(bz, 0.05)
+    there = bz > 0.05 and bu > 0 and bv > 0 and bu < real(full_wide) and bv < real(full_high)
+    c = opened(unpacked_curve(before[either(there, whole(bv) * full_stride + whole(bu), whole(0))])) / before_exposure
+    give either(there, c, (0, 0, 0)), there
+
 to find mirrored(rel, n, r, z, rough, chance, sx, sy):
     # Follows the mirrored ray over the depths of this picture and takes the light from the picture before.
     found = no
@@ -47,15 +57,9 @@ to find mirrored(rel, n, r, z, rough, chance, sx, sy):
         st *= 1.4
     share_of = 0
     when found:
-        at = eye + ray(hu, hv) * hz - before_eye
-        bz = dot(at, before_ahead)
-        bu = real(full_wide) * 0.5 + before_focus * dot(at, before_right) / max(bz, 0.05)
-        bv = real(full_high) * 0.5 - before_focus * dot(at, before_up) / max(bz, 0.05)
-        there = bz > 0.05 and bu > 0 and bv > 0 and bu < real(full_wide) and bv < real(full_high)
-        when there:
-            c = opened(unpacked_curve(before[whole(bv) * full_stride + whole(bu)])) / before_exposure
-            edge = min(min(hu, real(wide) - hu) / (real(wide) * 0.06), min(hv, real(high) - hv) / (real(high) * 0.06))
-            share_of = sat(edge) * smooth(0.42, 0.25, rough)
+        c, there = seen_before(eye + ray(hu, hv) * hz)
+        edge = min(min(hu, real(wide) - hu) / (real(wide) * 0.06), min(hv, real(high) - hv) / (real(high) * 0.06))
+        share_of = either(there, sat(edge) * smooth(0.42, 0.25, rough), 0)
     give c, share_of
 
 for each pixel light:
@@ -118,8 +122,28 @@ for each pixel light:
             dd = dot(w, w)
             near += either(ok and az > 0, max(0, dot(w, flat) - 0.0012 * z - 0.01) / (dd + 0.04) * sat(1.6 - dd), 0)
         ao = 1 / (1 + near * 0.84)
+
+        # Light that bounces off surfaces up to 5 meters away, as far as the picture before shows them.
+        bounced = (0, 0, 0)
+        when has_before != 0:
+            reach = clamp(focus * 5 / z, 6, real(high) * 0.4)
+            for each k from 0 to 1:
+                a = k * 3.1415927 + 0.7
+                spread = sqrt((k + fract(chance * 3.77 + 0.31)) * 0.5)
+                rr = reach * spread
+                ax = sx + (cos(a) * ca - sin(a) * sa) * rr
+                ay = sy + (sin(a) * ca + cos(a) * sa) * rr
+                ok = ax > 0 and ay > 0 and ax < real(wide) and ay < real(high)
+                az = depth[either(ok, whole(ay) * stride + whole(ax), whole(0))]
+                spot = ray(ax, ay) / max(az, 1e-9)
+                w = spot - rel
+                dd = dot(w, w) + 0.01
+                facing = max(dot(w, flat), 0) / sqrt(dd)
+                color_there, known = seen_before(eye + spot)
+                m = either(ok and az > 0 and known and dd < 36, facing * 5 / (dd + 1.6), 0)
+                bounced += min(color_there, 12) * m
         see = sky_seen(wp, flat, chance) * ao
-        amb = ambient(n) * see + ambient((0, 1, 0)) * ((1 - see) * ao * 0.16)
+        amb = ambient(n) * see + ambient((0, 1, 0)) * ((1 - see) * ao * 0.16) + bounced
         out = dif * amb + glow
 
         # The sun or the moon.

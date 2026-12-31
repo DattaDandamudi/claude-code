@@ -1,0 +1,538 @@
+/// Whole programs: every sentence in turn, and the tables the player reads.
+namespace utter.lower
+
+// Distances in the player's table about the game.
+const KINDS: u64 = 88
+const CHECK_TEXT: u64 = 96
+const CHECK_TIME: u64 = 104
+const PARTS: u64 = 112
+const NPARTS: u64 = 120
+const WORDS: u64 = 128
+const SHAPE: u64 = 144
+const GROUND: u64 = 152
+const GROUND_COLOR: u64 = 160
+const SURFACE: u64 = 168
+const LIGHT: u64 = 176
+const CAMERA: u64 = 184
+const START: u64 = 192
+const TICK: u64 = 200
+const CHECK: u64 = 208
+const SOUND: u64 = 216
+
+/// A function made for one kind.
+@derive(Copy)
+struct Made { kind: u64, sym: u64 }
+/// Something that runs at the start or every tick, with the kinds whose grids must be ready first.
+struct Step { sym: u64, near: Vec<u64> }
+/// A check: when it is made (every tick if less than 0), its function, and its sentence.
+@derive(Copy)
+struct Check { time: f64, sym: u64, sent: u64 }
+/// What the sentences settle, gathered one by one.
+struct World {
+    set: Map<str, f64>
+    title: str
+    shape: Vec<Made>
+    light: Vec<Made>
+    surface: Vec<Made>
+    /// for each kind, the sentences about its look, and the place that random numbers in them count from
+    looks: Vec<Vec<u64>>
+    look_site: Vec<Option<u64>>
+    reach: Vec<f64>
+    range: Vec<f64>
+    checks: Vec<Check>
+    start: Vec<Step>
+    tick: Vec<Step>
+    /// Is there anything to see or hear?
+    alive: bool
+    seen: Set<str>
+}
+fn Low.place_function(mut me: Low, to: u64, sym: u64) { me.m.patch("g_game", to, .Addr { sym, add: 0 }) }
+
+/// Compiles a whole program. Mistakes come with the file and line they are in. `p` stays as it is: a few nodes are added
+/// on the way, so this works on a copy of the trees, which takes far less time than everything else here.
+pub fn lower(p: utter.Program, files: Vec<str>, l: utter.syntax.Lang) -> Lowered fails { Mistakes } {
+    let nodes: Vec<utter.syntax.Node> = []
+    for n in p.trees.nodes {
+        nodes.push(utter.syntax.Node { op: n.op.clone(), kids: n.kids.clone(), num: n.num, text: n.text.clone() })
+    }
+    let me = Low.new(p, utter.syntax.Trees { nodes: move nodes }, files, l)
+    me.run()?
+}
+fn Low.new(p: view utter.Program, move t: utter.syntax.Trees, files: view Vec<str>, l: view utter.syntax.Lang) -> Low from { p, files, l } {
+    let m = utter.link.Module.new()
+    let yes = text_blob(mut m, l.msgs.get_cloned("yes") ?? "yes")
+    let no = text_blob(mut m, l.msgs.get_cloned("no") ?? "no")
+    let empty_text = text_blob(mut m, "")
+    let ticks = m.runtime("g_ticks")
+    let prop_ty: Vec<Option<i64>> = Vec.filled(p.names.count(.Prop), .None)
+    prop_ty[0] = .Some(VEC)
+    prop_ty[1] = .Some(VEC)
+    prop_ty[2] = .Some(NUM)
+    prop_ty[3] = .Some(NUM)
+    let kinds = p.names.count(.Kind)
+    let globs = p.names.count(.Glob)
+    let grids: Vec<Option<Grid>> = []
+    for _ in 0..kinds { grids.push(.None) }
+    let units: Vec<Option<Unit>> = []
+    let insts: Vec<Vec<Inst>> = []
+    for _ in 0..p.names.count(.Func) {
+        units.push(.None)
+        insts.push([])
+    }
+    Low {
+        t: move t, p, files, lang: l, m: move m, funcs: [], count: Vec.filled(kinds, 0), prop_ty: move prop_ty
+        glob_ty: Vec.filled(globs, .None), glob_at: Vec.filled(globs, 0), cols: Map.new(), alive: [], grids: move grids
+        grid_at: Map.new(), grid_cols: Map.new(), grid_ids: Map.new(), units: move units, effects: [], insts: move insts
+        frame: [], moves: Vec.filled(kinds, false), trouble: .None, site: 0, seed: 1, line: 0, file: 0, may_read: false
+        may_write: false, called: [], words: [yes, no], ticks, empty_text, warnings: []
+    }
+}
+/// Calculations and procedures, and how many things there are.
+fn Low.gather(mut me: Low) {
+    for i in 0..me.p.sents.len() {
+        let s = me.p.sents[i].n
+        let op = me.t.op(s)
+        if op == "count" {
+            let n = std.f64.clamp(me.t.constant(me.kid(s, 0)) ?? 0.0, 0.0, 1.0e7)
+            me.count[me.kid_id(s, 1)] += n.to_u64()
+        }
+        me.may_read = me.may_read || op == "allowread"
+        me.may_write = me.may_write || op == "allowwrite"
+        if !utter.syntax.is_unit(op) { continue }
+        let kind: UnitKind = match op { "func" | "valueis" | "testis" => .Formula, "action" => .Proc, _ => .Calc }
+        let body = me.kid(s, me.kids(s) - 1)
+        if op == "testis" { body = me.t.node("whether", [body]) }
+        let inputs = me.t.inputs(s)
+        let x = me.p.sents[i]
+        me.units[me.kid_id(s, 0)] = .Some(Unit { inputs: move inputs, body, kind, file: x.file, line: x.line, lib: x.lib })
+    }
+    // What each can change, which depends on what those it uses can change.
+    let effects: Vec<Effects> = []
+    for u in me.units {
+        let n: u64 = if u is .Some(u) { u.inputs.len() } else { 0 }
+        effects.push(Effects { shared: false, inputs: Vec.filled(n, false) })
+    }
+    me.effects = move effects
+    let again = true
+    while again {
+        let next = me.effects.clone()
+        for i in 0..me.units.len() { if me.units[i] is .Some(u) { me.effects_of(u.body, me.effects, mut next[i]) } }
+        again = next != me.effects
+        me.effects = move next
+    }
+}
+fn is_known(op: str) -> bool { op == "prop" || op.starts_with("glob") }
+/// Sentences that say nothing about a world to see or hear.
+fn is_plain(op: str) -> bool {
+    match op {
+        "begin" | "global" | "globtext" | "globlist" | "globtable" | "globpos" | "globtruth" | "title" | "seed" | "allowread"
+        | "allowwrite" | "fit" | "use" | "usefile" => true
+        _ => utter.syntax.is_unit(op)
+    }
+}
+fn Low.run(mut me: Low) -> Lowered fails { Mistakes } {
+    let kinds = me.count.len()
+    me.gather()
+    for k in 0..kinds {
+        me.alive.push(me.m.room(me.stride(k) * 4, 64))
+        for i in 0..std.num.min(me.p.kind_props[k].len(), utter.syntax.PROPS.len()) { let _ = me.col(k, me.p.kind_props[k][i], 0) }
+    }
+    let w = World {
+        set: Map.new(), title: "", shape: [], light: [], surface: [], looks: Vec.from_fn(kinds, { _ => [] })
+        look_site: Vec.filled(kinds, .None), reach: Vec.filled(kinds, 0.0), range: Vec.filled(kinds, 0.0), checks: []
+        start: [], tick: [], alive: false, seen: Set.new()
+    }
+    let usual: [(str, f64); 5] = [("seed", 1.0), ("clock", 14.0), ("bloom", 1.0), ("exposure", 1.0), ("lens", 1.05)]
+    for d in usual { w.set.insert(d.0.clone(), d.1) }
+    let wrong: Vec<Mistake> = []
+    // Shared values and properties are known everywhere, wherever they are introduced.
+    for known in [true, false] {
+        for i in 0..me.p.sents.len() {
+            let s = me.p.sents[i]
+            if is_known(me.t.nodes[s.n].op) != known { continue }
+            me.file = s.file
+            me.line = s.line
+            me.site = 1000 + i * 64
+            me.trouble = .None
+            let op = me.t.op(s.n)
+            w.alive = w.alive || !is_plain(op)
+            if (try me.sentence(op, s.n, i, mut w)) is .Err(e) {
+                let (file, line) = me.trouble ?? (s.file, me.line)
+                wrong.push(Mistake { file, line, say: move e })
+            }
+            let _ = w.seen.insert(move op)
+        }
+    }
+    for k in 0..kinds {
+        if w.looks[k].is_empty() { continue }
+        me.site = w.look_site[k] ?? 0
+        let sym = me.m.code()
+        if (try me.looks(k, w.looks[k], sym)) is .Ok(_) { w.surface.push(Made { kind: k, sym }) }
+    }
+    if !wrong.is_empty() {
+        wrong.sort_by { a, b => if a.file != b.file { rank(a.file, b.file) } else { rank(a.line, b.line) } }
+        fail Mistakes { list: move wrong }
+    }
+    me.notes(mut w)
+    if !w.seen.contains("camera") {
+        let from = me.position(0.0, 40.0, -120.0)
+        let to = me.position(0.0, 10.0, 0.0)
+        // A view that asks for nothing cannot be wrong.
+        me.camera(from, to) catch { _ => () }
+    }
+    me.frame_functions(w)
+    me.tables(w)
+    me.checks(w)
+    let f = me.by_kind("shape", [.L, .L, .L], w.shape)
+    me.place_function(SHAPE, f)
+    let f = me.by_kind("surface", [.L, .L], w.surface)
+    me.place_function(SURFACE, f)
+    let f = me.by_kind("light", [.L, .L, .L], w.light)
+    me.place_function(LIGHT, f)
+    // What nobody wrote: flat ground, no color of its own, silence.
+    for x in [("ground", GROUND), ("groundcolor", GROUND_COLOR), ("sound", SOUND)] {
+        if w.seen.contains(x.0) { continue }
+        let sym = me.m.code()
+        let colors = x.0 == "groundcolor"
+        let params: Vec<utter.ir.Ty> = if colors { [.L, .L, .L] } else { [.L, .L] }
+        let cx = me.context(x.0, sym, params, [], .Rule)
+        if !colors {
+            let z = cx.b.cf(0.0)
+            let q = cx.b.f.params[1]
+            cx.b.store(ptr(q, 0, STACK), z)
+        }
+        me.finish(move cx)
+        me.place_function(x.1, sym)
+    }
+    let calculations: Vec<u64> = []
+    for l in mut me.insts { l.sort_by { a, b => compare_insts(a, b) } }
+    for l in me.insts { for i in l { calculations.push(i.sym) } }
+    utter.ir.inline(mut me.funcs, calculations)
+    Lowered {
+        funcs: std.mem.take(mut me.funcs), module: std.mem.replace(mut me.m, utter.link.Module.new())
+        warnings: std.mem.take(mut me.warnings), fit: w.set.lookup("fit")
+    }
+}
+fn rank(a: u64, b: u64) -> std.Ordering { if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+/// First by the types of the inputs, then those for rules.
+fn compare_insts(a: Inst, b: Inst) -> std.Ordering {
+    let by_types = std.slice.cmp(a.types, b.types)
+    if by_types != .Equal { return by_types }
+    rank(if a.script { 1 } else { 0 }, if b.script { 1 } else { 0 })
+}
+fn Low.position(mut me: Low, x: f64, y: f64, z: f64) -> u64 { me.t.node("vec", [me.t.num(x), me.t.num(y), me.t.num(z)]) }
+/// The settled number in part `i` of a sentence. Its limits were checked, so it is there.
+fn Low.settled(me: Low, n: u64, i: u64) -> f64 { me.t.constant(me.kid(n, i)) ?? 0.0 }
+fn Low.sentence(mut me: Low, op: str, n: u64, i: u64, mut w: World) fails { utter.Say } {
+    check_limits(me.t, n)?
+    let first = if me.kids(n) > 0 { me.kid(n, 0) } else { NONE }
+    match op {
+        "title" => w.title = me.t.nodes[first].text.replace("\n", " ")
+        "clock" => w.set.insert("clock", me.t.nodes[first].num)
+        "city" => {
+            w.set.insert("city", me.settled(n, 0))
+            w.set.insert("tall", me.settled(n, 1))
+        }
+        "seed" | "fog" | "fogdeep" | "wet" | "bloom" | "exposure" | "clouds" | "fit" | "frametime" | "lens" | "water" => {
+            w.set.insert(op.clone(), me.settled(n, 0))
+            if op == "seed" { me.seed = me.settled(n, 0).to_u64() }
+        }
+        "kind" | "count" | "allowread" | "allowwrite" | "use" | "usefile" => {}
+        "prop" => {
+            let kd = me.id(first)
+            let p = me.kid_id(n, 1)
+            let t = me.property_type(kd, me.kid(n, 2))?
+            if t > VEC { fail utter.say_with("things can have numbers and positions, but this is {}", [.Word(type_name(t))]) }
+            if (me.prop_ty[p] ?? t) != t { fail utter.say_with("\"{}\" was a different kind of value before", [.Own(me.pname(p))]) }
+            me.prop_ty[p] = .Some(t)
+            me.site = 1000 + i * 64
+            let body = me.t.node("set", [me.kid(n, 1), me.kid(n, 2)])
+            let f = me.each(kd, body, "start of ${me.pname(p)}")?
+            w.start.push(Step { sym: f, near: [] })
+        }
+        "global" | "globtext" | "globlist" | "globtable" | "globpos" | "globtruth" => {
+            let f = me.a_global(op, n)?
+            w.start.push(Step { sym: f, near: [] })
+        }
+        "reach" => w.reach[me.id(first)] = me.settled(n, 1)
+        "shape" => {
+            let sym = me.shape(me.kid(n, 1))?
+            let kind = me.id(first)
+            w.shape.retain { x => x.kind != kind }
+            w.shape.push(Made { kind, sym })
+        }
+        "color" | "glow" | "rough" | "metal" => {
+            // All sentences about one kind become one function, later; here each is only checked.
+            let kd = me.id(first)
+            if w.look_site[kd] is .None { w.look_site[kd] = .Some(me.site) }
+            me.site = w.look_site[kd] ?? me.site
+            w.looks[kd].push(n)
+            if (try me.looks(kd, w.looks[kd], 0)) is .Err(e) {
+                w.looks[kd].truncate(w.looks[kd].len() - 1)
+                fail e
+            }
+        }
+        "shine" => {
+            let kind = me.id(first)
+            let sym = me.shine(kind, me.kid(n, 1))?
+            w.light.retain { x => x.kind != kind }
+            w.light.push(Made { kind, sym })
+            w.range[kind] = me.settled(n, 2)
+        }
+        "ground" => me.ground(first)?
+        "groundcolor" => me.ground_color(first)?
+        "sound" => me.sound(first)?
+        "camera" => me.camera(first, me.kid(n, 1))?
+        "start" | "each" => {
+            let body = me.kid(n, 1)
+            let sym = me.each(me.id(first), body, "rule in line ${me.p.sents[i].line}")?
+            if op == "each" { return w.tick.push(Step { sym, near: [] }) }
+            let near: Vec<u64> = []
+            near_kinds(me.t, body, mut near)
+            w.start.push(Step { sym, near: move near })
+        }
+        "tick" | "begin" => {
+            let sym = me.m.code()
+            let cx = me.context("line ${me.p.sents[i].line}", sym, [], [], if op == "tick" { .Rule } else { .Script })
+            me.act(first, mut cx)?
+            me.finish(move cx)
+            let step = Step { sym, near: [] }
+            if op == "tick" { w.tick.push(move step) } else { w.start.push(move step) }
+        }
+        "check" | "always" => {
+            let sym = me.m.code()
+            let cx = me.context("check in line ${me.p.sents[i].line}", sym, [], [.L], .View)
+            let c = me.cond(me.kid(n, me.kids(n) - 1), mut cx)?
+            if cx.temps { me.wind(mut cx) }
+            cx.b.ret([c])
+            me.finish(move cx)
+            w.checks.push(Check { time: if op == "check" { me.settled(n, 0) } else { -1.0 }, sym, sent: i })
+        }
+        _ => if !utter.syntax.is_unit(op) { fail utter.say_with("internal: {}", [.Own(op.clone())]) }
+    }
+}
+/// A trial run, only to learn the type.
+fn Low.property_type(mut me: Low, kd: u64, n: u64) -> i64 fails { utter.Say } {
+    let cx = me.context("", 0, [], [], .Each(kd))
+    cx.live = cx.cell(NONE)
+    cx.lo = cx.b.cl(0)
+    cx.id = cx.b.ci(0)
+    me.ex(n, mut cx)?.t
+}
+/// Room for a shared value and the code that gives it its first content.
+fn Low.a_global(mut me: Low, op: str, n: u64) -> u64 fails { utter.Say } {
+    let sym = me.m.code()
+    let cx = me.context("shared value", sym, [], [], .Script)
+    let what = me.kid(n, 1)
+    let v = me.ex(what, mut cx)?
+    let fits = match op {
+        "global" => v.t == NUM
+        "globtext" => v.t == TEXT
+        "globlist" => v.t & 15 == LIST
+        "globtable" => v.t & 15 == TABLE
+        "globpos" => v.t == VEC
+        _ => v.t == TRUTH
+    }
+    if !fits {
+        if op == "global" { let _ = me.num(what, mut cx)? }
+        fail me.mismatch("this starts as {}, which does not fit the sentence{}", v.t, cx, what)
+    }
+    let g = me.kid_id(n, 0)
+    let s = me.m.room(match v.t & 15 { 5 => 40, 6 => 64, _ => parts(v.t) * 8 }, 8)
+    me.glob_at[g] = s
+    me.glob_ty[g] = .Some(v.t)
+    let t = cx.b.cl(v.t)
+    if is_box(v.t) {
+        let a = cx.b.addr(s, 0)
+        let _ = me.rt(mut cx, "rt_keep", [a, v.v[0], t], [])
+    } else if v.t == TEXT {
+        let p = me.rt(mut cx, "rt_own", [v.v[0], t], [.L])
+        cx.b.store(at(s, 0, GLOB), p)
+    } else {
+        cx.store_item(at(s, 0, GLOB), v)
+    }
+    if cx.temps { me.wind(mut cx) }
+    me.finish(move cx)
+    sym
+}
+/// Is there a function for this kind?
+fn made_for(list: [Made], kind: u64) -> bool {
+    for x in list { if x.kind == kind { return true } }
+    false
+}
+/// Omissions are the most common mistake in natural-language programs, so look for them.
+fn Low.notes(mut me: Low, mut w: World) {
+    for k in 0..me.count.len() {
+        let many = me.p.names.name(.Kind, k, true)
+        if me.count[k] == 0 {
+            me.warnings.push(utter.say_with("there are no {}: no sentence says how many exist", [.Own(many.clone())]))
+        }
+        let shape = made_for(w.shape, k)
+        if !shape && !made_for(w.light, k) {
+            me.warnings.push(utter.say_with("{} are invisible: they have no shape and do not shine", [.Own(move many)]))
+        }
+        if shape && w.reach[k] == 0.0 {
+            me.warnings.push(utter.say_with("no sentence says how big a {} can be; assuming 5 meters", [.Own(me.kname(k))]))
+            w.reach[k] = 5.0
+        }
+    }
+    if w.alive && !w.seen.contains("camera") { me.warnings.push(utter.say("no camera: using a default view")) }
+    for i in 0..me.units.len() {
+        let .Some(u) = me.units[i] else { continue }
+        if u.kind == .Formula || u.lib || me.insts[i].len() > 0 { continue }
+        let used = false
+        for s in me.p.sents {
+            used = used || within(me.t, s.n, { n => (me.is(n, "call") || me.is(n, "do")) && me.kid_id(n, 0) == i })
+        }
+        if used { continue }
+        let name = me.p.names.name(.Func, i, false)
+        me.warnings.push(utter.say_with("\"{}\" is never used, so its meaning was not checked", [.Own(move name)]))
+    }
+}
+/// What runs once at the start, and what runs every tick.
+fn Low.frame_functions(mut me: Low, w: World) {
+    let kinds = me.count.len()
+    let frame = std.mem.take(mut me.frame)
+    let sym = me.m.code()
+    let cx = me.context("start", sym, [], [], .Rule)
+    for k in 0..kinds {
+        let full = cx.b.cd(1.0)
+        let size = me.col(k, 3, 0)
+        for x in [(me.alive[k], me.count[k]), (size, me.stride(k))] {
+            let a = cx.b.addr(x.0, 0)
+            let n = cx.b.cl(x.1.to_i64())
+            let _ = me.rt(mut cx, "rt_fill", [a, n, full], [])
+        }
+    }
+    for s in w.start {
+        for k in s.near { me.sort_into_grid(mut cx, k) }
+        let _ = cx.b.call(s.sym, [], [], ALL)
+    }
+    // Whatever could be wrong here was already found where it is used.
+    me.prepare(mut cx, frame) catch { _ => () }
+    me.finish(move cx)
+    me.place_function(START, sym)
+
+    let sym = me.m.code()
+    let cx = me.context("tick", sym, [], [], .Rule)
+    for k in 0..kinds { me.sort_into_grid(mut cx, k) }
+    for s in w.tick { let _ = cx.b.call(s.sym, [], [], ALL) }
+    for k in 0..kinds {
+        if !me.moves[k] { continue }
+        let p = me.col(k, 0, 0)
+        let v = me.col(k, 1, 0)
+        let a: Vec<u64> = [cx.b.addr(p, 0), cx.b.addr(v, 0), cx.b.cl(me.stride(k).to_i64()), cx.b.cl(me.count[k].to_i64())]
+        let _ = me.rt(mut cx, "rt_integrate", move a, [])
+    }
+    me.prepare(mut cx, frame) catch { _ => () }
+    me.finish(move cx)
+    me.place_function(TICK, sym)
+}
+/// Everything the player looks up about the game.
+fn Low.tables(mut me: Low, w: World) {
+    let kinds = me.count.len()
+    let info: Vec<u8> = []
+    push_int(mut info, me.seed)
+    for k in ["clock", "city", "tall", "fog", "fogdeep", "wet", "bloom", "exposure", "clouds", "water", "lens", "frametime"] {
+        push_float(mut info, w.set.get(k) ?? 0.0)
+    }
+    push_int(mut info, 0)
+    for b in [w.set.contains("water"), w.seen.contains("ground"), w.seen.contains("sound")] { push_int(mut info, if b { 1 } else { 0 }) }
+    push_int(mut info, kinds)
+    push_int(mut info, w.checks.len())
+    push_int(mut info, if w.alive { 0 } else { 1 })
+    let t = me.m.constant(ended(w.title))
+    me.m.patch("g_game", 0, .Addr { sym: t, add: 0 })
+    if me.lang.code != "en" {
+        let all = utter.running(me.lang)
+        for i in 0..all.len() {
+            let t = me.m.constant(ended(all[i]))
+            me.m.patch("g_says", i * 8, .Addr { sym: t, add: 0 })
+        }
+    }
+    me.m.patch("g_game", 8, .Bytes(move info))
+
+    let b: Vec<u8> = []
+    let pointers: Vec<utter.link.Pointer> = []
+    // Memory of everything that changes, and how many bytes of it count.
+    let memory: Vec<utter.link.Pointer> = []
+    let sizes: Vec<u64> = []
+    for k in 0..kinds {
+        push_long(mut b, me.count[k].to_i64())
+        push_float(mut b, w.reach[k])
+        push_float(mut b, w.range[k])
+        push_long(mut b, if made_for(w.shape, k) { 1 } else { 0 })
+        push_long(mut b, if made_for(w.light, k) { 1 } else { 0 })
+        for sym in [me.col(k, 0, 0), me.col(k, 0, 1), me.col(k, 0, 2), me.col(k, 2, 0), me.col(k, 3, 0), me.alive[k]] {
+            pointers.push(utter.link.Pointer { at: b.len(), sym, add: 0 })
+            push_long(mut b, 0)
+        }
+        for i in 0..me.p.kind_props[k].len() {
+            let p = me.p.kind_props[k][i]
+            for c in 0..parts(me.prop_ty[p] ?? NUM) {
+                memory.push(utter.link.Pointer { at: sizes.len() * 16, sym: me.col(k, p, c), add: 0 })
+                sizes.push(me.count[k] * 4)
+            }
+        }
+        memory.push(utter.link.Pointer { at: sizes.len() * 16, sym: me.alive[k], add: 0 })
+        sizes.push(me.count[k] * 4)
+    }
+    for i in 0..me.glob_ty.len() {
+        let t = me.glob_ty[i] ?? TEXT
+        if t > TRUTH { continue }
+        memory.push(utter.link.Pointer { at: sizes.len() * 16, sym: me.glob_at[i], add: 0 })
+        sizes.push(parts(t) * 8)
+    }
+    for _ in 0..10u64 { push_long(mut b, 0) }
+    let s = me.m.blob(move b, 16, move pointers)
+    me.m.patch("g_game", KINDS, .Addr { sym: s, add: 0 })
+    let b: Vec<u8> = []
+    for n in sizes {
+        push_long(mut b, 0)
+        push_long(mut b, n.to_i64())
+    }
+    let s = me.m.blob(move b, 16, move memory)
+    me.m.patch("g_game", PARTS, .Addr { sym: s, add: 0 })
+    let b: Vec<u8> = []
+    push_long(mut b, sizes.len().to_i64())
+    me.m.patch("g_game", NPARTS, .Bytes(move b))
+    for i in 0..2u64 { me.m.patch("g_game", WORDS + i * 8, .Addr { sym: me.words[i], add: 0 }) }
+}
+/// A sentence in the language of the program, on one line.
+fn Low.words_of(me: Low, n: u64) -> str {
+    let w = utter.syntax.Writer { l: me.lang, names: me.p.names, parens: false, quoted: false, blocks: false }
+    w.sentence(me.t, n).replace("\n", " ")
+}
+/// The checks: their words, when they are made, and the function that makes one by its number.
+fn Low.checks(mut me: Low, w: World) {
+    let pointers: Vec<utter.link.Pointer> = []
+    let times: Vec<u8> = []
+    for c in w.checks {
+        let sym = me.m.constant(ended(me.words_of(me.p.sents[c.sent].n)))
+        pointers.push(utter.link.Pointer { at: pointers.len() * 8, sym, add: 0 })
+        push_float(mut times, c.time)
+    }
+    push_int(mut times, 0)
+    let s = me.m.blob(Vec.filled(w.checks.len() * 8 + 8, 0), 8, move pointers)
+    me.m.patch("g_game", CHECK_TEXT, .Addr { sym: s, add: 0 })
+    let s = me.m.blob(move times, 4, [])
+    me.m.patch("g_game", CHECK_TIME, .Addr { sym: s, add: 0 })
+    let sym = me.m.code()
+    let cx = me.context("check", sym, [.L], [.L], .Rule)
+    let q = cx.b.f.params[0]
+    for i in 0..w.checks.len() {
+        let number = cx.b.cl(i.to_i64())
+        let hit = cx.b.bin(.Eq, q, number)
+        let yes = cx.b.block()
+        let no = cx.b.block()
+        cx.b.br(hit, yes, no)
+        cx.b.cur = yes
+        let r = cx.b.call(w.checks[i].sym, [], [.L], ALL)
+        cx.b.ret(move r)
+        cx.b.cur = no
+    }
+    let good = cx.b.cl(1)
+    cx.b.ret([good])
+    me.finish(move cx)
+    me.place_function(CHECK, sym)
+}

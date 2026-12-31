@@ -1,0 +1,531 @@
+/// `utter serve`: tells editors about mistakes, what can come next, what a sentence means, and where names come
+/// from. It speaks the Language Server Protocol over its input and output.
+namespace utter
+
+const VERSION: str = "0.2.0"
+
+/// The mistakes found in one file, as the editor gets them.
+struct Found {
+    file: str
+    list: Vec<J>
+}
+struct Server {
+    /// open files with their text as it is in the editor
+    open: Map<str, str>
+    /// for each open file, the mistakes found from there, in it and in the files that it uses
+    found: Map<str, Vec<Found>>
+}
+fn hex_digit(b: u8) -> Option<u8> {
+    if b >= '0' && b <= '9' { return .Some(b - '0') }
+    let c = b | 32
+    if c >= 'a' && c <= 'f' { .Some(c - 'a' + 10) } else { .None }
+}
+pub fn path_of(uri: str) -> str {
+    if !uri.starts_with("file://") { return uri.clone() }
+    let out: Vec<u8> = []
+    let i: u64 = 7
+    while i < uri.len() {
+        if uri.byte(i) == '%' && i + 2 < uri.len() && hex_digit(uri.byte(i + 1)) is .Some(a) && hex_digit(uri.byte(i + 2)) is .Some(b) {
+            out.push(a * 16 + b)
+            i += 3
+        } else {
+            out.push(uri.byte(i))
+            i += 1
+        }
+    }
+    std.text.from_utf8_lossy(out)
+}
+pub fn uri_of(path: str) -> str {
+    if !path.starts_with("/") { return path.clone() }
+    let s = "file://"
+    let digits = "0123456789ABCDEF"
+    for i in 0..path.len() {
+        let b = path.byte(i)
+        let plain = b >= '0' && b <= '9' || (b | 32) >= 'a' && (b | 32) <= 'z' || b == '/' || b == '-' || b == '_' || b == '.' || b == '~'
+        if plain {
+            std.text.push_byte(mut s, b)
+        } else {
+            s.push("%")
+            std.text.push_byte(mut s, digits.byte((b >> 4).to_u64()))
+            std.text.push_byte(mut s, digits.byte((b & 15).to_u64()))
+        }
+    }
+    s
+}
+/// How many halves of UTF-16 a character takes.
+fn halves(c: u32) -> u64 { if c > 0xffff { 2 } else { 1 } }
+/// Editors count lines from 0 and, within a line, halves of UTF-16.
+fn place_j(cs: Vec<u32>, i: u64) -> J {
+    let line: u64 = 0
+    let col: u64 = 0
+    for k in 0..std.num.min(i, cs.len()) {
+        if cs[k] == '\n' {
+            line += 1
+            col = 0
+        } else {
+            col += halves(cs[k])
+        }
+    }
+    .Map([("line", number_j(line)), ("character", number_j(col))])
+}
+/// The character at a place, if lines and columns are counted as editors do.
+fn index(cs: Vec<u32>, line: u64, col: u64) -> u64 {
+    let i: u64 = 0
+    for _ in 0..line {
+        if i >= cs.len() { break }
+        while i < cs.len() && cs[i] != '\n' { i += 1 }
+        if i < cs.len() { i += 1 }
+    }
+    let n: u64 = 0
+    while n < col && i < cs.len() && cs[i] != '\n' {
+        n += halves(cs[i])
+        i += 1
+    }
+    i
+}
+fn index_of(cs: Vec<u32>, at: J) -> u64 { index(cs, at.get("line").num(), at.get("character").num()) }
+fn range_j(cs: Vec<u32>, a: u64, b: u64) -> J { .Map([("start", place_j(cs, a)), ("end", place_j(cs, b))]) }
+fn line_end(cs: Vec<u32>, i: u64) -> u64 {
+    let i = i
+    while i < cs.len() && cs[i] != '\n' { i += 1 }
+    i
+}
+/// The characters of a line (counted from 1), without the space before them.
+fn line_span(cs: Vec<u32>, line: u64) -> (u64, u64) {
+    let a = index(cs, if line > 0 { line - 1 } else { 0 }, 0)
+    let b = line_end(cs, a)
+    while a < b && utter.syntax.is_space(cs[a]) { a += 1 }
+    (a, b)
+}
+/// An action, and the names known where it stands.
+struct Spot {
+    n: u64
+    scope: Vec<str>
+}
+/// The innermost action that stands on a line.
+fn on_line(t: utter.syntax.Trees, n: u64, line: u64, scope: Vec<str>) -> Option<Spot> {
+    let inner = t.inside(n, scope)
+    for k in t.nodes[n].kids {
+        if on_line(t, k, line, inner) is .Some(s) { return .Some(Spot { n: s.n, scope: s.scope.clone() }) }
+        if t.nodes[k].op == "let" && t.introduces(k) is .Some(name) { inner.push(name.clone()) }
+    }
+    let .Some(d) = utter.syntax.def(t.nodes[n].op) else { return .None }
+    if d.class == .Act && t.id(n) == line { .Some(Spot { n, scope: scope.clone() }) } else { .None }
+}
+@derive(Copy, Eq)
+struct Named {
+    class: utter.syntax.Sym
+    idx: u64
+}
+fn symbols(t: utter.syntax.Trees, n: u64, mut out: Vec<Named>) {
+    match t.nodes[n].op {
+        "kind#" => out.push(Named { class: .Kind, idx: t.id(n) })
+        "prop#" => out.push(Named { class: .Prop, idx: t.id(n) })
+        "glob#" => out.push(Named { class: .Glob, idx: t.id(n) })
+        "func#" => out.push(Named { class: .Func, idx: t.id(n) })
+        _ => ()
+    }
+    for k in t.nodes[n].kids { symbols(t, k, mut out) }
+}
+/// The sentence that a line belongs to, by its place, the action on that line, if it is one, and the names known there.
+fn sentence_at(p: Loaded, path: str, line: u64) -> Option<(u64, Spot)> {
+    let best: Option<u64> = .None
+    let most: u64 = 0
+    for i in 0..p.program.sents.len() {
+        let s = p.program.sents[i]
+        if s.lib || p.files[s.file] != path { continue }
+        if on_line(p.program.trees, s.n, line, []) is .Some(at) { return .Some((i, Spot { n: at.n, scope: at.scope.clone() })) }
+        if s.line <= line && s.line >= most {
+            best = .Some(i)
+            most = s.line
+        }
+    }
+    let .Some(i) = best else { return .None }
+    .Some((i, Spot { n: p.program.sents[i].n, scope: [] }))
+}
+fn find_file(v: Vec<Found>, file: str) -> Option<u64> {
+    for i in 0..v.len() {
+        if v[i].file == file { return .Some(i) }
+    }
+    .None
+}
+fn message_j(method: str, move params: J) -> J { .Map([("jsonrpc", text_j("2.0")), ("method", text_j(method)), ("params", move params)]) }
+
+fn Server.text(v: Server, path: str) -> str needs { std.sys.Fs } {
+    if v.open.get_cloned(path) is .Some(t) { return t.clone() }
+    from_disk(path) catch { Problem { .. } => "" }
+}
+/// Replaces what was found from one file; the messages for the editor. A file may be used by several others that
+/// all find the same mistakes in it.
+fn Server.show(mut v: Server, path: str, move new: Option<Vec<Found>>) -> Vec<J> {
+    let files: Vec<str> = []
+    if v.found.get_view(path) is .Some(old) {
+        for f in old { files.push(f.file.clone()) }
+    }
+    match move new {
+        .Some(n) => {
+            for f in n { files.push(f.file.clone()) }
+            v.found.insert(path.clone(), move n)
+        }
+        .None => { let _ = v.found.remove(path) }
+    }
+    files.sort()
+    files.dedup()
+    let out: Vec<J> = []
+    for f in files {
+        let all: Vec<J> = []
+        for from in v.found.keys() {
+            let .Some(list) = v.found.get_view(from) else { continue }
+            let .Some(i) = find_file(list, f) else { continue }
+            for d in list[i].list {
+                let there = false
+                for x in all { there = there || x.same(d) }
+                if !there { all.push(d.clone()) }
+            }
+        }
+        out.push(message_j("textDocument/publishDiagnostics", .Map([("uri", text_j(uri_of(f))), ("diagnostics", .List(move all))])))
+    }
+    out
+}
+/// One mistake with its place, something that can be underlined.
+fn Server.diagnostic(v: Server, how: u64, f: Fault) -> J needs { std.sys.Fs } {
+    let cs = utter.syntax.author_chars(v.text(f.file))
+    let (a, b) = f.span ?? line_span(cs, f.line)
+    a = std.num.min(a, cs.len())
+    b = std.num.min(b, cs.len())
+    while a > 0 && (a >= b || only_space(cs, a, b)) && cs[a - 1] != '\n' { a -= 1 }
+    if a < b { b = std.num.min(b, line_end(cs, a)) }
+    .Map([("range", range_j(cs, a, b)), ("severity", number_j(how)), ("source", text_j("utter")), ("message", text_j(f.text))])
+}
+fn only_space(cs: Vec<u32>, a: u64, b: u64) -> bool {
+    for i in a..b {
+        if !utter.syntax.is_space(cs[i]) { return false }
+    }
+    true
+}
+/// Everything that can be said about a file: how serious it is, and what.
+fn Server.faults(v: Server, s: Share, path: str) -> Vec<(u64, Fault)> needs { std.sys.Fs } {
+    let out: Vec<(u64, Fault)> = []
+    let p = s.read([path.clone()], .None, v.open) catch {
+        Faults { list } => {
+            for f in move list { out.push((1, move f)) }
+            return move out
+        }
+    }
+    match try s.compiled(p) {
+        .Ok(c) => { for w in c.warnings { out.push((2, Fault.new(path, 1, w.to(s.langs[p.lang])))) } }
+        .Err(e) => { for f in e.list { out.push((1, f.clone())) } }
+    }
+    out
+}
+/// Looks for mistakes in a file and in those it uses.
+fn Server.review(mut v: Server, s: Share, path: str) -> Vec<J> needs { std.sys.Fs } {
+    let per: Vec<Found> = [Found { file: path.clone(), list: [] }]
+    for x in v.faults(s, path) {
+        let d = v.diagnostic(x.0, x.1)
+        if find_file(per, x.1.file) is .None { per.push(Found { file: x.1.file.clone(), list: [] }) }
+        let i = find_file(per, x.1.file) ?? 0
+        per[i].list.push(move d)
+    }
+    v.show(path, .Some(move per))
+}
+/// Understood by nothing.
+const PUZZLE: u32 = 2
+/// What can come next: a mark that nothing understands is put at the cursor, and the parser says what it had
+/// expected in its place.
+fn Server.complete(v: Server, s: Share, path: str, at: J) -> J needs { std.sys.Fs } {
+    let cs = utter.syntax.author_chars(v.text(path))
+    let cursor = index_of(cs, at)
+    let lang = s.detect(utter.syntax.text_of(cs))
+    let l = s.langs[lang]
+    let end = line_end(cs, cursor)
+    let from = cursor
+    while l.spaced && from > 0 && utter.syntax.is_word(cs[from - 1]) { from -= 1 }
+    let last = end
+    while last > cursor && utter.syntax.is_space(cs[last - 1]) { last -= 1 }
+    let below = last > cursor && (cs[last - 1] == ':' || cs[last - 1] == '：')
+    let t = utter.syntax.text_of(cs.view_of()[..from])
+    std.text.push_scalar(mut t, PUZZLE)
+    t.push(if below { ":" } else { ".\n" })
+    t.push(utter.syntax.text_of(cs.view_of()[end..]))
+    let texts = v.open.clone()
+    texts.insert(path.clone(), move t)
+    match try s.read([path.clone()], .Some(lang), texts) {
+        .Ok(_) => .List([])
+        .Err(e) => {
+            let best: Option<u64> = .None
+            for i in 0..e.list.len() {
+                let f = e.list[i]
+                let .Some(span) = f.span else { continue }
+                if f.file != path || span.0 > from || line_end(cs, span.0) < from || f.want.is_empty() { continue }
+                if best is .Some(b) && e.list[b].span is .Some(o) && (o.0 > span.0 || o.0 == span.0 && o.1 > span.1) { continue }
+                best = .Some(i)
+            }
+            let .Some(i) = best else { return .List([]) }
+            words_j(cs, l, e.list[i], from, cursor)
+        }
+    }
+}
+/// The words that fit what is there between the mistake and the cursor.
+fn words_j(cs: Vec<u32>, l: utter.syntax.Lang, f: Fault, from: u64, cursor: u64) -> J {
+    let (a, _) = f.span ?? (from, from)
+    while a < from && utter.syntax.is_space(cs[a]) { a += 1 }
+    let typed = utter.syntax.text_of(utter.syntax.lowered(cs.view_of()[a..cursor]))
+    // a capital letter where a sentence begins
+    let begins = l.spaced && line_span(cs, f.line).0 == a
+    let out: Vec<J> = []
+    for w in f.want {
+        let c = utter.syntax.chars(w)
+        let any = false
+        for x in c { any = any || utter.syntax.is_word(x) }
+        if !any || !std.text.lower(w).starts_with(typed) || w.contains("…") || c.contains(PUZZLE) { continue }
+        let new = w.clone()
+        if begins {
+            new = std.text.upper(utter.syntax.text_of(c.view_of()[..1]))
+            new.push(utter.syntax.text_of(c.view_of()[1..]))
+        }
+        let edit: J = .Map([("range", range_j(cs, a, cursor)), ("newText", text_j(new))])
+        out.push(.Map([("label", text_j(new)), ("kind", number_j(14)), ("filterText", text_j(w)), ("textEdit", move edit)]))
+    }
+    .List(move out)
+}
+/// A part of a program with every step in parentheses, twelve lines at most.
+fn in_words(p: Loaded, l: utter.syntax.Lang, at: Spot) -> str {
+    let w = utter.syntax.Writer { l: l, names: p.program.names, parens: true, quoted: false, blocks: false }
+    let lines: Vec<str> = []
+    for t in w.any(p.program.trees, at.n, at.scope).lines() { lines.push(t.clone()) }
+    if lines.len() > 12 {
+        lines.truncate(12)
+        lines.push("…")
+    }
+    std.text.join(lines, "\n")
+}
+/// The sentence at a place, with every step in parentheses; for other languages also in English.
+fn Server.explain(v: Server, s: Share, path: str, at: J) -> J needs { std.sys.Fs } {
+    let .Ok(p) = try s.read([path.clone()], .None, v.open) else { return .Null }
+    let line = at.get("line").num() + 1
+    let .Some(found) = sentence_at(p, path, line) else { return .Null }
+    let t = in_words(p, s.langs[p.lang], found.1)
+    if s.langs[p.lang].code != "en" { t.push("\n\n${in_words(p, s.langs[0], found.1)}") }
+    let cs = utter.syntax.chars(v.text(path))
+    let one = p.program.sents[found.0]
+    let (a, b) = line_span(cs, if found.1.n == one.n { one.line } else { line })
+    .Map([("contents", .Map([("kind", text_j("plaintext")), ("value", text_j(t))])), ("range", range_j(cs, a, b))])
+}
+/// Is this one of the words of a text?
+fn has_word(text: str, word: str) -> bool {
+    let cs = utter.syntax.chars(text)
+    let i: u64 = 0
+    while i <= cs.len() {
+        let a = i
+        while i < cs.len() && utter.syntax.is_word(cs[i]) { i += 1 }
+        if utter.syntax.text_of(cs.view_of()[a..i]) == word { return true }
+        i += 1
+    }
+    false
+}
+/// Is this name called by a word, or in languages without spaces by the characters around the cursor?
+fn is_called(p: Loaded, l: utter.syntax.Lang, x: Named, word: str, near: str) -> bool {
+    let forms: Vec<str> = []
+    if p.program.names.phrase_of(x.class, x.idx, l.code) is .Some(t) {
+        forms.push(t.clone())
+    } else {
+        for n in p.program.names.v {
+            if n.class == x.class && n.idx == x.idx { forms.append_cloned(n.forms) }
+        }
+    }
+    for f in forms {
+        let f = std.text.lower(f)
+        if l.spaced && has_word(f, word) || !l.spaced && !near.is_empty() && f.contains(near) { return true }
+    }
+    false
+}
+/// Where the name at a place is introduced.
+fn Server.origin(v: Server, s: Share, path: str, at: J) -> J needs { std.sys.Fs } {
+    let .Ok(p) = try s.read([path.clone()], .None, v.open) else { return .Null }
+    let cs = utter.syntax.chars(v.text(path))
+    let i = index_of(cs, at)
+    let l = s.langs[p.lang]
+    let a = i
+    while a > 0 && utter.syntax.is_word(cs[a - 1]) { a -= 1 }
+    let b = i
+    while b < cs.len() && utter.syntax.is_word(cs[b]) { b += 1 }
+    let word = utter.syntax.text_of(utter.syntax.lowered(cs.view_of()[a..b]))
+    let near = utter.syntax.text_of(
+        utter.syntax.trimmed(cs.view_of()[if i > 0 { i - 1 } else { 0 }..std.num.min(i + 1, cs.len())]),
+    )
+    let .Some(found) = sentence_at(p, path, at.get("line").num() + 1) else { return .Null }
+    let all: Vec<Named> = []
+    symbols(p.program.trees, found.1.n, mut all)
+    symbols(p.program.trees, p.program.sents[found.0].n, mut all)
+    let k: u64 = 0
+    while k < all.len() && !is_called(p, l, all[k], word, near) { k += 1 }
+    if k == all.len() { return .Null }
+    for d in p.program.sents {
+        let .Some(new) = utter.syntax.introduced(p.program.trees.nodes[d.n].op) else { continue }
+        let names: Vec<Named> = []
+        symbols(p.program.trees, p.program.trees.kid(d.n, new), mut names)
+        if !names.contains(all[k]) { continue }
+        if d.lib { return .Null }
+        let cs = utter.syntax.chars(v.text(p.files[d.file]))
+        let (a, b) = line_span(cs, d.line)
+        return .Map([("uri", text_j(uri_of(p.files[d.file]))), ("range", range_j(cs, a, b))])
+    }
+    .Null
+}
+/// The things, values and procedures that a file introduces.
+fn Server.outline(v: Server, s: Share, path: str) -> J needs { std.sys.Fs } {
+    let .Ok(p) = try s.read([path.clone()], .None, v.open) else { return .List([]) }
+    let cs = utter.syntax.chars(v.text(path))
+    let out: Vec<J> = []
+    for x in p.program.sents {
+        if x.lib || p.files[x.file] != path { continue }
+        let (a, b) = line_span(cs, x.line)
+        let op: view str = p.program.trees.nodes[x.n].op
+        let kind: u64 = match op {
+            "kind" => 5
+            "prop" => 7
+            _ => if op.starts_with("glob") { 13 } else if utter.syntax.is_unit(op) { 12 } else { 24 }
+        }
+        let name = utter.syntax.text_of(cs.view_of()[a..std.num.min(b, a + 80)])
+        let r = range_j(cs, a, b)
+        out.push(.Map([("name", text_j(name)), ("kind", number_j(kind)), ("range", r.clone()), ("selectionRange", move r)]))
+    }
+    .List(move out)
+}
+/// The whole text laid out evenly, if it is not yet.
+fn Server.layout(v: Server, s: Share, path: str) -> J needs { std.sys.Fs } {
+    let t = v.text(path)
+    let cs = utter.syntax.chars(t)
+    let .Ok(p) = try s.read([path.clone()], .None, v.open) else { return .List([]) }
+    let .Ok(new) = try tidy(t, s.langs[s.detect(t)], p.program.own_words()) else { return .List([]) }
+    if new == t { return .List([]) }
+    .List([.Map([("range", range_j(cs, 0, cs.len())), ("newText", text_j(new))])])
+}
+fn abilities() -> J {
+    let sync: J = .Map([("openClose", .Bool(true)), ("change", number_j(1)), ("save", .Bool(true))])
+    let can: J = .Map([
+        ("textDocumentSync", move sync),
+        ("completionProvider", .Map([("triggerCharacters", .List([text_j(" ")]))])),
+        ("hoverProvider", .Bool(true)),
+        ("definitionProvider", .Bool(true)),
+        ("documentSymbolProvider", .Bool(true)),
+        ("documentFormattingProvider", .Bool(true)),
+    ])
+    .Map([("capabilities", move can), ("serverInfo", .Map([("name", text_j("utter")), ("version", text_j(VERSION))]))])
+}
+fn Server.answer(v: Server, s: Share, method: str, p: J) -> J needs { std.sys.Fs } {
+    let path = path_of(p.get("textDocument").get("uri").str())
+    let at = p.get("position")
+    match method {
+        "initialize" => abilities()
+        "textDocument/completion" => v.complete(s, path, at)
+        "textDocument/hover" => v.explain(s, path, at)
+        "textDocument/definition" => v.origin(s, path, at)
+        "textDocument/documentSymbol" => v.outline(s, path)
+        "textDocument/formatting" => v.layout(s, path)
+        _ => .Null
+    }
+}
+/// What the editor tells about its files; the messages that follow from it.
+fn Server.told(mut v: Server, s: Share, method: str, p: J) -> Vec<J> needs { std.sys.Fs } {
+    let doc = p.get("textDocument")
+    let path = path_of(doc.get("uri").str())
+    match method {
+        "textDocument/didOpen" => {
+            v.open.insert(path.clone(), doc.get("text").str())
+            v.review(s, path)
+        }
+        "textDocument/didChange" => {
+            if p.get("contentChanges") is .List(c) && c.len() > 0 { v.open.insert(path.clone(), c[c.len() - 1].get("text").str()) }
+            v.review(s, path)
+        }
+        "textDocument/didSave" => v.review(s, path)
+        "textDocument/didClose" => {
+            let _ = v.open.remove(path)
+            v.show(path, .None)
+        }
+        _ => []
+    }
+}
+/// What was read from the editor and not used yet.
+struct Post {
+    buffer: Vec<u8>
+    at: u64
+}
+/// Waits for more; false at the end.
+fn Post.fill(mut p: Post) -> bool needs { std.sys.Stdio } {
+    let more = std.bytes.Bytes.new()
+    let n = std.sys.Stdio.read_in(mut more) catch { std.sys.IoError { .. } => 0 }
+    if n == 0 { return false }
+    let left = p.buffer.view_of()[p.at..].to_vec()
+    for b in more.view_of() { left.push(b) }
+    p.buffer = move left
+    p.at = 0
+    true
+}
+/// One line without the spaces around it, or nothing at the end.
+fn Post.line(mut p: Post) -> Option<str> needs { std.sys.Stdio } {
+    let i = p.at
+    while true {
+        while i < p.buffer.len() && p.buffer[i] != '\n' { i += 1 }
+        if i < p.buffer.len() { break }
+        let seen = i - p.at
+        if !p.fill() {
+            if seen == 0 { return .None }
+            break
+        }
+        i = p.at + seen
+    }
+    let t = std.text.from_utf8_lossy(p.buffer.view_of()[p.at..i]).trim()
+    p.at = std.num.min(i + 1, p.buffer.len())
+    .Some(move t)
+}
+fn Post.take(mut p: Post, size: u64) -> Option<str> needs { std.sys.Stdio } {
+    while p.buffer.len() - p.at < size {
+        if !p.fill() { return .None }
+    }
+    let t = std.text.from_utf8_lossy(p.buffer.view_of()[p.at..p.at + size])
+    p.at += size
+    .Some(move t)
+}
+/// The next message, or nothing at the end.
+fn Post.message(mut p: Post) -> Option<str> needs { std.sys.Stdio } {
+    let size: u64 = 0
+    while true {
+        let .Some(h) = p.line() else { return .None }
+        if h.is_empty() { break }
+        let .Ok(x) = try h.split_once(":") else { continue }
+        if std.text.lower(x.before) == "content-length" { size = std.num.parse_u64(x.after.trim()) ?? 0 }
+    }
+    p.take(size)
+}
+/// Answers until the editor leaves; gives what the program ends with.
+pub fn serve(s: Share) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
+    let v = Server { open: Map.new(), found: Map.new() }
+    let post = Post { buffer: [], at: 0 }
+    let left = false
+    while post.message() is .Some(body) {
+        let .Some(m) = J.read(body) else { continue }
+        let method = m.get("method").str()
+        let p = m.get("params")
+        let id = m.get("id")
+        if method == "exit" { return if left { 0 } else { 1 } }
+        left = left || method == "shutdown"
+        let replies = v.told(s, method, p)
+        if !(id is .Null) && !method.is_empty() {
+            let known = method == "shutdown" || method == "initialize" || method.starts_with("textDocument/")
+            let answer: J = if known {
+                v.answer(s, method, p)
+            } else {
+                .Map([("code", .Num(-32601.0)), ("message", text_j("no method $method"))])
+            }
+            replies.push(.Map([("jsonrpc", text_j("2.0")), ("id", id.clone()), (if known { "result" } else { "error" }, move answer)]))
+        }
+        for r in replies {
+            let t = r.show()
+            if (try std.sys.Stdio.write_out(std.bytes.of_str("Content-Length: ${t.len()}\r\n\r\n$t"))) is .Err(_) { return 0 }
+        }
+    }
+    0
+}

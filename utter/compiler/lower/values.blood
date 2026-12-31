@@ -1,0 +1,1121 @@
+/// Values.
+namespace utter.lower
+
+/// A construct that is one call of the player.
+struct Simple {
+    runtime: str
+    /// which inputs it takes: the number of the part and its type, T for a text and N for a number
+    takes: str
+    /// does it want to know the line for its messages?
+    line: bool
+    gives: i64
+}
+fn simple(op: str) -> Option<Simple> {
+    let s = match op {
+        "char" => Simple { runtime: "rt_char", takes: "1T0N", line: true, gives: TEXT }
+        "upper" => Simple { runtime: "rt_upper", takes: "0T", line: false, gives: TEXT }
+        "lower" => Simple { runtime: "rt_lower", takes: "0T", line: false, gives: TEXT }
+        "trim" => Simple { runtime: "rt_trim", takes: "0T", line: false, gives: TEXT }
+        "replace" => Simple { runtime: "rt_replace", takes: "0T1T2T", line: false, gives: TEXT }
+        "split" => Simple { runtime: "rt_split", takes: "0T1T", line: false, gives: list_of(TEXT) }
+        "tonum" => Simple { runtime: "rt_parse", takes: "0T", line: true, gives: NUM }
+        "fixed" => Simple { runtime: "rt_fixed", takes: "0N1N", line: false, gives: TEXT }
+        "code" => Simple { runtime: "rt_code", takes: "0T", line: true, gives: NUM }
+        "fromcode" => Simple { runtime: "rt_from_code", takes: "0N", line: true, gives: TEXT }
+        "file" => Simple { runtime: "rt_read_file", takes: "0T", line: true, gives: TEXT }
+        "input" => Simple { runtime: "rt_input", takes: "", line: false, gives: TEXT }
+        "args" => Simple { runtime: "rt_words", takes: "", line: false, gives: list_of(TEXT) }
+        "stopwatch" => Simple { runtime: "rt_clock", takes: "", line: false, gives: NUM }
+        _ => return .None
+    }
+    .Some(move s)
+}
+
+// ---- values of a certain kind
+/// "... is needed here, but this is ...", with the words in question.
+fn Low.mismatch(me: Low, text: str, t: i64, cx: Cx, n: u64) -> utter.Say {
+    utter.say_with(text, [.Word(type_name(t)), .Own(me.quote(cx, n))])
+}
+/// A message that ends with the words in question.
+fn Low.about(me: Low, text: str, cx: Cx, n: u64) -> utter.Say { utter.say_with(text, [.Own(me.quote(cx, n))]) }
+fn Low.num(mut me: Low, n: u64, mut cx: Cx) -> u64 fails { utter.Say } {
+    let v = me.ex(n, mut cx)?
+    if v.t == NUM { return v.v[0] }
+    if v.t == VEC { fail me.about("a single number is needed here, but this has three parts (x, y, z){}", cx, n) }
+    fail me.mismatch("a single number is needed here, but this is {}{}", v.t, cx, n)
+}
+fn Low.vec(mut me: Low, n: u64, mut cx: Cx) -> Value fails { utter.Say } {
+    let v = me.ex(n, mut cx)?
+    if v.t == VEC { return v }
+    if v.t == NUM { fail me.about("three parts (x, y, z) are needed here, but this is a single number{}", cx, n) }
+    fail me.mismatch("three parts (x, y, z) are needed here, but this is {}{}", v.t, cx, n)
+}
+/// A number, or three.
+fn Low.parts_of(mut me: Low, n: u64, mut cx: Cx) -> Value fails { utter.Say } {
+    let v = me.ex(n, mut cx)?
+    if v.t > VEC { fail me.mismatch("a number is needed here, but this is {}{}", v.t, cx, n) }
+    v
+}
+fn Low.text(mut me: Low, n: u64, mut cx: Cx) -> u64 fails { utter.Say } {
+    let v = me.ex(n, mut cx)?
+    if v.t != TEXT { fail me.mismatch("a text is needed here, but this is {}{}", v.t, cx, n) }
+    v.v[0]
+}
+fn Low.list(mut me: Low, n: u64, mut cx: Cx) -> Value fails { utter.Say } {
+    let v = me.ex(n, mut cx)?
+    if v.t & 15 != LIST { fail me.mismatch("a list is needed here, but this is {}{}", v.t, cx, n) }
+    v
+}
+fn Low.table(mut me: Low, n: u64, mut cx: Cx) -> Value fails { utter.Say } {
+    let v = me.ex(n, mut cx)?
+    if v.t & 15 != TABLE { fail me.mismatch("a table is needed here, but this is {}{}", v.t, cx, n) }
+    v
+}
+fn Cx.texts_only_in_scripts(cx: Cx) fails { utter.Say } {
+    if cx.lanes() {
+        fail utter.say("texts, lists and tables work in rules without \"for each\", not in what happens to all things at once")
+    }
+}
+fn Cx.only_scripts(cx: Cx, what: str) fails { utter.Say } {
+    if cx.lanes() {
+        fail utter.say_with(
+            "{} works in rules without \"for each\", not in what happens to all things at once", [.Word(what.clone())])
+    }
+}
+
+// ---- memory
+/// Any value as text, the way "say" shows it.
+fn Low.show(mut me: Low, mut cx: Cx, v: Value) -> u64 {
+    match v.t {
+        1 => me.rt(mut cx, "rt_num_text", [v.v[0]], [.L])
+        2 => me.rt(mut cx, "rt_vec_text", v.v.to_vec(), [.L])
+        3 => {
+            let y = cx.b.addr(me.words[0], 0)
+            let n = cx.b.addr(me.words[1], 0)
+            cx.b.sel(v.v[0], y, n)
+        }
+        4 => v.v[0]
+        _ => {
+            let t = cx.b.cl(v.t)
+            me.rt(mut cx, "rt_show", [v.v[0], t], [.L])
+        }
+    }
+}
+/// Puts a value where the player can read it, laid out like a list item.
+fn Cx.boxed(mut cx: Cx, v: Value) -> u64 {
+    let s = cx.b.slot(24)
+    cx.store_item(ptr(s, 0, STACK), v)
+    s
+}
+fn Cx.store_item(mut cx: Cx, m: utter.ir.Mem, v: Value) {
+    for c in 0..parts(v.t) { cx.b.store(m.off(c.to_i64() * 8), v.v[c]) }
+}
+fn Cx.load_item(mut cx: Cx, m: utter.ir.Mem, t: i64) -> Value {
+    let v = one(t, NONE)
+    for c in 0..parts(t) { v.v[c] = cx.b.load(if t <= VEC { .D } else { .L }, m.off(c.to_i64() * 8)) }
+    v
+}
+/// A table key as the player takes it: the bits of a number, or the address of a text.
+fn Low.key(mut me: Low, mut cx: Cx, v: Value, n: u64, table: i64) -> u64 fails { utter.Say } {
+    let want = table >> 4 & 15
+    if v.t != want {
+        fail utter.say_with(
+            "the entries of this table are found by {}, not by {}{}",
+            [.Word(type_name(want)), .Word(type_name(v.t)), .Own(me.quote(cx, n))])
+    }
+    if want == TEXT { return v.v[0] }
+    let s = cx.b.slot(8)
+    cx.b.store(ptr(s, 0, STACK), v.v[0])
+    cx.b.load(.L, ptr(s, 0, STACK))
+}
+fn Cx.head(mut cx: Cx, list: u64, place: i64) -> u64 { cx.b.load(.L, ptr(list, place, HEAD)) }
+/// A place in a list as a whole number.
+fn Cx.counted(mut cx: Cx, i: u64) -> u64 { if cx.whole(i) is .Some(x) { x.0 } else { cx.b.cvt(i, .L) } }
+/// The address of an item, after checking that it exists.
+fn Low.item(mut me: Low, mut cx: Cx, l: Value, i: u64) -> utter.ir.Mem {
+    let len = cx.head(l.v[0], 0)
+    let place = cx.counted(i)
+    let from0 = cx.b.bin(.Sub, place, cx.b.cl(1))
+    let good = cx.b.bin(.Below, from0, len)
+    let bad = cx.b.bin(.Eq, good, cx.b.cl(0))
+    me.guard(mut cx, bad, "rt_fail_index", [i, len])
+    let data = cx.head(l.v[0], 16)
+    if l.t >> 4 == VEC {
+        let k = cx.b.bin(.Mul, place, cx.b.cl(3))
+        return ptr(data, -24, ITEM).idx(k, 8)
+    }
+    ptr(data, -8, ITEM).idx(place, 8)
+}
+fn Low.last(mut me: Low, mut cx: Cx, l: Value) -> utter.ir.Mem {
+    let n = cx.head(l.v[0], 0)
+    let i = cx.b.cvt(n, .D)
+    me.item(mut cx, l, i)
+}
+/// Memory of property `p` of the thing with number `i`, after checking that it exists.
+struct Thing { t: i64, at: Vec<utter.ir.Mem> }
+fn Low.thing(mut me: Low, mut cx: Cx, k: u64, p: u64, i: u64) -> Thing fails { utter.Say } {
+    me.has(k, p)?
+    let t = me.pty(p)?
+    // Things are numbered from 1, like the items of a list.
+    let counted = cx.counted(i)
+    let place = cx.b.bin(.Add, counted, cx.b.cl(-1))
+    let n = cx.b.cl(me.count[k].to_i64())
+    let good = cx.b.bin(.Below, place, n)
+    let bad = cx.b.bin(.Eq, good, cx.b.cl(0))
+    me.guard(mut cx, bad, "rt_fail_thing", [i, n])
+    let out: Vec<utter.ir.Mem> = []
+    for c in 0..parts(t) { out.push(at(me.col(k, p, c), 0, THING).idx(place, 4)) }
+    Thing { t, at: move out }
+}
+fn Cx.load_thing(mut cx: Cx, m: [utter.ir.Mem], t: i64) -> Value {
+    let v = one(t, NONE)
+    for c in 0..m.len() {
+        let s = cx.b.load(.S, m[c])
+        v.v[c] = cx.b.cvt(s, .D)
+    }
+    v
+}
+
+// ---- things
+/// The cells that hold a property of the current thing, loaded when first needed.
+fn Low.prop(mut me: Low, mut cx: Cx, k: u64, p: u64) -> (u64, i64) fails { utter.Say } {
+    me.has(k, p)?
+    let t = me.pty(p)?
+    let i: u64 = 0
+    while i < cx.props.len() && cx.props[i].p < p { i += 1 }
+    if i < cx.props.len() && cx.props[i].p == p { return (cx.props[i].cell, t) }
+    let first = cx.base.len()
+    for c in 0..parts(t) {
+        let s = me.col(k, p, c)
+        let was = cx.b.go_outside(cx.entry)
+        let v = cx.b.load(.F, at(s, 0, THING).idx(cx.lo, 4))
+        cx.b.come_back(move was)
+        let _ = cx.cell(v)
+    }
+    cx.props.push(Held { p, cell: first, written: false })
+    let j = cx.props.len() - 1
+    while j > i {
+        cx.props[j] = cx.props[j - 1]
+        j -= 1
+    }
+    cx.props[i] = Held { p, cell: first, written: false }
+    (first, t)
+}
+fn Low.its(mut me: Low, p: u64, mut cx: Cx) -> Value fails { utter.Say } {
+    match cx.at {
+        .Each(k) => {
+            let (c, t) = me.prop(mut cx, k, p)?
+            cx.read_cells(c, t)
+        }
+        .Surface(k) | .Light(k) => {
+            me.has(k, p)?
+            let t = me.pty(p)?
+            let v = one(t, NONE)
+            for c in 0..parts(t) {
+                let s = me.col(k, p, c)
+                v.v[c] = if cx.at is .Light(_) {
+                    cx.b.load(.F, at(s, 0, THING).idx(cx.first, 4))
+                } else {
+                    cx.b.gather(at(s, 0, THING).idx(cx.id, 4))
+                }
+            }
+            v
+        }
+        _ => fail utter.say("\"its\" needs a thing: use it inside \"for each\" or in the look of a thing")
+    }
+}
+/// Results of looking around, in memory: how many are near, the nearest distance squared, then what was asked for.
+fn Low.query(mut me: Low, mut cx: Cx, k: u64, r: u64) -> u64 fails { utter.Say } {
+    let .Each(mine) = cx.at else { fail utter.say("looking around only works inside \"for each\"") }
+    let radius = me.t.constant(r) ?? 0.0
+    if radius <= 0.0 { fail utter.say("a distance must be more than zero") }
+    if me.grids[k] is .None { me.grids[k] = .Some(Grid { radius, props: [0] }) }
+    if me.grids[k] is .Some(g) { if radius > g.radius { me.grids[k] = .Some(Grid { radius, props: g.props.clone() }) } }
+    for i in 0..cx.queries.len() { if cx.queries[i].kind == k && cx.queries[i].radius == radius { return i } }
+    let _ = me.prop(mut cx, mine, 0)?
+    let sym = me.m.code()
+    let lo = cx.lo
+    let out = cx.b.slot(128)
+    let was = cx.b.go_outside(cx.entry)
+    let _ = cx.b.call(sym, [lo, out], [], STACK)
+    cx.b.come_back(move was)
+    cx.queries.push(Query { sym, me: mine, kind: k, radius, cols: [], out, best: false })
+    cx.queries.len() - 1
+}
+/// One column of a query's results.
+fn Cx.found(mut cx: Cx, q: u64, c: Found) -> u64 {
+    let i: u64 = 0
+    match c {
+        .Count => {}
+        .Best => {
+            cx.queries[q].best = true
+            i = 1
+        }
+        _ => {
+            if c is .Nearest(_, _) { cx.queries[q].best = true }
+            let n = cx.queries[q].cols.len()
+            while i < n && cx.queries[q].cols[i] != c { i += 1 }
+            if i == n { cx.queries[q].cols.push(c) }
+            i += 2
+        }
+    }
+    let out = cx.queries[q].out
+    let s = cx.b.f.vals[out].sym
+    cx.b.f.slots[s] = std.num.max(cx.b.f.slots[s], (i + 1) * 64)
+    cx.b.load(.F, ptr(out, i.to_i64() * 64, STACK))
+}
+fn Cx.is_near(mut cx: Cx, q: u64) -> u64 {
+    let c = cx.found(q, .Count)
+    cx.b.bin(.Lt, cx.b.cf(0.0), c)
+}
+/// The average of a property over those near, or the property of the nearest.
+fn Low.of_near(mut me: Low, n: u64, mut cx: Cx) -> Value fails { utter.Say } {
+    let average = me.is(n, "avgnear")
+    let p = me.kid_id(n, 0)
+    let kd = me.kid_id(n, 1)
+    me.has(kd, p)?
+    let t = me.pty(p)?
+    let q = me.query(mut cx, kd, me.kid(n, 2))?
+    if me.grids[kd] is .Some(g) {
+        let props = g.props.clone()
+        put_in_order(mut props, p)
+        me.grids[kd] = .Some(Grid { radius: g.radius, props: move props })
+    }
+    // With nobody near, the answer is the thing's own value as the tick began.
+    let mine = NOWHERE
+    if cx.at is .Each(k) { if me.p.kind_props[k].contains(p) { mine = me.prop(mut cx, k, p)?.0 } }
+    let near = cx.is_near(q)
+    let v = one(t, NONE)
+    for c in 0..parts(t) {
+        let alone = if mine == NOWHERE { cx.b.cf(0.0) } else { cx.base[mine + c] }
+        let r = cx.found(q, if average { .Sum(p, c) } else { .Nearest(p, c) })
+        if average {
+            let count = cx.found(q, .Count)
+            let count = cx.b.bin(.Max, count, cx.b.cf(1.0))
+            r = cx.b.bin(.Div, r, count)
+        }
+        v.v[c] = cx.b.sel(near, r, alone)
+    }
+    v
+}
+
+// ---- whole kinds
+/// Averages, sums and counts over all things of a kind, and properties of the first one: one number at a time.
+fn Low.whole_kind(mut me: Low, mut cx: Cx, n: u64) -> Value fails { utter.Say } {
+    let op = me.t.op(n)
+    if op == "call" { return me.call(n, mut cx)? }
+    if op == "countall" {
+        let k = me.kid_id(n, 0)
+        let a = cx.b.addr(me.alive[k], 0)
+        let c = cx.b.cl(me.count[k].to_i64())
+        return one(NUM, me.rt(mut cx, "rt_count", [a, c], [.D]))
+    }
+    if op == "countif" {
+        // A rule of its own that adds 1 to a hidden shared number.
+        let g = me.glob_ty.len()
+        let s = me.m.room(8, 8)
+        me.glob_ty.push(.Some(NUM))
+        me.glob_at.push(s)
+        let name = me.t.sym("glob#", g)
+        let more = me.t.node("gadd", [name, me.t.num(1.0)])
+        let check = me.kid(n, 1)
+        let rule = me.t.node("if", [check, me.t.node("seq", [more])])
+        let rule = me.t.node("seq", [rule])
+        let f = me.each(me.kid_id(n, 0), rule, "counting")?
+        cx.b.store(at(s, 0, GLOB), cx.b.cd(0.0))
+        let _ = cx.b.call(f, [], [], ALL)
+        return one(NUM, cx.b.load(.D, at(s, 0, GLOB)))
+    }
+    let p = me.kid_id(n, 0)
+    let kd = me.kid_id(n, 1)
+    me.has(kd, p)?
+    let t = me.pty(p)?
+    if op == "first" && me.count[kd] == 0 { fail utter.say_with("there are no {}", [.Own(me.p.names.name(.Kind, kd, true))]) }
+    let v = one(t, NONE)
+    for c in 0..parts(t) {
+        let s = me.col(kd, p, c)
+        if op == "first" {
+            let x = cx.b.load(.S, at(s, 0, THING))
+            v.v[c] = cx.b.cvt(x, .D)
+            continue
+        }
+        let a = cx.b.addr(s, 0)
+        let l = cx.b.addr(me.alive[kd], 0)
+        let many = cx.b.cl(me.count[kd].to_i64())
+        v.v[c] = match op {
+            "maxall" | "minall" => {
+                let sign = cx.b.cd(if op == "maxall" { 1.0 } else { -1.0 })
+                me.rt(mut cx, "rt_most", [a, l, many, sign], [.D])
+            }
+            "avgall" => me.rt(mut cx, "rt_average", [a, l, many], [.D])
+            _ => me.rt(mut cx, "rt_sum", [a, l, many], [.D])
+        }
+    }
+    v
+}
+/// Is this the same for every thing, every place and every sample? `seen` holds the calculations already looked at,
+/// for those that use themselves.
+fn Low.alike(me: Low, n: u64, inside: bool, mut seen: Vec<u64>) -> bool {
+    match me.t.nodes[n].op {
+        "its" | "facing" | "number" | "point" | "normal" | "countnear" | "avgnear" | "nearest" | "distnear" | "pushnear"
+        | "near" | "random" | "pick" | "time" | "ball" | "box" | "cylinder" => return false
+        "param#" => if !inside { return false }
+        "call" => {
+            let f = me.kid_id(n, 0)
+            let .Some(u) = me.units[f] else { return false }
+            if !seen.contains(f) {
+                seen.push(f)
+                if !me.alike(u.body, true, mut seen) { return false }
+            }
+        }
+        _ => {}
+    }
+    for k in me.t.nodes[n].kids { if !me.alike(k, inside, mut seen) { return false } }
+    true
+}
+/// The same for 16 lanes: worked out once, before the rule or the picture begins.
+fn Low.uniform(mut me: Low, mut cx: Cx, n: u64) -> Value fails { utter.Say } {
+    if !cx.lanes() { return me.whole_kind(mut cx, n)? }
+    let t = match me.t.op(n) {
+        "countall" | "countif" => NUM
+        "call" => {
+            let trial = me.context("", 0, [], [], .Rule)
+            me.call(n, mut trial)?.t
+        }
+        _ => {
+            me.has(me.kid_id(n, 1), me.kid_id(n, 0))?
+            me.pty(me.kid_id(n, 0))?
+        }
+    }
+    if t > VEC { return me.call(n, mut cx)? }
+    let each = cx.at is .Each(_)
+    let meaning = me.t.meaning(n)
+    let s = NONE
+    for u in if each { cx.uniforms } else { me.frame } { if s == NONE && u.meaning == meaning { s = u.sym } }
+    if s == NONE {
+        s = me.m.room(12, 4)
+        let u = Uniform { n, meaning: move meaning, sym: s }
+        if each { cx.uniforms.push(move u) } else { me.frame.push(move u) }
+    }
+    let v = one(t, NONE)
+    for c in 0..parts(t) { v.v[c] = cx.b.load_splat(at(s, c.to_i64() * 4, FIXED)) }
+    v
+}
+
+// ---- all values
+fn Low.ex(mut me: Low, n: u64, mut cx: Cx) -> Value fails { utter.Say } {
+    if me.t.constant(n) is .Some(v) { return one(NUM, cx.k(v)) }
+    let op = me.t.op(n)
+    let lanes = cx.lanes()
+    match op {
+        "call" => {
+            let seen: Vec<u64> = []
+            if lanes && me.alike(n, false, mut seen) { me.uniform(mut cx, n)? } else { me.call(n, mut cx)? }
+        }
+        "param#" => me.variable(n, mut cx)?
+        "glob#" => me.shared(n, mut cx)?
+        "vec" => {
+            let v = one(VEC, NONE)
+            for i in 0..3u64 { v.v[i] = me.num(me.kid(n, i), mut cx)? }
+            v
+        }
+        "plus" | "minus" => {
+            let a = me.parts_of(me.kid(n, 0), mut cx)?
+            let b = me.parts_of(me.kid(n, 1), mut cx)?
+            if a.t != b.t {
+                fail me.about("a single number and a triple (x, y, z) cannot be added or subtracted{}", cx, n)
+            }
+            cx.op2(if op == "plus" { .Add } else { .Sub }, a, b)
+        }
+        "times" | "over" => {
+            let a = me.parts_of(me.kid(n, 0), mut cx)?
+            let b = me.parts_of(me.kid(n, 1), mut cx)?
+            cx.op2(if op == "times" { .Mul } else { .Div }, a, b)
+        }
+        "whether" => one(TRUTH, me.cond(me.kid(n, 0), mut cx)?)
+        "yes" | "no" => one(TRUTH, if lanes { cx.b.cm(op == "yes") } else { cx.b.cl(if op == "yes" { 1 } else { 0 }) })
+        "choose" => me.choose(n, mut cx)?
+        "random" | "pick" => me.random_of(n, op == "pick", mut cx)?
+        "item" => if lanes { me.lane_item(n, mut cx)? } else { me.item_of(n, mut cx)? }
+        "mod" | "power" | "neg" | "join" | "cut" | "common" | "blend" | "x" | "y" | "z" | "sin" | "cos" | "exp" | "log" | "abs"
+        | "sqrt" | "floor" | "frac" | "len" | "dir" | "angle" | "min" | "max" | "dist" | "mix" | "bitand" | "bitor" | "bitxor" => {
+            me.calculated(op, n, mut cx)?
+        }
+        "its" | "facing" | "number" | "time" | "point" | "normal" | "countnear" | "distnear" | "pushnear" | "avgnear" | "nearest"
+        | "avgall" | "sumall" | "maxall" | "minall" | "countall" | "countif" | "first" | "groundat" | "street" | "noise"
+        | "rough_noise" | "propof" | "moved" | "turned" | "scaled" | "repeated" | "mirrored" | "warped" | "ball" | "box"
+        | "cylinder" => me.of_the_world(op, n, mut cx)?
+        _ => me.of_data(op, n, mut cx)?
+    }
+}
+fn Low.variable(mut me: Low, n: u64, mut cx: Cx) -> Value fails { utter.Say } {
+    let i = me.id(n)
+    if i >= cx.vars.len() { fail utter.say("this name has no value yet") }
+    let x = cx.vars[i]
+    match x.home {
+        .Cells(c) => cx.read_cells(c, x.t)
+        .Text(p) => one(x.t, cx.b.load(.L, ptr(p, 0, STACK)))
+        .Box(p) | .Lent(p) => one(x.t, p)
+    }
+}
+fn Low.shared(mut me: Low, n: u64, mut cx: Cx) -> Value fails { utter.Say } {
+    let g = me.id(n)
+    let .Some(t) = me.glob_ty[g] else { fail utter.say("this number is used before it is introduced") }
+    let s = me.glob_at[g]
+    let lanes = cx.lanes()
+    if lanes && (t == TEXT || t & 15 == TABLE) { cx.texts_only_in_scripts()? }
+    if is_box(t) { return one(t, cx.b.addr(s, 0)) }
+    if t == TEXT { return one(t, cx.b.load(.L, at(s, 0, GLOB))) }
+    if t == TRUTH && lanes {
+        let v = cx.b.load(.L, at(s, 0, GLOB))
+        return one(t, cx.all_lanes(v))
+    }
+    let v = cx.load_item(at(s, 0, GLOB), t)
+    if lanes { cx.map(v, { mut cx, x => cx.b.splat(x) }) } else { v }
+}
+
+// ---- numbers
+fn Low.calculated(mut me: Low, op: str, n: u64, mut cx: Cx) -> Value fails { utter.Say } {
+    let lanes = cx.lanes()
+    let k0 = me.kid(n, 0)
+    match op {
+        "mod" => {
+            let a = me.parts_of(k0, mut cx)?
+            let b = me.parts_of(me.kid(n, 1), mut cx)?
+            if a.t == NUM && b.t == VEC { fail utter.say("the right side of \"modulo\" must be a single number here") }
+            cx.zip(a, b, { mut cx, x, y => cx.modulo(x, y) })
+        }
+        "power" => {
+            let a = me.num(k0, mut cx)?
+            let b = me.num(me.kid(n, 1), mut cx)?
+            one(NUM, me.power(mut cx, a, b))
+        }
+        "neg" | "abs" | "sqrt" | "floor" | "frac" => {
+            let a = me.parts_of(k0, mut cx)?
+            match op {
+                "neg" => cx.map(a, { mut cx, x => cx.b.un(.Neg, x) })
+                "abs" => cx.map(a, { mut cx, x => cx.b.un(.Abs, x) })
+                "sqrt" => cx.map(a, { mut cx, x => cx.sqrt(x) })
+                "floor" => cx.map(a, { mut cx, x => cx.floor(x) })
+                _ => cx.map(a, { mut cx, x => cx.b.bin(.Sub, x, cx.b.un(.Floor, x)) })
+            }
+        }
+        "join" | "cut" | "common" => {
+            let a = me.num(k0, mut cx)?
+            let b = me.num(me.kid(n, 1), mut cx)?
+            if op == "cut" { b = cx.b.un(.Neg, b) }
+            one(NUM, cx.b.bin(if op == "join" { .Min } else { .Max }, a, b))
+        }
+        "blend" => {
+            let a = me.num(k0, mut cx)?
+            let b = me.num(me.kid(n, 1), mut cx)?
+            let r = me.num(me.kid(n, 2), mut cx)?
+            let d = cx.b.bin(.Sub, b, a)
+            let d = cx.mul(d, 0.5)
+            let q = cx.b.bin(.Max, r, cx.k(1.0e-6))
+            let d = cx.b.bin(.Div, d, q)
+            let h = cx.add(d, 0.5)
+            let zero = cx.k(0.0)
+            let unit = cx.k(1.0)
+            let h = cx.b.bin(.Max, h, zero)
+            let h = cx.b.bin(.Min, h, unit)
+            let m = cx.lerp(b, a, h)
+            let rh = cx.b.bin(.Mul, r, h)
+            let u = cx.b.bin(.Sub, unit, h)
+            let c = cx.b.bin(.Mul, rh, u)
+            one(NUM, cx.b.bin(.Sub, m, c))
+        }
+        "x" => one(NUM, me.vec(k0, mut cx)?.v[0])
+        "y" => one(NUM, me.vec(k0, mut cx)?.v[1])
+        "z" => one(NUM, me.vec(k0, mut cx)?.v[2])
+        "sin" | "cos" | "exp" | "log" => {
+            let a = me.parts_of(k0, mut cx)?
+            let v = one(a.t, NONE)
+            for i in 0..parts(a.t) {
+                let x = a.v[i]
+                v.v[i] = match op {
+                    "sin" => me.sin(mut cx, x)
+                    "cos" => me.cos(mut cx, x)
+                    "exp" => if lanes {
+                        let x = cx.mul(x, 1.44269504088896)
+                        cx.exp2(x)
+                    } else {
+                        me.rt(mut cx, "rt_exp", [x], [.D])
+                    }
+                    _ => if lanes {
+                        let x = cx.log2(x)
+                        cx.mul(x, 0.693147180559945309417232121458)
+                    } else {
+                        me.rt(mut cx, "rt_log", [x], [.D])
+                    }
+                }
+            }
+            v
+        }
+        "len" => {
+            let a = me.ex(k0, mut cx)?
+            if a.t <= VEC { return one(NUM, cx.length(a)) }
+            if a.t == TRUTH { fail me.about("yes or no has no length{}", cx, n) }
+            // Texts count characters, lists items, tables entries.
+            let l = cx.b.load(.L, if a.t == TEXT { ptr(a.v[0], 8, ITEM) } else { ptr(a.v[0], 0, HEAD) })
+            let d = cx.b.cvt(l, .D)
+            one(NUM, if lanes { cx.b.splat(d) } else { d })
+        }
+        "dir" => {
+            let a = me.vec(k0, mut cx)?
+            cx.direction(a)
+        }
+        "angle" => {
+            let a = me.vec(k0, mut cx)?
+            one(NUM, me.atan2(mut cx, a.v[0], a.v[2]))
+        }
+        "min" | "max" => {
+            let a = me.parts_of(k0, mut cx)?
+            let b = me.parts_of(me.kid(n, 1), mut cx)?
+            if a.t != b.t { fail utter.say("both sides must be the same kind of value") }
+            cx.op2(if op == "min" { .Min } else { .Max }, a, b)
+        }
+        "dist" => {
+            let a = me.parts_of(k0, mut cx)?
+            let b = me.parts_of(me.kid(n, 1), mut cx)?
+            if a.t != b.t { fail utter.say("a distance needs two positions") }
+            let d = cx.op2(.Sub, a, b)
+            one(NUM, cx.length(d))
+        }
+        "mix" => {
+            let a = me.parts_of(k0, mut cx)?
+            let b = me.parts_of(me.kid(n, 1), mut cx)?
+            if a.t != b.t { fail utter.say("both ends of a blend must be the same kind of value") }
+            let t = me.num(me.kid(n, 2), mut cx)?
+            cx.zip(a, b, { mut cx, x, y => cx.lerp(x, y, t) })
+        }
+        _ => {
+            cx.only_scripts("this")?
+            let a = me.num(k0, mut cx)?
+            let b = me.num(me.kid(n, 1), mut cx)?
+            let a = cx.b.cvt(a, .L)
+            let b = cx.b.cvt(b, .L)
+            let r = cx.b.bin(if op == "bitand" { .And } else if op == "bitor" { .Or } else { .Xor }, a, b)
+            one(NUM, cx.b.cvt(r, .D))
+        }
+    }
+}
+fn Low.random_of(mut me: Low, n: u64, whole: bool, mut cx: Cx) -> Value fails { utter.Say } {
+    me.site += 1
+    let s = me.site
+    let a = me.num(me.kid(n, 0), mut cx)?
+    let b = me.num(me.kid(n, 1), mut cx)?
+    let r = me.dice(mut cx, s)
+    if !whole { return one(NUM, cx.lerp(a, b, r)) }
+    // A whole number from a to b, both included.
+    let d = cx.b.bin(.Sub, b, a)
+    let d = cx.add(d, 1.0)
+    let r = cx.b.bin(.Mul, r, d)
+    let r = cx.b.un(.Floor, r)
+    let r = cx.b.bin(.Add, a, r)
+    one(NUM, cx.b.bin(.Min, r, b))
+}
+/// From 0 to 1, never 1 itself.
+fn Low.dice(mut me: Low, mut cx: Cx, site: u64) -> u64 {
+    if cx.at is .Script | .Rule { return me.rt(mut cx, "rt_random", [], [.D]) }
+    let zero = cx.b.ci(0)
+    let who = if cx.id == NONE { zero } else { cx.id }
+    let when = zero
+    if cx.at is .Each(_) | .View { when = cx.b.splat(cx.b.load(.L, at(me.ticks, 0, FIXED))) }
+    if cx.salt != NONE { when = cx.b.bin(.Add, when, cx.salt) }
+    let r = me.random(mut cx, site, who, when)
+    if cx.lanes() { return r }
+    cx.b.cvt(cx.b.lane0(r), .D)
+}
+
+// ---- things, places and shapes
+fn Low.of_the_world(mut me: Low, op: str, n: u64, mut cx: Cx) -> Value fails { utter.Say } {
+    let lanes = cx.lanes()
+    match op {
+        "its" => me.its(me.kid_id(n, 0), mut cx)?
+        "facing" => {
+            let .Each(kd) = cx.at else { fail utter.say("\"its direction\" only works inside \"for each\"") }
+            let (c, _) = me.prop(mut cx, kd, 2)?
+            let h = cx.get(c)
+            let s = me.sin(mut cx, h)
+            let z = cx.b.cf(0.0)
+            let c = me.cos(mut cx, h)
+            Value { t: VEC, v: [s, z, c] }
+        }
+        "number" => match cx.at {
+            .Each(_) | .Surface(_) | .Light(_) => {
+                let unit = cx.b.ci(1)
+                let id = cx.b.bin(.Add, cx.id, unit)
+                one(NUM, cx.b.cvt(id, .F))
+            }
+            _ => fail utter.say("\"its number\" needs a thing")
+        }
+        "time" => match cx.at {
+            .Sound => one(NUM, cx.time)
+            .Script => {
+                fail utter.say("the time of the game runs only in rules; use \"the clock in seconds\" to measure time here")
+            }
+            _ => {
+                let s = me.m.runtime(if lanes { "g_timef" } else { "g_time" })
+                one(NUM, if lanes { cx.b.load_splat(at(s, 0, FIXED)) } else { cx.b.load(.D, at(s, 0, FIXED)) })
+            }
+        }
+        "point" => match cx.at {
+            .Shape | .Ground | .GroundColor | .Surface(_) => cx.point
+            _ => fail utter.say("\"the point\" only works in shapes, colors and the ground")
+        }
+        "normal" => {
+            let .Some(v) = cx.normal else { fail utter.say("\"the surface direction\" only works in colors") }
+            v
+        }
+        "countnear" => {
+            let q = me.query(mut cx, me.kid_id(n, 0), me.kid(n, 1))?
+            one(NUM, cx.found(q, .Count))
+        }
+        "distnear" => {
+            let q = me.query(mut cx, me.kid_id(n, 0), me.kid(n, 1))?
+            let d = cx.found(q, .Best)
+            one(NUM, cx.sqrt(d))
+        }
+        "pushnear" => {
+            let q = me.query(mut cx, me.kid_id(n, 0), me.kid(n, 1))?
+            let v = one(VEC, NONE)
+            for c in 0..3u64 { v.v[c] = cx.found(q, .Push(c)) }
+            v
+        }
+        "avgnear" | "nearest" => me.of_near(n, mut cx)?
+        "groundat" | "street" => {
+            let street = op == "street"
+            let p = me.vec(me.kid(n, 0), mut cx)?
+            let heading = NONE
+            if street {
+                if cx.at is .Each(kd) {
+                    let (c, _) = me.prop(mut cx, kd, 2)?
+                    heading = cx.get(c)
+                } else {
+                    heading = cx.b.cf(0.0)
+                }
+            }
+            let a: Vec<u64> = []
+            for v in p.v { a.push(cx.b.splat(v)) }
+            if street { a.push(heading) }
+            let r = me.lane_call(mut cx, if street { "rt_street" } else { "rt_ground" }, a, if street { 3 } else { 1 })
+            let r = Value { t: if street { VEC } else { NUM }, v: r }
+            if lanes { r } else { cx.first_lane(r) }
+        }
+        "noise" | "rough_noise" => {
+            let p = me.parts_of(me.kid(n, 0), mut cx)?
+            let zero = cx.k(0.0)
+            let a: Vec<u64> = []
+            for i in 0..3u64 { a.push(cx.b.splat(if i < parts(p.t) { p.v[i] } else { zero })) }
+            let r = Value { t: NUM, v: me.lane_call(mut cx, if op == "noise" { "rt_noise" } else { "rt_rough" }, a, 1) }
+            if lanes { r } else { cx.first_lane(r) }
+        }
+        "propof" => {
+            cx.only_scripts("a thing chosen by its number")?
+            let i = me.num(me.kid(n, 2), mut cx)?
+            let x = me.thing(mut cx, me.kid_id(n, 1), me.kid_id(n, 0), i)?
+            cx.load_thing(x.at, x.t)
+        }
+        "moved" | "turned" | "scaled" | "repeated" | "mirrored" | "warped" => me.changed_place(op, n, mut cx)?
+        "ball" | "box" | "cylinder" => {
+            if cx.at != .Shape { fail utter.say("shapes can only be used in \"the shape of …\"") }
+            one(NUM, me.solid(op, n, mut cx)?)
+        }
+        _ => me.uniform(mut cx, n)?
+    }
+}
+/// What is there after something was moved, turned and so on.
+fn Low.changed_place(mut me: Low, op: str, n: u64, mut cx: Cx) -> Value fails { utter.Say } {
+    if !(cx.at is .Shape | .Ground | .GroundColor | .Surface(_)) {
+        fail utter.say("shapes, colors and the ground can be moved, turned, scaled, repeated or mirrored; other values cannot")
+    }
+    let by = me.parts_of(me.kid(n, 1), mut cx)?
+    if by.t == NUM && op != "turned" && op != "scaled" { return me.vec(me.kid(n, 1), mut cx)? }
+    // The point goes the other way, and what is there is looked up.
+    let p = me.seen_from(mut cx, op, by)
+    let old = cx.point
+    cx.point = p
+    let a = me.parts_of(me.kid(n, 0), mut cx)?
+    cx.point = old
+    if op != "scaled" || cx.at != .Shape { return a }
+    let s = cx.map(by, { mut cx, x => cx.b.un(.Abs, x) })
+    let least = s.v[0]
+    if by.t != NUM {
+        let m = cx.b.bin(.Min, s.v[0], s.v[1])
+        least = cx.b.bin(.Min, m, s.v[2])
+    }
+    cx.map(a, { mut cx, x => cx.b.bin(.Mul, x, least) })
+}
+/// One of the turns that undo a rotation.
+fn Low.turn(mut me: Low, mut cx: Cx, a: u64, b: u64, by: u64) -> (u64, u64) {
+    let s = me.sin(mut cx, by)
+    let c = me.cos(mut cx, by)
+    let ac = cx.b.bin(.Mul, a, c)
+    let bs = cx.b.bin(.Mul, b, s)
+    let sa = cx.b.bin(.Mul, a, s)
+    let bc = cx.b.bin(.Mul, b, c)
+    let p = cx.b.bin(.Sub, ac, bs)
+    let q = cx.b.bin(.Add, sa, bc)
+    (p, q)
+}
+/// Where the point lies before something was moved, turned, scaled, repeated or mirrored.
+fn Low.seen_from(mut me: Low, mut cx: Cx, op: str, by: Value) -> Value {
+    let p = cx.point
+    match op {
+        "moved" => cx.op2(.Sub, p, by)
+        "scaled" => cx.op2(.Div, p, by)
+        "warped" => by
+        "repeated" => {
+            let q = p
+            let zero = cx.b.cf(0.0)
+            for i in 0..3u64 {
+                // Nothing repeats along an axis where the step is 0.
+                let n = cx.b.bin(.Div, p.v[i], by.v[i])
+                let n = cx.add(n, 0.5)
+                let n = cx.b.un(.Floor, n)
+                let d = cx.b.bin(.Mul, n, by.v[i])
+                let r = cx.b.bin(.Sub, p.v[i], d)
+                let still = cx.b.bin(.Eq, by.v[i], zero)
+                q.v[i] = cx.b.sel(still, p.v[i], r)
+            }
+            q
+        }
+        "mirrored" => {
+            // What lies behind the plane through 0 is seen from the front.
+            let zero = cx.b.cf(0.0)
+            let m = cx.op2(.Mul, p, by)
+            let d = cx.b.bin(.Add, m.v[0], m.v[1])
+            let d = cx.b.bin(.Add, d, m.v[2])
+            let d = cx.b.bin(.Min, d, zero)
+            let d = cx.mul(d, 2.0)
+            let back = cx.map(by, { mut cx, x => cx.b.bin(.Mul, x, d) })
+            cx.op2(.Sub, p, back)
+        }
+        _ => {
+            // First the heading is undone, then the pitch, then the roll.
+            let one_way = by.t == NUM
+            let (x, z) = me.turn(mut cx, p.v[0], p.v[2], if one_way { by.v[0] } else { by.v[1] })
+            if one_way { return Value { t: VEC, v: [x, p.v[1], z] } }
+            let (y, z) = me.turn(mut cx, p.v[1], z, by.v[0])
+            let (y, x) = me.turn(mut cx, y, x, by.v[2])
+            Value { t: VEC, v: [x, y, z] }
+        }
+    }
+}
+fn Low.solid(mut me: Low, op: str, n: u64, mut cx: Cx) -> u64 fails { utter.Say } {
+    let p = cx.point
+    let zero = cx.b.cf(0.0)
+    match op {
+        "ball" => {
+            let l = cx.length(p)
+            let r = me.num(me.kid(n, 0), mut cx)?
+            cx.b.bin(.Sub, l, r)
+        }
+        "box" => {
+            let s = me.parts_of(me.kid(n, 0), mut cx)?
+            let s = cx.map(s, { mut cx, x => cx.mul(x, 0.5) })
+            let a = cx.map(p, { mut cx, x => cx.b.un(.Abs, x) })
+            let q = cx.op2(.Sub, a, s)
+            let out = cx.map(q, { mut cx, x => cx.b.bin(.Max, x, zero) })
+            let l = cx.length(out)
+            let m = cx.b.bin(.Max, q.v[1], q.v[2])
+            let m = cx.b.bin(.Max, q.v[0], m)
+            let m = cx.b.bin(.Min, m, zero)
+            cx.b.bin(.Add, l, m)
+        }
+        _ => {
+            let r = me.num(me.kid(n, 0), mut cx)?
+            let h = me.num(me.kid(n, 1), mut cx)?
+            let l = cx.flat_length(p.v[0], p.v[2])
+            let a = cx.b.bin(.Sub, l, r)
+            let y = cx.b.un(.Abs, p.v[1])
+            let half = cx.mul(h, 0.5)
+            let b = cx.b.bin(.Sub, y, half)
+            let ox = cx.b.bin(.Max, a, zero)
+            let oy = cx.b.bin(.Max, b, zero)
+            let o = cx.flat_length(ox, oy)
+            let i = cx.b.bin(.Max, a, b)
+            let i = cx.b.bin(.Min, i, zero)
+            cx.b.bin(.Add, o, i)
+        }
+    }
+}
+
+// ---- texts, lists and tables
+fn Low.of_data(mut me: Low, op: str, n: u64, mut cx: Cx) -> Value fails { utter.Say } {
+    if simple(op) is .Some(s) { return me.simple_of(mut cx, op, n, s)? }
+    if op == "part" {
+        let v = me.ex(me.kid(n, 0), mut cx)?
+        if v.t != TEXT && v.t & 15 != LIST {
+            fail me.mismatch("a text or a list is needed here, but this is {}{}", v.t, cx, me.kid(n, 0))
+        }
+        let a = me.num(me.kid(n, 1), mut cx)?
+        let b = me.num(me.kid(n, 2), mut cx)?
+        return one(v.t, me.rt(mut cx, if v.t == TEXT { "rt_part" } else { "rt_slice" }, [v.v[0], a, b], [.L]))
+    }
+    if op == "glue" {
+        let l = me.list(me.kid(n, 0), mut cx)?
+        let by = me.text(me.kid(n, 1), mut cx)?
+        return one(TEXT, me.rt(mut cx, "rt_glue", [l.v[0], by], [.L]))
+    }
+    match op {
+        "text" | "newline" | "followed" | "astext" | "place" | "list" | "nolist" | "notable" | "last" | "entry" | "entryor"
+        | "keys" | "sorted" | "reversed" => cx.texts_only_in_scripts()?
+        _ => fail utter.say_with("internal: {} is not a value", [.Own(op.clone())])
+    }
+    match op {
+        "text" => {
+            let s = text_blob(mut me.m, me.t.nodes[n].text)
+            one(TEXT, cx.b.addr(s, 0))
+        }
+        "newline" => {
+            let s = text_blob(mut me.m, "\n")
+            one(TEXT, cx.b.addr(s, 0))
+        }
+        "followed" => {
+            let a = me.ex(me.kid(n, 0), mut cx)?
+            let b = me.ex(me.kid(n, 1), mut cx)?
+            if a.t & 15 == LIST && a.t == b.t { return one(a.t, me.rt(mut cx, "rt_chain", [a.v[0], b.v[0]], [.L])) }
+            let a = me.show(mut cx, a)
+            let b = me.show(mut cx, b)
+            one(TEXT, me.rt(mut cx, "rt_join", [a, b], [.L]))
+        }
+        "astext" => {
+            let v = me.ex(me.kid(n, 0), mut cx)?
+            one(TEXT, me.show(mut cx, v))
+        }
+        "place" => {
+            let x = me.ex(me.kid(n, 0), mut cx)?
+            let v = me.ex(me.kid(n, 1), mut cx)?
+            one(NUM, me.place_in(mut cx, x, v, me.kid(n, 0), me.kid(n, 1))?)
+        }
+        "list" => {
+            let items: Vec<Value> = []
+            for i in 0..me.kids(n) { items.push(me.ex(me.kid(n, i), mut cx)?) }
+            let t = items[0].t
+            for i in 0..items.len() {
+                if items[i].t != t {
+                    fail utter.say_with(
+                        "all items of a list must be alike: the first is {}, but this is {}{}",
+                        [.Word(type_name(t)), .Word(type_name(items[i].t)), .Own(me.quote(cx, me.kid(n, i)))])
+                }
+            }
+            fits_in_list(t)?
+            let l = me.empty(mut cx, list_of(t), false)
+            for x in items {
+                let p = me.rt(mut cx, "rt_grow", [l], [.L])
+                cx.store_item(ptr(p, 0, ITEM), x)
+            }
+            one(list_of(t), l)
+        }
+        "nolist" | "notable" => {
+            let t = if op == "nolist" {
+                list_of(me.named_type(me.kid(n, 0)))
+            } else {
+                table_of(me.named_type(me.kid(n, 0)), me.named_type(me.kid(n, 1)))
+            }
+            fits_in_list(t)?
+            one(t, me.empty(mut cx, t, false))
+        }
+        "last" => {
+            let l = me.list(me.kid(n, 0), mut cx)?
+            let m = me.last(mut cx, l)
+            cx.load_item(m, l.t >> 4)
+        }
+        "entry" => {
+            let key = me.ex(me.kid(n, 0), mut cx)?
+            let t = me.table(me.kid(n, 1), mut cx)?
+            let key = me.key(mut cx, key, me.kid(n, 0), t.t)?
+            let no = cx.b.cl(0)
+            let w = me.here(mut cx)
+            let p = me.rt(mut cx, "rt_entry", [t.v[0], key, no, w], [.L])
+            cx.load_item(ptr(p, 0, ITEM), t.t >> 8)
+        }
+        "entryor" => {
+            let key = me.ex(me.kid(n, 0), mut cx)?
+            let t = me.table(me.kid(n, 1), mut cx)?
+            let key = me.key(mut cx, key, me.kid(n, 0), t.t)?
+            let p = me.rt(mut cx, "rt_look", [t.v[0], key], [.L])
+            let yes = cx.b.block()
+            let no = cx.b.block()
+            cx.b.br(p, yes, no)
+            let vt = t.t >> 8
+            let cells = cx.cells.clone()
+            cx.path(yes)
+            let there = cx.load_item(ptr(p, 0, ITEM), vt)
+            let a = cx.way(there)
+            cx.path(no)
+            let v = me.ex(me.kid(n, 2), mut cx)?
+            if v.t != vt {
+                fail utter.say_with(
+                    "the entries of this table are {}, but this is {}{}",
+                    [.Word(type_name(vt)), .Word(type_name(v.t)), .Own(me.quote(cx, me.kid(n, 2)))])
+            }
+            let b = cx.way(v)
+            cx.either(move cells, a, b)?
+        }
+        "keys" => {
+            let t = me.table(me.kid(n, 0), mut cx)?
+            one(list_of(t.t >> 4 & 15), me.rt(mut cx, "rt_keys", [t.v[0]], [.L]))
+        }
+        _ => {
+            let l = me.ex(me.kid(n, 0), mut cx)?
+            if l.t == TEXT && op == "reversed" {
+                let none = cx.b.addr(me.empty_text, 0)
+                let v = me.rt(mut cx, "rt_split", [l.v[0], none], [.L])
+                let v = me.rt(mut cx, "rt_reversed", [v], [.L])
+                return one(TEXT, me.rt(mut cx, "rt_glue", [v, none], [.L]))
+            }
+            if l.t & 15 != LIST { fail me.mismatch("a list is needed here, but this is {}{}", l.t, cx, me.kid(n, 0)) }
+            if op == "sorted" && l.t >> 4 != NUM && l.t >> 4 != TEXT {
+                fail me.about("only lists of numbers and lists of texts can be sorted{}", cx, n)
+            }
+            one(l.t, me.rt(mut cx, if op == "sorted" { "rt_sorted" } else { "rt_reversed" }, [l.v[0]], [.L]))
+        }
+    }
+}
+fn Low.simple_of(mut me: Low, mut cx: Cx, op: str, n: u64, s: Simple) -> Value fails { utter.Say } {
+    cx.texts_only_in_scripts()?
+    match op {
+        "file" | "input" | "args" | "stopwatch" => if cx.at != .Script {
+            fail utter.say("files, input and the clock can only be used when the program starts, and in what is called from there: rules must give the same result every time")
+        }
+        _ => {}
+    }
+    if op == "file" && !me.may_read {
+        fail utter.say("this program reads files, so it must say so: write \"this program may read files\" near the top")
+    }
+    let a: Vec<u64> = []
+    for i in 0..s.takes.len() / 2 {
+        let k = me.kid(n, (s.takes.byte(i * 2) - '0').to_u64())
+        a.push(if s.takes.byte(i * 2 + 1) == 'T' { me.text(k, mut cx)? } else { me.num(k, mut cx)? })
+    }
+    if s.line { a.push(me.here(mut cx)) }
+    one(s.gives, me.rt(mut cx, s.runtime, move a, if s.gives == NUM { [.D] } else { [.L] }))
+}
+/// One item, for things that do not use it too: out of a list of numbers, positions or truths.
+fn Low.lane_item(mut me: Low, n: u64, mut cx: Cx) -> Value fails { utter.Say } {
+    let i = me.num(me.kid(n, 0), mut cx)?
+    let l = me.list(me.kid(n, 1), mut cx)?
+    let t = l.t >> 4
+    if t > VEC { cx.texts_only_in_scripts()? }
+    let a = cx.b.slot(128)
+    let r = cx.b.slot(192)
+    let w = me.here(mut cx)
+    let m = cx.now()
+    let yes = cx.b.ci(1)
+    let no = cx.b.ci(0)
+    let m = cx.b.sel(m, yes, no)
+    cx.b.store(ptr(a, 0, STACK), i)
+    cx.b.store(ptr(a, 64, STACK), m)
+    let _ = me.rt(mut cx, "rt_lane_item", [l.v[0], a, r, w], [])
+    let v = one(t, NONE)
+    for c in 0..parts(t) { v.v[c] = cx.b.load(.F, ptr(r, c.to_i64() * 64, STACK)) }
+    v
+}
+fn Low.item_of(mut me: Low, n: u64, mut cx: Cx) -> Value fails { utter.Say } {
+    let i = me.num(me.kid(n, 0), mut cx)?
+    let l = me.ex(me.kid(n, 1), mut cx)?
+    if l.t == TEXT { fail me.about("a text has characters, not items: say \"character … of\"{}", cx, n) }
+    if l.t & 15 != LIST { fail me.mismatch("a list is needed here, but this is {}{}", l.t, cx, me.kid(n, 1)) }
+    let m = me.item(mut cx, l, i)
+    cx.load_item(m, l.t >> 4)
+}
+/// The type an "empty list of ..." names.
+fn Low.named_type(me: Low, n: u64) -> i64 {
+    match me.t.nodes[n].op {
+        "t_number" => NUM
+        "t_position" => VEC
+        "t_truth" => TRUTH
+        "t_text" => TEXT
+        "t_list" => list_of(me.named_type(me.kid(n, 0)))
+        _ => table_of(me.named_type(me.kid(n, 0)), me.named_type(me.kid(n, 1)))
+    }
+}
+/// Lists and tables may nest, up to the depth their type number can hold.
+fn fits_in_list(t: i64) fails { utter.Say } {
+    if t >> 40 != 0 { fail utter.say("lists inside lists go too deep here") }
+    let key = t >> 4 & 15
+    if t & 15 == TABLE && key != NUM && key != TEXT { fail utter.say("the entries of a table are found by a number or a text") }
+}
+fn Low.empty(mut me: Low, mut cx: Cx, t: i64, owned: bool) -> u64 {
+    let a = cx.b.cl(t)
+    let o = cx.b.cl(if owned { 1 } else { 0 })
+    me.rt(mut cx, if owned { "rt_empty_own" } else { "rt_empty" }, [a, o], [.L])
+}
+/// Where a text or an item stands, from 1; 0 if it is not there.
+fn Low.place_in(mut me: Low, mut cx: Cx, x: Value, v: Value, what: u64, whole: u64) -> u64 fails { utter.Say } {
+    if v.t == TEXT {
+        if x.t != TEXT { fail me.about("only a text can be looked for in a text{}", cx, what) }
+        return me.rt(mut cx, "rt_find", [v.v[0], x.v[0]], [.D])
+    }
+    if v.t & 15 != LIST { fail me.mismatch("a text or a list is needed here, but this is {}{}", v.t, cx, whole) }
+    if x.t != v.t >> 4 {
+        fail utter.say_with(
+            "this list holds {}, so it cannot contain {}{}",
+            [.Word(type_name(v.t >> 4)), .Word(type_name(x.t)), .Own(me.quote(cx, what))])
+    }
+    let b = cx.boxed(x)
+    me.rt(mut cx, "rt_place", [v.v[0], b], [.D])
+}
+
+// ---- choices
+/// The end of a path that worked out a value.
+@derive(Copy)
+struct Way { block: u64, v: Value }
+fn Cx.way(mut cx: Cx, v: Value) -> Way {
+    cx.b.scope_end()
+    Way { block: cx.b.cur, v }
+}
+/// Continues where two paths meet that each worked out a value; `cells` is what was known before them.
+fn Cx.either(mut cx: Cx, move cells: Vec<u64>, a: Way, b: Way) -> Value fails { utter.Say } {
+    let t = a.v.t
+    if t != b.v.t { fail utter.say("both choices must be the same kind of value") }
+    let end = cx.b.block()
+    let v = one(t, NONE)
+    for c in 0..parts(t) { v.v[c] = cx.b.param(end, cx.b.ty(a.v.v[c])) }
+    for w in [a, b] {
+        cx.b.cur = w.block
+        cx.b.jmp(end, w.v.v[..parts(t)].to_vec())
+    }
+    cx.b.cur = end
+    cx.b.meet()
+    cx.cells = move cells
+    v
+}
+/// Can both sides of a choice be worked out without loss?
+fn Low.cheap(me: Low, n: u64) -> bool {
+    if me.t.constant(n) is .Some(_) { return true }
+    match me.t.nodes[n].op {
+        "param#" | "glob#" | "text" | "yes" | "no" => true
+        "vec" => {
+            for k in me.t.nodes[n].kids { if !me.cheap(k) { return false } }
+            true
+        }
+        _ => false
+    }
+}
+/// One of two values; only the chosen one is worked out.
+fn Low.choose(mut me: Low, n: u64, mut cx: Cx) -> Value fails { utter.Say } {
+    let k0 = me.kid(n, 0)
+    let k1 = me.kid(n, 1)
+    let k2 = me.kid(n, 2)
+    if cx.lanes() || me.cheap(k1) && me.cheap(k2) {
+        let c = me.cond(k0, mut cx)?
+        let a = me.ex(k1, mut cx)?
+        let b = me.ex(k2, mut cx)?
+        if a.t != b.t { fail utter.say("both choices must be the same kind of value") }
+        if is_box(a.t) && cx.lanes() { cx.texts_only_in_scripts()? }
+        return cx.zip(a, b, { mut cx, x, y => cx.b.sel(c, x, y) })
+    }
+    let yes = cx.b.block()
+    let no = cx.b.block()
+    me.branch(k0, mut cx, yes, no)?
+    let cells = cx.cells.clone()
+    cx.path(yes)
+    let a = cx.way(me.ex(k1, mut cx)?)
+    cx.path(no)
+    let b = cx.way(me.ex(k2, mut cx)?)
+    cx.either(move cells, a, b)?
+}

@@ -1,0 +1,141 @@
+/// Writes the code of a function: its beginning, the blocks in order, and how each block ends.
+namespace utter.x86
+
+fn Gen.emit(mut g: Gen) {
+    for _ in 0..g.f.blocks.len() { g.label.push(g.a.label()) }
+    if g.frame {
+        g.a.push(RBP)
+        g.a.mov(RBP, RSP)
+        for r in g.kept { g.a.push(r) }
+        // The spill area is measured from an aligned stack pointer.
+        if g.wide {
+            g.a.arith_imm(5, .R(RSP), g.spill_at + 64)
+            g.a.arith_imm(4, .R(RSP), -64)
+        } else {
+            let size = g.spill_at + (g.kept.len() % 2 * 8).to_i64()
+            if size > 0 { g.a.arith_imm(5, .R(RSP), size) }
+        }
+    }
+    let list: Vec<Move> = []
+    let places = arg_places(g.types(g.f.params))
+    for i in 0..places.len() {
+        let p = g.f.params[i]
+        if g.src(p) is .At(to) {
+            let from: Place = match places[i] { .In(c, r) => .R(c, r), .Stack(s) => .M(MemRef.from(RBP, 16 + s)) }
+            list.push(Move { to, ty: g.f.vals[p].ty, from: .At(from) })
+        }
+    }
+    g.moves(list)
+    for i in 0..g.order.len() {
+        let b = g.order[i]
+        if g.head[b] && g.is_deepest(b) { g.a.align() }
+        // Every way into a block that only passes control on leads past it.
+        if i > 0 && g.target(b) != b { continue }
+        let next = NONE
+        for j in i + 1..g.order.len() {
+            let n = g.order[j]
+            if g.target(n) == n {
+                next = n
+                break
+            }
+        }
+        g.a.bind(g.label[b])
+        g.body(b)
+        g.term(b, next, true)
+    }
+}
+/// Does the loop that starts at `b` contain no other?
+fn Gen.is_deepest(g: Gen, b: u64) -> bool {
+    let last: u64 = 0
+    for o in g.f.loops { if o.first == b { last = std.num.max(last, o.last) } }
+    for l in g.f.loops { if l.first > b && l.first <= last { return false } }
+    true
+}
+fn Gen.body(mut g: Gen, b: u64) {
+    for i in 0..g.f.blocks[b].ins.len() {
+        let v = g.f.blocks[b].ins[i]
+        if !g.folded[v] { g.ins(b, i, v) }
+    }
+}
+/// Skips blocks that only pass control on.
+fn Gen.target(g: Gen, b: u64) -> u64 {
+    let at = b
+    // Every circle has a loop's first block in it, so this ends.
+    for _ in 0..g.f.blocks.len() {
+        if g.head[at] { break }
+        let .Jmp { to, args } = g.f.blocks[at].term else { break }
+        let empty = true
+        for v in g.f.blocks[at].ins { if !g.folded[v] { empty = false } }
+        if !empty || !g.edge(to, args).is_empty() { break }
+        at = to
+    }
+    at
+}
+/// The end of block `b`. `next` is the block whose code follows, or `NONE`.
+fn Gen.term(mut g: Gen, b: u64, next: u64, first: bool) {
+    match g.f.blocks[b].term.clone() {
+        .Jmp { to, args } => {
+            let m = g.edge(to, args)
+            g.moves(m)
+            let back = g.head[to] && g.place_of[to] <= g.place_of[b]
+            if back && first && g.f.blocks[to].term is .Br { .. } && g.f.blocks[to].ins.len() <= 16 {
+                // Repeat the loop's test here instead of jumping up to it.
+                g.body(to)
+                return g.term(to, next, false)
+            }
+            let t = g.target(to)
+            if next != t { g.a.jmp(g.label[t]) }
+        }
+        .Br { on, yes, no } => g.branch(on, g.target(yes), g.target(no), next)
+        .Ret(args) => {
+            let tys = g.types(args)
+            let places = ret_places(tys)
+            // The first result travels in a scratch register. Moves between registers leave it alone.
+            let first: Vec<Move> = []
+            let rest: Vec<Move> = []
+            for i in 0..args.len() {
+                let m = Move { to: places[i], ty: tys[i], from: g.src(args[i]) }
+                if m.to == .R(.G, RAX) { first.push(m) } else { rest.push(m) }
+            }
+            g.moves(first)
+            g.moves(rest)
+            if g.frame {
+                for i in 0..g.kept.len() { g.a.int(true, 0x8b, g.kept[i], .M(MemRef.from(RBP, -8 * (i.to_i64() + 1)))) }
+                g.a.b.push(0xc9)
+            }
+            g.a.b.push(0xc3)
+        }
+        .Dead => {
+            g.a.b.push(0x0f)
+            g.a.b.push(0x0b)
+        }
+        .None => assert false
+    }
+}
+fn Gen.branch(mut g: Gen, on: u64, yes: u64, no: u64, next: u64) {
+    let to_yes = g.label[yes]
+    let to_no = g.label[no]
+    let x = g.f.vals[on]
+    let cc: Cc = .Ne
+    if g.folded[on] {
+        if (x.op == .Eq || x.op == .Ne) && g.f.vals[x.a].ty != .L {
+            // Not-a-number compares unequal to everything, itself included.
+            let _ = g.compare_one(x)
+            let differ = if x.op == .Eq { to_no } else { to_yes }
+            g.a.jcc(.Ne, differ)
+            g.a.jcc(.P, differ)
+            if next != (if x.op == .Eq { yes } else { no }) { g.a.jmp(if x.op == .Eq { to_yes } else { to_no }) }
+            return
+        }
+        cc = g.compare_one(x)
+    } else {
+        let r = g.whole(on, G0)
+        g.a.int(false, 0x85, r, .R(r))
+    }
+    if next == yes {
+        g.a.jcc(cc.not(), to_no)
+    } else {
+        g.a.jcc(cc, to_yes)
+        if next != no { g.a.jmp(to_no) }
+    }
+}

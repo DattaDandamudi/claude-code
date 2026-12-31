@@ -1,0 +1,501 @@
+/// Meshes of shapes that the program describes by their distance, and of the ground.
+///
+/// Find where the program's formula changes sign, then place one point per cell on the planes around it, which keeps
+/// hard edges hard.
+namespace player.world
+
+/// Cells along the longest side of the first, rough look, and of the mesh.
+const ROUGH: u64 = 48
+const FINE: f32 = 176.0
+/// Rows of signs have 4 times 64 bits.
+const SIGN_WORDS: u64 = 4
+
+/// What the jobs below share.
+@derive(Copy)
+struct Field {
+    kind: i64
+    /// the function of the compiled program
+    shape: u64
+    reach: f32
+    boxes: Row<Box3>
+    /// the fine grid: its first corner, the size of a cell, how many corners along each side
+    low: Point
+    step: f32
+    nx: u64
+    ny: u64
+    nz: u64
+    values: Row<f32>
+    /// one bit for each corner inside the shape, and for each cell that the surface passes through
+    inside: Row<u64>
+    crossed: Row<u64>
+    /// the number of the first cell of each row, and the places of all cells
+    first: Row<u32>
+    cells: Row<u32>
+    count: u64
+    points: Row<Point>
+}
+
+/// Empty if the shape never comes near its surface within `reach`.
+@overflow(wrap)
+pub fn mesh_from_field(kind: i64, reach: f32, material: u8) -> Mesh needs { std.Unsafe, player.Machine, Work } {
+    let m = Mesh.new()
+    let at = claim(std.mem.size_of<Field>())
+    let field = row<Field>(at)
+    let w = Field {
+        kind: kind, shape: player.u64_at(player.G_GAME + player.SHAPE), reach: reach, boxes: row(claim(ROUGH * 24)),
+        low: point(0.0, 0.0, 0.0), step: 0.0, nx: 0, ny: 0, nz: 0, values: row(0), inside: row(0), crossed: row(0),
+        first: row(0), cells: row(0), count: 0, points: row(0),
+    }
+    field.set(0, w)
+    player.parallel(Work.look_at_slice().raw(), at, ROUGH)
+    let b = Box3 { low: point(reach, reach, reach), high: point(-reach, -reach, -reach) }
+    let found = false
+    for i in 0..ROUGH {
+        let s = w.boxes.get(i)
+        if s.low.x > s.high.x { continue }
+        found = true
+        b.join(s)
+    }
+    w.boxes.release()
+    if !found {
+        release(at)
+        return m
+    }
+    let rough = 2.0 * reach / ROUGH.to_f32()
+    b.low = b.low.minus(point(rough, rough, rough))
+    b.high = b.high.plus(point(rough, rough, rough))
+    let h = b.extent() / FINE
+    w.low = b.low
+    w.step = h
+    w.nx = (((b.high.x - b.low.x) / h).to_u64() + 18) & ~15
+    w.ny = ((b.high.y - b.low.y) / h).to_u64() + 2
+    w.nz = ((b.high.z - b.low.z) / h).to_u64() + 2
+    assert w.nx <= SIGN_WORDS * 64
+    let rows = w.ny * w.nz
+    w.values = row(claim(rows * w.nx * 4))
+    w.inside = row(claim(rows * SIGN_WORDS * 8))
+    w.crossed = row(claim(rows * SIGN_WORDS * 8))
+    w.first = row(claim(rows * 4))
+    field.set(0, w)
+    player.parallel(Work.sample_slice().raw(), at, w.nz)
+    w.count = find_cells(w)
+    w.cells = row(claim(w.count * 4))
+    list_cells(w)
+    m.points.reserve(w.count)
+    m.points.count = w.count
+    w.points = m.points.row()
+    field.set(0, w)
+    player.parallel(Work.place_points().raw(), at, (w.count + CELLS - 1) / CELLS)
+    connect(w, mut m, material)
+    w.values.release()
+    w.inside.release()
+    w.crossed.release()
+    w.first.release()
+    w.cells.release()
+    release(at)
+    m
+}
+/// The box around the places of one slice that are near the surface.
+@c_fn("player_look_at_slice") @overflow(wrap)
+pub fn look_at_slice(index: i64, argument: u64) {
+    provide { std.Unsafe, player.Machine, Work } {
+        let w = row<Field>(argument).get(0)
+        let buffer = claim(256)
+        let reach = w.reach
+        let step = 2.0 * reach / ROUGH.to_f32()
+        let b = Box3 { low: point(reach, reach, reach), high: point(-reach, -reach, -reach) }
+        let z = (index.to_f32() + 0.5) * step - reach
+        let near = step * 1.2
+        put_same(buffer + 128, z)
+        for j in 0..ROUGH {
+            let y = (j.to_f32() + 0.5) * step - reach
+            put_same(buffer + 64, y)
+            let x: u64 = 0
+            while x < ROUGH {
+                for k in 0..2u64 { put_lanes(buffer + k * 32, (steps() + f((x + k * 8).to_f32()) + f(0.5)) * f(step) - f(reach)) }
+                Work.shape(w.shape, w.kind, buffer, buffer + 192)
+                for k in 0..16u64 {
+                    if std.f32.abs(player.f32_at(buffer + 192 + k * 4)) < near { b.add(point(player.f32_at(buffer + k * 4), y, z)) }
+                }
+                x += 16
+            }
+        }
+        w.boxes.set(index.to_u64(), b)
+        release(buffer)
+    }
+}
+@overflow(wrap) @inline(always)
+fn put_same(at: u64, v: f32) needs { std.Unsafe } {
+    put_lanes(at, f(v))
+    put_lanes(at + 32, f(v))
+}
+@c_fn("player_sample_slice") @overflow(wrap)
+pub fn sample_slice(index: i64, argument: u64) {
+    provide { std.Unsafe, player.Machine, Work } {
+        let w = row<Field>(argument).get(0)
+        let buffer = claim(192)
+        let z = index.to_u64()
+        put_same(buffer + 128, z.to_f32() * w.step + w.low.z)
+        for y in 0..w.ny {
+            put_same(buffer + 64, y.to_f32() * w.step + w.low.y)
+            let to = w.values.at + (z * w.ny + y) * w.nx * 4
+            let x: u64 = 0
+            while x < w.nx {
+                for k in 0..2u64 { put_lanes(buffer + k * 32, (steps() + f((x + k * 8).to_f32())) * f(w.step) + f(w.low.x)) }
+                Work.shape(w.shape, w.kind, buffer, to + x * 4)
+                x += 16
+            }
+            for k in 0..SIGN_WORDS {
+                let bits: u64 = 0
+                for i in 0..8u64 {
+                    let at = k * 64 + i * 8
+                    if at < w.nx { bits |= std.simd.boolx8.bitmask(lanes(to + at * 4) < f(0.0)).to_u64() << (i * 8) }
+                }
+                w.inside.set((z * w.ny + y) * SIGN_WORDS + k, bits)
+            }
+        }
+        release(buffer)
+    }
+}
+/// Bits k * 64 .. k * 64 + 63 of a row, moved one place down, so that each corner sees its neighbour.
+@overflow(wrap) @inline(always)
+fn next_bits(r: Row<u64>, k: u64) -> u64 needs { std.Unsafe } {
+    r.get(k) >> 1 | (if k + 1 < SIGN_WORDS { r.get(k + 1) << 63 } else { 0 })
+}
+/// Bits of word k of a row that may be used: those from `low` on and below `high`.
+@overflow(wrap) @inline(always)
+fn bits_between(k: u64, low: u64, high: u64) -> u64 {
+    let a = if low > k * 64 { low - k * 64 } else { 0 }
+    let b = if high > k * 64 { high - k * 64 } else { 0 }
+    (if b >= 64 { 0xffff_ffff_ffff_ffff } else { (1u64 << b) - 1 }) & (if a >= 64 { 0 } else { 0xffff_ffff_ffff_ffff << a })
+}
+/// Marks the cells that have corners on both sides, and counts them row by row.
+@overflow(wrap)
+fn find_cells(w: Field) -> u64 needs { std.Unsafe } {
+    let n: u64 = 0
+    for z in 0..w.nz {
+        for y in 0..w.ny {
+            let r = z * w.ny + y
+            w.first.set(r, n.to_u32())
+            let inner = z + 1 < w.nz && y + 1 < w.ny
+            for k in 0..SIGN_WORDS {
+                let c: u64 = 0
+                if inner {
+                    let some: u64 = 0
+                    let all: u64 = 0xffff_ffff_ffff_ffff
+                    for q in 0..4u64 {
+                        let s = w.inside.from((r + (q & 1) + (q >> 1) * w.ny) * SIGN_WORDS)
+                        let a = s.get(k)
+                        let b = next_bits(s, k)
+                        some |= a | b
+                        all &= a & b
+                    }
+                    c = some & ~all & bits_between(k, 0, w.nx - 1)
+                }
+                w.crossed.set(r * SIGN_WORDS + k, c)
+                n += c.popcount()
+            }
+        }
+    }
+    n
+}
+@overflow(wrap)
+fn list_cells(w: Field) needs { std.Unsafe } {
+    let n: u64 = 0
+    for r in 0..w.ny * w.nz {
+        for k in 0..SIGN_WORDS {
+            let c = w.crossed.get(r * SIGN_WORDS + k)
+            while c != 0 {
+                w.cells.set(n, (r * w.nx + k * 64 + c.trailing_zeros()).to_u32())
+                n += 1
+                c &= c - 1
+            }
+        }
+    }
+}
+/// The number of the cell at x in row r, NONE if the surface does not pass through it.
+@overflow(wrap) @inline(always)
+fn cell_at(w: Field, r: u64, x: u64) -> u32 needs { std.Unsafe } {
+    let k = x / 64
+    let bit = 1u64 << (x & 63)
+    let c = w.crossed.get(r * SIGN_WORDS + k)
+    if c & bit == 0 { return NONE }
+    let n = (c & (bit - 1)).popcount()
+    for i in 0..k { n += w.crossed.get(r * SIGN_WORDS + i).popcount() }
+    w.first.get(r) + n.to_u32()
+}
+
+/// Cells in one piece of work.
+const CELLS: u64 = 256
+/// The twelve edges of a cell: numbers of two corners, whose bits are x, y and z.
+const EDGES: [[u64; 2]; 12] = [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]]
+@overflow(wrap) @inline(always)
+fn between(p: u64, q: u64, t: f32) -> f32 { p.to_f32() + t * (q.to_f32() - p.to_f32()) }
+/// Finds where the surface cuts the edges of each cell and how it stands there, then the point nearest to all of those
+/// planes.
+@c_fn("player_place_points") @overflow(wrap)
+pub fn place_points(index: i64, argument: u64) {
+    provide { std.Unsafe, player.Machine, Work } {
+        let w = row<Field>(argument).get(0)
+        let from = index.to_u64() * CELLS
+        let n = std.num.min(CELLS, w.count - from)
+        let most = CELLS * 12
+        let block = claim(most * 4 * 9 + 128 * 16 + 4096)
+        let s = Shelf { at: block }
+        // where each edge is cut: in the cell, in space, and the direction of the surface there
+        let ex = s.take<f32>(most)
+        let ey = s.take<f32>(most)
+        let ez = s.take<f32>(most)
+        let px = s.take<f32>(most)
+        let py = s.take<f32>(most)
+        let pz = s.take<f32>(most)
+        let gx = s.take<f32>(most)
+        let gy = s.take<f32>(most)
+        let gz = s.take<f32>(most)
+        let buffer = s.take<f32>(48 + 16 * 6)
+        let starts = s.take<u32>(CELLS + 1)
+        let o: u64 = 0
+        for i in 0..n {
+            starts.set(i, o.to_u32())
+            let id = w.cells.get(from + i).to_u64()
+            let x = id % w.nx
+            let y = id / w.nx % w.ny
+            let z = id / w.nx / w.ny
+            for e in 0..12u64 {
+                let p = EDGES[e][0]
+                let q = EDGES[e][1]
+                let a = w.values.get(id + (p & 1) + ((p >> 1 & 1) + (p >> 2) * w.ny) * w.nx)
+                let c = w.values.get(id + (q & 1) + ((q >> 1 & 1) + (q >> 2) * w.ny) * w.nx)
+                if (a < 0.0) == (c < 0.0) { continue }
+                let t = a / (a - c)
+                let u = between(p & 1, q & 1, t)
+                let v = between(p >> 1 & 1, q >> 1 & 1, t)
+                let r = between(p >> 2, q >> 2, t)
+                ex.set(o, u)
+                ey.set(o, v)
+                ez.set(o, r)
+                px.set(o, (u + x.to_f32()) * w.step + w.low.x)
+                py.set(o, (v + y.to_f32()) * w.step + w.low.y)
+                pz.set(o, (r + z.to_f32()) * w.step + w.low.z)
+                o += 1
+            }
+        }
+        starts.set(n, o.to_u32())
+        // The last sixteen may be only partly used
+        for i in o..(o + 15) & ~15 {
+            px.set(i, w.low.x)
+            py.set(i, w.low.y)
+            pz.set(i, w.low.z)
+        }
+        let e = f(w.step * 0.05)
+        let i: u64 = 0
+        while i < o {
+            for d in 0..6u64 {
+                for k in 0..2u64 {
+                    let at = i * 4 + k * 32
+                    let to = buffer.at + k * 32
+                    let step = if d & 1 == 0 { e } else { f(0.0) - e }
+                    let x = lanes(px.at + at)
+                    let y = lanes(py.at + at)
+                    let z = lanes(pz.at + at)
+                    put_lanes(to, if d >> 1 == 0 { x + step } else { x })
+                    put_lanes(to + 64, if d >> 1 == 1 { y + step } else { y })
+                    put_lanes(to + 128, if d >> 1 == 2 { z + step } else { z })
+                }
+                Work.shape(w.shape, w.kind, buffer.at, buffer.at + 192 + d * 64)
+            }
+            for k in 0..2u64 {
+                let from = buffer.at + 192 + k * 32
+                let x = lanes(from) - lanes(from + 64)
+                let y = lanes(from + 128) - lanes(from + 192)
+                let z = lanes(from + 256) - lanes(from + 320)
+                let q = x * x + y * y + z * z
+                let l = std.simd.f32x8.sqrt(pick(q > f(0.0), q, f(0.0)))
+                let r = pick(l > f(1.0e-12), f(1.0) / pick(l > f(1.0e-12), l, f(1.0e-12)), f(0.0))
+                put_lanes(gx.at + i * 4 + k * 32, x * r)
+                put_lanes(gy.at + i * 4 + k * 32, y * r)
+                put_lanes(gz.at + i * 4 + k * 32, z * r)
+            }
+            i += 16
+        }
+        let c: u64 = 0
+        while c < n {
+            solve_eight(w, starts, ex, ey, ez, gx, gy, gz, from, c, std.num.min(n - c, 8))
+            c += 8
+        }
+        release(block)
+    }
+}
+/// The points of cells c .. c + count - 1 of this piece.
+@overflow(wrap)
+fn solve_eight(
+    w: Field, starts: Row<u32>, ex: Row<f32>, ey: Row<f32>, ez: Row<f32>, gx: Row<f32>, gy: Row<f32>, gz: Row<f32>,
+    from: u64, c: u64, count: u64,
+) needs { std.Unsafe } {
+    // Turned so that each vector holds the same edge of eight cells; missing edges are zero and change no sum
+    let e: [[[f32; 8]; 12]; 3] = [[[0.0; 8]; 12]; 3]
+    let g: [[[f32; 8]; 12]; 3] = [[[0.0; 8]; 12]; 3]
+    let sizes: [f32; 8] = [1.0; 8]
+    let most: u64 = 0
+    for l in 0..count {
+        let a = starts.get(c + l).to_u64()
+        let n = starts.get(c + l + 1).to_u64() - a
+        sizes[l] = n.to_f32()
+        most = std.num.max(most, n)
+        for k in 0..n {
+            e[0][k][l] = ex.get(a + k)
+            e[1][k][l] = ey.get(a + k)
+            e[2][k][l] = ez.get(a + k)
+            g[0][k][l] = gx.get(a + k)
+            g[1][k][l] = gy.get(a + k)
+            g[2][k][l] = gz.get(a + k)
+        }
+    }
+    let none = f(0.0)
+    let ex8: [simd<f32, 8>; 12] = [none; 12]
+    let ey8: [simd<f32, 8>; 12] = [none; 12]
+    let ez8: [simd<f32, 8>; 12] = [none; 12]
+    let gx8: [simd<f32, 8>; 12] = [none; 12]
+    let gy8: [simd<f32, 8>; 12] = [none; 12]
+    let gz8: [simd<f32, 8>; 12] = [none; 12]
+    let qx = none
+    let qy = none
+    let qz = none
+    for k in 0..most {
+        ex8[k] = std.simd.f32x8.from_array(e[0][k])
+        ey8[k] = std.simd.f32x8.from_array(e[1][k])
+        ez8[k] = std.simd.f32x8.from_array(e[2][k])
+        gx8[k] = std.simd.f32x8.from_array(g[0][k])
+        gy8[k] = std.simd.f32x8.from_array(g[1][k])
+        gz8[k] = std.simd.f32x8.from_array(g[2][k])
+        qx = qx + ex8[k]
+        qy = qy + ey8[k]
+        qz = qz + ez8[k]
+    }
+    let n8 = std.simd.f32x8.from_array(sizes)
+    qx = qx / n8
+    qy = qy / n8
+    qz = qz / n8
+    let s = f(1.4) / n8
+    for _ in 0..24u64 {
+        let fx = none
+        let fy = none
+        let fz = none
+        for k in 0..most {
+            let d = gx8[k] * (ex8[k] - qx) + gy8[k] * (ey8[k] - qy) + gz8[k] * (ez8[k] - qz)
+            fx = fx + gx8[k] * d
+            fy = fy + gy8[k] * d
+            fz = fz + gz8[k] * d
+        }
+        qx = qx + fx * s
+        qy = qy + fy * s
+        qz = qz + fz * s
+    }
+    let x8 = std.simd.f32x8.to_array(qx)
+    let y8 = std.simd.f32x8.to_array(qy)
+    let z8 = std.simd.f32x8.to_array(qz)
+    for l in 0..count {
+        let id = w.cells.get(from + c + l).to_u64()
+        let x = (id % w.nx).to_f32() + clamp(x8[l], 0.0, 1.0)
+        let y = (id / w.nx % w.ny).to_f32() + clamp(y8[l], 0.0, 1.0)
+        let z = (id / w.nx / w.ny).to_f32() + clamp(z8[l], 0.0, 1.0)
+        w.points.set(from + c + l, point(x * w.step + w.low.x, y * w.step + w.low.y, z * w.step + w.low.z))
+    }
+}
+/// Two triangles for each edge of the grid that the surface cuts, between the four cells around it.
+@overflow(wrap)
+fn connect(w: Field, mut m: Mesh, material: u8) needs { std.Unsafe, player.Machine } {
+    let s = w.inside
+    m.corners.reserve(w.count * 6 + 64)
+    m.materials.reserve(w.count * 2 + 64)
+    let up = w.ny
+    for z in 1..w.nz - 1 {
+        for y in 1..w.ny - 1 {
+            let r = z * w.ny + y
+            for k in 0..SIGN_WORDS {
+                let here = s.get(r * SIGN_WORDS + k)
+                let along = bits_between(k, 1, w.nx - 1)
+                let dx = (here ^ next_bits(s.from(r * SIGN_WORDS), k)) & along
+                let dy = (here ^ s.get((r + 1) * SIGN_WORDS + k)) & along
+                let dz = (here ^ s.get((r + up) * SIGN_WORDS + k)) & along
+                let some = dx | dy | dz
+                while some != 0 {
+                    let bit = some & (0 - some)
+                    some ^= bit
+                    let x = k * 64 + bit.trailing_zeros()
+                    let turned = here & bit == 0
+                    if dx & bit != 0 {
+                        m.square(cell_at(w, r - 1 - up, x), cell_at(w, r - up, x), cell_at(w, r, x), cell_at(w, r - 1, x), turned, material)
+                    }
+                    if dy & bit != 0 {
+                        m.square(cell_at(w, r - up, x - 1), cell_at(w, r, x - 1), cell_at(w, r, x), cell_at(w, r - up, x), turned, material)
+                    }
+                    if dz & bit != 0 {
+                        m.square(cell_at(w, r - 1, x - 1), cell_at(w, r - 1, x), cell_at(w, r, x), cell_at(w, r, x - 1), turned, material)
+                    }
+                }
+            }
+        }
+    }
+}
+fn Mesh.square(mut m: Mesh, a: u32, b: u32, c: u32, d: u32, turned: bool, material: u8) needs { std.Unsafe, player.Machine } {
+    if a == NONE || b == NONE || c == NONE || d == NONE { return }
+    let x = if turned { d } else { b }
+    let y = if turned { b } else { d }
+    m.triangle(a, x, c, material)
+    m.triangle(a, c, y, material)
+}
+
+// ---------------------------------------------------------------- the ground
+@derive(Copy)
+struct Heights { half: f32, step: f32, n: u64, points: Row<Point> }
+/// A square of n by n fields around the origin, as high as the ground.
+@overflow(wrap)
+pub fn mesh_heightfield(half: f32, n: u64, material: u8) -> Mesh needs { std.Unsafe, player.Machine, Work } {
+    let m = Mesh.new()
+    m.points.reserve((n + 1) * (n + 1))
+    m.points.count = (n + 1) * (n + 1)
+    let work = row<Heights>(claim(std.mem.size_of<Heights>()))
+    work.set(0, Heights { half: half, step: 2.0 * half / n.to_f32(), n: n, points: m.points.row() })
+    player.parallel(Work.height_row().raw(), work.at, n + 1)
+    work.release()
+    m.corners.reserve(n * n * 6)
+    m.materials.reserve(n * n * 2)
+    for z in 0..n {
+        for x in 0..n {
+            let a = (z * (n + 1) + x).to_u32()
+            let b = a + 1
+            let c = a + n.to_u32() + 1
+            let d = c + 1
+            if (x ^ z) & 1 != 0 {
+                m.triangle(a, c, b, material)
+                m.triangle(b, c, d, material)
+            } else {
+                m.triangle(a, c, d, material)
+                m.triangle(a, d, b, material)
+            }
+        }
+    }
+    m
+}
+@c_fn("player_height_row") @overflow(wrap)
+pub fn height_row(index: i64, argument: u64) {
+    provide { std.Unsafe, player.Machine } {
+        let w = row<Heights>(argument).get(0)
+        let buffer = claim(256)
+        let z = index.to_f32() * w.step - w.half
+        put_same(buffer + 64, 0.0)
+        put_same(buffer + 128, z)
+        let to = w.points.from(index.to_u64() * (w.n + 1))
+        let x: u64 = 0
+        while x <= w.n {
+            for k in 0..2u64 { put_lanes(buffer + k * 32, (steps() + f((x + k * 8).to_f32())) * f(w.step) - f(w.half)) }
+            player.ground_height(buffer, buffer + 192)
+            for k in 0..std.num.min(16, w.n + 1 - x) {
+                to.set(x + k, point(player.f32_at(buffer + k * 4), player.f32_at(buffer + 192 + k * 4), z))
+            }
+            x += 16
+        }
+        release(buffer)
+    }
+}

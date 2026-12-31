@@ -1,0 +1,391 @@
+/// Encodes x86-64 instructions: integer, VEX (AVX2) and EVEX (AVX-512) forms.
+///
+/// Registers are numbered 0 to 15, vector registers 0 to 31 with AVX-512.
+namespace utter.x86
+
+/// An address in memory: base + index * scale + disp, and the place of `sym` if there is one.
+@derive(Copy, Eq)
+pub struct MemRef {
+    pub base: Option<u8>
+    pub index: Option<u8>
+    pub scale: u8
+    pub disp: i64
+    /// filled in when the program is laid out; `utter.ir.NONE` for no symbol
+    pub sym: u64
+}
+/// The address `disp` bytes after what register `base` holds.
+pub fn MemRef.from(base: u8, disp: i64) -> MemRef {
+    MemRef { base: .Some(base), index: .None, scale: 1, disp, sym: utter.ir.NONE }
+}
+/// The last operand of an instruction.
+@derive(Copy, Eq)
+pub enum Rm {
+    R(u8)
+    M(MemRef)
+    /// one number in memory, used for every lane (AVX-512 only)
+    Each(MemRef)
+}
+/// How much of a vector register an instruction works on: one number, 16, 32 or 64 bytes.
+@derive(Copy, Eq)
+pub enum Width {
+    Scalar
+    X
+    Y
+    Z
+}
+/// One vector instruction.
+@derive(Copy, Eq)
+pub struct Enc {
+    /// prefix class: 0 for none, 1 for 66, 2 for f3, 3 for f2
+    pub pp: u8
+    /// opcode map: 1 for 0f, 2 for 0f 38, 3 for 0f 3a
+    pub map: u8
+    pub op: u8
+    /// the bit for wide elements, in the VEX and in the EVEX form
+    pub w: bool
+    pub evex_w: bool
+    /// bytes per element
+    pub elem: u8
+    /// reads single elements from memory although the register is full width (broadcast, gather)
+    pub single: bool = false
+}
+pub fn enc(pp: u8, map: u8, op: u8, w: bool, elem: u8) -> Enc { Enc { pp, map, op, w, elem, evex_w: w } }
+/// For 8-byte elements: only the EVEX form sets the wide bit, so the VEX form can stay short.
+pub fn enc8(pp: u8, map: u8, op: u8) -> Enc { Enc { pp, map, op, w: false, elem: 8, evex_w: true } }
+/// For 4-byte elements.
+pub fn enc4(pp: u8, map: u8, op: u8) -> Enc { Enc { pp, map, op, w: false, elem: 4, evex_w: false } }
+
+/// A condition.
+@derive(Copy, Eq)
+pub enum Cc {
+    B
+    Ae
+    E
+    Ne
+    Be
+    A
+    P
+    Np
+    L
+    Ge
+    Le
+    G
+}
+/// The number of a condition, which is part of the opcode.
+pub fn Cc.code(c: Cc) -> u8 {
+    match c {
+        .B => 2
+        .Ae => 3
+        .E => 4
+        .Ne => 5
+        .Be => 6
+        .A => 7
+        .P => 10
+        .Np => 11
+        .L => 12
+        .Ge => 13
+        .Le => 14
+        .G => 15
+    }
+}
+/// The opposite condition.
+pub fn Cc.not(c: Cc) -> Cc {
+    match c {
+        .B => .Ae
+        .Ae => .B
+        .E => .Ne
+        .Ne => .E
+        .Be => .A
+        .A => .Be
+        .P => .Np
+        .Np => .P
+        .L => .Ge
+        .Ge => .L
+        .Le => .G
+        .G => .Le
+    }
+}
+/// Something whose size is known only when everything is laid out: a jump to a label, or the start of the next
+/// instruction on a 32-byte boundary.
+@derive(Copy)
+struct Late {
+    /// place among the bytes
+    at: u64
+    align: bool
+    cc: Option<Cc>
+    to: u64
+    long: bool
+}
+/// Place among the bytes, and how many late things come before it.
+@derive(Copy)
+struct Label { at: u64, late: u64 }
+pub struct Asm {
+    pub b: Vec<u8>
+    relocs: Vec<utter.link.Reloc>
+    late: Vec<Late>
+    labels: Vec<Label>
+}
+pub const RAX: u8 = 0
+pub const RSP: u8 = 4
+pub const RBP: u8 = 5
+/// Instructions of 1 to 9 bytes that do nothing, one after another.
+const NOPS: [u8; 45] = [
+    0x90,
+    0x66, 0x90,
+    0x0f, 0x1f, 0,
+    0x0f, 0x1f, 0x40, 0,
+    0x0f, 0x1f, 0x44, 0, 0,
+    0x66, 0x0f, 0x1f, 0x44, 0, 0,
+    0x0f, 0x1f, 0x80, 0, 0, 0, 0,
+    0x0f, 0x1f, 0x84, 0, 0, 0, 0, 0,
+    0x66, 0x0f, 0x1f, 0x84, 0, 0, 0, 0, 0,
+]
+
+pub fn Asm.new() -> Asm { Asm { b: [], relocs: [], late: [], labels: [] } }
+pub fn Asm.label(mut a: Asm) -> u64 {
+    a.labels.push(Label { at: 0, late: 0 })
+    a.labels.len() - 1
+}
+pub fn Asm.bind(mut a: Asm, l: u64) { a.labels[l] = Label { at: a.b.len(), late: a.late.len() } }
+pub fn Asm.align(mut a: Asm) { a.late.push(Late { at: a.b.len(), align: true, cc: .None, to: 0, long: false }) }
+pub fn Asm.jmp(mut a: Asm, to: u64) { a.late.push(Late { at: a.b.len(), align: false, cc: .None, to, long: false }) }
+pub fn Asm.jcc(mut a: Asm, cc: Cc, to: u64) { a.late.push(Late { at: a.b.len(), align: false, cc: .Some(cc), to, long: false }) }
+/// How long a jump is.
+fn Late.size(e: Late) -> u64 { if !e.long { 2 } else if e.cc is .None { 5 } else { 6 } }
+/// Where a label ends up, as a number with a sign to measure distances with.
+fn Asm.place(a: Asm, shift: [u64], l: u64) -> i64 {
+    let x = a.labels[l]
+    (x.at + shift[x.late]).to_i64()
+}
+/// Gives every jump its shortest form and returns the finished bytes.
+pub fn Asm.finish(move a: Asm) -> utter.link.Code {
+    // shift[i]: bytes added before late thing i
+    let n = a.late.len()
+    let shift: Vec<u64> = Vec.filled(n + 1, 0)
+    let grown = true
+    while grown {
+        grown = false
+        for i in 0..n {
+            let e = a.late[i]
+            shift[i + 1] = shift[i] + if e.align { (32 - (e.at + shift[i]) % 32) % 32 } else { e.size() }
+        }
+        for i in 0..n {
+            let e = a.late[i]
+            if !e.align && !e.long {
+                let d = a.place(shift, e.to) - (e.at + shift[i] + 2).to_i64()
+                if d < -128 || d > 127 {
+                    a.late[i].long = true
+                    grown = true
+                }
+            }
+        }
+    }
+    let out: Vec<u8> = Vec.with_capacity(a.b.len() + shift[n])
+    let from: u64 = 0
+    for i in 0..n {
+        let e = a.late[i]
+        out.push_bytes(a.b[from..e.at])
+        from = e.at
+        if e.align {
+            let left = shift[i + 1] - shift[i]
+            while left > 0 {
+                let k = std.num.min(left, 9)
+                out.push_bytes(NOPS[k * (k - 1) / 2..k * (k + 1) / 2])
+                left -= k
+            }
+            continue
+        }
+        let d = a.place(shift, e.to) - (out.len() + e.size()).to_i64()
+        match e.cc {
+            .None => out.push(if e.long { 0xe9 } else { 0xeb })
+            .Some(c) => if e.long {
+                out.push(0x0f)
+                out.push(0x80 | c.code())
+            } else {
+                out.push(0x70 | c.code())
+            }
+        }
+        if e.long { out.push_u32_le(low(d)) } else { out.push(d.to_u8()) }
+    }
+    out.push_bytes(a.b[from..])
+    // Places that need an address move along with the bytes around them.
+    let before: u64 = 0
+    for r in mut a.relocs {
+        while before < n && a.late[before].at <= r.at { before += 1 }
+        r.at += shift[before]
+    }
+    utter.link.Code { bytes: move out, relocs: move a.relocs }
+}
+/// The lowest 4 bytes.
+fn low(x: i64) -> u32 { x.to_u32() }
+
+// ---- operand bytes
+fn Asm.disp(mut a: Asm, m: MemRef) {
+    if m.sym == utter.ir.NONE { return a.b.push_u32_le(low(m.disp)) }
+    a.relocs.push(utter.link.Reloc { at: a.b.len(), sym: m.sym, add: m.disp, rel: false })
+    a.b.push_u32_le(0)
+}
+fn MemRef.sib(m: MemRef) -> u8 {
+    let scale: u8 = match m.scale { 1 => 0, 2 => 0x40, 4 => 0x80, _ => 0xc0 }
+    let index: u8 = match m.index { .Some(i) => i & 7, .None => 4 }
+    let base: u8 = match m.base { .Some(b) => b & 7, .None => 5 }
+    scale | index << 3 | base
+}
+/// ModRM, SIB and displacement. `n` is the unit of a compressed one-byte displacement.
+fn Asm.modrm(mut a: Asm, which: u8, rm: Rm, n: i64) {
+    let reg = (which & 7) << 3
+    let m = match rm {
+        .R(r) => return a.b.push(0xc0 | reg | (r & 7))
+        .M(m) | .Each(m) => m
+    }
+    let .Some(base) = m.base else {
+        // An absolute address, or index * scale + address.
+        a.b.push(reg | 4)
+        a.b.push(m.sib())
+        return a.disp(m)
+    }
+    let known = m.sym == utter.ir.NONE
+    let small = known && m.disp % n == 0 && m.disp / n >= -128 && m.disp / n < 128
+    let mode: u8 = if known && m.disp == 0 && base & 7 != 5 { 0 } else if small { 1 } else { 2 }
+    if m.index.is_some() || base & 7 == 4 {
+        a.b.push(mode << 6 | reg | 4)
+        a.b.push(m.sib())
+    } else {
+        a.b.push(mode << 6 | reg | (base & 7))
+    }
+    if mode == 1 { a.b.push((m.disp / n).to_u8()) }
+    if mode == 2 { a.disp(m) }
+}
+/// Bit 3 of the index and of the last register, which stand in a prefix.
+fn Rm.high(rm: Rm) -> (u8, u8) {
+    match rm {
+        .R(r) => (0, r >> 3 & 1)
+        .M(m) | .Each(m) => ((m.index ?? 0) >> 3 & 1, (m.base ?? 0) >> 3 & 1)
+    }
+}
+fn bit(x: bool) -> u8 { if x { 1 } else { 0 } }
+
+// ---- integer instructions, 64-bit unless said otherwise
+pub fn Asm.int(mut a: Asm, wide: bool, op: u8, reg: u8, rm: Rm) {
+    a.rex(wide, reg, rm)
+    a.b.push(op)
+    a.modrm(reg, rm, 1)
+}
+/// The same with an opcode of two bytes: 0f, then `op`.
+pub fn Asm.int0f(mut a: Asm, wide: bool, op: u8, reg: u8, rm: Rm) {
+    a.rex(wide, reg, rm)
+    a.b.push(0x0f)
+    a.b.push(op)
+    a.modrm(reg, rm, 1)
+}
+fn Asm.rex(mut a: Asm, wide: bool, reg: u8, rm: Rm) {
+    let (x, b) = rm.high()
+    let rex = 0x40 | bit(wide) << 3 | (reg >> 3 & 1) << 2 | x << 1 | b
+    if rex != 0x40 { a.b.push(rex) }
+}
+pub fn Asm.mov(mut a: Asm, to: u8, from: u8) { if to != from { a.int(true, 0x8b, to, .R(from)) } }
+pub fn Asm.mov_imm(mut a: Asm, to: u8, v: i64) {
+    if v == 0 { return a.int(false, 0x31, to, .R(to)) }
+    if v > 0 && v <= 0xffffffff {
+        if to > 7 { a.b.push(0x41) }
+        a.b.push(0xb8 | (to & 7))
+        a.b.push_u32_le(low(v))
+    } else if fits32(v) {
+        a.int(true, 0xc7, 0, .R(to))
+        a.b.push_u32_le(low(v))
+    } else {
+        a.b.push(0x48 | to >> 3)
+        a.b.push(0xb8 | (to & 7))
+        a.b.push_u64_le(v.cast_unsigned())
+    }
+}
+/// Can an instruction hold it, in 4 bytes with a sign?
+pub fn fits32(v: i64) -> bool { v >= -0x80000000 && v <= 0x7fffffff }
+pub fn Asm.mov_addr(mut a: Asm, to: u8, sym: u64, add: i64) {
+    if to > 7 { a.b.push(0x41) }
+    a.b.push(0xb8 | (to & 7))
+    a.relocs.push(utter.link.Reloc { at: a.b.len(), sym, add, rel: false })
+    a.b.push_u32_le(0)
+}
+/// add 0, or 1, and 4, sub 5, xor 6, cmp 7 with a constant
+pub fn Asm.arith_imm(mut a: Asm, which: u8, rm: Rm, v: i64) {
+    if v >= -128 && v < 128 {
+        a.int(true, 0x83, which, rm)
+        a.b.push(v.to_u8())
+    } else {
+        a.int(true, 0x81, which, rm)
+        a.b.push_u32_le(low(v))
+    }
+}
+pub fn Asm.arith(mut a: Asm, which: u8, to: u8, rm: Rm) { a.int(true, which << 3 | 3, to, rm) }
+/// shl 4, shr 5, sar 7
+pub fn Asm.shift(mut a: Asm, which: u8, r: u8, n: u8) {
+    a.int(true, 0xc1, which, .R(r))
+    a.b.push(n)
+}
+pub fn Asm.setcc(mut a: Asm, cc: Cc, r: u8) {
+    // The empty REX prefix makes sil, dil and so on reachable.
+    a.b.push(0x40 | r >> 3)
+    a.b.push(0x0f)
+    a.b.push(0x90 | cc.code())
+    a.b.push(0xc0 | (r & 7))
+    a.b.push(0x40 | (r >> 3) << 2 | r >> 3)
+    a.b.push(0x0f)
+    a.b.push(0xb6)
+    a.b.push(0xc0 | (r & 7) << 3 | (r & 7))
+}
+pub fn Asm.push(mut a: Asm, r: u8) {
+    if r > 7 { a.b.push(0x41) }
+    a.b.push(0x50 | (r & 7))
+}
+pub fn Asm.call(mut a: Asm, sym: u64) {
+    a.b.push(0xe8)
+    a.relocs.push(utter.link.Reloc { at: a.b.len(), sym, add: 0, rel: true })
+    a.b.push_u32_le(0)
+}
+
+// ---- vector instructions
+/// `mask`: a k register that selects lanes; with `zero`, the others become 0.
+pub fn Asm.vec_masked(mut a: Asm, e: Enc, w: Width, reg: u8, second: u8, rm: Rm, mask: u8, zero: bool) {
+    let far = match rm {
+        .R(r) => r > 15
+        .M(m) => match m.index { .Some(i) => i > 15, .None => false }
+        .Each(_) => true
+    }
+    if w == .Z || far || reg > 15 || second > 15 || mask != 0 { return a.evex(e, w, reg, second, rm, mask, zero) }
+    let (x, b) = rm.high()
+    let l: u8 = if w == .Y { 4 } else { 0 }
+    let v = (second ^ 15) << 3
+    if e.map == 1 && !e.w && x == 0 && b == 0 {
+        a.b.push(0xc5)
+        a.b.push((reg >> 3 ^ 1) << 7 | v | l | e.pp)
+    } else {
+        a.b.push(0xc4)
+        a.b.push((reg >> 3 ^ 1) << 7 | (x ^ 1) << 6 | (b ^ 1) << 5 | e.map)
+        a.b.push(bit(e.w) << 7 | v | l | e.pp)
+    }
+    a.b.push(e.op)
+    a.modrm(reg, rm, 1)
+}
+pub fn Asm.evex(mut a: Asm, e: Enc, w: Width, reg: u8, second: u8, rm: Rm, mask: u8, zero: bool) {
+    let each = rm is .Each(_)
+    let (x, b) = rm.high()
+    let v4 = second >> 4 & 1
+    match rm {
+        .R(r) => x = r >> 4 & 1
+        .M(m) | .Each(m) => if m.index is .Some(i) && i > 15 { v4 = 1 }
+    }
+    let l: u8 = match w { .Z => 2, .Y => 1, _ => 0 }
+    a.b.push(0x62)
+    a.b.push((reg >> 3 & 1 ^ 1) << 7 | (x ^ 1) << 6 | (b ^ 1) << 5 | (reg >> 4 & 1 ^ 1) << 4 | e.map)
+    a.b.push(bit(e.evex_w) << 7 | (second & 15 ^ 15) << 3 | 4 | e.pp)
+    a.b.push(bit(zero) << 7 | l << 5 | bit(each) << 4 | (v4 ^ 1) << 3 | mask)
+    a.b.push(e.op)
+    let n: i64 = if each || w == .Scalar || e.single { e.elem.to_i64() } else { match w { .Z => 64, .Y => 32, _ => 16 } }
+    a.modrm(reg, rm, n)
+}
+pub fn Asm.vec(mut a: Asm, e: Enc, w: Width, reg: u8, second: u8, rm: Rm) { a.vec_masked(e, w, reg, second, rm, 0, false) }
+/// Instructions on mask registers.
+pub fn Asm.mask(mut a: Asm, pp: u8, l: bool, op: u8, reg: u8, second: u8, rm: Rm) {
+    a.vec(enc(pp, 1, op, false, 2), if l { .Y } else { .X }, reg, second, rm)
+}

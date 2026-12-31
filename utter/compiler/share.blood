@@ -1,0 +1,201 @@
+/// The files that belong to the compiler: the grammar of every language, what it says about mistakes, and the libraries.
+///
+/// A finished compiler carries them behind its own code, in an archive:
+///
+///   program | files | their list, one line for each: place, bytes, name | trailer
+///
+/// While the compiler is being worked on there is no archive; then they lie in the folder that the environment variable
+/// UTTER_SHARE names, or next to the program.
+namespace utter
+
+/// The grammars, in the order in which languages are listed.
+const LANGUAGES: [str; 8] = ["en", "es", "fr", "de", "pt", "hi", "ja", "zh"]
+/// What compiled programs run on; the archive has it if it was there when the archive was made.
+const PLAYER: str = "player"
+/// The last 8 bytes of a program with an archive: "utshare1".
+const SHARE_MARK: u64 = 0x3165_7261_6873_7475
+const SHARE_TRAILER: u64 = 32
+
+pub struct Share {
+    pub langs: Vec<utter.syntax.Lang>
+    pub libraries: Vec<Library>
+    store: Store
+}
+struct Stored {
+    name: str
+    at: u64
+    bytes: u64
+}
+/// Where the files are: in this program, or in a folder.
+struct Store {
+    program: str
+    list: Vec<Stored>
+    folder: str
+}
+/// The bytes of a program without its archive, and what the archive holds.
+struct Opened {
+    program: u64
+    list: Vec<Stored>
+}
+fn number_at(b: [u8], at: u64) -> u64 {
+    let v: u64 = 0
+    for i in 0..8u64 { v = v | b[at + i].to_u64() << (i * 8) }
+    v
+}
+/// Looks for an archive at the end of a file.
+fn open_archive(path: str) -> Option<Opened> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let fd = std.sys.Fs.open(path, .Read)?
+    let found = try read_list(fd)
+    std.sys.Fs.close_quiet(move fd)
+    found?
+}
+fn read_list(fd: std.os.Fd) -> Option<Opened> needs { std.sys.Fs } fails { std.sys.IoError } {
+    let size = std.sys.Fs.size(fd)?
+    if size < SHARE_TRAILER { return .None }
+    let t = std.sys.Fs.read_exact_at(fd, size - SHARE_TRAILER, SHARE_TRAILER)?
+    let at = number_at(t, 0)
+    let bytes = number_at(t, 8)
+    let program = number_at(t, 16)
+    if number_at(t, 24) != SHARE_MARK || at > size || bytes > size || at + bytes + SHARE_TRAILER != size { return .None }
+    let list: Vec<Stored> = []
+    for line in std.text.from_utf8_lossy(std.sys.Fs.read_exact_at(fd, at, bytes)?).lines() {
+        let words = line.split(" ")
+        if words.len() != 3 { return .None }
+        list.push(Stored { at: std.num.parse_u64(words[0]) ?? 0, bytes: std.num.parse_u64(words[1]) ?? 0, name: words[2].clone() })
+    }
+    .Some(Opened { program, list: move list })
+}
+fn Store.find() -> Store needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
+    let program = "/proc/self/exe"
+    if (try open_archive(program)) is .Ok(found) && found is .Some(o) {
+        let list: Vec<Stored> = []
+        for s in o.list { list.push(Stored { name: s.name.clone(), at: s.at, bytes: s.bytes }) }
+        return Store { program: move program, list: move list, folder: "" }
+    }
+    let folder = std.sys.Env.var("UTTER_SHARE") ?? ""
+    if folder.is_empty() {
+        let me = std.sys.Process.self_path() catch { std.sys.IoError { .. } => "" }
+        folder = std.path.parent(me) ?? "."
+    }
+    Store { program: move program, list: [], folder: move folder }
+}
+fn Store.bytes(s: Store, name: str) -> Vec<u8> needs { std.sys.Fs } fails { Problem } {
+    for x in s.list {
+        if x.name != name { continue }
+        let fd = std.sys.Fs.open(s.program, .Read) catch { std.sys.IoError { .. } => fail Problem.new("this program cannot read itself") }
+        let found = try std.sys.Fs.read_exact_at(fd, x.at, x.bytes)
+        std.sys.Fs.close_quiet(move fd)
+        let .Ok(bytes) = move found else { fail Problem.new("this program is damaged") }
+        return move bytes
+    }
+    let path = if s.folder.is_empty() { name.clone() } else { "${s.folder}/$name" }
+    std.sys.Fs.read(path) catch { std.sys.IoError { kind, .. } =>
+        fail Problem.new("a file that belongs to utter is missing: $path: ${io_text(kind)}\nSet UTTER_SHARE to the folder that has it.")
+    }
+}
+fn Store.text(s: Store, name: str) -> str needs { std.sys.Fs } fails { Problem } { std.text.from_utf8_lossy(s.bytes(name)?) }
+
+/// Finds and reads all of it.
+pub fn Share.load() -> Share needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { Problem } {
+    let store = Store.find()
+    let langs: Vec<utter.syntax.Lang> = []
+    for code in LANGUAGES {
+        let text = store.text("grammar/$code.txt")?
+        let l = utter.syntax.Lang.load(text) catch {
+            utter.syntax.Broken { text } => fail Problem.new("grammar error: $text")
+        }
+        langs.push(move l)
+    }
+    teach(mut langs, store.text("grammar/messages.txt")?)
+    let libraries: Vec<Library> = []
+    for name in LIBRARIES {
+        libraries.push(Library { name: name.clone(), text: store.text("lib/$name.utter")?, wording: store.text("lib/$name.words")? })
+    }
+    for l in mut langs { introduce(mut l, libraries) }
+    Share { langs: move langs, libraries: move libraries, store: move store }
+}
+/// The player, which goes into every finished program.
+pub fn Share.player(s: Share) -> Vec<u8> needs { std.sys.Fs } fails { Problem } { s.store.bytes(PLAYER)? }
+/// The formulas of the picture steps, in the order of `utter.picture.FILES`.
+pub fn Share.formulas(s: Share) -> Vec<str> needs { std.sys.Fs } fails { Problem } {
+    let v: Vec<str> = []
+    for name in utter.picture.FILES { v.push(s.store.text("renderer/$name.formulas")?) }
+    v
+}
+/// Every file that an archive has.
+fn shared_files() -> Vec<str> {
+    let v: Vec<str> = ["grammar/messages.txt"]
+    for code in LANGUAGES { v.push("grammar/$code.txt") }
+    for name in LIBRARIES {
+        v.push("lib/$name.utter")
+        v.push("lib/$name.words")
+    }
+    for name in utter.picture.FILES { v.push("renderer/$name.formulas") }
+    v
+}
+/// Writes this program once more, with everything from a folder behind its code. For making a finished compiler.
+pub fn pack(folder: str, out: str) -> str needs { std.sys.Fs } fails { Problem } {
+    let from = Store { program: "", list: [], folder: folder.clone() }
+    let me = "/proc/self/exe"
+    let all = std.sys.Fs.read(me) catch { std.sys.IoError { kind, .. } => fail Problem.new("$me: ${io_text(kind)}") }
+    // Without the archive that it may have already.
+    if (try open_archive(me)) is .Ok(found) && found is .Some(o) { all.truncate(o.program) }
+    let program = all.len()
+    let names = shared_files()
+    if (try std.sys.Fs.exists("$folder/$PLAYER")) is .Ok(there) && there { names.push(PLAYER.clone()) }
+    let list = ""
+    for name in names {
+        let b = from.bytes(name)?
+        list.push("${all.len()} ${b.len()} $name\n")
+        all.append_move(move b)
+    }
+    let at = all.len()
+    all.append_move(std.bytes.of_str(list))
+    for x in [at, list.len(), program, SHARE_MARK] { all.push_u64_le(x) }
+    write_program(out, all)?
+    "$out: ${names.len()} files, ${all.len() - program} bytes"
+}
+/// Writes a program that can be run. One that is running cannot be written to, but it can be replaced.
+pub fn write_program(path: str, bytes: Vec<u8>) needs { std.sys.Fs } fails { Problem } {
+    if (try replace_file(path, bytes, 0o755)) is .Err(e) { fail Problem.new("$path: ${io_text(e.kind)}") }
+}
+/// Puts bytes in the place of a file, all at once: whoever looks finds the old file or the new one, never a part.
+fn replace_file(path: str, bytes: [u8], mode: u32) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let f = std.sys.AtomicFile.create(path, mode)?
+    match try f.write_all(bytes) {
+        .Ok(_) => f.commit()?
+        .Err(e) => {
+            f.abort()
+            fail e
+        }
+    }
+}
+/// Why a file cannot be used, as Linux says it.
+pub fn io_text(k: std.sys.IoKind) -> str {
+    match k {
+        .NotFound => "No such file or directory (os error 2)"
+        .Denied => "Permission denied (os error 13)"
+        .Exists => "File exists (os error 17)"
+        .NotDir => "Not a directory (os error 20)"
+        .IsDir => "Is a directory (os error 21)"
+        .Invalid => "Invalid argument (os error 22)"
+        .NotEmpty => "Directory not empty (os error 39)"
+        .NotPermitted => "Operation not permitted (os error 1)"
+        .BrokenPipe => "Broken pipe (os error 32)"
+        .WouldBlock => "Resource temporarily unavailable (os error 11)"
+        .TimedOut => "Connection timed out (os error 110)"
+        .UnexpectedEof => "unexpected end of file"
+        .Other { code } => match code {
+            5 => "Input/output error (os error 5)"
+            23 => "Too many open files in system (os error 23)"
+            24 => "Too many open files (os error 24)"
+            26 => "Text file busy (os error 26)"
+            27 => "File too large (os error 27)"
+            28 => "No space left on device (os error 28)"
+            30 => "Read-only file system (os error 30)"
+            36 => "File name too long (os error 36)"
+            40 => "Too many levels of symbolic links (os error 40)"
+            _ => "error $code of the system (os error $code)"
+        }
+    }
+}

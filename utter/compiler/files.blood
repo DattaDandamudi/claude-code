@@ -1,0 +1,91 @@
+/// The files of a program: reads them with everything they ask for, and turns them into meaning.
+namespace utter
+
+/// A program that was read, the language of its first file, and all files with their text; libraries come first.
+pub struct Loaded {
+    pub program: Program
+    /// its place among the languages
+    pub lang: u64
+    pub files: Vec<str>
+}
+
+/// The text of a file.
+pub fn from_disk(f: str) -> str needs { std.sys.Fs } fails { Problem } {
+    let b = std.sys.Fs.read(f) catch { std.sys.IoError { kind, .. } => fail Problem.new(io_text(kind)) }
+    std.text.from_utf8(b) catch { std.Malformed { .. } => fail Problem.new("stream did not contain valid UTF-8") }
+}
+/// The language that understands the most sentences wins.
+pub fn Share.detect(s: Share, text: str) -> u64 {
+    let best: u64 = 0
+    let most: u64 = 0
+    for i in 0..s.langs.len() {
+        let n = understood(text, s.langs[i]) * 2 + if s.langs[i].code == "en" { 1 } else { 0 }
+        if n >= most {
+            best = i
+            most = n
+        }
+    }
+    best
+}
+/// One file, from `texts` if it is there, otherwise from the disk.
+fn Share.input(s: Share, f: str, force: Option<u64>, texts: Map<str, str>) -> Input needs { std.sys.Fs } fails { Problem } {
+    let text = if texts.get_cloned(f) is .Some(t) { move t } else { from_disk(f)? }
+    let lang = force ?? s.detect(text)
+    Input { name: f.clone(), text: move text, lang, wording: .None }
+}
+/// A file that lies next to another one.
+fn beside(name: str, what: str) -> str {
+    if what.starts_with("/") { return what.clone() }
+    let n = name.len()
+    while n > 0 && name.byte(n - 1) != '/' { n -= 1 }
+    if n == 0 { return what.clone() }
+    while n > 1 && name.byte(n - 1) == '/' { n -= 1 }
+    if n == 1 && name.starts_with("/") { return "/$what" }
+    "${name[..n]}/$what"
+}
+fn has_input(v: Vec<Input>, name: str) -> bool {
+    for f in v {
+        if f.name == name { return true }
+    }
+    false
+}
+/// Reads files and everything they ask for. `texts` holds files that are not, or not yet, on the disk.
+pub fn Share.read(s: Share, files: Vec<str>, force: Option<u64>, texts: Map<str, str>) -> Loaded needs { std.sys.Fs } fails { Faults } {
+    let own: Vec<Input> = []
+    for f in files {
+        own.push(s.input(f, force, texts) catch { Problem { text } => fail Faults.one(Fault.new(f, 1, text)) })
+    }
+    let libs: Vec<Input> = []
+    let i: u64 = 0
+    let j: u64 = 0
+    while i < own.len() || j < libs.len() {
+        let mine = i < own.len()
+        let (name, lang, asks) = if mine { asked(s, own[i]) } else { asked(s, libs[j]) }
+        if mine { i += 1 } else { j += 1 }
+        for a in asks {
+            if a.is_file {
+                let path = beside(name, a.name)
+                if !has_input(own, path) {
+                    own.push(s.input(path, force, texts) catch { Problem { text } => fail Faults.one(Fault.new(name, a.line, "$path: $text")) })
+                }
+                continue
+            }
+            let .Some(k) = s.library(a.name) else {
+                let m = say_with("there is no library \"{}\"; there are: {}", [.Own(a.name.clone()), .Own(library_names())])
+                fail Faults.one(Fault.new(name, a.line, m.to(s.langs[lang])))
+            }
+            let b = s.libraries[k]
+            if !has_input(libs, b.name) {
+                libs.push(Input { name: b.name.clone(), text: b.text.clone(), lang: 0, wording: .Some(b.wording.clone()) })
+            }
+        }
+    }
+    let lang = own[0].lang
+    for f in move own { libs.push(move f) }
+    let program = Program.new()
+    program.read(s.langs, libs)?
+    let names: Vec<str> = []
+    for f in libs { names.push(f.name.clone()) }
+    Loaded { program: move program, lang, files: move names }
+}
+fn asked(s: Share, f: Input) -> (str, u64, Vec<Ask>) { (f.name.clone(), f.lang, uses(f.text, s.langs[f.lang])) }

@@ -1,0 +1,351 @@
+/// Sixteen lanes at once: mathematics, noise, sums over columns of things.
+///
+/// Everything is written for 16 logical lanes, done as two halves of 8, so results do not depend on the machine.
+/// Own polynomials: the mathematics of system libraries differs, which would break lockstep.
+namespace player
+
+
+@inline(always) fn all8(x: f32) -> simd<f32, 8> { std.simd.f32x8.splat(x) }
+@inline(always) fn whole8(x: i32) -> simd<i32, 8> { std.simd.i32x8.splat(x) }
+@inline(always) fn pick8(m: simd<bool, 8>, a: simd<f32, 8>, b: simd<f32, 8>) -> simd<f32, 8> { std.simd.f32x8.select(m, a, b) }
+@overflow(wrap) @inline(always)
+fn lanes_at(at: u64) -> simd<f32, 8> needs { std.Unsafe } {
+    std.simd.f32x8.from_array(std.ffi.MutPtr.from_raw<[f32; 8]>(at).read())
+}
+@overflow(wrap) @inline(always)
+fn put_lanes(at: u64, v: simd<f32, 8>) needs { std.Unsafe } {
+    std.ffi.MutPtr.from_raw<[f32; 8]>(at).write(std.simd.f32x8.to_array(v))
+}
+/// The bits of the numbers, and back.
+@inline(always)
+fn bits8(v: simd<f32, 8>) -> simd<i32, 8> {
+    let a: [f32; 8] = std.simd.f32x8.to_array(v)
+    std.simd.i32x8.from_array([
+        a[0].to_bits().to_i32(), a[1].to_bits().to_i32(), a[2].to_bits().to_i32(), a[3].to_bits().to_i32(),
+        a[4].to_bits().to_i32(), a[5].to_bits().to_i32(), a[6].to_bits().to_i32(), a[7].to_bits().to_i32(),
+    ])
+}
+@inline(always)
+fn real8(v: simd<i32, 8>) -> simd<f32, 8> {
+    let a: [i32; 8] = std.simd.i32x8.to_array(v)
+    std.simd.f32x8.from_array([
+        std.f32.from_bits(a[0].to_u32()), std.f32.from_bits(a[1].to_u32()), std.f32.from_bits(a[2].to_u32()),
+        std.f32.from_bits(a[3].to_u32()), std.f32.from_bits(a[4].to_u32()), std.f32.from_bits(a[5].to_u32()),
+        std.f32.from_bits(a[6].to_u32()), std.f32.from_bits(a[7].to_u32()),
+    ])
+}
+@inline(always)
+fn floor8(v: simd<f32, 8>) -> simd<f32, 8> {
+    let a: [f32; 8] = std.simd.f32x8.to_array(v)
+    std.simd.f32x8.from_array([
+        std.f32.floor(a[0]), std.f32.floor(a[1]), std.f32.floor(a[2]), std.f32.floor(a[3]),
+        std.f32.floor(a[4]), std.f32.floor(a[5]), std.f32.floor(a[6]), std.f32.floor(a[7]),
+    ])
+}
+/// Towards zero. What does not fit becomes the smallest whole number, as the processor does it.
+@inline(always)
+fn cut8(v: simd<f32, 8>) -> simd<i32, 8> { std.simd.i32x8.select(v < all8(2147483648.0), std.simd.f32x8.to_i32(v), whole8(-2147483648)) }
+/// The same for whole numbers between -NEAR and NEAR, in two steps: the lowest bits of the sum are the number.
+@overflow(wrap) @inline(always)
+fn near8(v: simd<f32, 8>) -> simd<i32, 8> { bits8(v + all8(12582912.0)) - whole8(0x4b400000) }
+/// And back.
+@overflow(wrap) @inline(always)
+fn real_of8(v: simd<i32, 8>) -> simd<f32, 8> { real8(v + whole8(0x4b400000)) - all8(12582912.0) }
+const NEAR: f32 = 4194304.0
+@inline(always)
+fn less8(a: simd<f32, 8>, b: simd<f32, 8>) -> simd<f32, 8> { pick8(a < b, a, b) }
+@inline(always)
+fn more8(a: simd<f32, 8>, b: simd<f32, 8>) -> simd<f32, 8> { pick8(a > b, a, b) }
+@inline(always)
+fn abs8(v: simd<f32, 8>) -> simd<f32, 8> { std.simd.f32x8.abs(v) }
+@inline(always)
+fn mix8(a: simd<f32, 8>, b: simd<f32, 8>, t: simd<f32, 8>) -> simd<f32, 8> { a + (b - a) * t }
+
+@overflow(wrap) @inline(always)
+fn sin8(x: simd<f32, 8>) -> simd<f32, 8> {
+    let k = floor8(x * all8(0.318309886183791) + all8(0.5))
+    let r = ((x - k * all8(3.140625)) - k * all8(0.0009670257568359375)) - k * all8(6.277114152908325e-7)
+    let s = r * r
+    let p = r + r * s * (all8(-0.166666597127914) +
+        s * (all8(0.00833307858556509) + s * (all8(-0.000198106907191686) + s * all8(2.6083159809786593e-6))))
+    real8(bits8(p) ^ (cut8(k) << whole8(31)))
+}
+@inline(always)
+fn cos8(x: simd<f32, 8>) -> simd<f32, 8> { sin8(x + all8(1.5707963267949)) }
+/// 2^x
+@overflow(wrap) @inline(always)
+fn power_of_two8(value: simd<f32, 8>) -> simd<f32, 8> {
+    let x = less8(more8(value, all8(-126.0)), all8(126.0))
+    let f = floor8(x)
+    let r = x - f
+    let p = all8(1.0) + r * (all8(0.693147180559945) +
+        r * (all8(0.240226506959101) +
+        r * (all8(0.0555041086648216) +
+        r * (all8(0.00961812910762848) + r * (all8(0.00133335581464284) + r * all8(0.000154035303933816))))))
+    p * real8((near8(f) + whole8(127)) << whole8(23))
+}
+@overflow(wrap) @inline(always)
+fn log_of_two8(x: simd<f32, 8>) -> simd<f32, 8> {
+    let b = bits8(more8(x, all8(1e-37)))
+    let e = (b - whole8(0x3f3504f3)) >> whole8(23)
+    let m = real8(b - (e << whole8(23)))
+    let t = (m - all8(1.0)) / (m + all8(1.0))
+    let s = t * t
+    real_of8(e) + t * (all8(2.88539008177793) +
+        s * (all8(0.961796693925976) + s * (all8(0.577078016355585) + s * (all8(0.412198583111132) + s * all8(0.4)))))
+}
+@inline(always)
+fn power8(a: simd<f32, 8>, b: simd<f32, 8>) -> simd<f32, 8> { pick8(a <= all8(0.0), all8(0.0), power_of_two8(b * log_of_two8(a))) }
+@inline(always)
+fn arctan8(y: simd<f32, 8>, x: simd<f32, 8>) -> simd<f32, 8> {
+    let ax = abs8(x)
+    let ay = abs8(y)
+    let a = less8(ax, ay) / more8(more8(ax, ay), all8(1e-30))
+    let s = a * a
+    let r = a * (all8(0.99999934) + s * (all8(-0.33329856) +
+        s * (all8(0.19946536) + s * (all8(-0.13908534) + s * (all8(0.09642004) +
+        s * (all8(-0.05590983) + s * (all8(0.02186123) - s * all8(0.00405406))))))))
+    r = pick8(ay > ax, all8(1.5707963267949) - r, r)
+    r = pick8(x < all8(0.0), all8(3.14159265358979) - r, r)
+    pick8(y < all8(0.0), std.simd.f32x8.neg(r), r)
+}
+
+// ---------------------------------------------------------------- noise
+@overflow(wrap) @inline(always)
+fn lattice8(x: simd<i32, 8>, y: simd<i32, 8>, z: simd<i32, 8>) -> simd<f32, 8> {
+    let h = to_words(x * whole8(-1640531535)) ^ to_words(y * whole8(-2048144777)) ^ to_words(z * whole8(-1028477379))
+    let g = (h ^ (h >> std.simd.u32x8.splat(15))) * std.simd.u32x8.splat(0x2c1b3c6d)
+    let k = g ^ (g >> std.simd.u32x8.splat(13))
+    std.simd.u32x8.to_f32(k >> std.simd.u32x8.splat(8)) * all8(1.1920929e-7) - all8(1.0)
+}
+@inline(always)
+fn to_words(v: simd<i32, 8>) -> simd<u32, 8> {
+    let a: [i32; 8] = std.simd.i32x8.to_array(v)
+    std.simd.u32x8.from_array([
+        a[0].to_u32(), a[1].to_u32(), a[2].to_u32(), a[3].to_u32(), a[4].to_u32(), a[5].to_u32(), a[6].to_u32(), a[7].to_u32(),
+    ])
+}
+@inline(always)
+fn ease8(r: simd<f32, 8>) -> simd<f32, 8> { r * r * r * (r * (r * all8(6.0) - all8(15.0)) + all8(10.0)) }
+/// Whether all numbers are between -`limit` and `limit`.
+@inline(always)
+fn are_near(x: simd<f32, 8>, y: simd<f32, 8>, z: simd<f32, 8>, limit: f32) -> bool {
+    std.simd.boolx8.bitmask((abs8(x) < all8(limit)) & (abs8(y) < all8(limit)) & (abs8(z) < all8(limit))) == 255
+}
+/// Smooth value noise in [-1, 1]. `near`: all places are nearer than NEAR, which makes it faster.
+@overflow(wrap) @inline(always)
+fn noise8(px: simd<f32, 8>, py: simd<f32, 8>, pz: simd<f32, 8>, near: bool) -> simd<f32, 8> {
+    let fx = floor8(px)
+    let fy = floor8(py)
+    let fz = floor8(pz)
+    let x = if near { near8(fx) } else { cut8(fx) }
+    let y = if near { near8(fy) } else { cut8(fy) }
+    let z = if near { near8(fz) } else { cut8(fz) }
+    let o = whole8(1)
+    let ux = ease8(px - fx)
+    let uy = ease8(py - fy)
+    let uz = ease8(pz - fz)
+    let a = mix8(lattice8(x, y, z), lattice8(x + o, y, z), ux)
+    let b = mix8(lattice8(x, y + o, z), lattice8(x + o, y + o, z), ux)
+    let c = mix8(lattice8(x, y, z + o), lattice8(x + o, y, z + o), ux)
+    let d = mix8(lattice8(x, y + o, z + o), lattice8(x + o, y + o, z + o), ux)
+    mix8(mix8(a, b, uy), mix8(c, d, uy), uz)
+}
+@inline(never)
+fn smooth8(px: simd<f32, 8>, py: simd<f32, 8>, pz: simd<f32, 8>) -> simd<f32, 8> {
+    if are_near(px, py, pz, NEAR - 1.0) { noise8(px, py, pz, true) } else { noise8(px, py, pz, false) }
+}
+/// Five layers of noise, each finer and weaker than the one before.
+@inline(never)
+fn rough8(px: simd<f32, 8>, py: simd<f32, 8>, pz: simd<f32, 8>) -> simd<f32, 8> {
+    // A place moves to less than three times its distance and 14 more in each layer.
+    if are_near(px, py, pz, 30000.0) { layers8(px, py, pz, true) } else { layers8(px, py, pz, false) }
+}
+@inline(always)
+fn layers8(px: simd<f32, 8>, py: simd<f32, 8>, pz: simd<f32, 8>, near: bool) -> simd<f32, 8> {
+    let x = px
+    let y = py
+    let z = pz
+    let sum = all8(0.0)
+    let a: f32 = 0.5
+    for _ in 0..5u64 {
+        sum = sum + all8(a) * noise8(x, y, z, near)
+        a *= 0.5
+        let nx = x * all8(1.6) + z * all8(1.2) + all8(13.7)
+        y = y * all8(2.03) + all8(7.1)
+        z = z * all8(1.6) - x * all8(1.2) + all8(3.3)
+        x = nx
+    }
+    sum
+}
+
+// ---------------------------------------------------------------- columns of things
+/// Sixteen numbers next to each other.
+@derive(Copy) @repr(C)
+struct Sixteen { low: [f32; 8], high: [f32; 8] }
+@overflow(wrap) @inline(always)
+fn sixteen_at(at: u64) -> (simd<f32, 8>, simd<f32, 8>) needs { std.Unsafe } {
+    let v = std.ffi.MutPtr.from_raw<Sixteen>(at).read()
+    (std.simd.f32x8.from_array(v.low), std.simd.f32x8.from_array(v.high))
+}
+/// The numbers at `a` of the things that are there, and `none` for the others. A thing is there when `alive` is above 0
+/// and, if fewer than 16 are `left`, it is among the first ones.
+@overflow(wrap) @inline(always)
+fn present(a: u64, alive: u64, left: u64, none: simd<f32, 8>) -> (simd<f32, 8>, simd<f32, 8>) needs { std.Unsafe } {
+    let (x, y) = sixteen_at(a)
+    let (b, c) = sixteen_at(alive)
+    if left < 16 {
+        let n = all8(left.to_i64().to_f32())
+        let numbers = std.simd.f32x8.from_array([0.0, 1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0])
+        x = pick8(numbers < n, x, none)
+        y = pick8(numbers + all8(8.0) < n, y, none)
+    }
+    (pick8(b > all8(0.0), x, none), pick8(c > all8(0.0), y, none))
+}
+/// Always added up in the same order, in pairs, so the sum is the same on every machine.
+@inline(always)
+fn sum_lanes(low: simd<f32, 8>, high: simd<f32, 8>) -> f32 {
+    let a: [f32; 8] = std.simd.f32x8.to_array(low + high)
+    ((a[0] + a[4]) + (a[2] + a[6])) + ((a[1] + a[5]) + (a[3] + a[7]))
+}
+@overflow(wrap)
+fn sum_column(a: u64, alive: u64, n: u64) -> f64 needs { std.Unsafe } {
+    let t = 0.0
+    let i: u64 = 0
+    while i < n {
+        let end = if i + 1024 < n { i + 1024 } else { n }
+        let low = all8(0.0)
+        let high = all8(0.0)
+        let j = i
+        while j < end {
+            let (x, y) = present(a + j * 4, alive + j * 4, n - j, all8(0.0))
+            low = low + x
+            high = high + y
+            j += 16
+        }
+        t += sum_lanes(low, high).to_f64()
+        i += 1024
+    }
+    t
+}
+/// The largest (sign 1) or smallest (sign -1); 0 if there is nothing.
+@overflow(wrap)
+fn most_of_column(a: u64, alive: u64, n: u64, sign: f64) -> f64 needs { std.Unsafe } {
+    let none = all8(-std.f32.INFINITY * sign.to_f32())
+    let s = all8(sign.to_f32())
+    let low = none * s
+    let high = low
+    let j: u64 = 0
+    while j < n {
+        let (x, y) = present(a + j * 4, alive + j * 4, n - j, none)
+        low = more8(low, x * s)
+        high = more8(high, y * s)
+        j += 16
+    }
+    let best = -std.f32.INFINITY
+    let v: [f32; 8] = std.simd.f32x8.to_array(low)
+    for x in v { best = if x > best { x } else { best } }
+    let w: [f32; 8] = std.simd.f32x8.to_array(high)
+    for x in w { best = if x > best { x } else { best } }
+    if best == -std.f32.INFINITY { 0.0 } else { best.to_f64() * sign }
+}
+@overflow(wrap)
+fn count_column(alive: u64, n: u64) -> f64 needs { std.Unsafe } {
+    let t: u64 = 0
+    let j: u64 = 0
+    while j + 8 <= n {
+        t += std.simd.boolx8.bitmask(lanes_at(alive + j * 4) > all8(0.0)).popcount().to_u64()
+        j += 8
+    }
+    while j < n {
+        if f32_at(alive + j * 4) > 0.0 { t += 1 }
+        j += 1
+    }
+    t.to_i64().to_f64()
+}
+fn average_column(a: u64, alive: u64, n: u64) -> f64 needs { std.Unsafe } {
+    let c = count_column(alive, n)
+    if c > 0.0 { sum_column(a, alive, n) / c } else { 0.0 }
+}
+@overflow(wrap)
+fn fill_column(a: u64, n: u64, v: f64) needs { std.Unsafe } {
+    let x = v.to_f32()
+    let i: u64 = 0
+    while i + 8 <= n {
+        put_lanes(a + i * 4, all8(x))
+        i += 8
+    }
+    while i < n {
+        put_f32(a + i * 4, x)
+        i += 1
+    }
+}
+/// Sixteen items of a list, by number. Items of other types than positions fill one row of `out`, positions three.
+@overflow(wrap)
+fn lane_item(l: u64, at: u64, out: u64, place: u64) needs { std.Unsafe, Machine } {
+    let n = u64_at(l)
+    let limit = n.to_i64().to_f32() + 1.0
+    let item = u64_at(l + ITEM_TYPE)
+    let items = u64_at(l + ITEMS)
+    let triple = item == POSITION
+    let k: u64 = 0
+    while k < 64 {
+        let i = f32_at(at + k)
+        let on = u32_at(at + 64 + k) != 0
+        if on && !(i >= 1.0 && i < limit) { fail_index(i.to_f64(), n.to_i64(), place) }
+        let from = items + (i.to_i64() - 1).to_u64() * (if triple { 24 } else { 8 })
+        if !on {
+            put_f32(out + k, 0.0)
+        } else if item == TRUTH {
+            put_f32(out + k, if u64_at(from) != 0 { 1.0 } else { 0.0 })
+        } else {
+            put_f32(out + k, f64_at(from).to_f32())
+        }
+        if triple {
+            put_f32(out + 64 + k, if on { f64_at(from + 8).to_f32() } else { 0.0 })
+            put_f32(out + 128 + k, if on { f64_at(from + 16).to_f32() } else { 0.0 })
+        }
+        k += 4
+    }
+}
+
+// ---------------------------------------------------------------- moving things
+/// What the pieces of a loop need to know, in memory: address of the positions, of the speeds, their stride, how many.
+const MOVE_ARGUMENTS: u64 = 0x05001480
+const TICK: f32 = 0.016666668
+shareable extern service Pieces {
+    @c_symbol("player_move") fn move_things() -> std.ffi.CFn<fn(i64, u64) -> u64>
+    @c_symbol("player_cells") fn find_cells() -> std.ffi.CFn<fn(i64, u64) -> u64>
+    @c_symbol("player_column") fn gather_column() -> std.ffi.CFn<fn(i64, u64) -> u64>
+}
+@overflow(wrap)
+fn integrate(position: u64, speed: u64, stride: u64, n: u64) needs { std.Unsafe, Machine, Pieces } {
+    put_u64(MOVE_ARGUMENTS, position)
+    put_u64(MOVE_ARGUMENTS + 8, speed)
+    put_u64(MOVE_ARGUMENTS + 16, stride)
+    put_u64(MOVE_ARGUMENTS + 24, n)
+    parallel(Pieces.move_things().raw(), MOVE_ARGUMENTS, (n + 4095) / 4096)
+}
+@c_fn("player_move") @overflow(wrap)
+pub fn move_things(piece: i64, argument: u64) -> u64 {
+    provide { std.Unsafe } {
+        let position = u64_at(argument)
+        let speed = u64_at(argument + 8)
+        let stride = u64_at(argument + 16) * 4
+        let n = u64_at(argument + 24)
+        let from = piece.to_u64() * 4096
+        let end = if from + 4096 < n { from + 4096 } else { n }
+        let tick = all8(TICK)
+        for k in 0..3u64 {
+            let p = position + k * stride
+            let v = speed + k * stride
+            let i = from * 4
+            while i < end * 4 {
+                put_lanes(p + i, lanes_at(p + i) + lanes_at(v + i) * tick)
+                put_lanes(p + i + 32, lanes_at(p + i + 32) + lanes_at(v + i + 32) * tick)
+                i += 64
+            }
+        }
+    }
+    0
+}

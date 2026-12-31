@@ -1,0 +1,140 @@
+/// Memory of the world: rows of plain numbers that every thread and every compiled kernel reads by address.
+///
+/// Threads that build meshes claim and release blocks at the same time, so these blocks have their own lists and a
+/// lock, apart from the blocks of variables in player/memory.blood.
+namespace player.world
+
+/// The world's own part of the player's fixed memory (see player/machine.blood). Everything starts at zero.
+const OWN: u64 = 0x05080000
+/// The lock of the free blocks: 0 when nobody has it.
+const LOCK: u64 = 0x05088000
+/// First free block of each size, 48 addresses.
+const FREE: u64 = 0x05088080
+/// The piece that new small blocks are cut from: next byte and end.
+const CUT_AT: u64 = 0x05088200
+const CUT_END: u64 = 0x05088208
+
+/// Values that lie next to each other, known by the address of the first. Nothing checks the place.
+@derive(Copy)
+pub struct Row<T> { at: u64 }
+
+@inline(always)
+pub fn row<T>(at: u64) -> Row<T> { Row { at: at } }
+@overflow(wrap) @inline(always)
+pub fn Row.get<T: std.Copy>(r: Row<T>, i: u64) -> T needs { std.Unsafe } {
+    std.ffi.MutPtr.from_raw<T>(r.at + i * std.mem.size_of<T>()).read()
+}
+@overflow(wrap) @inline(always)
+pub fn Row.set<T: std.Copy>(r: Row<T>, i: u64, v: T) needs { std.Unsafe } {
+    std.ffi.MutPtr.from_raw<T>(r.at + i * std.mem.size_of<T>()).write(v)
+}
+/// The same row from place `i` on.
+@overflow(wrap) @inline(always)
+pub fn Row.from<T>(r: Row<T>, i: u64) -> Row<T> { Row { at: r.at + i * std.mem.size_of<T>() } }
+@inline(always)
+pub fn Row.release<T>(r: Row<T>) needs { std.Unsafe, player.Machine } { release(r.at) }
+pub fn Row.fill<T: std.Copy>(r: Row<T>, n: u64, v: T) needs { std.Unsafe } {
+    for i in 0..n { r.set(i, v) }
+}
+
+/// A row that grows at its end.
+@derive(Copy)
+pub struct Pile<T> { at: u64, count: u64, room: u64 }
+
+pub fn Pile.new<T>() -> Pile<T> { Pile { at: 0, count: 0, room: 0 } }
+@inline(always)
+pub fn Pile.row<T>(p: Pile<T>) -> Row<T> { Row { at: p.at } }
+@inline(always)
+pub fn Pile.get<T: std.Copy>(p: Pile<T>, i: u64) -> T needs { std.Unsafe } { row<T>(p.at).get(i) }
+@inline(always)
+pub fn Pile.set<T: std.Copy>(p: Pile<T>, i: u64, v: T) needs { std.Unsafe } { row<T>(p.at).set(i, v) }
+@overflow(wrap) @inline(always)
+pub fn Pile.push<T: std.Copy>(mut p: Pile<T>, v: T) needs { std.Unsafe, player.Machine } {
+    if p.count == p.room { p.reserve(p.count + 1) }
+    row<T>(p.at).set(p.count, v)
+    p.count += 1
+}
+/// Room for at least `n` values.
+@overflow(wrap) @inline(never)
+pub fn Pile.reserve<T: std.Copy>(mut p: Pile<T>, n: u64) needs { std.Unsafe, player.Machine } {
+    if n <= p.room { return }
+    let want = std.num.max(std.num.max(p.room * 2, n), 16)
+    let size = std.mem.size_of<T>()
+    let to = claim(want * size)
+    if p.count > 0 { player.copy_bytes(to, p.at, p.count * size) }
+    release(p.at)
+    p.at = to
+    p.room = block_bytes(to) / size
+}
+pub fn Pile.release<T>(mut p: Pile<T>) needs { std.Unsafe, player.Machine } {
+    release(p.at)
+    p = Pile { at: 0, count: 0, room: 0 }
+}
+
+/// Cuts rows from one block, one after the other, each on a multiple of 64.
+@derive(Copy)
+pub struct Shelf { at: u64 }
+@overflow(wrap) @inline(always)
+pub fn Shelf.take<T>(mut s: Shelf, n: u64) -> Row<T> {
+    let r = row<T>(s.at)
+    s.at += (n * std.mem.size_of<T>() + 127) & 0xffff_ffff_ffff_ffc0
+    r
+}
+
+// ---------------------------------------------------------------- blocks
+/// Blocks stand on multiples of 64. The 64 bytes before each hold its size, a power of two; free blocks of one size
+/// form a chain. 64 bytes more than asked for can be read and written: sixteen numbers after the end of every row.
+@overflow(wrap)
+pub fn claim(bytes: u64) -> u64 needs { std.Unsafe, player.Machine } {
+    let c = 64 - (bytes + 127).leading_zeros()
+    if c < 8 { c = 8 }
+    let n = 1u64 << c
+    lock()
+    let at = player.u64_at(FREE + c * 8)
+    if at != 0 {
+        player.put_u64(FREE + c * 8, player.u64_at(at + 64))
+    } else if n < 1048576 {
+        if player.u64_at(CUT_AT) + n > player.u64_at(CUT_END) {
+            let more = player.fresh(4194304)
+            player.put_u64(CUT_AT, more)
+            player.put_u64(CUT_END, if more != 0 { more + 4194304 } else { 0 })
+        }
+        at = player.u64_at(CUT_AT)
+        if at != 0 { player.put_u64(CUT_AT, at + n) }
+    }
+    unlock()
+    if at == 0 && n >= 1048576 {
+        at = player.fresh(n)
+        if at != 0 && n >= 4194304 { let _ = player.system(player.ADVISE, at, n, 14, 0) } // large pages
+    }
+    if at == 0 { player.out_of_memory() }
+    player.put_u64(at, c)
+    at + 64
+}
+/// How many bytes a block has room for, its 64 extra bytes not counted.
+@overflow(wrap)
+fn block_bytes(at: u64) -> u64 needs { std.Unsafe } { (1u64 << player.u64_at(at - 64)) - 128 }
+@overflow(wrap)
+pub fn release(at: u64) needs { std.Unsafe, player.Machine } {
+    if at == 0 { return }
+    let c = player.u64_at(at - 64)
+    lock()
+    player.put_u64(at, player.u64_at(FREE + c * 8))
+    player.put_u64(FREE + c * 8, at - 64)
+    unlock()
+}
+/// Whoever raises the number from 0 has the lock. The work under it is a few instructions long, but the thread that has
+/// it may lose its processor, so those who wait give theirs up after a moment.
+@overflow(wrap)
+fn lock() needs { std.Unsafe, player.Machine } {
+    while player.Machine.add(player.ADD_AT, LOCK, 1) != 0 {
+        let seen = player.u32_at(LOCK)
+        while seen != 0 {
+            seen = player.Machine.watch(player.WATCH_AT, LOCK, seen, 100)
+            if seen != 0 { let _ = player.system(YIELD, 0, 0, 0, 0) }
+        }
+    }
+}
+/// Everything written before is seen by whoever takes the lock next: the processor keeps the order of writes.
+fn unlock() needs { std.Unsafe } { player.put_u32(LOCK, 0) }
+const YIELD: u64 = 24

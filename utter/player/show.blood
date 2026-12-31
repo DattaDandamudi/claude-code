@@ -1,0 +1,8 @@
+/// Makes the pictures that the options ask for.
+namespace player
+
+@overflow(wrap)
+fn show_pictures(o: Options, mut c: Clockwork, bench: bool) -> u64 needs { std.Unsafe, Machine, Files, Steps, world.Work } {
+    complain("pictures: not connected yet\n")
+    1
+}

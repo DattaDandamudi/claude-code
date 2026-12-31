@@ -1,0 +1,527 @@
+/// A whole program: sentences in order, plus the names they introduced.
+namespace utter
+
+pub struct Sent {
+    /// its tree in `Program.trees`
+    pub n: u64
+    pub file: u64
+    pub line: u64
+    /// from a library rather than the author
+    pub lib: bool
+}
+pub struct Program {
+    pub trees: utter.syntax.Trees
+    pub names: utter.syntax.Names
+    pub sents: Vec<Sent>
+    /// the properties of each kind of thing
+    pub kind_props: Vec<Vec<u64>>
+}
+/// A source file with the language it is written in.
+pub struct Input {
+    pub name: str
+    pub text: str
+    /// its place among the languages
+    pub lang: u64
+    /// For a library: the wording of its phrases in other languages.
+    pub wording: Option<str>
+}
+
+/// A mistake, where it is, and what would have made sense there.
+pub struct Fault {
+    pub file: str
+    pub line: u64
+    pub text: str
+    /// the first and last character it is about, counted from the start of the file
+    pub span: Option<(u64, u64)>
+    /// words that could stand at the start of `span`
+    pub want: Vec<str>
+}
+/// Everything that is wrong with some files.
+pub struct Faults { pub list: Vec<Fault> }
+/// Something that went wrong without a place in a program.
+pub struct Problem { pub text: str }
+
+pub fn Fault.new(file: str, line: u64, text: str) -> Fault { Fault { file: file.clone(), line, text: text.clone(), span: .None, want: [] } }
+pub fn Fault.show(f: Fault) -> str { "${f.file}:${f.line}: ${f.text}" }
+fn Faults.one(move f: Fault) -> Faults { Faults { list: [move f] } }
+pub fn Faults.show(v: Faults) -> str {
+    let all: Vec<str> = []
+    for f in v.list { all.push(f.show()) }
+    std.text.join(all, "\n\n")
+}
+
+/// Introduces a name, unless there is one like it.
+fn define(mut names: utter.syntax.Names, c: utter.syntax.Sym, move forms: Vec<str>) -> u64 fails { Say } {
+    for f in forms {
+        if names.find(c, f) is .Some(_) { fail say_with("\"{}\" already exists", [.Own(f.clone())]) }
+    }
+    names.add(c, move forms)
+}
+/// Of two attempts to read something, the one that got further; what both would have accepted there.
+fn further(move a: utter.syntax.Failure, move b: utter.syntax.Failure) -> utter.syntax.Failure {
+    if a is .Stuck { at: p, want: v } && b is .Stuck { at: q, want: w } {
+        if p > q { return .Stuck { at: p, want: v.clone() } }
+        if p == q {
+            let both = v.clone()
+            for x in w {
+                if !v.contains(x) { both.push(x.clone()) }
+            }
+            return .Stuck { at: p, want: move both }
+        }
+    }
+    move b
+}
+/// The innermost sentence at a position: where it begins and ends.
+fn at_part(parts: Vec<utter.syntax.Part>, at: u64) -> Option<(u64, u64)> {
+    let i = parts.len()
+    while i > 0 && parts[i - 1].a > at { i -= 1 }
+    if i == 0 { return .None }
+    let p = parts[i - 1]
+    if p.kids.len() > 0 && p.kids[0].a <= at { return at_part(p.kids, at) }
+    .Some((p.a, p.b))
+}
+/// What the first sentences of a file introduce, by their places.
+@derive(Copy)
+enum New {
+    Nothing
+    /// it could not be introduced, and that was reported
+    Wrong
+    /// what stands for the new word from now on
+    Is(u64)
+}
+/// A file taken apart into sentences.
+struct Sheet {
+    src: utter.syntax.Source
+    parts: Vec<utter.syntax.Part>
+}
+fn Sheet.of(text: str, l: utter.syntax.Lang) -> Sheet fails { utter.syntax.Unreadable } {
+    let src = utter.syntax.Source.new(text, l)?
+    let parts = src.parts()?
+    Sheet { src: move src, parts: move parts }
+}
+
+pub fn Program.new() -> Program {
+    let names = utter.syntax.Names.new()
+    for p in utter.syntax.PROPS { let _ = names.add(.Prop, ["\0$p"]) }
+    Program { trees: utter.syntax.Trees.new(), names: move names, sents: [], kind_props: [] }
+}
+/// Registers what a sentence introduces; gives what stands for the new word from now on. The sentence is in `t`.
+fn Program.declare(mut p: Program, mut t: utter.syntax.Trees, n: u64, l: utter.syntax.Lang) -> u64 fails { Say } {
+    let op = t.op(n)
+    let new = t.kid(n, utter.syntax.introduced(op) ?? 0)
+    let text = t.nodes[new].text.clone()
+    if op == "kind" {
+        let forms = text.split("/")
+        if forms.len() == 1 && l.code == "en" { forms.push(utter.syntax.plural(forms[0])) }
+        let i = define(mut p.names, .Kind, move forms)?
+        let own: Vec<u64> = []
+        for k in 0..utter.syntax.PROPS.len() { own.push(k) }
+        p.kind_props.push(move own)
+        return t.sym("kind#", i)
+    }
+    if op == "prop" {
+        let i = if p.names.find(.Prop, text) is .Some(i) { i } else { p.names.add(.Prop, [text.clone()]) }
+        let kind = t.id(t.kid(n, 0))
+        if !p.kind_props[kind].contains(i) {
+            p.kind_props[kind].push(i)
+        } else if i >= utter.syntax.PROPS.len() {
+            fail say_with("\"{}\" already exists", [.Own(move text)])
+        }
+        return t.sym("prop#", i)
+    }
+    if !utter.syntax.is_unit(op) { return t.sym("glob#", define(mut p.names, .Glob, [move text])?) }
+    let role: utter.syntax.Role = match op { "valueis" | "value" => .Value, "testis" | "test" => .Test, _ => .Action }
+    let inputs = t.inputs(n)
+    for i in 1..inputs.len() {
+        for j in 0..i {
+            if inputs[i] == inputs[j] { fail say_with("\"{}\" is the name of two inputs", [.Own(inputs[i].clone())]) }
+        }
+    }
+    if p.names.find(.Func, text) is .Some(_) { fail say_with("\"{}\" already exists", [.Own(move text)]) }
+    let f: utter.syntax.Func = .Of(inputs.len())
+    if t.nodes[new].op == "phrase" {
+        let (phrase, _) = utter.syntax.Phrase.new(text, l, role)
+        let words = false
+        for x in phrase.pat { words = words || x is .Lit(_) }
+        if !words { fail say_with("\"{}\" needs at least one word beside its inputs", [.Own(move text)]) }
+        f = .Phrase { role, forms: [move phrase] }
+    }
+    let i = p.names.add_func(text, move f)
+    let kids = t.nodes[new].kids.clone()
+    t.add(utter.syntax.Node { op: "func#", kids: move kids, num: i.to_f64(), text: "" })
+}
+/// Reads all files. First the names, so that it does not matter in which order things are explained.
+pub fn Program.read(mut p: Program, langs: Vec<utter.syntax.Lang>, files: Vec<Input>) fails { Faults } {
+    let errs: Vec<Fault> = []
+    let sheets: Vec<Sheet> = []
+    for f in files {
+        match try Sheet.of(f.text, langs[f.lang]) {
+            .Ok(s) => sheets.push(move s)
+            .Err(e) => errs.push(Fault.new(f.name, e.line, e.say.to(langs[f.lang])))
+        }
+    }
+    if errs.len() > 0 { fail Faults { list: move errs } }
+    let w = utter.syntax.Work.new(std.mem.replace(mut p.trees, utter.syntax.Trees.new()), false)
+    let found: Vec<Vec<New>> = []
+    for s in sheets { found.push(Vec.filled(s.parts.len(), New.Nothing)) }
+    for kinds in [true, false] {
+        for f in 0..files.len() { p.introduce(mut w, langs[files[f].lang], files[f].name, sheets[f], kinds, mut found[f], mut errs) }
+    }
+    for f in files {
+        let .Some(table) = f.wording else { continue }
+        if (try p.reword(langs, table)) is .Err(e) { errs.push(Fault.new(f.name, 1, e.text)) }
+    }
+    for f in 0..files.len() {
+        p.read_file(mut w, langs[files[f].lang], files[f], f, sheets[f], found[f], mut errs)
+    }
+    p.trees = std.mem.replace(mut w.trees, utter.syntax.Trees.new())
+    if errs.len() > 0 { fail Faults { list: move errs } }
+}
+/// Finds the sentences of a file that introduce names: first those for kinds of things, then all others.
+fn Program.introduce(
+    mut p: Program, mut w: utter.syntax.Work, l: utter.syntax.Lang, name: str, s: Sheet, kinds: bool, mut found: Vec<New>,
+    mut errs: Vec<Fault>,
+) {
+    let own = utter.syntax.Phrases.of(p.names, l)
+    for i in 0..s.parts.len() {
+        let part = s.parts[i]
+        let mark = w.trees.nodes.len()
+        let n = utter.syntax.Reader.new(l, s.src, p.names, own, part).heading(mut w)
+        let tops: Vec<u64> = []
+        if n is .Some(n) && (w.trees.op(n) == "kind") == kinds {
+            match try p.declare(mut w.trees, n, l) {
+                .Ok(new) => tops.push(new)
+                .Err(e) => {
+                    let f = Fault.new(name, s.src.line(part.a), e.to(l))
+                    f.span = .Some(s.src.span(part.a, part.b))
+                    errs.push(move f)
+                    found[i] = .Wrong
+                }
+            }
+        }
+        w.trees.tidy_up(mark, mut tops)
+        if tops.len() > 0 { found[i] = .Is(tops[0]) }
+    }
+}
+/// What became of one sentence.
+enum Read {
+    Sentence(u64)
+    /// an action that stands outside of any block
+    Loose
+    Wrong(utter.syntax.Failure)
+    /// a mistake that only repeats an earlier one
+    Skip
+}
+/// Actions that stand outside of any block run when the program starts, all together.
+struct Loose {
+    actions: Vec<u64>
+    scope: Vec<str>
+    /// After one of them fails, names may be missing in the others; they would only repeat the mistake.
+    broken: bool
+}
+/// Reads one part as a sentence or as an action. The first attempt only finds out whether it is right.
+fn read_part(r: utter.syntax.Reader, mut w: utter.syntax.Work, start: u64, library: bool, mut loose: Loose) -> Read {
+    for careful in [false, true] {
+        w.careful = careful
+        let mark = w.trees.nodes.len()
+        match try r.sentence(mut w) {
+            .Ok(n) => {
+                let tops: Vec<u64> = [n]
+                w.trees.tidy_up(mark, mut tops)
+                return .Sentence(tops[0])
+            }
+            .Err(e) => {
+                w.trees.nodes.truncate(mark)
+                let vague = w.vague
+                if e is .Ambiguous { .. } { return .Wrong(move e) }
+                if library {
+                    if careful { return .Wrong(move e) }
+                    continue
+                }
+                let actions = loose.actions.clone()
+                match try r.statement(mut w, mut actions, mut loose.scope) {
+                    .Ok(_) => {
+                        w.trees.tidy_up(mark, mut actions)
+                        loose.actions = move actions
+                        return .Loose
+                    }
+                    .Err(o) => {
+                        w.trees.nodes.truncate(mark)
+                        if !careful { continue }
+                        let action = vague && !(if o is .Stuck { at, .. } { at <= start } else { false })
+                        if !action { return .Wrong(further(move e, move o)) }
+                        if loose.broken { return .Skip }
+                        loose.broken = true
+                        return .Wrong(move o)
+                    }
+                }
+            }
+        }
+    }
+    .Skip
+}
+fn Program.read_file(
+    mut p: Program, mut w: utter.syntax.Work, l: utter.syntax.Lang, f: Input, file: u64, s: Sheet, found: Vec<New>,
+    mut errs: Vec<Fault>,
+) {
+    let own = utter.syntax.Phrases.of(p.names, l)
+    let lib = f.wording is .Some(_)
+    let loose = Loose { actions: [], scope: [], broken: false }
+    let begin: Option<(u64, u64)> = .None
+    for i in 0..s.parts.len() {
+        let part = s.parts[i]
+        let line = s.src.line(part.a)
+        match read_part(utter.syntax.Reader.new(l, s.src, p.names, own, part), mut w, part.a, lib, mut loose) {
+            .Skip => ()
+            .Loose => { if begin is .None { begin = .Some((p.sents.len(), line)) } }
+            .Wrong(e) => errs.push(explain(e, s, l, f.name))
+            .Sentence(n) => {
+                if utter.syntax.introduced(w.trees.nodes[n].op) is .Some(at) {
+                    match found[i] {
+                        .Wrong => continue
+                        .Nothing => {
+                            errs.push(Fault.new(f.name, line, l.msg("ambiguous")))
+                            continue
+                        }
+                        .Is(new) => w.trees.nodes[n].kids[at] = new
+                    }
+                }
+                p.sents.push(Sent { n, file, line, lib })
+            }
+        }
+    }
+    let .Some(first) = begin else { return }
+    let all = w.trees.node("seq", loose.actions.clone())
+    let n = w.trees.node("begin", [all])
+    p.sents.push(Sent { n, file, line: first.1, lib: false })
+    let at = p.sents.len() - 1
+    while at > first.0 {
+        p.sents.swap(at - 1, at)
+        at -= 1
+    }
+}
+/// Turns what the parser found out into a message for the author.
+fn explain(e: utter.syntax.Failure, s: Sheet, l: utter.syntax.Lang, name: str) -> Fault {
+    match e {
+        .Say { at, text } => fault_at(s, at, name, text)
+        .Ambiguous { at, ways } => {
+            let t = "${l.msg("ambiguous")}\n  ${l.msg("reading")}"
+            for x in ways { t.push("\n    • ${x.replace("\n", "\n      ")}") }
+            fault_at(s, at, name, t)
+        }
+        .Stuck { at, want } => {
+            let (a, b) = at_part(s.parts, at) ?? (at, at)
+            let at = std.num.max(std.num.min(at, b), a)
+            let words: Vec<str> = []
+            for x in want {
+                match x { "+" | "*" | "/" | "^" | "-" => (), _ => words.push(x.clone()) }
+            }
+            if at <= a {
+                let f = fault_at(s, at, name, "${l.msg("stuck")}\n    ${s.src.show(a, b)}")
+                f.want = move words
+                return move f
+            }
+            let rest = utter.syntax.text_of(utter.syntax.trimmed_start(utter.syntax.chars(s.src.show(at, b))))
+            let m = "${l.msg("stuck")}\n    ${s.src.show(a, at)}⟦?⟧ $rest"
+            if words.len() > 0 {
+                let some = words.clone()
+                some.truncate(14)
+                let more = if words.len() > 14 { " …" } else { "" }
+                m.push("\n  ${l.msg("expected")}\n    ${std.text.join(some, " · ")}$more")
+            }
+            words.sort()
+            let f = fault_at(s, at, name, m)
+            f.want = move words
+            f
+        }
+    }
+}
+/// A mistake at a place, up to the end of its sentence.
+fn fault_at(s: Sheet, at: u64, name: str, text: str) -> Fault {
+    let end = if at_part(s.parts, at) is .Some(p) { std.num.max(p.1, at) } else { at }
+    let f = Fault.new(name, s.src.line(at), text)
+    f.span = .Some(s.src.span(at, end))
+    f
+}
+fn Problem.new(text: str) -> Problem { Problem { text: text.clone() } }
+/// Adds the wording of library phrases in other languages: "@es" and then lines "phrase = frase".
+fn Program.reword(mut p: Program, langs: Vec<utter.syntax.Lang>, table: str) fails { Problem } {
+    let a = ""
+    // The first entry is the name of the library itself.
+    let title = true
+    for t in table.lines() {
+        title = title && (t.starts_with("library ") || t.starts_with(" "))
+        if title { continue }
+        if !t.starts_with("  ") {
+            a = t.clone()
+            continue
+        }
+        let line = t[2..].split_once(" ") catch { NotFound {} => fail Problem.new("no wording in: $t") }
+        let code = line.before
+        let b = line.after
+        let .Some(k) = utter.syntax.language(langs, code) else { fail Problem.new("no language $code") }
+        let l = langs[k]
+        let .Some(i) = p.names.find(.Func, a) else { fail Problem.new("no phrase \"$a\"") }
+        let .Some(role) = p.names.role(i) else { fail Problem.new("not a phrase: $a") }
+        // The inputs keep their names, but may come in another order.
+        let (_, ours) = utter.syntax.phrase(a, l, role)
+        let (words, theirs) = utter.syntax.Phrase.new(b, l, role)
+        for x in mut words.pat {
+            if x is .Slot { part, ty } {
+                let .Some(at) = place_of(ours, theirs[part - 1]) else { fail Problem.new("other inputs in: $b") }
+                x = .Slot { part: at + 1, ty }
+            }
+        }
+        if ours.len() != theirs.len() { fail Problem.new("other inputs in: $b") }
+        p.names.add_wording(i, move words)
+    }
+}
+fn place_of(v: Vec<str>, x: str) -> Option<u64> {
+    for i in 0..v.len() {
+        if v[i] == x { return .Some(i) }
+    }
+    .None
+}
+/// How well a language understands the first sentences.
+pub fn understood(text: str, l: utter.syntax.Lang) -> u64 {
+    let .Ok(s) = try Sheet.of(text, l) else { return 0 }
+    let p = Program.new()
+    let w = utter.syntax.Work.new(utter.syntax.Trees.new(), false)
+    let found: Vec<New> = Vec.filled(s.parts.len(), New.Nothing)
+    let errs: Vec<Fault> = []
+    for kinds in [true, false] { p.introduce(mut w, l, "", s, kinds, mut found, mut errs) }
+    let own = utter.syntax.Phrases.of(p.names, l)
+    let loose: Vec<u64> = []
+    let scope: Vec<str> = []
+    let n: u64 = 0
+    for i in 0..std.num.min(s.parts.len(), 12) {
+        let r = utter.syntax.Reader.new(l, s.src, p.names, own, s.parts[i])
+        // Sentences with mistakes still show their language by their words.
+        if (try r.sentence(mut w)) is .Err(e) && e is .Stuck { .. } {
+            if (try r.statement(mut w, mut loose, mut scope)) is .Err(e) && e is .Stuck { .. } { continue }
+        }
+        n += 1
+    }
+    n * 100 + l.familiar(s.src.low)
+}
+/// A library or file that a text asks for.
+pub struct Ask {
+    pub is_file: bool
+    pub name: str
+    pub line: u64
+}
+/// The libraries and files a text asks for.
+pub fn uses(text: str, l: utter.syntax.Lang) -> Vec<Ask> {
+    let out: Vec<Ask> = []
+    let .Ok(s) = try Sheet.of(text, l) else { return move out }
+    let names = Program.new().names
+    let own = utter.syntax.Phrases.of(names, l)
+    let w = utter.syntax.Work.new(utter.syntax.Trees.new(), false)
+    for part in s.parts {
+        w.trees.nodes.clear()
+        if utter.syntax.Reader.new(l, s.src, names, own, part).asks(mut w) is .Some(n) {
+            let name = w.trees.nodes[w.trees.kid(n, 0)].text.clone()
+            out.push(Ask { is_file: w.trees.nodes[n].op == "usefile", name: move name, line: s.src.line(part.a) })
+        }
+    }
+    out
+}
+/// How many sentences are the author's own?
+pub fn Program.own(p: Program) -> u64 {
+    let n: u64 = 0
+    for s in p.sents {
+        if !s.lib { n += 1 }
+    }
+    n
+}
+/// The words that names of the author's own begin with, in small letters.
+pub fn Program.own_words(p: Program) -> Set<str> {
+    let all: Vec<str> = []
+    for n in p.names.v { all.append_cloned(n.forms) }
+    for s in p.sents {
+        if s.lib { continue }
+        p.introduced_in(s.n, mut all)
+        if utter.syntax.is_unit(p.trees.nodes[s.n].op) { all.append_cloned(p.trees.inputs(s.n)) }
+    }
+    let out: Set<str> = Set.new()
+    for t in all {
+        let cs = utter.syntax.chars(t)
+        let a: u64 = 0
+        while a < cs.len() && !utter.syntax.is_word(cs[a]) { a += 1 }
+        let b = a
+        while b < cs.len() && utter.syntax.is_word(cs[b]) { b += 1 }
+        if b > a { let _ = out.insert(std.text.lower(utter.syntax.text_of(cs.view_of()[a..b]))) }
+    }
+    out
+}
+fn Program.introduced_in(p: Program, n: u64, mut out: Vec<str>) {
+    if p.trees.introduces(n) is .Some(s) { out.push(s.clone()) }
+    for k in p.trees.nodes[n].kids { p.introduced_in(k, mut out) }
+}
+/// A number that is the same exactly when the program means the same.
+@overflow(wrap)
+pub fn Program.hash(p: Program) -> u64 {
+    let h: u64 = 0xcbf29ce484222325
+    for s in p.sents {
+        if s.lib { continue }
+        let m = p.trees.meaning(s.n)
+        for i in 0..m.len() { h = (h ^ m.byte(i).to_u64()) * 0x100000001b3 }
+        h = (h ^ 10) * 0x100000001b3
+    }
+    h
+}
+/// Reads one sentence that was just written; gives its plain meaning.
+fn Program.read_back(p: Program, t: str, l: utter.syntax.Lang, own: utter.syntax.Phrases, mut w: utter.syntax.Work) -> str fails { Problem } {
+    let s = Sheet.of(t, l) catch { utter.syntax.Unreadable { say, .. } => fail Problem.new(say.to(l)) }
+    if s.parts.len() != 1 { fail Problem.new("this became ${s.parts.len()} sentences") }
+    w.trees.nodes.clear()
+    match try utter.syntax.Reader.new(l, s.src, p.names, own, s.parts[0]).sentence(mut w) {
+        .Ok(n) => w.trees.plain_meaning(n)
+        .Err(e) => fail Problem.new(explain(e, s, l, "again").show())
+    }
+}
+/// Sentences that belong together stand together.
+fn group(op: str) -> str {
+    match op {
+        "kind" => "kind"
+        "prop" | "count" | "reach" | "shape" | "color" | "glow" | "rough" | "metal" | "shine" | "start" => "thing"
+        "check" | "always" | "fit" | "frametime" => "tests"
+        "each" | "tick" | "begin" => "rules"
+        _ => if op.starts_with("glob") || utter.syntax.is_unit(op) { "rules" } else { "world" }
+    }
+}
+/// Writes the program in any language. Every sentence is read back; if the plain wording would be
+/// misread, the grouping is spelled out, and then the names are marked.
+pub fn Program.write(p: Program, l: utter.syntax.Lang, parens: bool) -> str fails { Problem } {
+    let own = utter.syntax.Phrases.of(p.names, l)
+    let w = utter.syntax.Work.new(utter.syntax.Trees.new(), false)
+    let s = ""
+    let last = ""
+    let tall = false
+    for x in p.sents {
+        if x.lib { continue }
+        let t = p.write_one(x, l, parens, own, mut w)?
+        let g = group(p.trees.nodes[x.n].op)
+        let now = t.contains("\n")
+        if !last.is_empty() && (now || tall || g != last && !(last == "kind" && g == "thing")) { s.push("\n") }
+        last = move g
+        tall = now
+        s.push(t)
+        s.push("\n")
+    }
+    s
+}
+fn Program.write_one(p: Program, x: Sent, l: utter.syntax.Lang, parens: bool, own: utter.syntax.Phrases, mut w: utter.syntax.Work) -> str fails { Problem } {
+    let want = p.trees.plain_meaning(x.n)
+    for way in 0..3u64 {
+        let writer = utter.syntax.Writer { l: l, names: p.names, parens: parens || way > 0, quoted: way == 2, blocks: true }
+        let t = writer.sentence(p.trees, x.n)
+        if (try p.read_back(t, l, own, mut w)) is .Ok(m) && m == want { return move t }
+    }
+    let t = utter.syntax.Writer { l: l, names: p.names, parens: true, quoted: true, blocks: true }.sentence(p.trees, x.n)
+    w.careful = true
+    let why = match try p.read_back(t, l, own, mut w) { .Ok(m) => "got    $m", .Err(e) => e.text.clone() }
+    fail Problem.new(
+        "line ${x.line}: cannot be written in ${l.name} without changing its meaning. This is a bug in utter.\n$t\nwanted $want\n$why",
+    )
+}

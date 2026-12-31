@@ -1,0 +1,246 @@
+/// Reaching values where they live, and moving them about.
+namespace utter.x86
+
+/// Loads one number into every lane.
+const SPREAD: Enc = Enc { pp: 1, map: 2, op: 0x18, w: false, evex_w: false, elem: 4, single: true }
+const GATHER: Enc = Enc { pp: 1, map: 2, op: 0x92, w: false, evex_w: false, elem: 4, single: true }
+
+/// Scratch registers for vectors.
+fn Gen.x0(g: Gen) -> u8 { if g.v4 { 30 } else { 14 } }
+fn Gen.x1(g: Gen) -> u8 { if g.v4 { 31 } else { 15 } }
+
+// ---- constants
+/// A constant in memory.
+fn Gen.pool(mut g: Gen, bytes: [u8]) -> MemRef {
+    MemRef { base: .None, index: .None, scale: 1, disp: 0, sym: g.m.constant(bytes) }
+}
+/// The lowest `size` bytes of `x`, repeated to fill `count` places.
+fn repeated(x: i64, size: u64, count: u64) -> Vec<u8> {
+    let out: Vec<u8> = Vec.with_capacity(size * count)
+    for _ in 0..count { if size == 4 { out.push_u32_le(low(x)) } else { out.push_u64_le(x.cast_unsigned()) } }
+    out
+}
+fn Gen.vector_const(mut g: Gen, x: utter.ir.Val) -> Rm {
+    if x.op == .Iota {
+        let out: Vec<u8> = []
+        let n: u64 = if g.v4 { 16 } else { 8 }
+        if x.ty == .W {
+            for i in 0..n / 2 { out.push_u64_le(std.f64.to_bits(i.to_f64())) }
+        } else {
+            for i in 0..n { out.push_u32_le(low(x.imm + i.to_i64())) }
+        }
+        return .M(g.pool(out))
+    }
+    assert x.ty != .W
+    if x.ty == .D { return .M(g.pool(repeated(x.imm, 8, 1))) }
+    if x.ty == .S { return .M(g.pool(repeated(x.imm, 4, 1))) }
+    if g.v4 { .Each(g.pool(repeated(x.imm, 4, 1))) } else { .M(g.pool(repeated(x.imm, 4, 8))) }
+}
+
+// ---- operands
+fn sp(off: i64) -> MemRef { MemRef.from(RSP, off) }
+/// Brings an address into a form one instruction can use; needs at most the second scratch register.
+fn Gen.mem(mut g: Gen, x: utter.ir.Val) -> MemRef {
+    assert fits32(x.imm)
+    let m = MemRef { base: .None, index: .None, scale: x.scale, disp: x.imm, sym: x.sym }
+    if x.a != NONE {
+        let b = g.f.vals[x.a]
+        if b.op == .Slot {
+            m.base = .Some(RSP)
+            m.disp += g.slot_at[b.sym]
+        } else {
+            m.base = .Some(g.whole(x.a, G1))
+        }
+    }
+    if x.b != NONE && x.op != .Gather {
+        if m.base == .Some(G1) && !(g.loc[x.b] is .R(_)) {
+            let i = g.whole(x.b, G0)
+            g.a.int(true, 0x8d, G1, .M(MemRef { index: .Some(i), scale: x.scale, ..MemRef.from(G1, 0) }))
+        } else {
+            m.index = .Some(g.whole(x.b, G1))
+        }
+    }
+    if m.index is .None { m.scale = 1 }
+    m
+}
+/// A whole number in a register: its own, or `tmp`. Leaves the flags alone.
+fn Gen.whole(mut g: Gen, v: u64, tmp: u8) -> u8 {
+    let x = g.f.vals[v]
+    if x.op == .Const {
+        if x.imm == 0 {
+            if tmp > 7 { g.a.b.push(0x41) }
+            g.a.b.push(0xb8 | (tmp & 7))
+            g.a.b.push_u32_le(0)
+        } else {
+            g.a.mov_imm(tmp, x.imm)
+        }
+        return tmp
+    }
+    if x.op == .Addr {
+        g.a.mov_addr(tmp, x.sym, x.imm)
+        return tmp
+    }
+    if x.op == .Slot {
+        g.a.int(true, 0x8d, tmp, .M(sp(g.slot_at[x.sym])))
+        return tmp
+    }
+    match g.loc[v] {
+        .R(r) => return r
+        .S(s) => g.a.int(true, 0x8b, tmp, .M(sp(s)))
+        .None => {
+            assert g.folded[v] // the value has a place
+            let m = g.mem(x)
+            g.a.int(true, 0x8b, tmp, .M(m))
+        }
+    }
+    tmp
+}
+fn Gen.whole_rm(mut g: Gen, v: u64, tmp: u8) -> Rm {
+    if g.loc[v] is .S(s) { return .M(sp(s)) }
+    if g.folded[v] {
+        let x = g.f.vals[v]
+        return .M(g.mem(x))
+    }
+    .R(g.whole(v, tmp))
+}
+/// A vector or number as the last operand of an instruction, which may be memory.
+fn Gen.vec_rm(mut g: Gen, v: u64) -> Rm {
+    match g.loc[v] {
+        .R(r) => return .R(r)
+        .S(s) => return .M(sp(s))
+        .None => {}
+    }
+    let x = g.f.vals[v]
+    if x.is_free() { return g.vector_const(x) }
+    assert g.folded[v] // the value has a place
+    let m = g.mem(x)
+    if x.op == .LoadSplat { .Each(m) } else { .M(m) }
+}
+fn Gen.load(mut g: Gen, t: utter.ir.Ty, to: u8, rm: Rm) {
+    let w = g.width(t)
+    match rm {
+        .R(r) => if r != to { g.a.vec(enc4(0, 1, 0x28), if w == .Scalar { .X } else { w }, to, 0, rm) }
+        .Each(m) => g.a.vec(SPREAD, if w == .Z { w } else { .Y }, to, 0, .M(m))
+        .M(_) => {
+            let e = if t == .D { enc8(3, 1, 0x10) } else { enc4(if t == .S { 2 } else { 0 }, 1, 0x10) }
+            g.a.vec(e, w, to, 0, rm)
+        }
+    }
+}
+/// A vector or number in a register: its own, or `tmp`.
+fn Gen.vec(mut g: Gen, v: u64, tmp: u8) -> u8 {
+    if g.loc[v] is .R(r) { return r }
+    let x = g.f.vals[v]
+    if x.op == .Const && x.imm == 0 {
+        g.zero(tmp)
+        return tmp
+    }
+    let rm = g.vec_rm(v)
+    g.load(x.ty, tmp, rm)
+    tmp
+}
+fn Gen.zero(mut g: Gen, r: u8) {
+    if r > 15 { g.a.vec(enc4(1, 1, 0xef), .Z, r, r, .R(r)) } else { g.a.vec(enc4(0, 1, 0x57), .X, r, r, .R(r)) }
+}
+fn Gen.mask(mut g: Gen, v: u64, tmp: u8) -> u8 {
+    match g.loc[v] {
+        .R(r) => return r
+        .S(s) => g.a.mask(0, false, 0x90, tmp, 0, .M(sp(s)))
+        .None => {
+            let x = g.f.vals[v]
+            assert x.op == .Const
+            g.a.mask(0, true, if x.imm != 0 { 0x46 } else { 0x47 }, tmp, tmp, .R(tmp))
+        }
+    }
+    tmp
+}
+/// The register a result is computed in.
+fn Gen.out(g: Gen, v: u64) -> u8 { if g.loc[v] is .R(r) { r } else { g.scratch(g.class(g.f.vals[v].ty)) } }
+fn Gen.scratch(g: Gen, c: Class) -> u8 { match c { .G => G0, .X => g.x0(), .K => 7 } }
+/// Puts the result into its slot, if it has one.
+fn Gen.done(mut g: Gen, v: u64) {
+    if g.loc[v] is .S(s) {
+        let r = g.out(v)
+        g.save(g.f.vals[v].ty, sp(s), r)
+    }
+}
+fn Gen.save(mut g: Gen, t: utter.ir.Ty, m: MemRef, r: u8) {
+    if t == .L { return g.a.int(true, 0x89, r, .M(m)) }
+    if t == .M && g.v4 { return g.a.mask(0, false, 0x91, r, 0, .M(m)) }
+    let e = if t == .D { enc8(3, 1, 0x11) } else { enc4(if t == .S { 2 } else { 0 }, 1, 0x11) }
+    g.a.vec(e, g.width(t), r, 0, .M(m))
+}
+
+// ---- moves that happen all at once
+fn Gen.src(g: Gen, v: u64) -> Src {
+    match g.loc[v] {
+        .R(r) => .At(.R(g.class(g.f.vals[v].ty), r))
+        .S(s) => .At(.M(sp(s)))
+        .None => .Free(v)
+    }
+}
+fn Gen.one_move(mut g: Gen, m: Move) {
+    let t = m.ty
+    let c = g.class(t)
+    let target = match m.to { .R(_, r) => r, .M(_) => g.scratch(c) }
+    let have = target
+    match m.from {
+        .At(.R(_, r)) => have = r
+        .At(.M(at)) => match c {
+            .G => g.a.int(true, 0x8b, target, .M(at))
+            .X => g.load(t, target, .M(at))
+            .K => g.a.mask(0, false, 0x90, target, 0, .M(at))
+        }
+        .Free(v) => have = match c { .G => g.whole(v, target), .X => g.vec(v, target), .K => g.mask(v, target) }
+    }
+    if m.to is .M(at) { return g.save(t, at, have) }
+    if have == target { return }
+    match c {
+        .G => g.a.mov(target, have)
+        .X => g.load(t, target, .R(have))
+        .K => g.a.mask(0, false, 0x90, target, 0, .R(have))
+    }
+}
+fn Move.is_idle(m: Move) -> bool { m.from == .At(m.to) }
+/// Values that are free to make come last, when every place has been read.
+fn Gen.moves(mut g: Gen, list: Vec<Move>) {
+    let todo: Vec<Move> = []
+    for m in list { if m.from is .At(_) && !m.is_idle() { todo.push(m) } }
+    while !todo.is_empty() {
+        let n = todo.len()
+        let i: u64 = 0
+        while i < n && is_needed(todo, i) { i += 1 }
+        if i < n {
+            let m = todo[i]
+            todo[i] = todo[n - 1]
+            todo.truncate(n - 1)
+            g.one_move(m)
+            continue
+        }
+        // Everything left is a ring: step out of it through a scratch register.
+        let m = todo[0]
+        let c = g.class(m.ty)
+        let hold: Place = .R(c, match c { .G => G1, .X => g.x1(), .K => 6 })
+        g.one_move(Move { to: hold, ..m })
+        for x in mut todo { if x.from == m.from { x.from = .At(hold) } }
+    }
+    for m in list { if m.from is .Free(_) { g.one_move(m) } }
+}
+/// Does another move still have to read the place that move `i` writes?
+fn is_needed(todo: Vec<Move>, i: u64) -> bool {
+    let to: Src = .At(todo[i].to)
+    for j in 0..todo.len() { if j != i && todo[j].from == to { return true } }
+    false
+}
+/// The moves that give the parameters of block `t` their values.
+fn Gen.edge(g: Gen, t: u64, args: [u64]) -> Vec<Move> {
+    let out: Vec<Move> = []
+    for i in 0..std.num.min(args.len(), g.f.blocks[t].params.len()) {
+        let p = g.f.blocks[t].params[i]
+        if g.src(p) is .At(to) {
+            let m = Move { to, ty: g.f.vals[p].ty, from: g.src(args[i]) }
+            if !m.is_idle() { out.push(m) }
+        }
+    }
+    out
+}

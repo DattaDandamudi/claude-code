@@ -1,0 +1,241 @@
+namespace utter.lower
+
+// ---- shared by these tests
+/// English, from the folder of grammars beside this package.
+fn english() -> Vec<utter.syntax.Lang> needs { std.sys.Fs } fails { utter.syntax.Broken } {
+    for folder in ["grammar", "../grammar"] {
+        let text = std.sys.Fs.read_text("$folder/en.txt") catch { std.sys.IoError { .. } => continue, std.Malformed { .. } => continue }
+        return [utter.syntax.Lang.load(text)?]
+    }
+    fail utter.syntax.Broken { text: "the folder with the grammars is missing" }
+}
+fn read_sentences(langs: Vec<utter.syntax.Lang>, text: str) -> utter.Program fails { utter.Faults } {
+    let p = utter.Program.new()
+    p.read(langs, [utter.Input { name: "t", text: text.clone(), lang: 0, wording: .None }])?
+    p
+}
+/// What the compiler says about a program: every mistake behind its line, or the notes for its author.
+fn told_about(langs: Vec<utter.syntax.Lang>, p: utter.Program) -> str {
+    let out = ""
+    match try lower(p, ["t"], langs[0]) {
+        .Ok(r) => { for w in r.warnings { out.push("note: ${w.to(langs[0])}\n") } }
+        .Err(e) => { for m in e.list { out.push("${m.line}: ${m.say.to(langs[0])}\n") } }
+    }
+    out
+}
+fn told(langs: Vec<utter.syntax.Lang>, text: str) -> str {
+    let p = read_sentences(langs, text) catch { utter.Faults { list } => return "not read: ${utter.Faults { list: move list }.show()}" }
+    told_about(langs, p)
+}
+/// Behind each program is a part of what must be said about it. Gives the first that is answered in another way.
+fn first_other(langs: Vec<utter.syntax.Lang>, before: str, cases: Vec<(str, str)>) -> str {
+    for (text, want) in cases {
+        let got = told(langs, "$before$text")
+        if !got.contains(want) || got.starts_with("not read") { return "$text\nwanted: $want\ngot: $got" }
+    }
+    ""
+}
+/// The same for actions, each in a program of its own.
+fn first_other_action(langs: Vec<utter.syntax.Lang>, before: str, cases: Vec<(str, str)>) -> str {
+    let all: Vec<(str, str)> = []
+    for (action, want) in cases { all.push(("When the program starts:\n    $action.\n", want.clone())) }
+    first_other(langs, before, all)
+}
+/// Every function of a program as text, before anything links it.
+fn compiled_text(langs: Vec<utter.syntax.Lang>, text: str) -> str {
+    let p = read_sentences(langs, text) catch { utter.Faults { list } => return "not read: ${utter.Faults { list: move list }.show()}" }
+    let r = lower(p, ["t"], langs[0]) catch { Mistakes { .. } => return told_about(langs, p) }
+    let out = std.bytes.Bytes.new()
+    for f in r.funcs { f.write(mut out) }
+    out.to_str() ?? ""
+}
+/// The names of all functions, in order.
+fn functions_of(langs: Vec<utter.syntax.Lang>, text: str) -> str {
+    let names: Vec<str> = []
+    for line in compiled_text(langs, text).lines() {
+        if line.starts_with("func ") { names.push(std.text.join(line.split(" ")[2..].to_vec(), " ")) }
+    }
+    std.text.join(names, ", ")
+}
+const CARS: str = "A car is a kind of thing. A lamp is a kind of thing. There are 5 cars. There are 5 lamps.\n"
+const SHARED: str = "There is a number called score that starts at 0. There is a list called marks that starts as a list of 1 and 2.
+There is a table called ages that starts as an empty table from texts to numbers. There is a text called motto that starts as \"go\".\n"
+
+test "settled numbers must make sense" {
+    provide { std.sys.Host } {
+        assert first_other(english()?, "A car is a kind of thing. ", [
+            ("There are 2.5 cars.", "whole number"),
+            ("There are minus 5 cars.", "outside"),
+            ("There are 4,000,000,000 cars.", "outside"),
+            ("After 5 meters, it must be true that 1 is less than 2.", "a time is needed here, not a distance"),
+            ("The camera sees 68.", "degrees"),
+            ("The camera sees 200 degrees.", "1 to 170"),
+            ("The streets are 70 wet.", "0 to 100%"),
+            ("Every tick, for each car: if there is another car within 3 seconds, it disappears.", "a distance is needed"),
+            ("The camera sees 1.2 kilometers.", "an angle is needed"),
+        ]) == ""
+        assert told(english()?, "The streets are 70 percent wet.").starts_with("note: ")
+    }
+}
+test "mistakes in what happens to every thing" {
+    provide { std.sys.Host } {
+        assert first_other(english()?, "$CARS$SHARED", [
+            ("Every tick, for each car: its position becomes 4.", "4: three parts (x, y, z) are needed here, but this is a single number"),
+            ("Every tick, for each car: its size becomes (1; 2; 3).", "a single number is needed here"),
+            ("Every tick, for each car: score becomes 4.", "only one could win"),
+            ("Every tick, for each car: motto increases by 1.", "things can only add to shared numbers"),
+            ("Every tick, for each car: add 1 to marks.", "changing a list works in rules without \"for each\""),
+            ("Each car has a name that starts at \"x\".", "texts, lists and tables work in rules without \"for each\""),
+            ("Each car has a goal that starts at 1. Each lamp has a goal that starts at (1; 2; 3).", "was a different kind of value before"),
+            ("Each lamp has a power that starts at the average speed of all cars. Each car has a speed that starts at 1.",
+                "\"speed\" is used before it is introduced"),
+        ]) == ""
+    }
+}
+test "mistakes with texts, lists and tables" {
+    provide { std.sys.Host } {
+        assert first_other_action(english()?, SHARED, [
+            ("say \"a\" plus 1", "a number is needed here"),
+            ("add \"a\" to marks", "cannot be added"),
+            ("let x be 1, then x becomes \"a\"", "a number"),
+            ("remove item 1 of ages", "a table has entries, not items"),
+            ("remove the entry for 1 from marks", "a list has items, not entries"),
+            ("say the length of whether 1 is 1", "yes or no has no length"),
+            ("say a list of 1 and \"a\"", "all items of a list must be alike"),
+            ("say the entry for 1 in ages", "the entries of this table are found by a text"),
+            ("let x be an empty table from positions to numbers", "found by a number or a text"),
+            ("let x be an empty list of ${"lists of ".repeat(9)}numbers", "too deep"),
+            ("say either, when 1 is 1, 1 or else \"a\"", "both choices must be the same kind of value"),
+            ("say the text of the file \"x\"", "may read files"),
+            ("write \"a\" to the file \"x\"", "may write files"),
+            ("leave the loop", "loop"),
+            ("say its position", "for each"),
+        ]) == ""
+    }
+}
+test "mistakes in calculations are told where they are" {
+    provide { std.sys.Host } {
+        let langs = english()?
+        assert first_other(langs, "When the program starts: say the half of 1.\n", [
+            ("To find the half of x: say x.", "2: this calculation never gives an answer"),
+            ("To find the half of x:\n    If x is 1, the answer is 1.\n    The answer is \"one\".\n",
+                "this calculation answers with a number elsewhere, but this is a text"),
+            ("There is a number called score that starts at 0.\nTo find the half of x:\n    Score becomes 1.\n    The answer is x.\n",
+                "4: a calculation may not change shared values"),
+            ("To find the half of x:\n    The answer is x.\n    Say 1.\n", "4: this can never happen"),
+        ]) == ""
+        // Every wrong sentence is told, not only the first.
+        assert told(langs, "The camera sees 68.\nThe streets are wet by 1.\n").starts_with("not read")
+        assert told(langs, "The camera sees 200 degrees.\nThe streets are 70 wet.\n").lines().len() == 2
+    }
+}
+test "a calculation that uses itself needs steps" {
+    provide { std.sys.Host } {
+        let langs = english()?
+        assert first_other(langs, "Every tick: say the loop of 1. ", [
+            ("To find the loop of x, use the loop of x.", "steps"),
+            ("To find the loop of x: the answer is the loop of x.", "simplest case first"),
+        ]) == ""
+        // Whether a value is the same for all things is asked before the calculation is compiled; it must not ask for ever.
+        assert first_other(langs, "${CARS}Every tick, for each car: its position becomes (the total of 3; 0; 0).\n", [
+            ("To find the total of x, use the total of x.", "steps"),
+            ("To find the total of x: the answer is the total of x.", ""),
+        ]) == ""
+        let chain = "To find the c0 of x, use x plus 1.\n"
+        for i in 1..40u64 { chain.push("To find the c$i of x, use the c${i - 1} of (x plus 1).\n") }
+        assert told(langs, "${chain}When the program starts: say the c39 of 1.").contains("calculations are nested too deeply")
+        assert told(langs, "${chain}When the program starts: say the c20 of 1.") == ""
+    }
+}
+test "omissions are pointed out" {
+    provide { std.sys.Host } {
+        let langs = english()?
+        let notes = told(langs, "A car is a kind of thing. The shape of a car is a ball of radius 1.")
+        assert notes.contains("car")
+        assert notes.contains("camera")
+        assert !told(langs, "${CARS}The camera is at (1; 2; 3) and looks at (0; 0; 0). The shape of a car is a ball of radius 1.").contains("camera")
+    }
+}
+fn odd_tree(mut t: utter.syntax.Trees, kind: str) -> u64 {
+    let one = t.num(1.0)
+    let pi = t.node("pi", [])
+    let act = match kind {
+        "late name" => {
+            let x = t.sym("param#", 7)
+            t.node("say", [x])
+        }
+        "half as action" => {
+            let f = t.sym("func#", 0)
+            t.node("do", [f, one])
+        }
+        "odd action" => pi
+        "odd value" => {
+            let c = t.node("gt", [one, pi])
+            t.node("say", [c])
+        }
+        "odd condition" => {
+            let s = t.node("say", [one])
+            t.node("if", [pi, s])
+        }
+        _ => t.node("gset", [pi, one])
+    }
+    let all = t.node("seq", [act])
+    t.node("begin", [all])
+}
+/// Sentences that no grammar lets anyone write still get an answer.
+test "trees that no sentence gives" {
+    provide { std.sys.Host } {
+        let langs = english()?
+        let before = "To find the half of x: the answer is x divided by 2. To find the third of x, use x divided by 3. There is a number called score that starts at 0."
+        let cases: Vec<(str, str)> = [
+            ("late name", "this name has no value yet"), ("half as action", "\"half\" is a calculation: use its answer in a sentence"),
+            ("odd action", "internal: pi is not an action"), ("odd value", "internal: gt is not a value"),
+            ("odd condition", "internal: pi is not a condition"), ("odd place", "only something with a name can be changed: Pi"),
+        ]
+        for (kind, want) in cases {
+            let p = read_sentences(langs, before) catch { utter.Faults { .. } => { assert false; return } }
+            let n = odd_tree(mut p.trees, kind)
+            p.sents.push(utter.Sent { n, file: 0, line: 9, lib: false })
+            let got = told_about(langs, p)
+            assert got == "9: $want\n"
+        }
+    }
+}
+test "a shared number that grows every tick" {
+    provide { std.sys.Host } {
+        let text = compiled_text(english()?, "There is a number called score that starts at 0.\nEvery tick: score increases by 1.\n")
+        // One value at a time, in double precision: load, add, store.
+        assert text.contains("""
+            val Const D 4294967295 4294967295 4294967295 4607182418800017408 4294967295 1 0
+            val Load D 4294967295 4294967295 4294967295 0 6 1 4
+            val Add D 2 1 4294967295 0 4294967295 1 0
+            val Store Void 4294967295 4294967295 3 0 6 1 4
+            block 0 |  |  | jmp 1 
+            block 0 |  | 2,3,4 | ret 
+            end
+            """)
+    }
+}
+test "functions come in the order of the sentences" {
+    provide { std.sys.Host } {
+        let langs = english()?
+        let text = "$CARS${SHARED}Each car has a speed that starts at 1.
+Every tick, for each car: its speed increases by the half of 2.
+To find the half of x, use x divided by 2.
+To find the sum of xs:
+    let n be 0, then for each x in xs: n increases by x.
+    the answer is n.
+When the program starts: say the sum of marks.
+The camera is at (1; 2; 3) and looks at (0; 0; 0).
+"
+        // The half and the sum are worked out where they are needed, so neither is a function of its own in the end.
+        let first = "shared value, shared value, shared value, shared value, start of speed chunk, start of speed"
+        let rules = "rule in line 5 chunk, rule in line 5, line 10"
+        assert functions_of(langs, text) == "$first, $rules, camera, start, tick, check, shape, surface, light, ground, groundcolor, sound"
+    }
+}
+test "cells stay in order, each once" {
+    let v: Vec<u64> = []
+    for x in [5u64, 1, 9, 5, 3, 1, 10, 0] { put_in_order(mut v, x) }
+    assert v == [0u64, 1, 3, 5, 9, 10]
+}

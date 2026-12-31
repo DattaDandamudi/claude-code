@@ -1,0 +1,80 @@
+/// The compiled program: facts and functions that the compiler filled into `g_game`. compiler/lower holds the same places.
+namespace player
+
+const SEED: u64 = 8
+const FRAME_MS: u64 = 56
+const HAS_GROUND: u64 = 68
+const HAS_SOUND: u64 = 72
+const CHECKS: u64 = 80
+const SCRIPT: u64 = 84
+const KINDS: u64 = 88
+const CHECK_TEXT: u64 = 96
+const CHECK_TIME: u64 = 104
+const PARTS: u64 = 112
+const PART_COUNT: u64 = 120
+/// "yes" and "no" in the program's language
+const WORDS: u64 = 128
+const SHAPE: u64 = 144
+const GROUND: u64 = 152
+const GROUND_COLOR: u64 = 160
+const SURFACE: u64 = 168
+const LIGHT: u64 = 176
+const CAMERA: u64 = 184
+const START: u64 = 192
+const EACH_TICK: u64 = 200
+const CHECK: u64 = 208
+const SOUND: u64 = 216
+
+/// Half the side of the town, 0 without one. Whoever builds the world sets it; until then the ground has no flat part.
+const CITY_HALF: u64 = 0x05001058
+const PITCH: f32 = 100.0
+const ROAD: f32 = 18.0
+
+/// The height of the ground at 16 places. `p` holds x, y and z, 16 numbers each; `out` takes 16.
+@overflow(wrap)
+fn ground_height(p: u64, out: u64) needs { std.Unsafe, Machine } {
+    if u32_at(G_GAME + HAS_GROUND) == 0 {
+        zero_bytes(out, 64)
+        return
+    }
+    let half = f32_at(CITY_HALF)
+    let xs: [simd<f32, 8>; 2] = [lanes_at(p), lanes_at(p + 32)]
+    let zs: [simd<f32, 8>; 2] = [lanes_at(p + 128), lanes_at(p + 160)]
+    // The program's own function sees the place at height 0.
+    let flat: [f32; 48] = [0.0; 48]
+    for k in 0..16u64 {
+        flat[k] = f32_at(p + k * 4)
+        flat[k + 32] = f32_at(p + 128 + k * 4)
+    }
+    Machine.ground(u64_at(G_GAME + GROUND), flat, out)
+    if half > 0.0 {
+        for k in 0..2u64 {
+            let away = more8(abs8(xs[k]), abs8(zs[k]))
+            let t = (away - all8(half + 30.0)) / (all8(half + 260.0) - all8(half + 30.0))
+            t = less8(more8(t, all8(0.0)), all8(1.0))
+            put_lanes(out + k * 32, lanes_at(out + k * 32) * (t * t * (all8(3.0) - all8(2.0) * t)))
+        }
+    }
+}
+/// The middle of the nearest lane whose traffic goes the way `heading` points (keep right). `q` holds x, y, z and the
+/// heading, `out` takes x, y and z.
+@overflow(wrap)
+fn street_near(q: u64, out: u64) needs { std.Unsafe, Machine } {
+    let lane = ROAD * 0.25 - 0.6
+    for k in 0..2u64 {
+        let at = q + k * 32
+        let x = lanes_at(at)
+        let z = lanes_at(at + 128)
+        let heading = lanes_at(at + 192)
+        let s = sin8(heading)
+        let c = cos8(heading)
+        let along_x = abs8(s) > abs8(c)
+        let rx = floor8(x / all8(PITCH) + all8(0.5)) * all8(PITCH)
+        let rz = floor8(z / all8(PITCH) + all8(0.5)) * all8(PITCH)
+        let to = out + k * 32
+        put_lanes(to, pick8(along_x, x, rx + pick8(c > all8(0.0), all8(-lane), all8(lane))))
+        put_lanes(to + 64, all8(0.0))
+        put_lanes(to + 128, pick8(along_x, rz + pick8(s > all8(0.0), all8(lane), all8(-lane)), z))
+    }
+    ground_height(out, out + 64)
+}

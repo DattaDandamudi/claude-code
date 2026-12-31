@@ -1,0 +1,153 @@
+/// The names a program introduces.
+namespace utter.syntax
+
+@derive(Copy, Eq, Hash, Show)
+pub enum Sym {
+    Kind
+    Prop
+    Glob
+    Func
+}
+fn Sym.number(s: Sym) -> u64 { match s { .Kind => 0, .Prop => 1, .Glob => 2, .Func => 3 } }
+pub struct Name {
+    pub class: Sym
+    pub idx: u64
+    /// singular and plural, or the only form
+    pub forms: Vec<str>
+    /// the same in small letters, as they are looked for
+    pub low: Vec<Vec<u32>>
+}
+/// How a phrase of the author's own is used.
+@derive(Copy, Eq, Show)
+pub enum Role {
+    Value
+    Test
+    Action
+}
+/// One wording of a calculation or procedure: "the distance from (a) to (b)".
+pub struct Phrase {
+    /// the language it is written in
+    pub lang: str
+    pub text: str
+    pub pat: Vec<Pat>
+    /// articles of its language, which may be added or left out
+    pub skip: Vec<Vec<u32>>
+}
+/// How a calculation or procedure is asked for.
+pub enum Func {
+    /// "the X of a and b" with this many inputs
+    Of(u64)
+    /// in the author's own words
+    Phrase { role: Role, forms: Vec<Phrase> }
+}
+pub struct Names {
+    pub v: Vec<Name>
+    /// for each calculation
+    pub funcs: Vec<Func>
+    /// for each `Sym`, places in `v` of names that are read word for word; phrases are not
+    by_word: Vec<Vec<u64>>
+}
+/// Also gives the names of its inputs.
+pub fn Phrase.new(text: str, l: Lang, role: Role) -> (Phrase, Vec<str>) {
+    let (pat, inputs) = phrase(text, l, role)
+    (Phrase { lang: l.code.clone(), text: text.clone(), pat: move pat, skip: l.articles.clone() }, move inputs)
+}
+pub fn Names.new() -> Names { Names { v: [], funcs: [], by_word: [[], [], [], []] } }
+pub fn Names.count(n: Names, c: Sym) -> u64 {
+    let many = 0
+    for x in n.v {
+        if x.class == c { many += 1 }
+    }
+    many
+}
+pub fn Names.add(mut n: Names, c: Sym, move forms: Vec<str>) -> u64 {
+    let idx = n.count(c)
+    if c != .Func && !(c == .Prop && idx < PROPS.len()) { n.by_word[c.number()].push(n.v.len()) }
+    let low: Vec<Vec<u32>> = []
+    for f in forms { low.push(lowered(chars(f))) }
+    n.v.push(Name { class: c, idx, forms: move forms, low: move low })
+    idx
+}
+/// Introduces a calculation or procedure.
+pub fn Names.add_func(mut n: Names, name: str, move f: Func) -> u64 {
+    let i = n.add(.Func, [name.clone()])
+    if f is .Of(_) { n.by_word[Sym.Func.number()].push(n.v.len() - 1) }
+    n.funcs.push(move f)
+    i
+}
+/// Gives a phrase one more wording.
+pub fn Names.add_wording(mut n: Names, i: u64, move p: Phrase) {
+    match move std.mem.replace(mut n.funcs[i], .Of(0)) {
+        .Phrase { role, forms } => {
+            forms.push(move p)
+            n.funcs[i] = .Phrase { role, forms: move forms }
+        }
+        .Of(many) => n.funcs[i] = .Of(many)
+    }
+}
+pub fn Names.find(n: Names, c: Sym, w: str) -> Option<u64> { n.find_low(c, lowered(chars(w))) }
+fn Names.find_low(n: Names, c: Sym, low: Vec<u32>) -> Option<u64> {
+    for x in n.v {
+        if x.class == c && x.low.contains(low) { return .Some(x.idx) }
+    }
+    .None
+}
+/// The place of a name in `v`.
+fn Names.place(n: Names, c: Sym, i: u64) -> Option<u64> {
+    for j in 0..n.v.len() {
+        if n.v[j].class == c && n.v[j].idx == i { return .Some(j) }
+    }
+    .None
+}
+pub fn Names.name(n: Names, c: Sym, i: u64, many: bool) -> str {
+    let .Some(j) = n.place(c, i) else { return "?$i" }
+    let forms = n.v[j].forms
+    forms[if many && forms.len() > 1 { 1 } else { 0 }].clone()
+}
+/// The words of a phrase, if this is one.
+pub fn Names.phrase_of(n: Names, c: Sym, i: u64, lang: str) -> Option<str> {
+    if c != .Func { return .None }
+    let .Some(p) = n.phrase(i, lang) else { return .None }
+    .Some(p.text.clone())
+}
+/// The wording of a phrase in a language, or as the author wrote it.
+pub fn Names.phrase(n: Names, i: u64, lang: str) -> Option<view Phrase> {
+    let .Phrase { forms, .. } = n.funcs[i] else { return .None }
+    for p in forms {
+        if p.lang == lang { return .Some(p) }
+    }
+    forms.get_view(0)
+}
+/// Is this calculation asked for in the author's own words, and how are they used?
+pub fn Names.role(n: Names, i: u64) -> Option<Role> { if n.funcs[i] is .Phrase { role, .. } { .Some(role) } else { .None } }
+
+/// Turns "the distance from (a) to (b)" into something that can be recognized, and lists the inputs.
+/// Articles do not matter.
+pub fn phrase(text: str, l: Lang, role: Role) -> (Vec<Pat>, Vec<str>) {
+    let cs = l.long(chars(text))
+    let end = cs.len()
+    let pat: Vec<Pat> = []
+    let names: Vec<str> = []
+    let i = 0
+    while i < end {
+        let open = i
+        while open < end && normal(cs[open]) != '(' { open += 1 }
+        let word: Vec<u32> = []
+        for j in i..open { word.push(lower(normal(cs[j]))) }
+        words(word, mut pat)
+        if open == end { break }
+        let close = open
+        while close < end && normal(cs[close]) != ')' { close += 1 }
+        names.push(text_of(trimmed(cs[open + 1..close])))
+        // Like the built-in ones: the last input of a value ends at the first operator.
+        let last = close + 1 >= end
+        pat.push(.Slot { part: names.len(), ty: if last && role == .Value { 't' } else { 'e' } })
+        i = close + 1
+    }
+    let kept: Vec<Pat> = []
+    for p in move pat {
+        if p is .Lit(w) && l.articles.contains(w.low) { continue }
+        kept.push(move p)
+    }
+    (l.widen(move kept), move names)
+}

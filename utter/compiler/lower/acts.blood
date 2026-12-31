@@ -1,0 +1,590 @@
+/// Actions.
+namespace utter.lower
+
+/// Something that can be given a new value.
+enum Place {
+    /// a variable that lives in registers
+    Cells { first: u64, t: i64 }
+    /// numbers, a position or yes/no in memory
+    Here { at: utter.ir.Mem, t: i64 }
+    /// where the address of a text is kept
+    Text(utter.ir.Mem)
+    Box { v: u64, t: i64 }
+    Thing { at: Vec<utter.ir.Mem>, t: i64 }
+    /// a shared number changed by many things at once
+    Shared(u64)
+}
+/// Which input of an action is the thing it changes.
+fn target(op: str) -> Option<u64> {
+    match op {
+        "gset" | "gadd" | "gsub" | "empty" => .Some(0)
+        "append" | "remove" | "drop" => .Some(1)
+        "insert" => .Some(2)
+        _ => .None
+    }
+}
+/// What calling a calculation or procedure can change.
+@derive(Eq)
+struct Effects { shared: bool, inputs: Vec<bool> }
+/// Notes that `n` changes: one of the first inputs, or something shared.
+fn Low.hit(me: Low, n: u64, mut out: Effects) {
+    let r = me.root(n)
+    match me.t.nodes[r].op {
+        "param#" => if me.id(r) < out.inputs.len() { out.inputs[me.id(r)] = true }
+        "glob#" | "propof" => out.shared = true
+        _ => {}
+    }
+}
+fn Low.effects_of(me: Low, n: u64, known: [Effects], mut out: Effects) {
+    if target(me.t.nodes[n].op) is .Some(i) { me.hit(me.kid(n, i), mut out) }
+    if me.is(n, "do") {
+        let f = me.kid_id(n, 0)
+        for i in 0..std.num.min(me.kids(n) - 1, known[f].inputs.len()) {
+            if known[f].inputs[i] { me.hit(me.kid(n, i + 1), mut out) }
+        }
+        if known[f].shared { out.shared = true }
+    }
+    for k in me.t.nodes[n].kids { me.effects_of(k, known, mut out) }
+}
+/// The parts of "a followed by b followed by c".
+fn Low.chain(me: Low, n: u64, op: str, mut out: Vec<u64>) {
+    if !me.is(n, op) { return out.push(n) }
+    me.chain(me.kid(n, 0), op, mut out)
+    out.push(me.kid(n, 1))
+}
+
+// ---- variables
+fn Low.call_it(mut me: Low, name: str) -> u64 {
+    me.called.push(name.clone())
+    me.called.len() - 1
+}
+fn Low.declare(mut me: Low, mut cx: Cx, v: Value, name: str) {
+    let home: Home = if is_ref(v.t) {
+        let p = me.own(mut cx, v)
+        me.keep(mut cx, p, v.t)
+    } else {
+        .Cells(cx.cells_for(v))
+    }
+    cx.vars.push(Var { t: v.t, home, input: false, name: me.call_it(name) })
+}
+/// Was this value just handed over by the calculation that made it? Asking ends that.
+fn Cx.take_handed(mut cx: Cx, v: u64) -> bool {
+    let handed = cx.handed
+    cx.handed = NONE
+    handed == v
+}
+/// A lasting copy of a text, list or table; the value itself if a calculation just handed it over.
+fn Low.own(mut me: Low, mut cx: Cx, v: Value) -> u64 {
+    if cx.take_handed(v.v[0]) { return v.v[0] }
+    let t = cx.b.cl(v.t)
+    me.rt(mut cx, "rt_own", [v.v[0], t], [.L])
+}
+/// A value that will be kept with `own` or put into a list or table.
+fn Low.value_to_keep(mut me: Low, n: u64, mut cx: Cx) -> Value fails { utter.Say } {
+    cx.keeps = me.is(n, "call")
+    let v = me.ex(n, mut cx)?
+    cx.keeps = false
+    v
+}
+/// The function now owns `p` and will free it.
+fn Low.keep(mut me: Low, mut cx: Cx, p: u64, t: i64) -> Home {
+    if t == TEXT {
+        let s = cx.b.slot(8)
+        cx.b.store(ptr(s, 0, STACK), p)
+        cx.owned.push(Owned { v: s, t })
+        return .Text(s)
+    }
+    cx.owned.push(Owned { v: p, t })
+    .Box(p)
+}
+fn Low.free_from(mut me: Low, mut cx: Cx, from: u64) {
+    if !cx.b.open() { return }
+    for i in from..cx.owned.len() {
+        let x = cx.owned[i]
+        let p = if x.t == TEXT { cx.b.load(.L, ptr(x.v, 0, STACK)) } else { x.v }
+        let t = cx.b.cl(x.t)
+        let _ = me.rt(mut cx, "rt_free", [p, t], [])
+    }
+}
+fn Low.arena(mut me: Low) -> u64 { me.m.runtime("g_arena") }
+/// Gives back the memory of temporary texts and lists.
+fn Low.wind(mut me: Low, mut cx: Cx) {
+    if !cx.b.open() { return }
+    let s = me.arena()
+    cx.b.store(at(s, 0, ARENA), cx.mark)
+}
+/// The same for everything since the calculation began.
+fn Low.wind_all(mut me: Low, mut cx: Cx) {
+    if !cx.temps && !cx.made && cx.mark == cx.start { return }
+    let mark = cx.mark
+    cx.mark = cx.start
+    me.wind(mut cx)
+    cx.mark = mark
+}
+/// Statements in order, with the names they introduce known until the end.
+fn Low.act(mut me: Low, n: u64, mut cx: Cx) fails { utter.Say } {
+    let several = me.is(n, "seq")
+    let vars = cx.vars.len()
+    let owned = cx.owned.len()
+    let outer = cx.temps
+    cx.temps = false
+    for i in 0..if several { me.kids(n) } else { 1 } {
+        let x = if several { me.kid(n, i) } else { n }
+        if me.t.nodes[x].num > 0.0 { me.line = me.id(x) }
+        if !cx.b.open() { fail utter.say("this can never happen: what comes before it always leaves") }
+        me.one_act(x, mut cx)?
+        if cx.temps {
+            me.wind(mut cx)
+            cx.temps = false
+            cx.made = true
+        }
+    }
+    cx.temps = outer
+    me.free_from(mut cx, owned)
+    cx.owned.truncate(owned)
+    cx.vars.truncate(vars)
+}
+
+// ---- places
+fn Cx.place_by_type(mut cx: Cx, m: utter.ir.Mem, t: i64) -> Place {
+    if t & 15 == TEXT { return .Text(m) }
+    if is_box(t) { return .Box { v: cx.b.load(.L, m), t } }
+    .Here { at: m, t }
+}
+fn Low.place_of(mut me: Low, n: u64, mut cx: Cx, make: bool) -> Place fails { utter.Say } {
+    match me.t.op(n) {
+        "param#" => {
+            let i = me.id(n)
+            if i >= cx.vars.len() { fail utter.say("this name has no value yet") }
+            let v = cx.vars[i]
+            if v.input && is_box(v.t) && cx.in_calc {
+                fail utter.say("a calculation may not change what it was given; make a copy first (\"let … be …\"), or write a procedure")
+            }
+            match v.home {
+                .Cells(c) => .Cells { first: c, t: v.t }
+                .Text(p) => .Text(ptr(p, 0, STACK))
+                .Box(p) => .Box { v: p, t: v.t }
+                .Lent(_) => {
+                    fail utter.say("this name stands for an item that belongs to the list; change \"item … of\" the list instead")
+                }
+            }
+        }
+        "glob#" => {
+            let g = me.id(n)
+            let .Some(t) = me.glob_ty[g] else { fail utter.say("this number is used before it is introduced") }
+            if cx.in_calc {
+                fail utter.say("a calculation may not change shared values, so that it always gives the same answer; write a procedure for this")
+            }
+            if cx.lanes() { return .Shared(g) }
+            let s = me.glob_at[g]
+            if is_box(t) { return .Box { v: cx.b.addr(s, 0), t } }
+            cx.place_by_type(at(s, 0, GLOB), t)
+        }
+        "item" | "last" => {
+            cx.only_scripts("changing a list")?
+            let i = if me.is(n, "item") { me.num(me.kid(n, 0), mut cx)? } else { NONE }
+            let list = me.kid(n, me.kids(n) - 1)
+            let .Box { v, t } = me.place_of(list, mut cx, make)? else { fail me.about("a list is needed here{}", cx, n) }
+            if t & 15 != LIST { fail me.mismatch("a list is needed here, but this is {}{}", t, cx, list) }
+            let m = if i != NONE { me.item(mut cx, one(t, v), i) } else { me.last(mut cx, one(t, v)) }
+            cx.place_by_type(m, t >> 4)
+        }
+        "entry" => {
+            cx.only_scripts("changing a table")?
+            let key = me.ex(me.kid(n, 0), mut cx)?
+            let table = me.kid(n, 1)
+            let .Box { v, t } = me.place_of(table, mut cx, make)? else { fail me.about("a table is needed here{}", cx, n) }
+            if t & 15 != TABLE { fail me.mismatch("a table is needed here, but this is {}{}", t, cx, table) }
+            let key = me.key(mut cx, key, me.kid(n, 0), t)?
+            let m = cx.b.cl(if make { 1 } else { 0 })
+            let w = me.here(mut cx)
+            let p = me.rt(mut cx, "rt_entry", [v, key, m, w], [.L])
+            cx.place_by_type(ptr(p, 0, ITEM), t >> 8)
+        }
+        "propof" => {
+            if cx.in_calc { fail utter.say("a calculation may not change things; write a procedure for this") }
+            cx.only_scripts("changing a thing chosen by its number")?
+            let p = me.kid_id(n, 0)
+            let k = me.kid_id(n, 1)
+            if p == 1 { me.moves[k] = true }
+            let i = me.num(me.kid(n, 2), mut cx)?
+            let Thing { t, at: m } = me.thing(mut cx, k, p, i)?
+            .Thing { at: move m, t }
+        }
+        _ => fail me.about("only something with a name can be changed{}", cx, n)
+    }
+}
+fn Cx.value_at(mut cx: Cx, p: Place) -> Value {
+    match p {
+        .Cells { first, t } => cx.read_cells(first, t)
+        .Here { at: m, t } => cx.load_item(m, t)
+        .Text(m) => one(TEXT, cx.b.load(.L, m))
+        .Box { v, t } => one(t, v)
+        .Thing { at: m, t } => cx.load_thing(m, t)
+        .Shared(_) => one(NUM, NONE)
+    }
+}
+fn Low.change(mut me: Low, mut cx: Cx, p: Place, v: Value, n: u64) fails { utter.Say } {
+    let t = match p {
+        .Cells { t, .. } | .Here { t, .. } | .Box { t, .. } | .Thing { t, .. } => t
+        .Text(_) => TEXT
+        .Shared(_) => {
+            fail utter.say("many things would write this shared number at once, and only one could win; use \"increases by\", or change it in a rule without \"for each\"")
+        }
+    }
+    if t != v.t {
+        fail utter.say_with(
+            "this holds {}, so it cannot become {}{}", [.Word(type_name(t)), .Word(type_name(v.t)), .Own(me.quote(cx, n))])
+    }
+    match p {
+        .Cells { first, .. } => for i in 0..parts(t) {
+            let x = v.v[i]
+            if cx.lanes() {
+                let m = cx.now()
+                x = cx.b.sel(m, x, cx.get(first + i))
+            }
+            cx.put(first + i, x)
+        }
+        .Here { at: m, .. } => cx.store_item(m, v)
+        .Thing { at: m, .. } => for c in 0..m.len() { cx.b.store(m[c], cx.b.cvt(v.v[c], .S)) }
+        .Text(m) => {
+            let s = cx.address(m)
+            let t = cx.b.cl(TEXT)
+            let _ = me.rt(mut cx, "rt_assign", [s, v.v[0], t], [])
+        }
+        .Box { v: to, .. } => {
+            let t = cx.b.cl(t)
+            let handed = cx.take_handed(v.v[0])
+            let _ = me.rt(mut cx, if handed { "rt_adopt" } else { "rt_refill" }, [to, v.v[0], t], [])
+        }
+        .Shared(_) => {}
+    }
+}
+fn Cx.address(mut cx: Cx, m: utter.ir.Mem) -> u64 {
+    let a = if m.sym != NONE { cx.b.addr(m.sym, m.disp) } else { NONE }
+    if m.base != NONE {
+        let d = cx.b.cl(m.disp)
+        a = cx.b.bin(.Add, m.base, if a == NONE { d } else { a })
+    }
+    if m.index != NONE {
+        let i = cx.b.shift(.Shl, m.index, std.u8.trailing_zeros(m.scale).to_i64())
+        a = cx.b.bin(.Add, a, i)
+    }
+    a
+}
+/// Puts a lasting copy of a value into fresh memory of a list or table.
+fn Low.settle(mut me: Low, mut cx: Cx, m: utter.ir.Mem, v: Value) {
+    let v = if is_ref(v.t) { one(v.t, me.own(mut cx, v)) } else { v }
+    cx.store_item(m, v)
+}
+
+// ---- actions
+fn Low.one_act(mut me: Low, n: u64, mut cx: Cx) fails { utter.Say } {
+    let lanes = cx.lanes()
+    let op = me.t.op(n)
+    match op {
+        "do" => me.perform(n, mut cx)?
+        "seq" => me.act(n, mut cx)?
+        "if" | "ifelse" => if lanes { me.lane_if(n, mut cx)? } else { me.an_if(n, mut cx)? }
+        "set" | "add" | "sub" | "addps" | "move" => me.change_own(op, n, mut cx)?
+        "vanish" | "appear" => {
+            if !(cx.at is .Each(_)) { fail utter.say("only a thing can appear or disappear") }
+            cx.vanishes = true
+            let l = cx.get(cx.live)
+            let x = if op == "vanish" {
+                let m = cx.now_alive()
+                cx.b.bin(.And, l, cx.b.un(.Not, m))
+            } else {
+                let m = cx.now()
+                cx.b.bin(.Or, l, m)
+            }
+            cx.put(cx.live, x)
+        }
+        "let" => {
+            let v = me.value_to_keep(me.kid(n, 1), mut cx)?
+            if lanes && is_ref(v.t) { cx.texts_only_in_scripts()? }
+            let name = me.t.nodes[me.kid(n, 0)].text.clone()
+            me.declare(mut cx, v, name)
+        }
+        "gset" => {
+            if !lanes { if me.lengthen(n, mut cx)? { return } }
+            let v = me.value_to_keep(me.kid(n, 1), mut cx)?
+            let p = me.place_of(me.kid(n, 0), mut cx, true)?
+            me.change(mut cx, p, v, me.kid(n, 1))?
+        }
+        "gadd" | "gsub" => me.change_by(me.kid(n, 0), me.kid(n, 1), op == "gsub", mut cx)?
+        "while" | "repeat" | "foreach" | "countup" | "countstep" | "countdown" => {
+            if lanes { me.lane_loop(op, n, mut cx)? } else { me.a_loop(op, n, mut cx)? }
+        }
+        "stop" | "next" => {
+            let i = cx.rounds.len()
+            if i == 0 { fail utter.say("there is no loop here to leave or to go on with") }
+            i -= 1
+            if lanes {
+                let c = if op == "stop" { cx.rounds[i].stopped } else { cx.rounds[i].skipped }
+                let m = cx.now()
+                cx.put(c, cx.b.bin(.Or, cx.get(c), m))
+                return
+            }
+            me.free_from(mut cx, cx.rounds[i].owned)
+            let end = cx.state()
+            if op == "stop" { cx.rounds[i].stops.push(move end) } else { cx.rounds[i].nexts.push(move end) }
+            // The jump itself is written when the loop is complete; until then this block is closed.
+            cx.b.hold()
+        }
+        "answer" => me.answer(n, mut cx)?
+        "finish" => {
+            if cx.in_calc || lanes || cx.at == .View { fail utter.say("a calculation ends with \"the answer is …\"") }
+            me.free_from(mut cx, 0)
+            me.wind_all(mut cx)
+            cx.b.ret([])
+        }
+        "say" => {
+            cx.texts_only_in_scripts()?
+            let v = me.ex(me.kid(n, 0), mut cx)?
+            if v.t == NUM {
+                let _ = me.rt(mut cx, "rt_say_num", [v.v[0]], [])
+            } else {
+                let t = me.show(mut cx, v)
+                let _ = me.rt(mut cx, "rt_say", [t], [])
+            }
+        }
+        "append" => me.append(n, mut cx)?
+        "insert" => {
+            cx.only_scripts("changing a list")?
+            let v = me.value_to_keep(me.kid(n, 0), mut cx)?
+            let i = me.num(me.kid(n, 1), mut cx)?
+            let l = me.list_place(me.kid(n, 2), mut cx, v.t, me.kid(n, 0))?
+            let w = me.here(mut cx)
+            let p = me.rt(mut cx, "rt_insert", [l, i, w], [.L])
+            me.settle(mut cx, ptr(p, 0, ITEM), v)
+        }
+        "remove" => {
+            cx.only_scripts("changing a list")?
+            let i = me.num(me.kid(n, 0), mut cx)?
+            let .Box { v, t } = me.place_of(me.kid(n, 1), mut cx, false)? else {
+                fail me.about("a list is needed here{}", cx, me.kid(n, 1))
+            }
+            if t & 15 != LIST { fail utter.say("a table has entries, not items: say \"remove the entry …\"") }
+            let w = me.here(mut cx)
+            let _ = me.rt(mut cx, "rt_remove", [v, i, w], [])
+        }
+        "drop" => {
+            cx.only_scripts("changing a table")?
+            let key = me.ex(me.kid(n, 0), mut cx)?
+            let .Box { v, t } = me.place_of(me.kid(n, 1), mut cx, false)? else {
+                fail me.about("a table is needed here{}", cx, me.kid(n, 1))
+            }
+            if t & 15 != TABLE { fail utter.say("a list has items, not entries: say \"remove item …\"") }
+            let key = me.key(mut cx, key, me.kid(n, 0), t)?
+            let _ = me.rt(mut cx, "rt_drop", [v, key], [])
+        }
+        "empty" => {
+            cx.only_scripts("changing a list")?
+            let p = me.place_of(me.kid(n, 0), mut cx, false)?
+            if p is .Box { v, t } {
+                let t = cx.b.cl(t)
+                let _ = me.rt(mut cx, "rt_clear", [v, t], [])
+            } else if p is .Text(_) {
+                let v = one(TEXT, cx.b.addr(me.empty_text, 0))
+                me.change(mut cx, p, v, n)?
+            } else {
+                fail me.about("only a text, a list or a table can be emptied{}", cx, me.kid(n, 0))
+            }
+        }
+        "write" | "appendfile" => {
+            if cx.at != .Script || cx.in_calc {
+                fail utter.say("files can only be written when the program starts, and in procedures called from there")
+            }
+            if !me.may_write {
+                fail utter.say("this program writes files, so it must say so: write \"this program may write files\" near the top")
+            }
+            let v = me.ex(me.kid(n, 0), mut cx)?
+            let t = me.show(mut cx, v)
+            let f = me.text(me.kid(n, 1), mut cx)?
+            let a = cx.b.cl(if op == "appendfile" { 1 } else { 0 })
+            let w = me.here(mut cx)
+            let _ = me.rt(mut cx, "rt_write_file", [f, t, a, w], [])
+        }
+        "quit" => {
+            cx.only_scripts("ending the program")?
+            cx.b.call_end(me.m.runtime("rt_quit"), [])
+            cx.temps = false
+        }
+        "halt" => {
+            cx.only_scripts("ending the program")?
+            let v = me.ex(me.kid(n, 0), mut cx)?
+            let t = me.show(mut cx, v)
+            let w = me.here(mut cx)
+            cx.b.call_end(me.m.runtime("rt_stop"), [t, w])
+            cx.temps = false
+        }
+        "assert" => {
+            cx.only_scripts("\"make sure that\"")?
+            let yes = cx.b.block()
+            let no = cx.b.block()
+            me.branch(me.kid(n, 0), mut cx, yes, no)?
+            cx.b.cur = no
+            let w = me.here(mut cx)
+            let f = me.m.runtime("rt_fail_check")
+            let what = me.m.constant(ended(me.quote(cx, me.kid(n, 0))))
+            cx.b.call_end(f, [w, cx.b.addr(what, 0)])
+            cx.b.cur = yes
+            cx.b.meet()
+        }
+        _ => fail utter.say_with("internal: {} is not an action", [.Own(op.clone())])
+    }
+}
+fn Low.lane_if(mut me: Low, n: u64, mut cx: Cx) fails { utter.Say } {
+    let c = me.cond(me.kid(n, 0), mut cx)?
+    let old = cx.mask
+    let m = cx.now()
+    let not = cx.b.un(.Not, c)
+    let other = cx.b.bin(.And, m, not)
+    cx.mask = cx.b.bin(.And, m, c)
+    me.act(me.kid(n, 1), mut cx)?
+    cx.mask = other
+    if me.kids(n) > 2 { me.act(me.kid(n, 2), mut cx)? }
+    cx.mask = old
+}
+fn Low.an_if(mut me: Low, n: u64, mut cx: Cx) fails { utter.Say } {
+    let yes = cx.b.block()
+    let no = cx.b.block()
+    me.branch(me.kid(n, 0), mut cx, yes, no)?
+    let cells = cx.cells.clone()
+    let ends: Vec<End> = []
+    cx.path(yes)
+    me.act(me.kid(n, 1), mut cx)?
+    cx.b.scope_end()
+    if cx.b.open() { ends.push(cx.state()) }
+    cx.cells = move cells
+    cx.path(no)
+    if me.kids(n) > 2 { me.act(me.kid(n, 2), mut cx)? }
+    cx.b.scope_end()
+    if cx.b.open() { ends.push(cx.state()) }
+    cx.join(move ends)
+}
+/// "its x becomes ...", "its x increases by ..." and "it moves by ...".
+fn Low.change_own(mut me: Low, op: str, n: u64, mut cx: Cx) fails { utter.Say } {
+    let .Each(kd) = cx.at else { fail utter.say("\"its\" needs a thing: write this inside \"for each\"") }
+    if cx.in_calc { fail utter.say("a calculation may not change things") }
+    let p = if op == "move" { 0 } else { me.kid_id(n, 0) }
+    let by = me.kid(n, if op == "move" { 0 } else { 1 })
+    me.has(kd, p)?
+    let t = me.pty(p)?
+    let v = if t == VEC { me.vec(by, mut cx)? } else { one(NUM, me.num(by, mut cx)?) }
+    let (c, _) = me.prop(mut cx, kd, p)?
+    for i in 0..cx.props.len() { if cx.props[i].p == p { cx.props[i].written = true } }
+    if p == 1 { me.moves[kd] = true }
+    let m = cx.now_alive()
+    for i in 0..parts(t) {
+        let old = cx.get(c + i)
+        let x = match op {
+            "set" => v.v[i]
+            "add" => cx.b.bin(.Add, old, v.v[i])
+            "sub" => cx.b.bin(.Sub, old, v.v[i])
+            _ => {
+                // One tick of the way per second.
+                let tick: f32 = 1.0 / 60.0
+                let d = cx.mul(v.v[i], tick.to_f64())
+                cx.b.bin(.Add, old, d)
+            }
+        }
+        cx.put(c + i, cx.b.sel(m, x, old))
+    }
+}
+/// "x becomes x followed by ..." adds to the end instead of copying everything. Did it apply?
+fn Low.lengthen(mut me: Low, n: u64, mut cx: Cx) -> bool fails { utter.Say } {
+    let to = me.kid(n, 0)
+    let all: Vec<u64> = []
+    me.chain(me.kid(n, 1), "followed", mut all)
+    if all.len() < 2 || me.t.meaning(all[0]) != me.t.meaning(to) { return false }
+    let itself = me.t.meaning(me.root(to))
+    for i in 1..all.len() { if within(me.t, all[i], { x => me.t.meaning(x) == itself }) { return false } }
+    let more: Vec<Value> = []
+    for i in 1..all.len() { more.push(me.ex(all[i], mut cx)?) }
+    let .Text(m) = me.place_of(to, mut cx, false)? else { return false }
+    let s = cx.address(m)
+    for v in more {
+        let t = me.show(mut cx, v)
+        let _ = me.rt(mut cx, "rt_append", [s, t], [])
+    }
+    true
+}
+/// "x increases by ..." and "x decreases by ...".
+fn Low.change_by(mut me: Low, to: u64, by: u64, less: bool, mut cx: Cx) fails { utter.Say } {
+    let v = me.ex(by, mut cx)?
+    let p = me.place_of(to, mut cx, true)?
+    if p is .Shared(g) {
+        if me.glob_ty[g] != .Some(NUM) || v.t != NUM {
+            let _ = me.num(by, mut cx)?
+            fail utter.say("things can only add to shared numbers")
+        }
+        let m = cx.now_alive()
+        let z = cx.b.cf(0.0)
+        let x = if less { cx.b.un(.Neg, v.v[0]) } else { v.v[0] }
+        let x = cx.b.sel(m, x, z)
+        let x = cx.b.fix_sum(x)
+        let s = NONE
+        for a in cx.adds { if a.glob == g { s = a.slot } }
+        if s == NONE {
+            s = cx.b.slot(8)
+            cx.adds.push(Total { glob: g, slot: s })
+        }
+        let old = cx.b.load(.L, ptr(s, 0, STACK))
+        let x = cx.b.bin(.Add, old, x)
+        return cx.b.store(ptr(s, 0, STACK), x)
+    }
+    let old = cx.value_at(p)
+    if old.t > VEC || old.t != v.t {
+        fail utter.say_with(
+            "this holds {}, so {} cannot be added to it{}",
+            [.Word(type_name(old.t)), .Word(type_name(v.t)), .Own(me.quote(cx, by))])
+    }
+    let x = cx.op2(if less { .Sub } else { .Add }, old, v)
+    me.change(mut cx, p, x, by)?
+}
+fn Low.append(mut me: Low, n: u64, mut cx: Cx) fails { utter.Say } {
+    let k0 = me.kid(n, 0)
+    let k1 = me.kid(n, 1)
+    // "add 3 to the score"
+    let t = me.type_of(k1, cx)
+    if t == .Some(NUM) || t == .Some(VEC) {
+        let line = me.t.nodes[n].num
+        let a = me.t.add(utter.syntax.Node { op: "gadd", kids: [k1, k0], num: line, text: "" })
+        return me.act(a, mut cx)?
+    }
+    cx.only_scripts("changing a list")?
+    let v = me.value_to_keep(k0, mut cx)?
+    let l = me.list_place(k1, mut cx, v.t, k0)?
+    if is_ref(v.t) || v.t == VEC {
+        let p = me.rt(mut cx, "rt_grow", [l], [.L])
+        return me.settle(mut cx, ptr(p, 0, ITEM), v)
+    }
+    // Usually there is room; only then is no call needed.
+    let len = cx.head(l, 0)
+    let cap = cx.head(l, 8)
+    let full = cx.b.bin(.Eq, len, cap)
+    let grow = cx.b.block()
+    let go = cx.b.block()
+    cx.b.br(full, grow, go)
+    cx.b.cur = grow
+    let _ = me.rt(mut cx, "rt_reserve", [l], [])
+    cx.b.jmp(go, [])
+    cx.b.cur = go
+    cx.b.meet()
+    let data = cx.head(l, 16)
+    cx.b.store(ptr(data, 0, ITEM).idx(len, 8), v.v[0])
+    let len = cx.b.bin(.Add, len, cx.b.cl(1))
+    cx.b.store(ptr(l, 0, HEAD), len)
+}
+/// A list that an item of a certain type will be added to.
+fn Low.list_place(mut me: Low, n: u64, mut cx: Cx, item: i64, what: u64) -> u64 fails { utter.Say } {
+    let .Box { v, t } = me.place_of(n, mut cx, true)? else { fail me.about("a list is needed here{}", cx, n) }
+    if t & 15 != LIST { fail me.mismatch("a list is needed here, but this is {}{}", t, cx, n) }
+    if t >> 4 != item {
+        fail utter.say_with(
+            "this is {}, so {} cannot be added to it{}", [.Word(type_name(t)), .Word(type_name(item)), .Own(me.quote(cx, what))])
+    }
+    v
+}

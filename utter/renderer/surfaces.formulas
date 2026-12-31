@@ -64,7 +64,13 @@ to find road(x, z, rx, rz, f):
     grain = 0
     when f < 0.08: grain = noise2(x * 23, z * 23) * smooth(0.08, 0.01, f)
     track = exp(-abs(ao - 2.7) * 1.6) * 0.15 + exp(-abs(ao - 5.2) * 1.6) * 0.15
-    c = (0.052, 0.052, 0.056) * (1 + n * 0.7 + grain * 0.35 - track)
+    c = (0.052, 0.052, 0.056) * (1 + n * 0.7 + grain * 0.5 - track)
+    # Single stones, from close by.
+    when f < 0.02:
+        px = x * 90
+        pz = z * 90
+        stone = lattice(whole(floor(px)), 5, whole(floor(pz)))
+        c = c * (1 + stone * 0.55 * smooth(0.02, 0.004, f))
     when f < 0.1:
         crack = line(noise2(x * 0.55 + n * 2, z * 0.55), 0.012, f * 0.4 + 0.006) * 0.45 * smooth(0.1, 0.02, f)
         c = c * (1 - crack)

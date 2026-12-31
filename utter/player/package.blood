@@ -1,0 +1,8 @@
+/// What every finished Utter program carries: values, memory, files, threads, the world and the renderer.
+Package {
+    name: "player"
+    version: "0.2.0"
+    entry: "player.main"
+    deps: [Dep { name: "contract" }]
+    ffi: Ffi { symbols: ["mmap", "mprotect", "pthread_create", "rt_*", "player_*", "@indirect"] }
+}

@@ -1,0 +1,66 @@
+namespace utter.x86
+
+/// Doubles 16 numbers from the first address, adds 1 to those above 0 and writes them to the second.
+fn doubled() -> utter.ir.Func {
+    let b = utter.ir.Build.new("doubled", 0, [.L, .L], [])
+    let x = b.load(.F, utter.ir.ptr(b.f.params[0], 0, utter.ir.ITEM))
+    let two = b.bin(.Add, x, x)
+    let zero = b.cf(0.0)
+    let one = b.cf(1.0)
+    let up = b.bin(.Lt, zero, x)
+    let more = b.bin(.Add, two, one)
+    let y = b.sel(up, more, two)
+    b.store(utter.ir.ptr(b.f.params[1], 0, utter.ir.ITEM), y)
+    b.ret([])
+    b.f.clone()
+}
+fn joined(parts: [str]) -> str {
+    let s = ""
+    for p in parts { s.push(p) }
+    s
+}
+test "AVX-512 works on 16 numbers at once" {
+    let m = utter.link.Module.new()
+    let _ = m.code()
+    let c = compile(doubled(), true, mut m)
+    let want: [str; 8] = [
+        "62f17c481007", // vmovups zmm0, [rdi]
+        "62010d40eff6", // vpxord zmm30, zmm30, zmm30
+        "62f10c40c2c811", // vcmpltps k1, zmm30, zmm0
+        "62f17c4858c0", // vaddps zmm0, zmm0, zmm0
+        "62f17c58580c2500000000", // vaddps zmm1, zmm0, [the constant 1]{1to16}
+        "62f27d4965c1", // vblendmps zmm0{k1}, zmm0, zmm1
+        "62f17c481106", // vmovups [rsi], zmm0
+        "c3",
+    ]
+    assert hex(c.bytes) == joined(want)
+    assert c.relocs.len() == 1
+    // the constant is new; one number is enough for all lanes
+    assert m.syms.len() == 2 && c.relocs[0].sym == 1 && !c.relocs[0].rel
+    assert m.blobs[0].bytes.len() == 4 && hex(m.blobs[0].bytes) == "0000803f"
+}
+test "AVX2 does the same in two halves" {
+    let m = utter.link.Module.new()
+    let _ = m.code()
+    let c = compile(doubled(), false, mut m)
+    let want: [str; 15] = [
+        "c5fc1007", // vmovups ymm0, [rdi]
+        "c5fc104f20", // vmovups ymm1, [rdi+32]
+        "c4410857f6", // vxorps xmm14, xmm14, xmm14
+        "c58cc2d811", // vcmpltps ymm3, ymm14, ymm0
+        "c5fc58c0", // vaddps ymm0, ymm0, ymm0
+        "c5fc58142500000000", // vaddps ymm2, ymm0, [the constant 1, 8 times]
+        "c4e37d4ac230", // vblendvps ymm0, ymm0, ymm2, ymm3
+        "c5fc1106", // vmovups [rsi], ymm0
+        "c4410857f6",
+        "c58cc2d111",
+        "c5f458c1",
+        "c5fc580c2500000000",
+        "c4e37d4ac120",
+        "c5fc114620", // vmovups [rsi+32], ymm0
+        "c3",
+    ]
+    assert hex(c.bytes) == joined(want)
+    assert c.relocs.len() == 2 && c.relocs[0].sym == c.relocs[1].sym
+    assert m.blobs[0].bytes.len() == 32
+}

@@ -1,0 +1,157 @@
+/// Writes finished programs: the ready-made player, then the compiled code and everything it needs, each piece with
+/// the address it will stand at. contract/payload.blood says how the file is laid out.
+namespace utter.link
+
+/// Compiles everything for each processor level in `levels` (0: AVX2, 1: AVX-512) and returns the finished file.
+/// `player` holds the bytes of the player program. Fails when the program needs more memory than there is room for.
+pub fn link(funcs: [utter.ir.Func], module: Module, levels: [u64], player: [u8]) -> Vec<u8> fails { utter.Say } {
+    if contract.ROOM_AT + module.memory() > contract.ROOM_END {
+        let gb = std.text.fmt_f64_fixed_ties_even(module.memory().to_f64() / 1000000000.0, 1)
+        fail utter.say_with("the things of this program need {} GB of memory; the most a program can have is 1.6 GB",
+            [.Own(gb)])
+    }
+    let parts: Vec<Part> = []
+    let asked: u32 = 0
+    for l in levels {
+        lay_out(funcs, module, l, mut parts)?
+        asked |= 1u32 << l.to_u32()
+    }
+    if module.memory() > 0 {
+        parts.push(Part { at: contract.ROOM_AT, bytes: [], memory: module.memory(), flags: 3, levels: asked })
+    }
+    write_file(player, parts, asked)
+}
+/// A piece whose place in the file is not known yet.
+pub struct Part { pub at: u64, pub bytes: Vec<u8>, pub memory: u64, pub flags: u32, pub levels: u32 }
+
+fn up(a: u64, n: u64) -> u64 { (a + n - 1) / n * n }
+
+/// The code, the constants and the changes to the player's tables for one processor level.
+pub fn lay_out(funcs: [utter.ir.Func], module: Module, level: u64, mut out: Vec<Part>) fails { utter.Say } {
+    let m = module.clone()
+    let codes: Vec<Code> = []
+    for f in funcs { codes.push(utter.x86.compile(f, level == 1, mut m)) }
+    // Code, then constants from the widest to the narrowest.
+    let base = contract.CODE_AT[level]
+    let at = base
+    let code_at: Vec<u64> = Vec.filled(m.codes, 0)
+    for i in 0..funcs.len() {
+        at = up(at, 32)
+        if m.syms[funcs[i].sym] is .Code(c) { code_at[c] = at }
+        at += codes[i].bytes.len()
+    }
+    let code_end = at
+    let consts_at = up(at, contract.PAGE)
+    at = consts_at
+    let blob_at: Vec<u64> = Vec.filled(m.blobs.len(), 0)
+    // alignments are powers of two
+    let widest: u64 = 1
+    for b in m.blobs { widest = std.num.max(widest, b.align) }
+    let align = widest
+    while align > 0 {
+        for i in 0..m.blobs.len() {
+            if m.blobs[i].align != align { continue }
+            at = up(at, align)
+            blob_at[i] = at
+            at += m.blobs[i].bytes.len()
+        }
+        align /= 2
+    }
+    let consts_end = at + 64 // reading past the last constant stays inside
+
+    let place: Vec<u64> = []
+    for s in m.syms {
+        place.push(match s {
+            .Runtime(n) => player_address(m.names[n])?
+            .Code(c) => code_at[c]
+            .Blob(b) => blob_at[b]
+            .Room(o) => contract.ROOM_AT + o
+        })
+    }
+    // Every program that lands between two functions stops at once: 0xcc is int3.
+    let text: Vec<u8> = Vec.filled(code_end - base, 0xcc)
+    for i in 0..funcs.len() {
+        let from = place[funcs[i].sym]
+        text.copy_from_slice(from - base, codes[i].bytes, 0, codes[i].bytes.len())
+        for r in codes[i].relocs {
+            let to = place[r.sym].to_i64() + r.add
+            let v = if r.rel { to - (from + r.at + 4).to_i64() } else { to }
+            if v < -2147483648 || v > 2147483647 { fail utter.say("internal: an address does not fit") }
+            text.put_u32_le(from - base + r.at, v.to_u32())
+        }
+    }
+    let consts: Vec<u8> = Vec.filled(consts_end - consts_at, 0)
+    for i in 0..m.blobs.len() {
+        let o = blob_at[i] - consts_at
+        consts.copy_from_slice(o, m.blobs[i].bytes, 0, m.blobs[i].bytes.len())
+        for p in m.blobs[i].pointers { consts.put_u64_le(o + p.at, (place[p.sym].to_i64() + p.add).to_u64()) }
+    }
+    let levels = 1u32 << level.to_u32()
+    out.push(Part { at: base, memory: text.len(), bytes: move text, flags: contract.MAY_READ | contract.MAY_RUN, levels })
+    out.push(Part { at: consts_at, memory: consts.len(), bytes: move consts, flags: contract.MAY_READ, levels })
+    change_tables(m, place, levels, mut out)?
+}
+/// Where a function or a table of the player stands.
+fn player_address(name: str) -> u64 fails { utter.Say } {
+    for t in contract.TABLES {
+        if t.name == name { return t.at }
+    }
+    for i in 0..contract.FUNCTIONS.len() {
+        if contract.FUNCTIONS[i] == name { return contract.JUMPS_AT + 16 * i }
+    }
+    fail utter.say_with("internal: the runtime has no {}", [.Own(name.clone())])
+}
+/// The changes as they look in memory; neighbours become one piece.
+fn change_tables(m: Module, place: [u64], levels: u32, mut out: Vec<Part>) fails { utter.Say } {
+    let bytes: Vec<u8> = Vec.filled(contract.TABLES_BYTES, 0)
+    let set: Vec<bool> = Vec.filled(contract.TABLES_BYTES, false)
+    for p in m.patches {
+        let new: Vec<u8> = []
+        match p.to {
+            .Bytes(b) => new.push_bytes(b)
+            .Addr { sym, add } => new.push_u64_le((place[sym].to_i64() + add).to_u64())
+        }
+        let from = player_address(p.name)? + p.at
+        if from < contract.TABLES_AT || from + new.len() > contract.TABLES_AT + contract.TABLES_BYTES {
+            fail utter.say_with("internal: {} is not in the file", [.Own(p.name.clone())])
+        }
+        for i in 0..new.len() {
+            bytes[from - contract.TABLES_AT + i] = new[i]
+            set[from - contract.TABLES_AT + i] = true
+        }
+    }
+    let i: u64 = 0
+    while i < set.len() {
+        if !set[i] {
+            i += 1
+            continue
+        }
+        let from = i
+        while i < set.len() && set[i] { i += 1 }
+        let flags = contract.MAY_READ | contract.MAY_WRITE | contract.COPIED
+        out.push(Part { at: contract.TABLES_AT + from, bytes: bytes[from..i].to_vec(), memory: i - from, flags, levels })
+    }
+}
+/// The player, the pieces, their table and the trailer.
+fn write_file(player: [u8], parts: [Part], levels: u32) -> Vec<u8> {
+    let out: Vec<u8> = player.to_vec()
+    let pieces: Vec<contract.Piece> = []
+    for p in parts {
+        if p.bytes.len() > 0 { out.resize_u8(up(out.len(), if p.flags & contract.COPIED != 0 { 8 } else { contract.PAGE }), 0) }
+        pieces.push(contract.Piece {
+            at: p.at,
+            from: if p.bytes.len() > 0 { out.len() } else { 0 },
+            bytes: p.bytes.len(),
+            memory: p.memory,
+            flags: p.flags,
+            levels: p.levels,
+        })
+        out.push_bytes(p.bytes)
+    }
+    out.resize_u8(up(out.len(), 8), 0)
+    let from = out.len()
+    for p in pieces { p.write(mut out) }
+    let file = out.len() + contract.TRAILER_BYTES
+    contract.Trailer { pieces: from, count: pieces.len(), file, levels: levels.to_u64() }.write(mut out)
+    out
+}

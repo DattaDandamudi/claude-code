@@ -1,0 +1,305 @@
+/// The command line: reads the sources, compiles them, and writes or runs the program.
+namespace utter
+
+const HELP: str = "utter - write programs and games in plain sentences
+
+  utter new   NAME [--to LANG] [--game]                    begin a program or a game in a new folder
+  utter build FILE... [-o NAME] [--cpu any|v3|v4|native]   make a program
+  utter run   FILE... [-- OPTIONS]                         build, then run it
+  utter test  FILE...                                      build, then run its checks and budgets
+  utter check FILE...                                      read only; report mistakes
+  utter format FILE... [--check]                           lay the text out evenly; the meaning stays the same
+  utter explain FILE... [--to LANG]                        read the program back, every step in parentheses
+  utter translate FILE... --to LANG                        the same program in another language
+  utter phrases --to LANG                                  every sentence form of a language
+  utter libraries [NAME] [--to LANG]                       the libraries, or the phrases of one
+  utter languages                                          list languages
+  utter serve                                              answer an editor (Language Server Protocol)
+
+Options for a built program: run it with --help."
+
+/// The words of the command line after the command, without its options.
+struct Words {
+    files: Vec<str>
+    /// everything behind "--"
+    rest: Vec<str>
+    out: Option<str>
+    to: Option<str>
+    source: Option<str>
+    cpu: Option<str>
+    check: bool
+    game: bool
+}
+/// Takes "NAME VALUE" out of the words.
+fn option(mut a: Vec<str>, name: str) -> Option<str> fails { Problem } {
+    let i: u64 = 0
+    while i < a.len() && a[i] != name { i += 1 }
+    if i == a.len() { return .None }
+    if i + 1 == a.len() { fail Problem.new("$name needs a value") }
+    let value = a[i + 1].clone()
+    let left: Vec<str> = []
+    for j in 0..a.len() {
+        if j != i && j != i + 1 { left.push(a[j].clone()) }
+    }
+    a = move left
+    .Some(move value)
+}
+fn flag(mut a: Vec<str>, name: str) -> bool {
+    let left: Vec<str> = []
+    let found = false
+    for x in a {
+        if x == name && !found { found = true } else { left.push(x.clone()) }
+    }
+    a = move left
+    found
+}
+fn Words.read(cmd: str, move a: Vec<str>) -> Words fails { Problem } {
+    let rest: Vec<str> = []
+    let own: Vec<str> = []
+    let behind = false
+    for x in a {
+        if behind { rest.push(x.clone()) } else if x == "--" { behind = true } else { own.push(x.clone()) }
+    }
+    let out = option(mut own, "-o")?
+    let to = option(mut own, "--to")?
+    let source = option(mut own, "--from")?
+    let cpu = option(mut own, "--cpu")?
+    let check = cmd == "format" && flag(mut own, "--check")
+    let game = cmd == "new" && flag(mut own, "--game")
+    for x in own {
+        if x.starts_with("-") && x.len() > 1 { fail Problem.new("unknown option $x") }
+    }
+    Words { files: move own, rest: move rest, out: move out, to: move to, source: move source, cpu: move cpu, check, game }
+}
+/// Where a program is put if nothing else was asked for: "build/" and the name of its first file.
+fn Words.target(w: Words) -> str {
+    if w.out is .Some(o) { return o.clone() }
+    let name = if w.files.is_empty() { "" } else { last_name(w.files[0]) }
+    if name.is_empty() { name = "program" }
+    let dot = name.len()
+    while dot > 0 && name.byte(dot - 1) != '.' { dot -= 1 }
+    if dot > 1 { name = name[..dot - 1].clone() }
+    "build/$name"
+}
+
+fn print(s: str) needs { std.sys.Stdio } fails { Problem } {
+    std.sys.Stdio.write_out(std.bytes.of_str(s)) catch { std.sys.IoError { kind, .. } => fail Problem.new(io_text(kind)) }
+}
+/// A language by its code or its own name.
+fn Share.pick(s: Share, name: str) -> u64 fails { Problem } {
+    let codes: Vec<str> = []
+    for i in 0..s.langs.len() {
+        let l = s.langs[i]
+        if l.code == name || std.text.lower(l.name) == std.text.lower(name) { return i }
+        codes.push(l.code.clone())
+    }
+    fail Problem.new("unknown language $name; try: ${std.text.join(codes, " ")}")
+}
+fn Share.maybe(s: Share, name: Option<str>) -> Option<u64> fails { Problem } {
+    let .Some(n) = name else { return .None }
+    .Some(s.pick(n)?)
+}
+/// Reads the files, and everything they ask for.
+fn Share.program(s: Share, w: Words) -> Loaded needs { std.sys.Fs } fails { Problem } {
+    if w.files.is_empty() { fail Problem.new(HELP) }
+    let force = s.maybe(w.source)?
+    s.load_or_say(w.files, force, Map.new())?
+}
+fn Share.load_or_say(s: Share, files: Vec<str>, force: Option<u64>, texts: Map<str, str>) -> Loaded needs { std.sys.Fs } fails { Problem } {
+    s.read(files, force, texts) catch { Faults { list } => fail Problem.new(Faults { list: move list }.show()) }
+}
+/// Compiles, and tells what is worth knowing.
+fn Share.compile(s: Share, p: Loaded) -> Compiled needs { std.sys.Stdio } fails { Problem } {
+    let c = s.compiled(p) catch { Faults { list } => fail Problem.new(Faults { list: move list }.show()) }
+    for w in c.warnings { std.sys.Stdio.eprintln("note: ${w.to(s.langs[p.lang])}") }
+    c
+}
+fn Program.size(p: Program) -> str { if p.own() == 1 { "1 sentence" } else { "${p.own()} sentences" } }
+fn hex16(v: u64) -> str {
+    let s = ""
+    for i in 0..16u64 {
+        let d = (v >> (60 - i * 4)) & 15
+        std.text.push_byte(mut s, (if d < 10 { d + 48 } else { d + 87 }).to_u8())
+    }
+    s
+}
+fn fixed(v: f64, digits: u64) -> str { std.text.fmt_f64_fixed(v, digits) }
+
+/// Makes the program; gives its path.
+fn Share.build(s: Share, p: Loaded, out: str, cpu: str) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { Problem } {
+    match cpu { "any" | "v3" | "v4" | "native" => (), _ => fail Problem.new("unknown processor $cpu; try: any v3 v4 native") }
+    let l = s.langs[p.lang]
+    let start = std.sys.Clock.now()
+    let c = s.compile(p)?
+    let middle = std.sys.Clock.now()
+    let player = s.player()?
+    let texts = s.formulas()?
+    let bytes = c.finish(texts, player, levels_for(cpu)) catch { Say { text, with } => fail Problem.new(Say { text: move text, with: move with }.to(l)) }
+    let end = std.sys.Clock.now()
+    let mb = bytes.len().to_f64() / 1e6
+    let budget = ""
+    if c.fit is .Some(most) {
+        let m = utter.syntax.decimal(most)
+        if mb > most {
+            let broken = say_with(
+                "size budget broken: the program is {} MB, but it may have only {} MB", [.Own(fixed(mb, 2)), .Own(m.clone())],
+            )
+            fail Problem.new(broken.to(l))
+        }
+        budget = " of the $m MB allowed"
+    }
+    if std.path.parent_view(out) is .Some(d) && !d.is_empty() { let _ = try std.sys.Fs.make_dir_all(d) }
+    write_program(out, bytes)?
+    let kb = fixed(bytes.len().to_f64() / 1024.0, 0)
+    let memory = fixed(c.memory.to_f64() / 1048576.0, 1)
+    let times = "meaning ${fixed((middle - start).to_f64() / 1e6, 1)} ms, machine code ${fixed((end - middle).to_f64() / 1e6, 1)} ms"
+    std.sys.Stdio.eprintln(
+        "$out: ${p.program.size()} (${l.name}), meaning ${hex16(p.program.hash())}, $kb KB$budget, $memory MB of things in memory; $times",
+    )
+}
+/// Runs a finished program with these options and gives what it ends with.
+fn execute(path: str, options: Vec<str>) -> u8 needs { std.sys.Process, std.sys.Fs } fails { Problem } {
+    let full = std.sys.Fs.resolve(path) catch { std.sys.IoError { .. } => path.clone() }
+    let argv: Vec<std.bytes.Bytes> = [std.bytes.Bytes.from_vec(std.bytes.of_str(full))]
+    for o in options { argv.push(std.bytes.Bytes.from_vec(std.bytes.of_str(o))) }
+    let how = std.sys.SpawnOptions { stdin: .Inherit, stdout: .Inherit, stderr: .Inherit, own_group: false, reset_sigpipe: true }
+    let end = std.sys.run_raw_inherit(std.sys.RawCommand { argv: move argv, cwd: "" }, how) catch {
+        std.sys.IoError { kind, .. } => fail Problem.new(io_text(kind))
+    }
+    match end { .Code { code } => code, _ => 1 }
+}
+
+/// Lays out files evenly. Each result is read again; if it did not mean the same, the file would stay as it is.
+fn Share.format(s: Share, w: Words) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Problem } {
+    let force = s.maybe(w.source)?
+    let uneven = false
+    for f in w.files {
+        let p = s.load_or_say([f.clone()], force, Map.new())?
+        let old = from_disk(f) catch { Problem { text } => fail Problem.new("$f: $text") }
+        let new = tidy(old, s.langs[p.lang], p.program.own_words()) catch {
+            utter.syntax.Unreadable { line, say } => fail Problem.new("$f:$line: ${say.to(s.langs[p.lang])}")
+        }
+        if new == old { continue }
+        let texts: Map<str, str> = Map.new()
+        texts.insert(f.clone(), new.clone())
+        if s.load_or_say([f.clone()], force, texts)?.program.hash() != p.program.hash() {
+            fail Problem.new("$f: laying it out would change its meaning. This is a bug in utter; the file stays as it is.")
+        }
+        uneven = true
+        print("$f\n")?
+        if w.check { continue }
+        if (try put_text(f, new)) is .Err(e) { fail Problem.new("$f: ${io_text(e.kind)}") }
+    }
+    if w.check && uneven { 1 } else { 0 }
+}
+/// Puts a text in the place of a file that is there. Who may use the file stays as it is: new files get fewer permissions
+/// than asked for on many systems, but copies keep them all.
+fn put_text(f: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let bytes = std.bytes.of_str(text)
+    let mode = std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(f))?.mode
+    if mode & 0o200 == 0 {
+        replace_file(f, bytes, (mode & 0o777).to_u32())?
+        return
+    }
+    let part = "$f.${std.os.current_pid()}.new"
+    if (try put_over(f, part, bytes)) is .Err(e) {
+        let _ = try std.sys.Fs.remove(part)
+        fail e
+    }
+}
+fn put_over(f: str, part: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.copy_file(f, part)?
+    let fd = std.sys.Fs.open(part, .Truncate)?
+    let done = try std.sys.Fs.write_all(fd, bytes)
+    std.sys.Fs.close_quiet(move fd)
+    done?
+    std.sys.Fs.rename(part, f)?
+}
+
+fn command(cmd: str, move a: Vec<str>) -> u8
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock }
+    fails { Problem } {
+    let w = Words.read(cmd, move a)?
+    if cmd == "help" || cmd == "--help" || cmd == "-h" {
+        print("$HELP\n")?
+        return 0
+    }
+    if cmd == "pack" {
+        if w.files.is_empty() { fail Problem.new("pack needs the folder that has grammar and lib") }
+        print("${pack(w.files[0], w.out ?? "utter")?}\n")?
+        return 0
+    }
+    let known = false
+    for c in COMMANDS { known = known || c == cmd }
+    if !known { fail Problem.new("unknown command $cmd; this lists all: utter help") }
+    let s = Share.load()?
+    let to = w.to ?? "en"
+    match cmd {
+        "languages" => {
+            for l in s.langs { print("${l.code}  ${l.name}\n")? }
+        }
+        "phrases" => {
+            let none = utter.syntax.Names.new()
+            let book = utter.syntax.Writer { l: s.langs[s.pick(to)?], names: none, parens: false, quoted: false, blocks: false }
+            print(book.phrasebook())?
+        }
+        "libraries" => {
+            let l = s.langs[s.pick(to)?]
+            print(if w.files.is_empty() { s.overview(l) } else { s.describe(w.files[0], l)? })?
+        }
+        "new" => {
+            if w.files.is_empty() { fail Problem.new("new needs a name") }
+            print("${s.start(w.files[0], s.langs[s.pick(to)?], w.game)?}\n")?
+        }
+        "format" => return s.format(w)?
+        "serve" => return serve(s)
+        "check" => {
+            let p = s.program(w)?
+            let _ = s.compile(p)?
+            print("${s.langs[p.lang].name}: ${p.program.size()}, meaning ${hex16(p.program.hash())}\n")?
+        }
+        "explain" => {
+            let p = s.program(w)?
+            let _ = s.compile(p)?
+            let l = s.maybe(w.to)? ?? p.lang
+            print(p.program.write(s.langs[l], true)?)?
+        }
+        "translate" => {
+            let p = s.program(w)?
+            let .Some(l) = s.maybe(w.to)? else { fail Problem.new("translate needs --to LANG") }
+            print(p.program.write(s.langs[l], false)?)?
+        }
+        "build" => s.build(s.program(w)?, w.target(), w.cpu ?? "any")?
+        _ => {
+            s.build(s.program(w)?, w.target(), w.cpu ?? "native")?
+            let options: Vec<str> = []
+            if cmd == "test" { options.push("--test") }
+            options.append_cloned(w.rest)
+            return execute(w.target(), options)?
+        }
+    }
+    0
+}
+const COMMANDS: [str; 12] = [
+    "languages", "phrases", "libraries", "new", "format", "serve", "check", "explain", "translate", "build", "run", "test",
+]
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } {
+    let a: Vec<str> = []
+    let i: u64 = 1
+    while std.sys.Env.arg(i) is .Some(x) {
+        a.push(move x)
+        i += 1
+    }
+    let .Some(cmd) = std.sys.Env.arg(0) else {
+        std.sys.Stdio.eprintln(HELP)
+        return 1
+    }
+    match try command(cmd, move a) {
+        .Ok(code) => code
+        .Err(e) => {
+            std.sys.Stdio.eprintln(e.text)
+            1
+        }
+    }
+}

@@ -1,0 +1,155 @@
+/// Memory for values. Variables, list items and table entries own their data. Every other text, list or table is
+/// temporary: it lives in the arena, which each statement winds back when it ends.
+///
+/// Only the main thread makes and frees texts, lists and tables, so nothing here needs a lock.
+namespace player
+
+@inline(never)
+fn out_of_memory() needs { std.Unsafe, Machine } {
+    complain_at(message(OUT_OF_MEMORY))
+    complain("\n")
+    leave(3)
+}
+/// Fresh memory full of zeros, or 0.
+fn fresh(bytes: u64) -> u64 needs { Machine } {
+    // private, anonymous, nothing set aside in advance
+    let at = Machine.system(SYSTEM_AT, MAP, 0, bytes, 3, 0x4022, 0xffff_ffff_ffff_ffff, 0)
+    if at < 0 && at > -4096 { 0 } else { at.to_u64() }
+}
+
+// ---------------------------------------------------------------- the arena
+/// `n` bytes that last until the statement ends.
+@overflow(wrap) @inline(always)
+fn arena(n: u64) -> u64 needs { std.Unsafe, Machine } {
+    let at = u64_at(G_ARENA)
+    let size = (n + 15) & 0xffff_ffff_ffff_fff0
+    if size > u64_at(ARENA_END) - at { out_of_memory() }
+    put_u64(G_ARENA, at + size)
+    at
+}
+@inline
+fn is_temporary(at: u64) -> bool needs { std.Unsafe } { at >= u64_at(ARENA_FROM) && at < u64_at(ARENA_END) }
+
+// ---------------------------------------------------------------- large blocks
+/// Their sizes are powers of two. The 64 bytes before a block hold its size; free blocks of one size form a chain.
+/// Nothing goes back to the system.
+@overflow(wrap)
+fn large_block(bytes: u64) -> u64 needs { std.Unsafe, Machine } {
+    let c = size_class(bytes, 7)
+    let n = 1u64 << c
+    let at = u64_at(LARGE_FREE + c * 8)
+    if at != 0 {
+        put_u64(LARGE_FREE + c * 8, u64_at(at + 64))
+    } else if n >= 1048576 {
+        at = fresh(n)
+        if at != 0 && n >= 4194304 { system(ADVISE, at, n, 14, 0) } // large pages: fewer to set up and to look up
+    } else {
+        if u64_at(LARGE_AT) + n > u64_at(LARGE_END) {
+            let more = fresh(4194304)
+            put_u64(LARGE_AT, more)
+            put_u64(LARGE_END, if more != 0 { more + 4194304 } else { 0 })
+        }
+        at = u64_at(LARGE_AT)
+        if at != 0 { put_u64(LARGE_AT, at + n) }
+    }
+    if at == 0 { out_of_memory() }
+    put_u64(at, c)
+    at + 64
+}
+/// The smallest power of two, from 2^`least` on, that holds a block of `bytes` and what stands before it.
+@overflow(wrap) @inline
+fn size_class(bytes: u64, least: u64) -> u64 {
+    let c = 64 - (bytes + 63).leading_zeros()
+    if c > least { c } else { least }
+}
+/// A larger block with the same contents; `used` bytes matter. Large ones move without being copied.
+@overflow(wrap)
+fn large_grow(q: u64, used: u64, bytes: u64) -> u64 needs { std.Unsafe, Machine } {
+    let at = q - 64
+    let c = u64_at(at)
+    let n = size_class(bytes, c)
+    if n == c { return q }
+    if c >= 20 {
+        let r = system(MOVE_MAP, at, 1u64 << c, 1u64 << n, 1)
+        if r > 0 || r < -4096 {
+            put_u64(r.to_u64(), n)
+            if n >= 22 { system(ADVISE, r.to_u64(), 1u64 << n, 14, 0) }
+            return r.to_u64() + 64
+        }
+    }
+    let t = large_block(bytes)
+    copy_bytes(t, q, used)
+    large_free(q)
+    t
+}
+@overflow(wrap)
+fn large_free(q: u64) needs { std.Unsafe } {
+    let c = u64_at(q - 64)
+    put_u64(q, u64_at(LARGE_FREE + c * 8))
+    put_u64(LARGE_FREE + c * 8, q - 64)
+}
+
+// ---------------------------------------------------------------- blocks of variables
+/// 16 bytes before each block hold its size in steps of 16, or 0 for a large block.
+@overflow(wrap) @inline(always)
+fn keep(bytes: u64) -> u64 needs { std.Unsafe, Machine } {
+    let k = (bytes + 31) / 16
+    if k > 32 {
+        let at = large_block(bytes)
+        put_u64(at - 16, 0)
+        return at
+    }
+    let first = u64_at(SMALL_FREE + k * 8)
+    if first != 0 {
+        put_u64(SMALL_FREE + k * 8, u64_at(first))
+        return first
+    }
+    small_block(k)
+}
+const PIECE: u64 = 262080
+@overflow(wrap)
+fn small_block(k: u64) -> u64 needs { std.Unsafe, Machine } {
+    if u64_at(SMALL_AT) + k * 16 > u64_at(SMALL_END) {
+        let more = large_block(PIECE)
+        put_u64(SMALL_AT, more)
+        put_u64(SMALL_END, more + PIECE)
+    }
+    let at = u64_at(SMALL_AT) + 16
+    put_u64(SMALL_AT, at - 16 + k * 16)
+    put_u64(at - 16, k)
+    at
+}
+@overflow(wrap) @inline(always)
+fn drop_block(at: u64) needs { std.Unsafe } {
+    if at == 0 { return }
+    let k = u64_at(at - 16)
+    if k == 0 {
+        large_free(at)
+        return
+    }
+    put_u64(at, u64_at(SMALL_FREE + k * 8))
+    put_u64(SMALL_FREE + k * 8, at)
+}
+@inline
+fn room(n: u64, owned: bool) -> u64 needs { std.Unsafe, Machine } { if owned { keep(n) } else { arena(n) } }
+
+// ---------------------------------------------------------------- the start
+/// Sets up memory and random numbers. The program's own tables are in place by now. `words` holds the addresses of
+/// the words of the command line, the program's name first; each ends with a zero byte.
+@overflow(wrap)
+pub fn begin(count: u64, words: u64) needs { std.Unsafe, Machine } {
+    put_u64(WORD_COUNT, count)
+    put_u64(WORD_LIST, words)
+    let n: u64 = 1u64 << 40
+    let at = fresh(n)
+    while at == 0 && n > 1048576 {
+        n = n >> 1
+        at = fresh(n)
+    }
+    if at == 0 { out_of_memory() }
+    put_u64(ARENA_FROM, at)
+    put_u64(ARENA_END, at + n)
+    put_u64(G_ARENA, at)
+    put_u64(G_STACK_LOW, Machine.stack(STACK_AT) - 6291456) // Linux gives the first thread 8 MB
+    put_u64(G_RANDOM, u32_at(G_GAME + SEED).to_u64() * 0x9e3779b97f4a7c15 + 0x2545f4914f6cdd1d)
+}

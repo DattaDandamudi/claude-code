@@ -1,0 +1,384 @@
+/// Raw triangles, and how they are cut into small connected clusters.
+namespace player.world
+
+/// Triangles with shared corners: three places in `points` and one material for each.
+@derive(Copy)
+pub struct Mesh { points: Pile<Point>, corners: Pile<u32>, materials: Pile<u8> }
+
+pub fn Mesh.new() -> Mesh { Mesh { points: Pile.new<Point>(), corners: Pile.new<u32>(), materials: Pile.new<u8>() } }
+@inline(always)
+pub fn Mesh.triangle(mut m: Mesh, a: u32, b: u32, c: u32, material: u8) needs { std.Unsafe, player.Machine } {
+    m.corners.push(a)
+    m.corners.push(b)
+    m.corners.push(c)
+    m.materials.push(material)
+}
+pub fn Mesh.release(mut m: Mesh) needs { std.Unsafe, player.Machine } {
+    m.points.release()
+    m.corners.release()
+    m.materials.release()
+}
+
+/// Rounds every point to 1/1024 and makes equal ones the same point; triangles that become lines go away.
+@overflow(wrap)
+pub fn weld(mut m: Mesh) needs { std.Unsafe, player.Machine } {
+    let size: u64 = 16
+    while size < m.points.count * 2 { size = size * 2 }
+    let table = row<u32>(claim(size * 4))
+    table.fill(size, NONE)
+    let renamed = row<u32>(claim(m.points.count * 4))
+    let mask = size - 1
+    let out: u32 = 0
+    for i in 0..m.points.count {
+        let p = m.points.get(i)
+        let a = std.f32.floor(p.x * 1024.0 + 0.5).to_i32()
+        let b = std.f32.floor(p.y * 1024.0 + 0.5).to_i32()
+        let c = std.f32.floor(p.z * 1024.0 + 0.5).to_i32()
+        let q = point(a.to_f32() / 1024.0, b.to_f32() / 1024.0, c.to_f32() / 1024.0)
+        let h = mix((a.to_u32() * 73856093) ^ (b.to_u32() * 19349663) ^ (c.to_u32() * 83492791)).to_u64() & mask
+        let found = table.get(h)
+        while found != NONE {
+            let o = m.points.get(found.to_u64())
+            if o.x == q.x && o.y == q.y && o.z == q.z { break }
+            h = (h + 1) & mask
+            found = table.get(h)
+        }
+        if found == NONE {
+            found = out
+            table.set(h, out)
+            m.points.set(out.to_u64(), q)
+            out += 1
+        }
+        renamed.set(i, found)
+    }
+    m.points.count = out.to_u64()
+    let t: u64 = 0
+    for i in 0..m.materials.count {
+        let a = renamed.get(m.corners.get(i * 3).to_u64())
+        let b = renamed.get(m.corners.get(i * 3 + 1).to_u64())
+        let c = renamed.get(m.corners.get(i * 3 + 2).to_u64())
+        if a == b || b == c || a == c { continue }
+        m.corners.set(t * 3, a)
+        m.corners.set(t * 3 + 1, b)
+        m.corners.set(t * 3 + 2, c)
+        m.materials.set(t, m.materials.get(i))
+        t += 1
+    }
+    m.corners.count = t * 3
+    m.materials.count = t
+    table.release()
+    renamed.release()
+}
+pub const NONE: u32 = 0xffffffff
+
+// ---------------------------------------------------------------- bounds
+@derive(Copy)
+pub struct Box3 { low: Point, high: Point }
+pub fn Box3.empty() -> Box3 { Box3 { low: point(1.0e30, 1.0e30, 1.0e30), high: point(-1.0e30, -1.0e30, -1.0e30) } }
+@inline(always)
+pub fn Box3.add(mut b: Box3, p: Point) {
+    b.low = point(least(b.low.x, p.x), least(b.low.y, p.y), least(b.low.z, p.z))
+    b.high = point(most(b.high.x, p.x), most(b.high.y, p.y), most(b.high.z, p.z))
+}
+@inline(always)
+pub fn Box3.join(mut b: Box3, o: Box3) {
+    b.add(o.low)
+    b.add(o.high)
+}
+/// The longest side.
+pub fn Box3.extent(b: Box3) -> f32 {
+    most(b.high.x - b.low.x, most(b.high.y - b.low.y, b.high.z - b.low.z))
+}
+/// The box around the points that `names` names.
+@overflow(wrap)
+pub fn box_of(points: Row<Point>, names: Row<u32>, count: u64) -> Box3 needs { std.Unsafe } {
+    let b = Box3.empty()
+    for i in 0..count { b.add(points.get(names.get(i).to_u64())) }
+    b
+}
+/// A ball around the points that `names` names, from the middle of their box.
+@overflow(wrap)
+pub fn ball_of(points: Row<Point>, names: Row<u32>, count: u64, b: Box3) -> Ball needs { std.Unsafe } {
+    let c = b.low.plus(b.high).times(0.5)
+    let r: f32 = 0.0
+    for i in 0..count {
+        let d = points.get(names.get(i).to_u64()).minus(c)
+        r = most(r, d.dot(d))
+    }
+    Ball { x: c.x, y: c.y, z: c.z, r: std.f32.sqrt(r) * 1.0001 + 1.0e-5 }
+}
+// ---------------------------------------------------------------- order along a curve
+@overflow(wrap) @inline(always)
+fn spread(x0: u32) -> u32 {
+    let x = x0 & 1023
+    x = (x | x << 16) & 0x30000ff
+    x = (x | x << 8) & 0x300f00f
+    x = (x | x << 4) & 0x30c30c3
+    (x | x << 2) & 0x9249249
+}
+/// The place of p on a curve through a cube of 1024 steps that keeps near points together.
+@overflow(wrap) @inline(always)
+pub fn curve(p: Point, low: Point, scale: f32) -> u32 {
+    let a = spread(((p.x - low.x) * scale).to_u32())
+    let b = spread(((p.y - low.y) * scale).to_u32())
+    let c = spread(((p.z - low.z) * scale).to_u32())
+    a | b << 1 | c << 2
+}
+/// Puts keys in rising order, looking only at `bits` bits from bit `low` on; equal ones keep their order. `spare` has
+/// the same size as `keys`; `counts` has room for 2048 numbers.
+@overflow(wrap)
+pub fn sort_keys(keys: Row<u64>, spare: Row<u64>, counts: Row<u32>, n: u64, low: u64, bits: u64) needs { std.Unsafe } {
+    let a = keys
+    let b = spare
+    let done: u64 = 0
+    let passes = (bits + 10) / 11
+    let width = if passes == 0 { 0 } else { (bits + passes - 1) / passes }
+    let size = 1u64 << width
+    while done < bits {
+        let shift = low + done
+        let digit = (1u64 << std.num.min(width, bits - done)) - 1
+        counts.fill(size, 0)
+        for i in 0..n {
+            let k = (a.get(i) >> shift) & digit
+            counts.set(k, counts.get(k) + 1)
+        }
+        done += width
+        // Nothing to do when all have the same digit
+        if n == 0 || counts.get((a.get(0) >> shift) & digit).to_u64() == n { continue }
+        let sum: u32 = 0
+        for i in 0..size {
+            let c = counts.get(i)
+            counts.set(i, sum)
+            sum += c
+        }
+        for i in 0..n {
+            let v = a.get(i)
+            let k = (v >> shift) & digit
+            let to = counts.get(k)
+            b.set(to.to_u64(), v)
+            counts.set(k, to + 1)
+        }
+        let t = a
+        a = b
+        b = t
+    }
+    if a.at != keys.at { player.copy_bytes(keys.at, a.at, n * 8) }
+}
+
+// ---------------------------------------------------------------- clusters
+/// At most this many triangles and different corners in a cluster.
+pub const MOST_TRIANGLES: u64 = 128
+pub const MOST_CORNERS: u64 = 192
+
+/// Scratch memory for `clusterize`.
+@derive(Copy)
+struct Cutting {
+    /// triangles at each point: where its list starts, and the lists
+    first: Row<u32>
+    at: Row<u32>
+    middle: Row<Point>
+    /// triangles in the order of the curve: place << 32 | triangle
+    curve: Row<u64>
+    used: Row<u8>
+    /// the cluster that last had this point, or saw this triangle at its edge
+    seen_point: Row<u32>
+    seen_triangle: Row<u32>
+    /// where a triangle stands at the edge
+    place: Row<u32>
+    /// the triangles at the edge: middle, weight, how many corners the cluster has already, number
+    x: Row<f32>
+    y: Row<f32>
+    z: Row<f32>
+    weight: Row<f32>
+    shared: Row<u32>
+    edge: Row<u32>
+}
+/// How near the next triangle must be counts less the more corners it shares with the cluster.
+@inline(always)
+fn weight_of(shared: u32) -> f32 { if shared >= 3 { 0.05 } else if shared == 2 { 0.6 } else { 1.0 } }
+
+/// Orders the triangles so that runs of them form compact, connected clusters. `corners` name points below `np`.
+/// `order` gets the triangles, `starts` where each cluster begins and, last, `nt`. Gives the number of clusters.
+@overflow(wrap)
+pub fn clusterize(points: Row<Point>, np: u64, corners: Row<u32>, nt: u64, order: Row<u32>, mut starts: Pile<u32>) -> u64
+    needs { std.Unsafe, player.Machine }
+{
+    starts.count = 0
+    if nt == 0 {
+        starts.push(0)
+        return 0
+    }
+    let b = box_of(points, corners, nt * 3)
+    let extent = b.extent()
+    let scale = 1023.0 / most(extent, 1.0e-6)
+    // One block for everything
+    let pt = (nt + 16) & ~15
+    let pp = (np + 17) & ~15
+    let block = claim(pp * 8 + pt * 4 * 3 + pt * 12 + pt * 16 + pt * 4 * 9 + 8192)
+    let c = Cutting {
+        first: row(block),
+        seen_point: row(block + pp * 4),
+        at: row(block + pp * 8),
+        middle: row(block + pp * 8 + pt * 12),
+        curve: row(block + pp * 8 + pt * 24),
+        seen_triangle: row(block + pp * 8 + pt * 40),
+        place: row(block + pp * 8 + pt * 44),
+        x: row(block + pp * 8 + pt * 48),
+        y: row(block + pp * 8 + pt * 52),
+        z: row(block + pp * 8 + pt * 56),
+        weight: row(block + pp * 8 + pt * 60),
+        shared: row(block + pp * 8 + pt * 64),
+        edge: row(block + pp * 8 + pt * 68),
+        used: row(block + pp * 8 + pt * 72),
+    }
+    c.first.fill(np + 1, 0)
+    for i in 0..nt * 3 {
+        let p = corners.get(i).to_u64()
+        c.first.set(p, c.first.get(p) + 1)
+    }
+    let sum: u32 = 0
+    for i in 0..np + 1 {
+        sum += c.first.get(i)
+        c.first.set(i, sum)
+    }
+    // Backwards, so that each list is in rising order and starts where its number ends up
+    let i = nt * 3
+    while i > 0 {
+        i -= 1
+        let p = corners.get(i).to_u64()
+        let to = c.first.get(p) - 1
+        c.first.set(p, to)
+        c.at.set(to.to_u64(), (i / 3).to_u32())
+    }
+    for t in 0..nt {
+        let m = points.get(corners.get(t * 3).to_u64()).plus(points.get(corners.get(t * 3 + 1).to_u64()))
+            .plus(points.get(corners.get(t * 3 + 2).to_u64())).times(1.0 / 3.0)
+        c.middle.set(t, m)
+        c.curve.set(t, curve(m, b.low, scale).to_u64() << 32 | t)
+    }
+    sort_keys(c.curve, row(c.curve.at + pt * 8), row(block + pp * 8 + pt * 76), nt, 32, 30)
+    c.used.fill(nt, 0)
+    c.seen_point.fill(np, NONE)
+    c.seen_triangle.fill(nt, NONE)
+    let made: u64 = 0
+    let seed: u64 = 0
+    let id: u32 = 0
+    while made < nt {
+        starts.push(made.to_u32())
+        made = grow_cluster(c, corners, nt, extent, id, mut seed, order, made)
+        id += 1
+    }
+    starts.push(nt.to_u32())
+    release(block)
+    id.to_u64()
+}
+/// Collects one cluster: always the nearest triangle at its edge, those that close gaps first.
+@overflow(wrap)
+fn grow_cluster(c: Cutting, corners: Row<u32>, nt: u64, extent: f32, id: u32, mut seed: u64, order: Row<u32>, from: u64) -> u64
+    needs { std.Unsafe }
+{
+    let made = from
+    let edge: u64 = 0
+    let points: u64 = 0
+    let count: u64 = 0
+    let sum = point(0.0, 0.0, 0.0)
+    while c.used.get(c.curve.get(seed) & 0xffff_ffff) != 0 { seed += 1 }
+    let probe = seed
+    let now = c.curve.get(seed) & 0xffff_ffff
+    loop {
+        let fresh: u64 = 0
+        for k in 0..3u64 {
+            if c.seen_point.get(corners.get(now * 3 + k).to_u64()) != id { fresh += 1 }
+        }
+        if points + fresh > MOST_CORNERS { break }
+        c.used.set(now, 1)
+        order.set(made, now.to_u32())
+        made += 1
+        count += 1
+        points += fresh
+        sum = sum.plus(c.middle.get(now))
+        for k in 0..3u64 {
+            let p = corners.get(now * 3 + k).to_u64()
+            if c.seen_point.get(p) == id { continue }
+            c.seen_point.set(p, id)
+            for a in c.first.get(p).to_u64()..c.first.get(p + 1).to_u64() {
+                let t = c.at.get(a).to_u64()
+                if c.used.get(t) != 0 { continue }
+                if c.seen_triangle.get(t) != id {
+                    c.seen_triangle.set(t, id)
+                    let m = c.middle.get(t)
+                    c.x.set(edge, m.x)
+                    c.y.set(edge, m.y)
+                    c.z.set(edge, m.z)
+                    c.weight.set(edge, 1.0)
+                    c.shared.set(edge, 1)
+                    c.edge.set(edge, t.to_u32())
+                    c.place.set(t, edge.to_u32())
+                    edge += 1
+                } else {
+                    let at = c.place.get(t).to_u64()
+                    let s = c.shared.get(at) + 1
+                    c.shared.set(at, s)
+                    c.weight.set(at, weight_of(s))
+                }
+            }
+        }
+        if count == MOST_TRIANGLES { break }
+        let middle = sum.times(1.0 / count.to_f32())
+        if edge > 0 {
+            let best = nearest_at_edge(c, edge, middle)
+            now = c.edge.get(best).to_u64()
+            edge -= 1
+            if best != edge {
+                c.x.set(best, c.x.get(edge))
+                c.y.set(best, c.y.get(edge))
+                c.z.set(best, c.z.get(edge))
+                c.weight.set(best, c.weight.get(edge))
+                c.shared.set(best, c.shared.get(edge))
+                c.edge.set(best, c.edge.get(edge))
+                c.place.set(c.edge.get(edge).to_u64(), best.to_u32())
+            }
+            continue
+        }
+        // Nothing touches the cluster: take the nearest piece along the curve
+        while probe < nt && c.used.get(c.curve.get(probe) & 0xffff_ffff) != 0 { probe += 1 }
+        if probe >= nt || probe > seed + 4096 { break }
+        now = c.curve.get(probe) & 0xffff_ffff
+        let d = c.middle.get(now).minus(middle)
+        let far = extent * 0.35
+        if count > 32 && d.dot(d) > far * far { break }
+    }
+    made
+}
+/// The first of the `n` triangles at the edge with the smallest weighted distance.
+@overflow(wrap) @inline(always)
+fn nearest_at_edge(c: Cutting, n0: u64, middle: Point) -> u64 needs { std.Unsafe } {
+    let mx = f(middle.x)
+    let my = f(middle.y)
+    let mz = f(middle.z)
+    let best = f(1.0e30)
+    let at = n(0)
+    let end = n(n0.to_i32())
+    let i = whole_steps()
+    for k in 0..(n0 + 7) / 8 {
+        let dx = lanes(c.x.at + k * 32) - mx
+        let dy = lanes(c.y.at + k * 32) - my
+        let dz = lanes(c.z.at + k * 32) - mz
+        let s = (dx * dx + dy * dy + dz * dz) * lanes(c.weight.at + k * 32)
+        let m = (s < best) & (i < end)
+        best = pick(m, s, best)
+        at = pick_whole(m, i, at)
+        i = i + n(8)
+    }
+    let s = std.simd.f32x8.to_array(best)
+    let w = std.simd.i32x8.to_array(at)
+    let found = w[0]
+    let small = s[0]
+    for k in 1..8u64 {
+        if s[k] < small || (s[k] == small && w[k] < found) {
+            small = s[k]
+            found = w[k]
+        }
+    }
+    found.to_u64()
+}

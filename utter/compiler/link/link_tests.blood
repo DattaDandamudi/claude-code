@@ -1,0 +1,95 @@
+namespace utter.link
+
+/// A module with one function: it calls the player with the address of a text and counts in the program's memory.
+fn sample(mut m: Module) -> utter.ir.Func {
+    let f = m.code()
+    let text = m.constant(b"hello\0")
+    let count = m.room(8, 64)
+    let b = utter.ir.Build.new("start", f, [], [])
+    let at = b.addr(text, 0)
+    let _ = b.call(m.runtime("rt_say"), [at], [], utter.ir.ALL)
+    let one = b.cl(1)
+    b.store(utter.ir.at(count, 0, utter.ir.GLOB), one)
+    b.ret([])
+    m.patch("g_game", 0, .Addr { sym: text, add: 0 })
+    m.patch("g_game", 8, .Bytes([1, 2, 3, 4]))
+    m.patch("g_game", 192, .Addr { sym: f, add: 0 })
+    b.f.clone()
+}
+fn finished(levels: [u64]) -> Vec<u8> {
+    let m = Module.new()
+    let f = sample(mut m)
+    match try link([f], m, levels, b"the player") {
+        .Ok(b) => b
+        .Err(_) => []
+    }
+}
+/// The bytes of a piece that starts at `at`.
+fn piece(file: [u8], at: u64) -> Vec<u8> {
+    let .Some(p) = contract.read_payload(file) else { return [] }
+    for x in p.pieces { if x.at == at { return file[x.from..x.from + x.bytes].to_vec() } }
+    []
+}
+fn number(b: [u8], at: u64) -> u64 { std.bytes.load_u32_le(b, at).to_u64() }
+
+test "equal constants and names get one number" {
+    let m = Module.new()
+    assert m.constant(b"abc") == 0
+    assert m.runtime("rt_say") == 1
+    assert m.constant(b"abc") == 0
+    assert m.runtime("rt_say") == 1
+    assert m.code() == 2
+    assert m.runtime_name(1) == .Some("rt_say") && m.runtime_name(2) is .None
+    assert m.blobs[0].align == 4
+}
+test "memory is given out in order, each part at its boundary" {
+    let m = Module.new()
+    let a = m.room(3, 1)
+    let b = m.room(8, 64)
+    assert m.syms[a] == .Room(0) && m.syms[b] == .Room(64) && m.memory() == 72
+}
+test "every piece starts a page of the file and has its address" {
+    let file = finished([0, 1])
+    assert file[0..10] == b"the player"
+    let .Some(p) = contract.read_payload(file) else { assert false; return }
+    assert p.trailer.levels == 3
+    for x in p.pieces {
+        if x.flags & contract.COPIED == 0 && x.bytes > 0 { assert x.at % 4096 == 0 && x.from % 4096 == 0 }
+    }
+    let room = p.pieces[p.pieces.len() - 1]
+    assert room.at == contract.ROOM_AT && room.memory == 8 && room.bytes == 0 && room.levels == 3
+}
+test "code reaches constants, memory and the player" {
+    for level in 0..2u64 {
+        let base = contract.CODE_AT[level]
+        let file = finished([level])
+        let code = piece(file, base)
+        // push rax or sub rsp, 8 may come first: look for mov edi, text; then call
+        let i: u64 = 0
+        while code[i] != 0xbf { i += 1 }
+        assert number(code, i + 1) == base + 4096
+        assert code[i + 5] == 0xe8
+        let after = base + i + 10
+        let say: u64 = 0
+        while contract.FUNCTIONS[say] != "rt_say" { say += 1 }
+        assert (after + number(code, i + 6)) & 0xffffffff == contract.JUMPS_AT + 16 * say
+        assert piece(file, base + 4096)[0..6] == b"hello\0"
+    }
+}
+test "changes of the player's tables that touch become one piece" {
+    let file = finished([1])
+    assert piece(file, contract.TABLES_AT) == [0, 0x10, 0, 0x18, 0, 0, 0, 0, 1, 2, 3, 4]
+    assert piece(file, contract.TABLES_AT + 192) == [0, 0, 0, 0x18, 0, 0, 0, 0]
+}
+test "a program that needs too much memory is refused with a reason" {
+    let m = Module.new()
+    let f = sample(mut m)
+    let _ = m.room(2000000000, 64)
+    match try link([f], m, [0], []) {
+        .Ok(_) => assert false
+        .Err(s) => {
+            assert s.text.starts_with("the things of this program need {} GB of memory")
+            assert s.with[0] is .Own(n) && n == "2.0"
+        }
+    }
+}

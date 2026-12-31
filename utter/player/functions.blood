@@ -1,0 +1,692 @@
+/// Everything compiled programs may call, with the C calling convention, in the order of `contract.FUNCTIONS`.
+///
+/// Addresses are u64, numbers f64, whole numbers i64. `place` is always the address of the text that says where in the
+/// program we are, like "file.utter:12", which ends with a zero byte.
+namespace player
+
+@c_fn("player_do_adopt") @overflow(wrap)
+pub fn do_adopt(box: u64, n: u64, t: i64) {
+    provide { std.Unsafe } { adopt(box, n, t.to_u64()) }
+}
+@c_fn("player_do_append") @overflow(wrap)
+pub fn do_append(slot: u64, b: u64) {
+    provide { std.Unsafe, Machine } { append(slot, b) }
+}
+@c_fn("player_do_assign") @overflow(wrap)
+pub fn do_assign(slot: u64, v: u64, t: i64) {
+    provide { std.Unsafe, Machine } { assign(slot, v, t.to_u64()) }
+}
+@c_fn("player_do_atan2") @overflow(wrap)
+pub fn do_atan2(y: f64, x: f64) -> f64 { arctan2(y, x) }
+@c_fn("player_do_average") @overflow(wrap)
+pub fn do_average(a: u64, alive: u64, n: i64) -> f64 {
+    provide { std.Unsafe } { average_column(a, alive, n.to_u64()) }
+}
+@c_fn("player_do_chain") @overflow(wrap)
+pub fn do_chain(a: u64, b: u64) -> u64 {
+    provide { std.Unsafe, Machine } { chain(a, b) }
+}
+@c_fn("player_do_char") @overflow(wrap)
+pub fn do_char(t: u64, i: f64, place: u64) -> u64 {
+    provide { std.Unsafe, Machine } { text_char(t, i, place) }
+}
+@c_fn("player_do_clear") @overflow(wrap)
+pub fn do_clear(v: u64, t: i64) {
+    provide { std.Unsafe } { free_items(v, t.to_u64()) }
+}
+@c_fn("player_do_clock") @overflow(wrap)
+pub fn do_clock() -> f64 {
+    provide { std.Unsafe, Machine } { epoch_seconds() }
+}
+@c_fn("player_do_code") @overflow(wrap)
+pub fn do_code(t: u64, place: u64) -> f64 {
+    provide { std.Unsafe, Machine } { first_code(t, place) }
+}
+@c_fn("player_do_compare") @overflow(wrap)
+pub fn do_compare(a: u64, b: u64) -> i64 {
+    provide { std.Unsafe } { compare_texts(a, b) }
+}
+@c_fn("player_do_cos") @overflow(wrap)
+pub fn do_cos(x: f64) -> f64 { circular(x, 1) }
+@c_fn("player_do_count") @overflow(wrap)
+pub fn do_count(alive: u64, n: i64) -> f64 {
+    provide { std.Unsafe } { count_column(alive, n.to_u64()) }
+}
+@c_fn("player_do_drop") @overflow(wrap)
+pub fn do_drop(t: u64, key: i64) {
+    provide { std.Unsafe } { drop_entry(t, key.to_u64()) }
+}
+@c_fn("player_do_empty") @overflow(wrap)
+pub fn do_empty(t: i64, owned: i64) -> u64 {
+    provide { std.Unsafe, Machine } { empty_value(t.to_u64(), owned != 0) }
+}
+@c_fn("player_do_entry") @overflow(wrap)
+pub fn do_entry(t: u64, key: i64, make: i64, place: u64) -> u64 {
+    provide { std.Unsafe, Machine } { entry(t, key.to_u64(), make != 0, place) }
+}
+@c_fn("player_do_equal") @overflow(wrap)
+pub fn do_equal(a: u64, b: u64, t: i64) -> i64 {
+    provide { std.Unsafe } { if same_value(a, b, t.to_u64()) { 1 } else { 0 } }
+}
+@c_fn("player_do_exp") @overflow(wrap)
+pub fn do_exp(x: f64) -> f64 { exp_parts(x, 0.0) }
+@c_fn("player_do_fail_answer") @overflow(wrap)
+pub fn do_fail_answer(place: u64) {
+    provide { std.Unsafe, Machine } { fail_with(place, NO_ANSWER, 0.0, 0, 0) }
+}
+@c_fn("player_do_fail_check") @overflow(wrap)
+pub fn do_fail_check(place: u64, what: u64) {
+    provide { std.Unsafe, Machine } { fail_check(place, what) }
+}
+@c_fn("player_do_fail_deep") @overflow(wrap)
+pub fn do_fail_deep(place: u64) {
+    provide { std.Unsafe, Machine } { fail_with(place, TOO_DEEP, 0.0, 0, 0) }
+}
+@c_fn("player_do_fail_index") @overflow(wrap)
+pub fn do_fail_index(i: f64, n: i64, place: u64) {
+    provide { std.Unsafe, Machine } { fail_index(i, n, place) }
+}
+@c_fn("player_do_fail_step") @overflow(wrap)
+pub fn do_fail_step(i: f64, place: u64) {
+    provide { std.Unsafe, Machine } { fail_with(place, BAD_STEP, i, 0, 0) }
+}
+@c_fn("player_do_fail_thing") @overflow(wrap)
+pub fn do_fail_thing(i: f64, n: i64, place: u64) {
+    provide { std.Unsafe, Machine } { fail_thing(i, n, place) }
+}
+@c_fn("player_do_fail_whole") @overflow(wrap)
+pub fn do_fail_whole(i: f64, place: u64) {
+    provide { std.Unsafe, Machine } { fail_with(place, NOT_WHOLE, i, 0, 0) }
+}
+@c_fn("player_do_file_exists") @overflow(wrap)
+pub fn do_file_exists(path: u64) -> i64 {
+    provide { std.Unsafe, Machine } { if system(ACCESS, path + LETTERS, 0, 0, 0) == 0 { 1 } else { 0 } }
+}
+@c_fn("player_do_fill") @overflow(wrap)
+pub fn do_fill(a: u64, n: i64, v: f64) {
+    provide { std.Unsafe } { fill_column(a, n.to_u64(), v) }
+}
+@c_fn("player_do_find") @overflow(wrap)
+pub fn do_find(t: u64, what: u64) -> f64 {
+    provide { std.Unsafe } { find_text(t, what) }
+}
+@c_fn("player_do_fixed") @overflow(wrap)
+pub fn do_fixed(v: f64, decimals: f64) -> u64 {
+    provide { std.Unsafe, Machine } { fixed_text(v, decimals) }
+}
+@c_fn("player_do_free") @overflow(wrap)
+pub fn do_free(v: u64, t: i64) {
+    provide { std.Unsafe } { free_value(v, t.to_u64()) }
+}
+@c_fn("player_do_from_code") @overflow(wrap)
+pub fn do_from_code(c: f64, place: u64) -> u64 {
+    provide { std.Unsafe, Machine } { text_from_code(c, place) }
+}
+@c_fn("player_do_glue") @overflow(wrap)
+pub fn do_glue(l: u64, by: u64) -> u64 {
+    provide { std.Unsafe, Machine } { glue(l, by) }
+}
+@c_fn("player_do_grid") @overflow(wrap)
+pub fn do_grid(g: u64, size: f32, n: i64, position: u64, alive: u64, id: u64, columns: u64, count: i64, stride: i64) {
+    provide { std.Unsafe, Machine, Pieces } { build_grid(g, size, n.to_u64(), position, alive, id, columns, count.to_u64(), stride.to_u64()) }
+}
+@c_fn("player_do_ground") @overflow(wrap)
+pub fn do_ground(p: u64, out: u64) {
+    provide { std.Unsafe, Machine } { ground_height(p, out) }
+}
+@c_fn("player_do_grow") @overflow(wrap)
+pub fn do_grow(l: u64) -> u64 {
+    provide { std.Unsafe, Machine } { grow(l) }
+}
+@c_fn("player_do_has") @overflow(wrap)
+pub fn do_has(t: u64, key: i64) -> i64 {
+    provide { std.Unsafe } { if look(t, key.to_u64()) != 0 { 1 } else { 0 } }
+}
+@c_fn("player_do_input") @overflow(wrap)
+pub fn do_input() -> u64 {
+    provide { std.Unsafe, Machine } { input_line() }
+}
+@c_fn("player_do_insert") @overflow(wrap)
+pub fn do_insert(l: u64, at: f64, place: u64) -> u64 {
+    provide { std.Unsafe, Machine } { insert(l, at, place) }
+}
+@c_fn("player_do_integrate") @overflow(wrap)
+pub fn do_integrate(position: u64, speed: u64, stride: i64, n: i64) {
+    provide { std.Unsafe, Machine, Pieces } { integrate(position, speed, stride.to_u64(), n.to_u64()) }
+}
+@c_fn("player_do_is_number") @overflow(wrap)
+pub fn do_is_number(t: u64) -> i64 {
+    provide { std.Unsafe } { if number_in(t).is_nan() { 0 } else { 1 } }
+}
+@c_fn("player_do_join") @overflow(wrap)
+pub fn do_join(a: u64, b: u64) -> u64 {
+    provide { std.Unsafe, Machine } { join(a, b) }
+}
+@c_fn("player_do_keep") @overflow(wrap)
+pub fn do_keep(box: u64, v: u64, t: i64) {
+    provide { std.Unsafe, Machine } { keep_value(box, v, t.to_u64()) }
+}
+@c_fn("player_do_keys") @overflow(wrap)
+pub fn do_keys(t: u64) -> u64 {
+    provide { std.Unsafe, Machine } { keys_of(t) }
+}
+@c_fn("player_do_lane_atan2") @overflow(wrap)
+pub fn do_lane_atan2(yx: u64, out: u64) {
+    provide { std.Unsafe } {
+        let low = arctan8(lanes_at(yx), lanes_at(yx + 64))
+        put_lanes(out + 32, arctan8(lanes_at(yx + 32), lanes_at(yx + 96)))
+        put_lanes(out, low)
+    }
+}
+@c_fn("player_do_lane_item") @overflow(wrap)
+pub fn do_lane_item(l: u64, at: u64, out: u64, place: u64) {
+    provide { std.Unsafe, Machine } { lane_item(l, at, out, place) }
+}
+@c_fn("player_do_lane_pow") @overflow(wrap)
+pub fn do_lane_pow(ab: u64, out: u64) {
+    provide { std.Unsafe } {
+        let low = power8(lanes_at(ab), lanes_at(ab + 64))
+        put_lanes(out + 32, power8(lanes_at(ab + 32), lanes_at(ab + 96)))
+        put_lanes(out, low)
+    }
+}
+@c_fn("player_do_log") @overflow(wrap)
+pub fn do_log(x: f64) -> f64 { log_of(x) }
+@c_fn("player_do_look") @overflow(wrap)
+pub fn do_look(t: u64, key: i64) -> u64 {
+    provide { std.Unsafe } { look(t, key.to_u64()) }
+}
+@c_fn("player_do_lower") @overflow(wrap)
+pub fn do_lower(t: u64) -> u64 {
+    provide { std.Unsafe, Machine } { recase(t, false) }
+}
+@c_fn("player_do_more_input") @overflow(wrap)
+pub fn do_more_input() -> i64 {
+    provide { std.Unsafe, Machine } { if has_input() { 1 } else { 0 } }
+}
+@c_fn("player_do_most") @overflow(wrap)
+pub fn do_most(a: u64, alive: u64, n: i64, sign: f64) -> f64 {
+    provide { std.Unsafe } { most_of_column(a, alive, n.to_u64(), sign) }
+}
+@c_fn("player_do_noise") @overflow(wrap)
+pub fn do_noise(p: u64, out: u64) {
+    provide { std.Unsafe } {
+        let low = smooth8(lanes_at(p), lanes_at(p + 64), lanes_at(p + 128))
+        put_lanes(out + 32, smooth8(lanes_at(p + 32), lanes_at(p + 96), lanes_at(p + 160)))
+        put_lanes(out, low)
+    }
+}
+@c_fn("player_do_num_text") @overflow(wrap)
+pub fn do_num_text(v: f64) -> u64 {
+    provide { std.Unsafe, Machine } { number_text(v) }
+}
+@c_fn("player_do_own") @overflow(wrap)
+pub fn do_own(v: u64, t: i64) -> u64 {
+    provide { std.Unsafe, Machine } { copy_value(v, t.to_u64(), true) }
+}
+@c_fn("player_do_parallel") @overflow(wrap)
+pub fn do_parallel(body: u64, count: i64) {
+    provide { std.Unsafe, Machine } { if count > 0 { parallel(body, 0, count.to_u64()) } }
+}
+@c_fn("player_do_parse") @overflow(wrap)
+pub fn do_parse(t: u64, place: u64) -> f64 {
+    provide { std.Unsafe, Machine } { parse_text(t, place) }
+}
+@c_fn("player_do_part") @overflow(wrap)
+pub fn do_part(t: u64, first: f64, last: f64) -> u64 {
+    provide { std.Unsafe, Machine } { text_part(t, first, last) }
+}
+@c_fn("player_do_place") @overflow(wrap)
+pub fn do_place(l: u64, item: u64) -> f64 {
+    provide { std.Unsafe } { place_of(l, item) }
+}
+@c_fn("player_do_pow") @overflow(wrap)
+pub fn do_pow(a: f64, b: f64) -> f64 { power(a, b) }
+@c_fn("player_do_quit") @overflow(wrap)
+pub fn do_quit() {
+    provide { std.Unsafe, Machine } { leave(0) }
+}
+@c_fn("player_do_random") @overflow(wrap)
+pub fn do_random() -> f64 {
+    provide { std.Unsafe } { random() }
+}
+@c_fn("player_do_read_file") @overflow(wrap)
+pub fn do_read_file(path: u64, place: u64) -> u64 {
+    provide { std.Unsafe, Machine } { read_file(path, place) }
+}
+@c_fn("player_do_refill") @overflow(wrap)
+pub fn do_refill(box: u64, v: u64, t: i64) {
+    provide { std.Unsafe, Machine } { refill(box, v, t.to_u64()) }
+}
+@c_fn("player_do_remove") @overflow(wrap)
+pub fn do_remove(l: u64, at: f64, place: u64) {
+    provide { std.Unsafe, Machine } { remove(l, at, place) }
+}
+@c_fn("player_do_replace") @overflow(wrap)
+pub fn do_replace(t: u64, a: u64, b: u64) -> u64 {
+    provide { std.Unsafe, Machine } { replace_text(t, a, b) }
+}
+@c_fn("player_do_reserve") @overflow(wrap)
+pub fn do_reserve(l: u64) {
+    provide { std.Unsafe, Machine } { reserve(l) }
+}
+@c_fn("player_do_reversed") @overflow(wrap)
+pub fn do_reversed(l: u64) -> u64 {
+    provide { std.Unsafe, Machine } { reversed(l) }
+}
+@c_fn("player_do_rough") @overflow(wrap)
+pub fn do_rough(p: u64, out: u64) {
+    provide { std.Unsafe } {
+        let low = rough8(lanes_at(p), lanes_at(p + 64), lanes_at(p + 128))
+        put_lanes(out + 32, rough8(lanes_at(p + 32), lanes_at(p + 96), lanes_at(p + 160)))
+        put_lanes(out, low)
+    }
+}
+@c_fn("player_do_say") @overflow(wrap)
+pub fn do_say(t: u64) {
+    provide { std.Unsafe, Machine } { say(t) }
+}
+@c_fn("player_do_say_num") @overflow(wrap)
+pub fn do_say_num(v: f64) {
+    provide { std.Unsafe, Machine } { say_number(v) }
+}
+@c_fn("player_do_show") @overflow(wrap)
+pub fn do_show(v: u64, t: i64) -> u64 {
+    provide { std.Unsafe, Machine } { show(v, t.to_u64()) }
+}
+@c_fn("player_do_sin") @overflow(wrap)
+pub fn do_sin(x: f64) -> f64 { circular(x, 0) }
+@c_fn("player_do_slice") @overflow(wrap)
+pub fn do_slice(l: u64, first: f64, last: f64) -> u64 {
+    provide { std.Unsafe, Machine } { slice(l, first, last) }
+}
+@c_fn("player_do_sorted") @overflow(wrap)
+pub fn do_sorted(l: u64) -> u64 {
+    provide { std.Unsafe, Machine } { sorted(l) }
+}
+@c_fn("player_do_split") @overflow(wrap)
+pub fn do_split(t: u64, by: u64) -> u64 {
+    provide { std.Unsafe, Machine } { split_text(t, by) }
+}
+@c_fn("player_do_stop") @overflow(wrap)
+pub fn do_stop(why: u64, place: u64) {
+    provide { std.Unsafe, Machine } { stop_with(why, place) }
+}
+@c_fn("player_do_street") @overflow(wrap)
+pub fn do_street(q: u64, out: u64) {
+    provide { std.Unsafe, Machine } { street_near(q, out) }
+}
+@c_fn("player_do_sum") @overflow(wrap)
+pub fn do_sum(a: u64, alive: u64, n: i64) -> f64 {
+    provide { std.Unsafe } { sum_column(a, alive, n.to_u64()) }
+}
+@c_fn("player_do_temp") @overflow(wrap)
+pub fn do_temp(v: u64, t: i64, mark: u64, answer: i64) -> u64 {
+    provide { std.Unsafe, Machine } { lasting(v, t.to_u64(), mark, answer != 0) }
+}
+@c_fn("player_do_trim") @overflow(wrap)
+pub fn do_trim(t: u64) -> u64 {
+    provide { std.Unsafe, Machine } { trim_text(t) }
+}
+@c_fn("player_do_upper") @overflow(wrap)
+pub fn do_upper(t: u64) -> u64 {
+    provide { std.Unsafe, Machine } { recase(t, true) }
+}
+@c_fn("player_do_vec_text") @overflow(wrap)
+pub fn do_vec_text(x: f64, y: f64, z: f64) -> u64 {
+    provide { std.Unsafe, Machine } { position_text(x, y, z) }
+}
+@c_fn("player_do_words") @overflow(wrap)
+pub fn do_words() -> u64 {
+    provide { std.Unsafe, Machine } { command_words() }
+}
+@c_fn("player_do_write_file") @overflow(wrap)
+pub fn do_write_file(path: u64, t: u64, add: i64, place: u64) {
+    provide { std.Unsafe, Machine } { save_file(path, t, add != 0, place) }
+}
+
+// ENTRIES
+@c_fn("rt_adopt", signal_safe: true)
+pub fn rt_adopt(box: u64, n: u64, t: i64) { do_adopt(box, n, t) }
+@c_fn("rt_append", signal_safe: true)
+pub fn rt_append(slot: u64, b: u64) { do_append(slot, b) }
+@c_fn("rt_assign", signal_safe: true)
+pub fn rt_assign(slot: u64, v: u64, t: i64) { do_assign(slot, v, t) }
+@c_fn("rt_atan2", signal_safe: true)
+pub fn rt_atan2(y: f64, x: f64) -> f64 { do_atan2(y, x) }
+@c_fn("rt_average", signal_safe: true)
+pub fn rt_average(a: u64, alive: u64, n: i64) -> f64 { do_average(a, alive, n) }
+@c_fn("rt_chain", signal_safe: true)
+pub fn rt_chain(a: u64, b: u64) -> u64 { do_chain(a, b) }
+@c_fn("rt_char", signal_safe: true)
+pub fn rt_char(t: u64, i: f64, place: u64) -> u64 { do_char(t, i, place) }
+@c_fn("rt_clear", signal_safe: true)
+pub fn rt_clear(v: u64, t: i64) { do_clear(v, t) }
+@c_fn("rt_clock", signal_safe: true)
+pub fn rt_clock() -> f64 { do_clock() }
+@c_fn("rt_code", signal_safe: true)
+pub fn rt_code(t: u64, place: u64) -> f64 { do_code(t, place) }
+@c_fn("rt_compare", signal_safe: true)
+pub fn rt_compare(a: u64, b: u64) -> i64 { do_compare(a, b) }
+@c_fn("rt_cos", signal_safe: true)
+pub fn rt_cos(x: f64) -> f64 { do_cos(x) }
+@c_fn("rt_count", signal_safe: true)
+pub fn rt_count(alive: u64, n: i64) -> f64 { do_count(alive, n) }
+@c_fn("rt_drop", signal_safe: true)
+pub fn rt_drop(t: u64, key: i64) { do_drop(t, key) }
+@c_fn("rt_empty", signal_safe: true)
+pub fn rt_empty(t: i64, owned: i64) -> u64 { do_empty(t, owned) }
+@c_fn("rt_entry", signal_safe: true)
+pub fn rt_entry(t: u64, key: i64, make: i64, place: u64) -> u64 { do_entry(t, key, make, place) }
+@c_fn("rt_equal", signal_safe: true)
+pub fn rt_equal(a: u64, b: u64, t: i64) -> i64 { do_equal(a, b, t) }
+@c_fn("rt_exp", signal_safe: true)
+pub fn rt_exp(x: f64) -> f64 { do_exp(x) }
+@c_fn("rt_fail_answer", signal_safe: true)
+pub fn rt_fail_answer(place: u64) { do_fail_answer(place) }
+@c_fn("rt_fail_check", signal_safe: true)
+pub fn rt_fail_check(place: u64, what: u64) { do_fail_check(place, what) }
+@c_fn("rt_fail_deep", signal_safe: true)
+pub fn rt_fail_deep(place: u64) { do_fail_deep(place) }
+@c_fn("rt_fail_index", signal_safe: true)
+pub fn rt_fail_index(i: f64, n: i64, place: u64) { do_fail_index(i, n, place) }
+@c_fn("rt_fail_step", signal_safe: true)
+pub fn rt_fail_step(i: f64, place: u64) { do_fail_step(i, place) }
+@c_fn("rt_fail_thing", signal_safe: true)
+pub fn rt_fail_thing(i: f64, n: i64, place: u64) { do_fail_thing(i, n, place) }
+@c_fn("rt_fail_whole", signal_safe: true)
+pub fn rt_fail_whole(i: f64, place: u64) { do_fail_whole(i, place) }
+@c_fn("rt_file_exists", signal_safe: true)
+pub fn rt_file_exists(path: u64) -> i64 { do_file_exists(path) }
+@c_fn("rt_fill", signal_safe: true)
+pub fn rt_fill(a: u64, n: i64, v: f64) { do_fill(a, n, v) }
+@c_fn("rt_find", signal_safe: true)
+pub fn rt_find(t: u64, what: u64) -> f64 { do_find(t, what) }
+@c_fn("rt_fixed", signal_safe: true)
+pub fn rt_fixed(v: f64, decimals: f64) -> u64 { do_fixed(v, decimals) }
+@c_fn("rt_free", signal_safe: true)
+pub fn rt_free(v: u64, t: i64) { do_free(v, t) }
+@c_fn("rt_from_code", signal_safe: true)
+pub fn rt_from_code(c: f64, place: u64) -> u64 { do_from_code(c, place) }
+@c_fn("rt_glue", signal_safe: true)
+pub fn rt_glue(l: u64, by: u64) -> u64 { do_glue(l, by) }
+@c_fn("rt_grid", signal_safe: true)
+pub fn rt_grid(g: u64, size: f32, n: i64, position: u64, alive: u64, id: u64, columns: u64, count: i64, stride: i64) { do_grid(g, size, n, position, alive, id, columns, count, stride) }
+@c_fn("rt_ground", signal_safe: true)
+pub fn rt_ground(p: u64, out: u64) { do_ground(p, out) }
+@c_fn("rt_grow", signal_safe: true)
+pub fn rt_grow(l: u64) -> u64 { do_grow(l) }
+@c_fn("rt_has", signal_safe: true)
+pub fn rt_has(t: u64, key: i64) -> i64 { do_has(t, key) }
+@c_fn("rt_input", signal_safe: true)
+pub fn rt_input() -> u64 { do_input() }
+@c_fn("rt_insert", signal_safe: true)
+pub fn rt_insert(l: u64, at: f64, place: u64) -> u64 { do_insert(l, at, place) }
+@c_fn("rt_integrate", signal_safe: true)
+pub fn rt_integrate(position: u64, speed: u64, stride: i64, n: i64) { do_integrate(position, speed, stride, n) }
+@c_fn("rt_is_number", signal_safe: true)
+pub fn rt_is_number(t: u64) -> i64 { do_is_number(t) }
+@c_fn("rt_join", signal_safe: true)
+pub fn rt_join(a: u64, b: u64) -> u64 { do_join(a, b) }
+@c_fn("rt_keep", signal_safe: true)
+pub fn rt_keep(box: u64, v: u64, t: i64) { do_keep(box, v, t) }
+@c_fn("rt_keys", signal_safe: true)
+pub fn rt_keys(t: u64) -> u64 { do_keys(t) }
+@c_fn("rt_lane_atan2", signal_safe: true)
+pub fn rt_lane_atan2(yx: u64, out: u64) { do_lane_atan2(yx, out) }
+@c_fn("rt_lane_item", signal_safe: true)
+pub fn rt_lane_item(l: u64, at: u64, out: u64, place: u64) { do_lane_item(l, at, out, place) }
+@c_fn("rt_lane_pow", signal_safe: true)
+pub fn rt_lane_pow(ab: u64, out: u64) { do_lane_pow(ab, out) }
+@c_fn("rt_log", signal_safe: true)
+pub fn rt_log(x: f64) -> f64 { do_log(x) }
+@c_fn("rt_look", signal_safe: true)
+pub fn rt_look(t: u64, key: i64) -> u64 { do_look(t, key) }
+@c_fn("rt_lower", signal_safe: true)
+pub fn rt_lower(t: u64) -> u64 { do_lower(t) }
+@c_fn("rt_more_input", signal_safe: true)
+pub fn rt_more_input() -> i64 { do_more_input() }
+@c_fn("rt_most", signal_safe: true)
+pub fn rt_most(a: u64, alive: u64, n: i64, sign: f64) -> f64 { do_most(a, alive, n, sign) }
+@c_fn("rt_noise", signal_safe: true)
+pub fn rt_noise(p: u64, out: u64) { do_noise(p, out) }
+@c_fn("rt_num_text", signal_safe: true)
+pub fn rt_num_text(v: f64) -> u64 { do_num_text(v) }
+@c_fn("rt_own", signal_safe: true)
+pub fn rt_own(v: u64, t: i64) -> u64 { do_own(v, t) }
+@c_fn("rt_parallel", signal_safe: true)
+pub fn rt_parallel(body: u64, count: i64) { do_parallel(body, count) }
+@c_fn("rt_parse", signal_safe: true)
+pub fn rt_parse(t: u64, place: u64) -> f64 { do_parse(t, place) }
+@c_fn("rt_part", signal_safe: true)
+pub fn rt_part(t: u64, first: f64, last: f64) -> u64 { do_part(t, first, last) }
+@c_fn("rt_place", signal_safe: true)
+pub fn rt_place(l: u64, item: u64) -> f64 { do_place(l, item) }
+@c_fn("rt_pow", signal_safe: true)
+pub fn rt_pow(a: f64, b: f64) -> f64 { do_pow(a, b) }
+@c_fn("rt_quit", signal_safe: true)
+pub fn rt_quit() { do_quit() }
+@c_fn("rt_random", signal_safe: true)
+pub fn rt_random() -> f64 { do_random() }
+@c_fn("rt_read_file", signal_safe: true)
+pub fn rt_read_file(path: u64, place: u64) -> u64 { do_read_file(path, place) }
+@c_fn("rt_refill", signal_safe: true)
+pub fn rt_refill(box: u64, v: u64, t: i64) { do_refill(box, v, t) }
+@c_fn("rt_remove", signal_safe: true)
+pub fn rt_remove(l: u64, at: f64, place: u64) { do_remove(l, at, place) }
+@c_fn("rt_replace", signal_safe: true)
+pub fn rt_replace(t: u64, a: u64, b: u64) -> u64 { do_replace(t, a, b) }
+@c_fn("rt_reserve", signal_safe: true)
+pub fn rt_reserve(l: u64) { do_reserve(l) }
+@c_fn("rt_reversed", signal_safe: true)
+pub fn rt_reversed(l: u64) -> u64 { do_reversed(l) }
+@c_fn("rt_rough", signal_safe: true)
+pub fn rt_rough(p: u64, out: u64) { do_rough(p, out) }
+@c_fn("rt_say", signal_safe: true)
+pub fn rt_say(t: u64) { do_say(t) }
+@c_fn("rt_say_num", signal_safe: true)
+pub fn rt_say_num(v: f64) { do_say_num(v) }
+@c_fn("rt_show", signal_safe: true)
+pub fn rt_show(v: u64, t: i64) -> u64 { do_show(v, t) }
+@c_fn("rt_sin", signal_safe: true)
+pub fn rt_sin(x: f64) -> f64 { do_sin(x) }
+@c_fn("rt_slice", signal_safe: true)
+pub fn rt_slice(l: u64, first: f64, last: f64) -> u64 { do_slice(l, first, last) }
+@c_fn("rt_sorted", signal_safe: true)
+pub fn rt_sorted(l: u64) -> u64 { do_sorted(l) }
+@c_fn("rt_split", signal_safe: true)
+pub fn rt_split(t: u64, by: u64) -> u64 { do_split(t, by) }
+@c_fn("rt_stop", signal_safe: true)
+pub fn rt_stop(why: u64, place: u64) { do_stop(why, place) }
+@c_fn("rt_street", signal_safe: true)
+pub fn rt_street(q: u64, out: u64) { do_street(q, out) }
+@c_fn("rt_sum", signal_safe: true)
+pub fn rt_sum(a: u64, alive: u64, n: i64) -> f64 { do_sum(a, alive, n) }
+@c_fn("rt_temp", signal_safe: true)
+pub fn rt_temp(v: u64, t: i64, mark: u64, answer: i64) -> u64 { do_temp(v, t, mark, answer) }
+@c_fn("rt_trim", signal_safe: true)
+pub fn rt_trim(t: u64) -> u64 { do_trim(t) }
+@c_fn("rt_upper", signal_safe: true)
+pub fn rt_upper(t: u64) -> u64 { do_upper(t) }
+@c_fn("rt_vec_text", signal_safe: true)
+pub fn rt_vec_text(x: f64, y: f64, z: f64) -> u64 { do_vec_text(x, y, z) }
+@c_fn("rt_words", signal_safe: true)
+pub fn rt_words() -> u64 { do_words() }
+@c_fn("rt_write_file", signal_safe: true)
+pub fn rt_write_file(path: u64, t: u64, add: i64, place: u64) { do_write_file(path, t, add, place) }
+
+shareable extern service Exports {
+    @c_symbol("rt_adopt") fn rt_adopt_at() -> std.ffi.CFn<fn(u64, u64, i64)>
+    @c_symbol("rt_append") fn rt_append_at() -> std.ffi.CFn<fn(u64, u64)>
+    @c_symbol("rt_assign") fn rt_assign_at() -> std.ffi.CFn<fn(u64, u64, i64)>
+    @c_symbol("rt_atan2") fn rt_atan2_at() -> std.ffi.CFn<fn(f64, f64) -> f64>
+    @c_symbol("rt_average") fn rt_average_at() -> std.ffi.CFn<fn(u64, u64, i64) -> f64>
+    @c_symbol("rt_chain") fn rt_chain_at() -> std.ffi.CFn<fn(u64, u64) -> u64>
+    @c_symbol("rt_char") fn rt_char_at() -> std.ffi.CFn<fn(u64, f64, u64) -> u64>
+    @c_symbol("rt_clear") fn rt_clear_at() -> std.ffi.CFn<fn(u64, i64)>
+    @c_symbol("rt_clock") fn rt_clock_at() -> std.ffi.CFn<fn() -> f64>
+    @c_symbol("rt_code") fn rt_code_at() -> std.ffi.CFn<fn(u64, u64) -> f64>
+    @c_symbol("rt_compare") fn rt_compare_at() -> std.ffi.CFn<fn(u64, u64) -> i64>
+    @c_symbol("rt_cos") fn rt_cos_at() -> std.ffi.CFn<fn(f64) -> f64>
+    @c_symbol("rt_count") fn rt_count_at() -> std.ffi.CFn<fn(u64, i64) -> f64>
+    @c_symbol("rt_drop") fn rt_drop_at() -> std.ffi.CFn<fn(u64, i64)>
+    @c_symbol("rt_empty") fn rt_empty_at() -> std.ffi.CFn<fn(i64, i64) -> u64>
+    @c_symbol("rt_entry") fn rt_entry_at() -> std.ffi.CFn<fn(u64, i64, i64, u64) -> u64>
+    @c_symbol("rt_equal") fn rt_equal_at() -> std.ffi.CFn<fn(u64, u64, i64) -> i64>
+    @c_symbol("rt_exp") fn rt_exp_at() -> std.ffi.CFn<fn(f64) -> f64>
+    @c_symbol("rt_fail_answer") fn rt_fail_answer_at() -> std.ffi.CFn<fn(u64)>
+    @c_symbol("rt_fail_check") fn rt_fail_check_at() -> std.ffi.CFn<fn(u64, u64)>
+    @c_symbol("rt_fail_deep") fn rt_fail_deep_at() -> std.ffi.CFn<fn(u64)>
+    @c_symbol("rt_fail_index") fn rt_fail_index_at() -> std.ffi.CFn<fn(f64, i64, u64)>
+    @c_symbol("rt_fail_step") fn rt_fail_step_at() -> std.ffi.CFn<fn(f64, u64)>
+    @c_symbol("rt_fail_thing") fn rt_fail_thing_at() -> std.ffi.CFn<fn(f64, i64, u64)>
+    @c_symbol("rt_fail_whole") fn rt_fail_whole_at() -> std.ffi.CFn<fn(f64, u64)>
+    @c_symbol("rt_file_exists") fn rt_file_exists_at() -> std.ffi.CFn<fn(u64) -> i64>
+    @c_symbol("rt_fill") fn rt_fill_at() -> std.ffi.CFn<fn(u64, i64, f64)>
+    @c_symbol("rt_find") fn rt_find_at() -> std.ffi.CFn<fn(u64, u64) -> f64>
+    @c_symbol("rt_fixed") fn rt_fixed_at() -> std.ffi.CFn<fn(f64, f64) -> u64>
+    @c_symbol("rt_free") fn rt_free_at() -> std.ffi.CFn<fn(u64, i64)>
+    @c_symbol("rt_from_code") fn rt_from_code_at() -> std.ffi.CFn<fn(f64, u64) -> u64>
+    @c_symbol("rt_glue") fn rt_glue_at() -> std.ffi.CFn<fn(u64, u64) -> u64>
+    @c_symbol("rt_grid") fn rt_grid_at() -> std.ffi.CFn<fn(u64, f32, i64, u64, u64, u64, u64, i64, i64)>
+    @c_symbol("rt_ground") fn rt_ground_at() -> std.ffi.CFn<fn(u64, u64)>
+    @c_symbol("rt_grow") fn rt_grow_at() -> std.ffi.CFn<fn(u64) -> u64>
+    @c_symbol("rt_has") fn rt_has_at() -> std.ffi.CFn<fn(u64, i64) -> i64>
+    @c_symbol("rt_input") fn rt_input_at() -> std.ffi.CFn<fn() -> u64>
+    @c_symbol("rt_insert") fn rt_insert_at() -> std.ffi.CFn<fn(u64, f64, u64) -> u64>
+    @c_symbol("rt_integrate") fn rt_integrate_at() -> std.ffi.CFn<fn(u64, u64, i64, i64)>
+    @c_symbol("rt_is_number") fn rt_is_number_at() -> std.ffi.CFn<fn(u64) -> i64>
+    @c_symbol("rt_join") fn rt_join_at() -> std.ffi.CFn<fn(u64, u64) -> u64>
+    @c_symbol("rt_keep") fn rt_keep_at() -> std.ffi.CFn<fn(u64, u64, i64)>
+    @c_symbol("rt_keys") fn rt_keys_at() -> std.ffi.CFn<fn(u64) -> u64>
+    @c_symbol("rt_lane_atan2") fn rt_lane_atan2_at() -> std.ffi.CFn<fn(u64, u64)>
+    @c_symbol("rt_lane_item") fn rt_lane_item_at() -> std.ffi.CFn<fn(u64, u64, u64, u64)>
+    @c_symbol("rt_lane_pow") fn rt_lane_pow_at() -> std.ffi.CFn<fn(u64, u64)>
+    @c_symbol("rt_log") fn rt_log_at() -> std.ffi.CFn<fn(f64) -> f64>
+    @c_symbol("rt_look") fn rt_look_at() -> std.ffi.CFn<fn(u64, i64) -> u64>
+    @c_symbol("rt_lower") fn rt_lower_at() -> std.ffi.CFn<fn(u64) -> u64>
+    @c_symbol("rt_more_input") fn rt_more_input_at() -> std.ffi.CFn<fn() -> i64>
+    @c_symbol("rt_most") fn rt_most_at() -> std.ffi.CFn<fn(u64, u64, i64, f64) -> f64>
+    @c_symbol("rt_noise") fn rt_noise_at() -> std.ffi.CFn<fn(u64, u64)>
+    @c_symbol("rt_num_text") fn rt_num_text_at() -> std.ffi.CFn<fn(f64) -> u64>
+    @c_symbol("rt_own") fn rt_own_at() -> std.ffi.CFn<fn(u64, i64) -> u64>
+    @c_symbol("rt_parallel") fn rt_parallel_at() -> std.ffi.CFn<fn(u64, i64)>
+    @c_symbol("rt_parse") fn rt_parse_at() -> std.ffi.CFn<fn(u64, u64) -> f64>
+    @c_symbol("rt_part") fn rt_part_at() -> std.ffi.CFn<fn(u64, f64, f64) -> u64>
+    @c_symbol("rt_place") fn rt_place_at() -> std.ffi.CFn<fn(u64, u64) -> f64>
+    @c_symbol("rt_pow") fn rt_pow_at() -> std.ffi.CFn<fn(f64, f64) -> f64>
+    @c_symbol("rt_quit") fn rt_quit_at() -> std.ffi.CFn<fn()>
+    @c_symbol("rt_random") fn rt_random_at() -> std.ffi.CFn<fn() -> f64>
+    @c_symbol("rt_read_file") fn rt_read_file_at() -> std.ffi.CFn<fn(u64, u64) -> u64>
+    @c_symbol("rt_refill") fn rt_refill_at() -> std.ffi.CFn<fn(u64, u64, i64)>
+    @c_symbol("rt_remove") fn rt_remove_at() -> std.ffi.CFn<fn(u64, f64, u64)>
+    @c_symbol("rt_replace") fn rt_replace_at() -> std.ffi.CFn<fn(u64, u64, u64) -> u64>
+    @c_symbol("rt_reserve") fn rt_reserve_at() -> std.ffi.CFn<fn(u64)>
+    @c_symbol("rt_reversed") fn rt_reversed_at() -> std.ffi.CFn<fn(u64) -> u64>
+    @c_symbol("rt_rough") fn rt_rough_at() -> std.ffi.CFn<fn(u64, u64)>
+    @c_symbol("rt_say") fn rt_say_at() -> std.ffi.CFn<fn(u64)>
+    @c_symbol("rt_say_num") fn rt_say_num_at() -> std.ffi.CFn<fn(f64)>
+    @c_symbol("rt_show") fn rt_show_at() -> std.ffi.CFn<fn(u64, i64) -> u64>
+    @c_symbol("rt_sin") fn rt_sin_at() -> std.ffi.CFn<fn(f64) -> f64>
+    @c_symbol("rt_slice") fn rt_slice_at() -> std.ffi.CFn<fn(u64, f64, f64) -> u64>
+    @c_symbol("rt_sorted") fn rt_sorted_at() -> std.ffi.CFn<fn(u64) -> u64>
+    @c_symbol("rt_split") fn rt_split_at() -> std.ffi.CFn<fn(u64, u64) -> u64>
+    @c_symbol("rt_stop") fn rt_stop_at() -> std.ffi.CFn<fn(u64, u64)>
+    @c_symbol("rt_street") fn rt_street_at() -> std.ffi.CFn<fn(u64, u64)>
+    @c_symbol("rt_sum") fn rt_sum_at() -> std.ffi.CFn<fn(u64, u64, i64) -> f64>
+    @c_symbol("rt_temp") fn rt_temp_at() -> std.ffi.CFn<fn(u64, i64, u64, i64) -> u64>
+    @c_symbol("rt_trim") fn rt_trim_at() -> std.ffi.CFn<fn(u64) -> u64>
+    @c_symbol("rt_upper") fn rt_upper_at() -> std.ffi.CFn<fn(u64) -> u64>
+    @c_symbol("rt_vec_text") fn rt_vec_text_at() -> std.ffi.CFn<fn(f64, f64, f64) -> u64>
+    @c_symbol("rt_words") fn rt_words_at() -> std.ffi.CFn<fn() -> u64>
+    @c_symbol("rt_write_file") fn rt_write_file_at() -> std.ffi.CFn<fn(u64, u64, i64, u64)>
+}
+/// The addresses of all functions, in the order of `contract.FUNCTIONS`.
+pub fn function_addresses() -> [u64; 84] needs { Exports } {
+    [
+        Exports.rt_adopt_at().raw(),
+        Exports.rt_append_at().raw(),
+        Exports.rt_assign_at().raw(),
+        Exports.rt_atan2_at().raw(),
+        Exports.rt_average_at().raw(),
+        Exports.rt_chain_at().raw(),
+        Exports.rt_char_at().raw(),
+        Exports.rt_clear_at().raw(),
+        Exports.rt_clock_at().raw(),
+        Exports.rt_code_at().raw(),
+        Exports.rt_compare_at().raw(),
+        Exports.rt_cos_at().raw(),
+        Exports.rt_count_at().raw(),
+        Exports.rt_drop_at().raw(),
+        Exports.rt_empty_at().raw(),
+        Exports.rt_entry_at().raw(),
+        Exports.rt_equal_at().raw(),
+        Exports.rt_exp_at().raw(),
+        Exports.rt_fail_answer_at().raw(),
+        Exports.rt_fail_check_at().raw(),
+        Exports.rt_fail_deep_at().raw(),
+        Exports.rt_fail_index_at().raw(),
+        Exports.rt_fail_step_at().raw(),
+        Exports.rt_fail_thing_at().raw(),
+        Exports.rt_fail_whole_at().raw(),
+        Exports.rt_file_exists_at().raw(),
+        Exports.rt_fill_at().raw(),
+        Exports.rt_find_at().raw(),
+        Exports.rt_fixed_at().raw(),
+        Exports.rt_free_at().raw(),
+        Exports.rt_from_code_at().raw(),
+        Exports.rt_glue_at().raw(),
+        Exports.rt_grid_at().raw(),
+        Exports.rt_ground_at().raw(),
+        Exports.rt_grow_at().raw(),
+        Exports.rt_has_at().raw(),
+        Exports.rt_input_at().raw(),
+        Exports.rt_insert_at().raw(),
+        Exports.rt_integrate_at().raw(),
+        Exports.rt_is_number_at().raw(),
+        Exports.rt_join_at().raw(),
+        Exports.rt_keep_at().raw(),
+        Exports.rt_keys_at().raw(),
+        Exports.rt_lane_atan2_at().raw(),
+        Exports.rt_lane_item_at().raw(),
+        Exports.rt_lane_pow_at().raw(),
+        Exports.rt_log_at().raw(),
+        Exports.rt_look_at().raw(),
+        Exports.rt_lower_at().raw(),
+        Exports.rt_more_input_at().raw(),
+        Exports.rt_most_at().raw(),
+        Exports.rt_noise_at().raw(),
+        Exports.rt_num_text_at().raw(),
+        Exports.rt_own_at().raw(),
+        Exports.rt_parallel_at().raw(),
+        Exports.rt_parse_at().raw(),
+        Exports.rt_part_at().raw(),
+        Exports.rt_place_at().raw(),
+        Exports.rt_pow_at().raw(),
+        Exports.rt_quit_at().raw(),
+        Exports.rt_random_at().raw(),
+        Exports.rt_read_file_at().raw(),
+        Exports.rt_refill_at().raw(),
+        Exports.rt_remove_at().raw(),
+        Exports.rt_replace_at().raw(),
+        Exports.rt_reserve_at().raw(),
+        Exports.rt_reversed_at().raw(),
+        Exports.rt_rough_at().raw(),
+        Exports.rt_say_at().raw(),
+        Exports.rt_say_num_at().raw(),
+        Exports.rt_show_at().raw(),
+        Exports.rt_sin_at().raw(),
+        Exports.rt_slice_at().raw(),
+        Exports.rt_sorted_at().raw(),
+        Exports.rt_split_at().raw(),
+        Exports.rt_stop_at().raw(),
+        Exports.rt_street_at().raw(),
+        Exports.rt_sum_at().raw(),
+        Exports.rt_temp_at().raw(),
+        Exports.rt_trim_at().raw(),
+        Exports.rt_upper_at().raw(),
+        Exports.rt_vec_text_at().raw(),
+        Exports.rt_words_at().raw(),
+        Exports.rt_write_file_at().raw(),
+    ]
+}

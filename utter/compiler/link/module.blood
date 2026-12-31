@@ -1,0 +1,98 @@
+/// Everything a compiled program refers to: functions and tables of the player, compiled code, constants and memory.
+namespace utter.link
+
+@derive(Eq, Copy)
+pub enum Sym {
+    /// a function or table of the player: its place in `names`
+    Runtime(u64)
+    Code(u64)
+    /// its place in `blobs`
+    Blob(u64)
+    /// memory that starts as zeros: its distance from the start of the program's memory
+    Room(u64)
+}
+/// The address of `sym` + `add`, in 8 bytes at `at`.
+@derive(Eq, Copy)
+pub struct Pointer { pub at: u64, pub sym: u64, pub add: i64 }
+pub struct Blob {
+    pub bytes: Vec<u8>
+    pub align: u64
+    pub pointers: Vec<Pointer>
+    pub writable: bool
+}
+pub enum Change {
+    Bytes(Vec<u8>)
+    Addr { sym: u64, add: i64 }
+}
+/// A change to one of the player's own tables.
+pub struct Patch { pub name: str, pub at: u64, pub to: Change }
+pub struct Module {
+    pub syms: Vec<Sym>
+    pub names: Vec<str>
+    pub by_name: Map<str, u64>
+    pub consts: Map<Vec<u8>, u64>
+    pub blobs: Vec<Blob>
+    pub codes: u64
+    pub room: u64
+    pub patches: Vec<Patch>
+}
+/// A place in machine code that needs an address: 4 bytes at `at`.
+@derive(Eq, Copy)
+pub struct Reloc {
+    pub at: u64
+    pub sym: u64
+    pub add: i64
+    /// distance from the end of the field, or the address itself
+    pub rel: bool
+}
+pub struct Code { pub bytes: Vec<u8>, pub relocs: Vec<Reloc> }
+
+pub fn Module.new() -> Module {
+    Module { syms: [], names: [], by_name: Map.new(), consts: Map.new(), blobs: [], codes: 0, room: 0, patches: [] }
+}
+fn Module.sym(mut m: Module, s: Sym) -> u64 {
+    m.syms.push(s)
+    m.syms.len() - 1
+}
+/// A function or table of the player.
+pub fn Module.runtime(mut m: Module, name: str) -> u64 {
+    if m.by_name.lookup_str(name) is .Some(s) { return s }
+    m.names.push(name.clone())
+    let s = m.sym(.Runtime(m.names.len() - 1))
+    m.by_name.insert(name.clone(), s)
+    s
+}
+pub fn Module.runtime_name(m: Module, s: u64) -> Option<str> {
+    if m.syms[s] is .Runtime(i) { .Some(m.names[i].clone()) } else { .None }
+}
+/// A function of the program.
+pub fn Module.code(mut m: Module) -> u64 {
+    m.codes += 1
+    m.sym(.Code(m.codes - 1))
+}
+/// Read-only bytes; equal ones are kept once.
+pub fn Module.constant(mut m: Module, b: [u8]) -> u64 {
+    if m.consts.index_of_slice_opt(b) is .Some(i) { return m.consts.values_view()[i] }
+    let align: u64 = 1
+    while align < b.len() && align < 64 { align *= 2 }
+    let s = m.blob(b.to_vec(), align, [])
+    m.consts.insert(b.to_vec(), s)
+    s
+}
+pub fn Module.blob(mut m: Module, move bytes: Vec<u8>, align: u64, move pointers: Vec<Pointer>) -> u64 {
+    m.blobs.push(Blob { bytes: move bytes, align, pointers: move pointers, writable: false })
+    m.sym(.Blob(m.blobs.len() - 1))
+}
+/// Memory that starts as zeros.
+pub fn Module.room(mut m: Module, bytes: u64, align: u64) -> u64 {
+    m.room = (m.room + align - 1) / align * align
+    let s = m.sym(.Room(m.room))
+    m.room += bytes
+    s
+}
+/// How much memory `room` has given out.
+pub fn Module.memory(m: Module) -> u64 { m.room }
+/// Changes a table of the player.
+pub fn Module.patch(mut m: Module, name: str, at: u64, move to: Change) {
+    m.patches.push(Patch { name: name.clone(), at, to: move to })
+}

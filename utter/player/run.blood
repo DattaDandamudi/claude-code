@@ -1,0 +1,166 @@
+/// Runs the compiled program: its start, its ticks, its checks, and what the options ask for. It never opens a window.
+namespace player
+
+/// The time of a tick, 60 a second.
+struct Clockwork {
+    presses: Vec<Press>
+    next_press: u64
+    failed: u64
+    /// for each check: 0 open, 1 passed, 2 failed
+    state: Vec<u8>
+    worst: f64
+    sum: f64
+}
+fn info_f32(at: u64) -> f32 needs { std.Unsafe } { f32_at(G_GAME + at) }
+fn info_count(at: u64) -> u64 needs { std.Unsafe } { u32_at(G_GAME + at).to_u64() }
+
+/// The text of a number with digits after the point.
+fn decimals(v: f64, digits: u64) -> str { std.text.fmt_f64_fixed_ties_even(v, digits) }
+fn wide_text(v: str, n: u64) -> str {
+    let s = v.clone()
+    while s.len() < n { s = " $s" }
+    s
+}
+@overflow(wrap)
+fn Clockwork.step(mut c: Clockwork, check: bool) needs { std.Unsafe, Machine } {
+    let time = f64_at(G_TIME)
+    while c.next_press < c.presses.len() && c.presses[c.next_press].at <= time + 1.0e-5 {
+        let p = c.presses[c.next_press]
+        put_u8(G_KEYS + p.key.to_u64(), if p.down { 1 } else { 0 })
+        c.next_press += 1
+    }
+    let from = now_ms()
+    Machine.run(u64_at(G_GAME + EACH_TICK))
+    let ticks = u64_at(G_TICKS) + 1
+    put_u64(G_TICKS, ticks)
+    put_f64(G_TIME, ticks.to_f64() / 60.0)
+    put_f32(G_TIMEF, ticks.to_f32() * TICK)
+    let took = now_ms() - from
+    c.worst = std.f64.max(c.worst, took)
+    c.sum += took
+    if !check { return }
+    for k in 0..info_count(CHECKS) {
+        if c.state[k] != 0 { continue }
+        let at = f32_at(u64_at(G_GAME + CHECK_TIME) + k * 4)
+        if at < 0.0 {
+            if c.holds(k) { continue }
+            c.state[k] = 2
+            c.failed += 1
+            print("FAIL  ${check_text(k)}\n      broken at ${decimals(f64_at(G_TIME), 3)} s (tick $ticks)\n")
+        } else if ticks == std.num.max(1u64, (at / TICK + 0.5).to_u64()) {
+            let ok = c.holds(k)
+            c.state[k] = if ok { 1 } else { 2 }
+            if !ok { c.failed += 1 }
+            print("${if ok { "pass" } else { "FAIL" }}  ${check_text(k)}\n")
+        }
+    }
+}
+fn Clockwork.holds(c: Clockwork, k: u64) -> bool needs { std.Unsafe, Machine } { Machine.check(u64_at(G_GAME + CHECK), k.to_i64()) != 0 }
+fn check_text(k: u64) -> str needs { std.Unsafe } { text_at(u64_at(u64_at(G_GAME + CHECK_TEXT) + k * 8)) }
+/// One number for everything that the program remembers; the same world gives the same number.
+@overflow(wrap)
+fn state_hash() -> u64 needs { std.Unsafe } {
+    let h: u64 = 0xcbf29ce484222325
+    for k in 0..u64_at(G_GAME + PART_COUNT) {
+        let part = u64_at(G_GAME + PARTS) + k * 16
+        let at = u64_at(part)
+        for i in 0..u64_at(part + 8) / 4 { h = (h ^ u32_at(at + i * 4).to_u64()) * 0x100000001b3 }
+    }
+    h
+}
+fn hex_text(v: u64) -> str {
+    let s = ""
+    for i in 0..16u64 {
+        let d = v >> (60 - i * 4) & 15
+        std.text.push_byte(mut s, (if d < 10 { d + 48 } else { d + 87 }).to_u8())
+    }
+    s
+}
+/// The addresses of the words of the command line, as Linux keeps them, and how many there are.
+@overflow(wrap)
+fn command_line() -> (u64, u64) needs { std.Unsafe, Machine } {
+    let n = put_bytes(SCRATCH, "/proc/self/cmdline")
+    put_u8(SCRATCH + n, 0)
+    let (at, bytes) = read_whole(SCRATCH)
+    if at == 0 { return (0, 0) }
+    let count: u64 = 0
+    for i in 0..bytes.to_u64() { if u8_at(at + i) == 0 { count += 1 } }
+    let list = keep(count * 8 + 8)
+    let k: u64 = 0
+    let start: u64 = 0
+    for i in 0..bytes.to_u64() {
+        if u8_at(at + i) != 0 { continue }
+        put_u64(list + k * 8, at + start)
+        k += 1
+        start = i + 1
+    }
+    (list, count)
+}
+/// Runs the program that has been put in place; gives what it ends with.
+@overflow(wrap)
+fn run_program() -> u64 needs { std.Unsafe, Machine, Helper, Files, Steps, world.Work } {
+    let (words, count) = command_line()
+    begin(count, words)
+    if info_count(SCRIPT) != 0 {
+        // Scripts read their own words. Threads wait for the first loop that can use them.
+        Machine.run(u64_at(G_GAME + START))
+        return 0
+    }
+    let own: Vec<str> = []
+    for i in 1..std.num.max(count, 1) { own.push(text_at(u64_at(words + i * 8))) }
+    let o = Options.read(own)
+    start_threads(o.threads)
+    let c = Clockwork {
+        presses: if o.keys.is_empty() { [] } else { read_keys(o.keys) }, next_press: 0, failed: 0, state: Vec.filled(info_count(CHECKS) + 1, 0)
+        worst: 0.0, sum: 0.0
+    }
+    Machine.run(u64_at(G_GAME + START))
+    let bench = o.bench
+    if o.test_run {
+        c.run_checks()
+        if info_f32(FRAME_MS) <= 0.0 {
+            let n = u64_at(G_TICKS)
+            print("${c.failed} of ${info_count(CHECKS)} checks failed; $n ticks, ${decimals(c.sum / n.to_f64(), 3)} ms each, ${decimals(c.worst, 3)} ms at worst\n")
+            return if c.failed > 0 { 1 } else { 0 }
+        }
+        bench = true
+    } else {
+        for _ in 0..(o.at * 60.0 + 0.5).to_u64() { c.step(false) }
+        if o.hash {
+            print("${hex_text(state_hash())}\n")
+            if !o.drawn && !bench { return 0 }
+        }
+        if !o.sound.is_empty() {
+            if !write_wav(o.sound, std.f64.max(1.0, o.at + o.frames.to_f64() / 60.0)) { return 1 }
+            if !o.drawn && !o.stream && !bench { return 0 }
+        }
+    }
+    show_pictures(o, mut c, bench)
+}
+/// Ticks until the last check is due; checks that must always hold are watched for at least 5 seconds.
+@overflow(wrap)
+fn Clockwork.run_checks(mut c: Clockwork) needs { std.Unsafe, Machine } {
+    let times = u64_at(G_GAME + CHECK_TIME)
+    let last: f32 = 1.0
+    for k in 0..info_count(CHECKS) {
+        let at = f32_at(times + k * 4)
+        last = std.f32.max(last, if at < 0.0 { 5.0 } else { at })
+    }
+    for _ in 0..(last / TICK + 1.5).to_u64() { c.step(true) }
+    for k in 0..info_count(CHECKS) {
+        if f32_at(times + k * 4) < 0.0 && c.state[k] == 0 { print("pass  ${check_text(k)}\n") }
+    }
+}
+/// The name of the picture with this number, counted from 1.
+fn picture_name(name: str, number: u64, all: u64) -> str {
+    if all == 1 { return name.clone() }
+    let dot = name.len()
+    for i in 0..name.len() {
+        if name.byte(i) == '.' { dot = i }
+        if name.byte(i) == '/' { dot = name.len() }
+    }
+    let digits = "$number"
+    while digits.len() < 4 { digits = "0$digits" }
+    let end = if dot < name.len() { name[dot..name.len()].clone() } else { ".png" }
+    "${name[0..dot]}_$digits$end"
+}

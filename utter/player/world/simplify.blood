@@ -1,0 +1,348 @@
+/// Fewer triangles for a group of clusters, with the points on its border left alone.
+namespace player.world
+
+/// A group has at most 16 clusters, so its own numbers for points and triangles fit in 12 bits.
+pub const MOST_IN_GROUP: u64 = 16
+const NAME: u64 = 12
+const NAMES: u64 = 0xfff
+
+/// One group of clusters with its own numbers for points, in the order in which its corners name them.
+@derive(Copy)
+pub struct Group {
+    corners: Row<u32>
+    materials: Row<u8>
+    triangles: u64
+    /// where the points are, their numbers in the whole mesh, and 1 for those that must stay
+    points: Row<Point>
+    names: Row<u32>
+    fixed: Row<u8>
+    count: u64
+}
+
+/// Sums of squared distances to planes: the ten different numbers of a symmetric matrix, and the weight.
+@derive(Copy)
+struct Quadric { a00: f64, a11: f64, a22: f64, a01: f64, a02: f64, a12: f64, b0: f64, b1: f64, b2: f64, c: f64, w: f64 }
+/// The plane with direction `n` at distance `d0`, as often as `w` says. `area` is what counts towards the weight.
+fn quadric_of(n: Point, d0: f32, w: f64, area: f64) -> Quadric {
+    let x = n.x.to_f64()
+    let y = n.y.to_f64()
+    let z = n.z.to_f64()
+    let d = d0.to_f64()
+    Quadric {
+        a00: w * x * x, a11: w * y * y, a22: w * z * z, a01: w * x * y, a02: w * x * z, a12: w * y * z,
+        b0: w * x * d, b1: w * y * d, b2: w * z * d, c: w * d * d, w: area,
+    }
+}
+@inline(always)
+fn Quadric.plus(q: Quadric, r: Quadric) -> Quadric {
+    Quadric {
+        a00: q.a00 + r.a00, a11: q.a11 + r.a11, a22: q.a22 + r.a22, a01: q.a01 + r.a01, a02: q.a02 + r.a02,
+        a12: q.a12 + r.a12, b0: q.b0 + r.b0, b1: q.b1 + r.b1, b2: q.b2 + r.b2, c: q.c + r.c, w: q.w + r.w,
+    }
+}
+/// The mean squared distance of p from the planes.
+@inline(always)
+fn Quadric.error(s: Quadric, p: Point) -> f64 {
+    let x = p.x.to_f64()
+    let y = p.y.to_f64()
+    let z = p.z.to_f64()
+    let e = s.a00 * x * x + s.a11 * y * y + s.a22 * z * z + 2.0 * (s.a01 * x * y + s.a02 * x * z + s.a12 * y * z) +
+        2.0 * (s.b0 * x + s.b1 * y + s.b2 * z) + s.c
+    if e <= 0.0 { 0.0 } else { e / (if s.w > 1.0e-12 { s.w } else { 1.0e-12 }) }
+}
+@inline(always)
+fn add_to(q: Row<Quadric>, i: u64, r: Quadric) needs { std.Unsafe } { q.set(i, q.get(i).plus(r)) }
+
+/// Moves points onto neighbours, cheapest first, until about `target` triangles are left. Gives the largest error as a
+/// distance.
+@overflow(wrap)
+pub fn simplify(mut g: Group, target: u64) -> f32 needs { std.Unsafe, player.Machine } {
+    let nv = g.count
+    let most = g.triangles
+    let block = claim(nv * 140 + most * 90 + 8192 + 2048)
+    let s = Shelf { at: block }
+    let q = s.take<Quadric>(nv)
+    let p = s.take<Point>(nv)
+    let first = s.take<u32>(nv + 2)
+    let at = s.take<u32>(most * 3)
+    let renamed = s.take<u32>(nv)
+    let touched = s.take<u8>(nv)
+    let edges = s.take<u64>(most * 3)
+    let moves = s.take<u64>(most * 3)
+    let spare = s.take<u64>(most * 3)
+    let counts = s.take<u32>(2048)
+    // Near the origin the squares keep more digits
+    let origin = g.points.get(0)
+    for i in 0..nv { p.set(i, g.points.get(i).minus(origin)) }
+    player.zero_bytes(q.at, nv * 88)
+    let t = g.corners
+    let worst: f32 = 0.0
+    let begun = false
+    while g.triangles > target {
+        let nt = g.triangles
+        let ne = sorted_edges(t, nt, edges, spare, counts)
+        if !begun {
+            measure(g, p, edges, ne, q)
+            begun = true
+        }
+        list_triangles(t, nt, nv, first, at)
+        let n = price_moves(g, p, edges, ne, q, moves)
+        sort_moves(moves, spare, counts, n)
+        for i in 0..nv { renamed.set(i, i.to_u32()) }
+        player.zero_bytes(touched.at, nv)
+        let goal = nt - target
+        let removed: u64 = 0
+        let done = false
+        let limit = if n > 0 { cost_of(moves.get(std.num.min(goal * 3 / 4, n - 1))) * 1.5 + 1.0e-12 } else { 0.0 }
+        for i in 0..n {
+            if removed >= goal { break }
+            let m = moves.get(i)
+            let a = (m >> NAME) & NAMES
+            let b = m & NAMES
+            if touched.get(a) | touched.get(b) != 0 { continue }
+            let cost = cost_of(m)
+            if cost > limit { break }
+            let gone = try_move(t, p, renamed, at, first.get(a).to_u64(), first.get(a + 1).to_u64(), a, b)
+            if gone < 0 { continue }
+            renamed.set(a, b.to_u32())
+            add_to(q, b, q.get(a))
+            touched.set(a, 1)
+            touched.set(b, 1)
+            removed += if gone > 0 { gone.to_u64() } else { 1 }
+            done = true
+            if cost > worst { worst = cost }
+        }
+        if !done { break }
+        let o: u64 = 0
+        for i in 0..nt {
+            let a = renamed.get(t.get(i * 3).to_u64())
+            let b = renamed.get(t.get(i * 3 + 1).to_u64())
+            let c = renamed.get(t.get(i * 3 + 2).to_u64())
+            if a == b || b == c || a == c { continue }
+            t.set(o * 3, a)
+            t.set(o * 3 + 1, b)
+            t.set(o * 3 + 2, c)
+            g.materials.set(o, g.materials.get(i))
+            o += 1
+        }
+        g.triangles = o
+    }
+    release(block)
+    std.f32.sqrt(worst)
+}
+@inline(always)
+fn cost_of(m: u64) -> f32 { std.f32.from_bits((m >> 24).to_u32()) }
+/// All edges in the order of their ends, the smaller one first: ends << 32 | triangle.
+@overflow(wrap)
+fn sorted_edges(t: Row<u32>, nt: u64, edges: Row<u64>, spare: Row<u64>, counts: Row<u32>) -> u64 needs { std.Unsafe } {
+    for i in 0..nt {
+        let a = t.get(i * 3).to_u64()
+        let b = t.get(i * 3 + 1).to_u64()
+        let c = t.get(i * 3 + 2).to_u64()
+        edges.set(i * 3, edge(a, b) | i)
+        edges.set(i * 3 + 1, edge(b, c) | i)
+        edges.set(i * 3 + 2, edge(c, a) | i)
+    }
+    // Triangles come in rising order and the sort keeps it
+    sort_keys(edges, spare, counts, nt * 3, 32, 24)
+    nt * 3
+}
+@overflow(wrap) @inline(always)
+fn edge(a: u64, b: u64) -> u64 { (if a < b { a << NAME | b } else { b << NAME | a }) << 32 }
+/// The planes of all triangles at each point, and planes that stand on open edges and on edges between materials.
+@overflow(wrap)
+fn measure(g: Group, p: Row<Point>, edges: Row<u64>, ne: u64, q: Row<Quadric>) needs { std.Unsafe } {
+    let t = g.corners
+    for i in 0..g.triangles {
+        let a = p.get(t.get(i * 3).to_u64())
+        let n = p.get(t.get(i * 3 + 1).to_u64()).minus(a).cross(p.get(t.get(i * 3 + 2).to_u64()).minus(a))
+        let l = n.length()
+        if l < 1.0e-12 { continue }
+        n = n.times(1.0 / l)
+        let w = l.to_f64() * 0.5
+        let r = quadric_of(n, -n.dot(a), w, w)
+        for k in 0..3u64 { add_to(q, t.get(i * 3 + k).to_u64(), r) }
+    }
+    let i: u64 = 0
+    while i < ne {
+        let e = edges.get(i) >> 32
+        let j = i + 1
+        while j < ne && edges.get(j) >> 32 == e { j += 1 }
+        let one = j - i == 1
+        let seam = j - i == 2 &&
+            g.materials.get(edges.get(i) & 0xffff_ffff) != g.materials.get(edges.get(i + 1) & 0xffff_ffff)
+        if one || seam {
+            let a = e >> NAME
+            let b = e & NAMES
+            for k in i..j {
+                let tr = edges.get(k) & 0xffff_ffff
+                let o = p.get(t.get(tr * 3).to_u64())
+                let n = p.get(t.get(tr * 3 + 1).to_u64()).minus(o).cross(p.get(t.get(tr * 3 + 2).to_u64()).minus(o))
+                let d = p.get(b).minus(p.get(a))
+                let m = d.cross(n).unit()
+                let r = quadric_of(m, -m.dot(p.get(a)), (d.dot(d) * 2.0).to_f64(), 0.0)
+                add_to(q, a, r)
+                add_to(q, b, r)
+            }
+        }
+        i = j
+    }
+}
+/// For each point the triangles that have it, in rising order: those of point i are at[first[i]..first[i + 1]].
+@overflow(wrap)
+pub fn list_triangles(t: Row<u32>, nt: u64, nv: u64, first: Row<u32>, at: Row<u32>) needs { std.Unsafe } {
+    first.fill(nv + 1, 0)
+    for i in 0..nt * 3 {
+        let p = t.get(i).to_u64()
+        first.set(p, first.get(p) + 1)
+    }
+    let sum: u32 = 0
+    for i in 0..nv + 1 {
+        sum += first.get(i)
+        first.set(i, sum)
+    }
+    // Backwards, so that each list is in rising order and its number ends up at its start
+    let i = nt
+    while i > 0 {
+        i -= 1
+        for k in 0..3u64 {
+            let p = t.get(i * 3 + 2 - k).to_u64()
+            let to = first.get(p) - 1
+            first.set(p, to)
+            at.set(to.to_u64(), i.to_u32())
+        }
+    }
+}
+/// What it costs to move one end of each edge onto the other: cost << 24 | from << 12 | to, for the cheaper way.
+@overflow(wrap)
+fn price_moves(g: Group, p: Row<Point>, edges: Row<u64>, ne: u64, q: Row<Quadric>, moves: Row<u64>) -> u64 needs { std.Unsafe } {
+    let n: u64 = 0
+    let before: u64 = 0xffff_ffff_ffff_ffff
+    for i in 0..ne {
+        let e = edges.get(i) >> 32
+        if e == before { continue }
+        before = e
+        let a = e >> NAME
+        let b = e & NAMES
+        let stays_a = g.fixed.get(a) != 0
+        let stays_b = g.fixed.get(b) != 0
+        if stays_a && stays_b { continue }
+        let s = q.get(a).plus(q.get(b))
+        let ab = if stays_a { 1.0e30 } else { s.error(p.get(b)) }
+        let ba = if stays_b { 1.0e30 } else { s.error(p.get(a)) }
+        let d = p.get(a).minus(p.get(b))
+        let tie = d.dot(d) * 1.0e-7 // flat areas: short edges first
+        let forth = ab <= ba
+        let cost = (if forth { ab } else { ba }).to_f32() + tie
+        moves.set(n, cost.to_bits().to_u64() << 24 | (if forth { a << NAME | b } else { b << NAME | a }))
+        n += 1
+    }
+    n
+}
+/// By cost, then by the points. Costs are never below 0, so their bits have the same order.
+@overflow(wrap)
+fn sort_moves(moves: Row<u64>, spare: Row<u64>, counts: Row<u32>, n: u64) needs { std.Unsafe } {
+    sort_keys(moves, spare, counts, n, 24, 32)
+    for i in 1..n {
+        let m = moves.get(i)
+        let j = i
+        while j > 0 && moves.get(j - 1) > m {
+            moves.set(j, moves.get(j - 1))
+            j -= 1
+        }
+        if j != i { moves.set(j, m) }
+    }
+}
+/// How many triangles vanish when point a moves onto b, or -1 if one of them would fold over.
+@overflow(wrap)
+fn try_move(t: Row<u32>, p: Row<Point>, renamed: Row<u32>, at: Row<u32>, from: u64, to: u64, a: u64, b: u64) -> i64
+    needs { std.Unsafe }
+{
+    let gone: i64 = 0
+    let pa = p.get(a)
+    let pb = p.get(b)
+    for e in from..to {
+        let tr = at.get(e).to_u64() * 3
+        // the two other corners, in order
+        let x = t.get(tr).to_u64()
+        let y = t.get(tr + 1).to_u64()
+        let z = t.get(tr + 2).to_u64()
+        let c = renamed.get(if z == a { x } else if y == a { z } else { y }).to_u64()
+        let d = renamed.get(if z == a { y } else if y == a { x } else { z }).to_u64()
+        if c == b || d == b || c == d {
+            gone += 1
+            continue
+        }
+        let pc = p.get(c)
+        let pd = p.get(d)
+        let n0 = pc.minus(pa).cross(pd.minus(pa))
+        let n1 = pc.minus(pb).cross(pd.minus(pb))
+        if n0.dot(n1) <= 0.15 * n0.length() * n1.length() { return -1 }
+    }
+    gone
+}
+
+/// Fallback for groups that moving points cannot reduce (many small loose parts): points in the same cell of a grid
+/// become one. Fixed points never move.
+@overflow(wrap)
+pub fn merge_cells(mut g: Group, target: u64) -> f32 needs { std.Unsafe, player.Machine } {
+    let nv = g.count
+    let nt = g.triangles
+    let b = box_of(g.points, g.corners, nt * 3)
+    let extent = b.extent()
+    let size: u64 = 16
+    while size < nv * 2 { size = size * 2 }
+    let block = claim(size * 8 + nv * 4 + nt * 13 + 1024)
+    let s = Shelf { at: block }
+    let table = s.take<u64>(size)
+    let renamed = s.take<u32>(nv)
+    let corners = s.take<u32>(nt * 3)
+    let materials = s.take<u8>(nt)
+    let error: f32 = 0.0
+    let o: u64 = 0
+    let n: i32 = 48
+    while n >= 2 {
+        let scale = n.to_f32() / most(extent, 1.0e-6)
+        table.fill(size, 0xffff_ffff_ffff_ffff)
+        let square: f32 = 0.0
+        for i in 0..nv {
+            if g.fixed.get(i) != 0 {
+                renamed.set(i, i.to_u32())
+                continue
+            }
+            let p = g.points.get(i).minus(b.low).times(scale)
+            let key = p.x.to_u32() | p.y.to_u32() << 7 | p.z.to_u32() << 14
+            let h = mix(key).to_u64() & (size - 1)
+            while table.get(h) != 0xffff_ffff_ffff_ffff && table.get(h) >> 32 != key.to_u64() { h = (h + 1) & (size - 1) }
+            if table.get(h) == 0xffff_ffff_ffff_ffff { table.set(h, key.to_u64() << 32 | i) }
+            let to = table.get(h) & 0xffff_ffff
+            renamed.set(i, to.to_u32())
+            let d = g.points.get(to).minus(g.points.get(i))
+            square = most(square, d.dot(d))
+        }
+        o = 0
+        for i in 0..nt {
+            let x = renamed.get(g.corners.get(i * 3).to_u64())
+            let y = renamed.get(g.corners.get(i * 3 + 1).to_u64())
+            let z = renamed.get(g.corners.get(i * 3 + 2).to_u64())
+            if x == y || y == z || x == z { continue }
+            corners.set(o * 3, x)
+            corners.set(o * 3 + 1, y)
+            corners.set(o * 3 + 2, z)
+            materials.set(o, g.materials.get(i))
+            o += 1
+        }
+        error = std.f32.sqrt(square)
+        if o <= target { break }
+        n = n * 3 / 4
+    }
+    if o < nt {
+        player.copy_bytes(g.corners.at, corners.at, o * 12)
+        player.copy_bytes(g.materials.at, materials.at, o)
+        g.triangles = o
+    } else {
+        error = 0.0
+    }
+    release(block)
+    error
+}

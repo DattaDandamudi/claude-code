@@ -1,0 +1,96 @@
+/// Work on several threads.
+///
+/// One pool. A parallel loop hands out fixed pieces, so which piece exists never depends on the number of threads;
+/// only who does it does.
+namespace player
+
+const THREADS: u64 = 0x05001800
+const SPIN: u64 = 0x05001804
+const BODY: u64 = 0x05001808
+const ARGUMENT: u64 = 0x05001810
+const PIECES: u64 = 0x05001818
+/// 1 while a loop runs: whoever starts another one inside it does all of it alone
+const BUSY: u64 = 0x0500181c
+const NEXT: u64 = 0x05001840
+/// raised to start a loop
+const EPOCH: u64 = 0x05001880
+/// helpers that have not finished it
+const RUNNING: u64 = 0x050018c0
+
+shareable extern service Helper {
+    @c_symbol("player_helper") fn helper() -> std.ffi.CFn<fn(u64) -> u64>
+}
+/// Calls `body(i, argument)` for every i below `count`, a function of the C calling convention.
+@overflow(wrap)
+fn parallel(body: u64, argument: u64, count: u64) needs { std.Unsafe, Machine } {
+    if count <= 1 || u32_at(THREADS) <= 1 || u32_at(BUSY) != 0 {
+        for i in 0..count { Machine.body(body, i.to_i64(), argument) }
+        return
+    }
+    put_u64(BODY, body)
+    put_u64(ARGUMENT, argument)
+    put_u32(PIECES, count.to_u32())
+    put_u32(NEXT, 0)
+    put_u32(BUSY, 1)
+    put_u32(RUNNING, u32_at(THREADS) - 1)
+    Machine.add(ADD_AT, EPOCH, 1)
+    system(FUTEX, EPOCH, 129, 1073741824, 0) // wakes everyone who sleeps
+    take_pieces()
+    let r = Machine.watch(WATCH_AT, RUNNING, 0xffff_ffff, 0)
+    while r != 0 { r = wait_change(RUNNING, r) }
+    put_u32(BUSY, 0)
+}
+fn take_pieces() needs { std.Unsafe, Machine } {
+    let count = u32_at(PIECES)
+    let body = u64_at(BODY)
+    let argument = u64_at(ARGUMENT)
+    while true {
+        let i = Machine.add(ADD_AT, NEXT, 1)
+        if i >= count { return }
+        Machine.body(body, i.to_i64(), argument)
+    }
+}
+/// Waits until the number at `at` differs from `seen`: a short spin, because the next loop usually follows within
+/// microseconds, then sleep.
+fn wait_change(at: u64, seen: u32) -> u32 needs { std.Unsafe, Machine } {
+    let v = Machine.watch(WATCH_AT, at, seen, u32_at(SPIN))
+    while v == seen {
+        system(FUTEX, at, 128, seen.to_u64(), 0)
+        v = Machine.watch(WATCH_AT, at, seen, 0)
+    }
+    v
+}
+/// The life of a helper.
+@c_fn("player_helper")
+pub fn helper(argument: u64) -> u64 {
+    provide { std.Unsafe, Machine } {
+        let seen = argument.to_u32()
+        while true {
+            seen = wait_change(EPOCH, seen)
+            take_pieces()
+            if Machine.add(ADD_AT, RUNNING, 0xffff_ffff) == 1 { system(FUTEX, RUNNING, 129, 1, 0) }
+        }
+    }
+    0
+}
+/// How many threads the machine gives us at once.
+@overflow(wrap)
+fn count_processors() -> u64 needs { std.Unsafe, Machine } {
+    zero_bytes(SCRATCH, 128)
+    let n = system(AFFINITY, 0, 128, SCRATCH, 0)
+    let c: u64 = 0
+    if n > 0 {
+        for i in 0..n.to_u64() / 8 { c += u64_at(SCRATCH + i * 8).popcount() }
+    }
+    if c > 0 { c } else { 1 }
+}
+@overflow(wrap)
+fn start_threads(n: u64) needs { std.Unsafe, Machine, Helper } {
+    put_u32(SPIN, if n <= count_processors() { 4000 } else { 0 })
+    let have: u32 = 1
+    while have.to_u64() < n {
+        if Machine.thread(SCRATCH, 0, Helper.helper(), u32_at(EPOCH).to_u64()) != 0 { break }
+        have += 1
+    }
+    put_u32(THREADS, have)
+}

@@ -1,0 +1,517 @@
+/// Meshes with levels of detail.
+///
+/// A mesh becomes layers of clusters of up to 128 triangles. Groups of clusters are simplified together with their
+/// outer border locked, so neighbouring groups always agree on shared edges. Each cluster knows the error of itself and
+/// of the group that replaces it; both grow towards the root, so the test "my error is fine and my parent's is not"
+/// picks exactly one cut without cracks, and every cluster can decide alone.
+namespace player.world
+
+/// A cluster of a finished mesh.
+@derive(Copy) @repr(C)
+pub struct Cluster {
+    /// its first point and its first triangle in the pool
+    v: u32
+    t: u32
+    points: u32
+    triangles: u32
+    /// in the units of the mesh: of this cluster, and of the group that takes its place in the next level
+    error: f32
+    parent_error: f32
+    /// from where the errors are seen, and what is around the triangles themselves
+    ball: Ball
+    parent_ball: Ball
+    around: Ball
+}
+/// A finished mesh, before it goes into the pool of all.
+@derive(Copy)
+pub struct Shape {
+    vx: Pile<f32>
+    vy: Pile<f32>
+    vz: Pile<f32>
+    tri: Pile<u8>
+    materials: Pile<u8>
+    clusters: Pile<Cluster>
+    ball: Ball
+    around: Box3
+    triangles: u64
+    levels: u64
+}
+pub fn Shape.new() -> Shape {
+    Shape {
+        vx: Pile.new<f32>(), vy: Pile.new<f32>(), vz: Pile.new<f32>(), tri: Pile.new<u8>(), materials: Pile.new<u8>(),
+        clusters: Pile.new<Cluster>(), ball: Ball { x: 0.0, y: 0.0, z: 0.0, r: 0.0 },
+        around: Box3 { low: point(0.0, 0.0, 0.0), high: point(0.0, 0.0, 0.0) }, triangles: 0, levels: 0,
+    }
+}
+pub fn Shape.release(mut s: Shape) needs { std.Unsafe, player.Machine } {
+    s.vx.release()
+    s.vy.release()
+    s.vz.release()
+    s.tri.release()
+    s.materials.release()
+    s.clusters.release()
+}
+
+/// The clusters of one level: their triangles lie one after the other, those of cluster c from starts[c] on.
+@derive(Copy)
+struct Level {
+    corners: Row<u32>
+    materials: Row<u8>
+    starts: Pile<u32>
+    errors: Pile<f32>
+    balls: Pile<Ball>
+    /// known when the next level is made
+    parent_errors: Row<f32>
+    parent_balls: Row<Ball>
+    around: Row<Ball>
+}
+@inline(always)
+fn Level.count(l: Level) -> u64 { l.errors.count }
+fn Level.release(mut l: Level) needs { std.Unsafe, player.Machine } {
+    l.corners.release()
+    l.materials.release()
+    l.starts.release()
+    l.errors.release()
+    l.balls.release()
+}
+/// What a group of clusters became.
+@derive(Copy)
+struct Made { triangles: u64, starts: Pile<u32>, error: f32, ball: Ball, stuck: bool }
+
+/// Everything the jobs that simplify groups need.
+@derive(Copy)
+struct Simplifying {
+    points: Row<Point>
+    level: Level
+    /// clusters in the order of the groups, where each group starts, and where its triangles go
+    order: Row<u32>
+    groups: Row<u32>
+    places: Row<u32>
+    locked: Row<u8>
+    corners: Row<u32>
+    materials: Row<u8>
+    made: Row<Made>
+}
+const NEVER: f32 = 1.0e30
+
+/// Uses up `m`.
+@overflow(wrap)
+pub fn build(mut m: Mesh) -> Shape needs { std.Unsafe, player.Machine, Work } {
+    let s = Shape.new()
+    if m.materials.count == 0 {
+        m.release()
+        return s
+    }
+    weld(mut m)
+    let points = m.points.row()
+    let np = m.points.count
+    let nt = m.materials.count
+    s.triangles = nt
+    s.around = box_of(points, m.corners.row(), nt * 3)
+    s.ball = ball_of(points, m.corners.row(), nt * 3, s.around)
+    let l = first_level(points, np, m.corners.row(), m.materials.row(), nt)
+    m.corners.release()
+    m.materials.release()
+    // One number for each point: whose corner it was last, its place there, and 1 for corners of groups that could not
+    // be simplified. Such a group stays visible next to every coarser version of its neighbours, so these corners must
+    // never move again.
+    let stamps = row<u32>(claim(np * 4 + 4))
+    let spare = row<u32>(claim(np * 4 + 4))
+    let kept = row<u8>(claim(np))
+    player.zero_bytes(kept.at, np)
+    loop {
+        let n = l.count()
+        l.parent_errors = row(claim(n * 4))
+        l.parent_balls = row(claim(n * 16))
+        l.around = row(claim(n * 16))
+        l.parent_errors.fill(n, NEVER)
+        l.parent_balls.fill(n, s.ball)
+        balls_of(points, l)
+        s.levels += 1
+        let last = n <= 1 || s.levels > 24
+        let progress = false
+        let next = l
+        if !last { progress = next_level(points, np, l, kept, stamps, spare, mut next) }
+        emit(mut s, points, np, l, stamps, spare)
+        l.parent_errors.release()
+        l.parent_balls.release()
+        l.around.release()
+        l.release()
+        if last { break }
+        l = next
+        if !progress {
+            l.release()
+            break
+        }
+    }
+    stamps.release()
+    spare.release()
+    kept.release()
+    m.release()
+    s
+}
+/// A ball around the triangles of each cluster.
+@overflow(wrap)
+fn balls_of(points: Row<Point>, l: Level) needs { std.Unsafe } {
+    for c in 0..l.count() {
+        let a = l.starts.get(c).to_u64() * 3
+        let n = l.starts.get(c + 1).to_u64() * 3 - a
+        let names = l.corners.from(a)
+        l.around.set(c, ball_of(points, names, n, box_of(points, names, n)))
+    }
+}
+@overflow(wrap)
+fn first_level(points: Row<Point>, np: u64, corners: Row<u32>, materials: Row<u8>, nt: u64) -> Level
+    needs { std.Unsafe, player.Machine }
+{
+    let l = Level {
+        corners: row(claim(nt * 12)), materials: row(claim(nt)), starts: Pile.new<u32>(), errors: Pile.new<f32>(),
+        balls: Pile.new<Ball>(), parent_errors: row(0), parent_balls: row(0), around: row(0),
+    }
+    let order = row<u32>(claim(nt * 4))
+    let n = clusterize(points, np, corners, nt, order, mut l.starts)
+    for i in 0..nt {
+        let t = order.get(i).to_u64()
+        for k in 0..3u64 { l.corners.set(i * 3 + k, corners.get(t * 3 + k)) }
+        l.materials.set(i, materials.get(t))
+    }
+    order.release()
+    l.errors.reserve(n)
+    l.balls.reserve(n)
+    l.errors.count = n
+    l.balls.count = n
+    l.errors.row().fill(n, 0.0)
+    l.around = l.balls.row()
+    balls_of(points, l)
+    l
+}
+/// Simplifies `l` group by group. False if no group could be simplified.
+@overflow(wrap)
+fn next_level(points: Row<Point>, np: u64, l: Level, kept: Row<u8>, stamps: Row<u32>, spare: Row<u32>, mut next: Level) -> bool
+    needs { std.Unsafe, player.Machine, Work }
+{
+    let n = l.count()
+    let nt = l.starts.get(n).to_u64()
+    let order = row<u32>(claim(n * 4))
+    let groups = Pile.new<u32>()
+    group_clusters(points, np, l, stamps, spare, order, mut groups)
+    let ng = groups.count - 1
+    // Points of more than one group are locked
+    let locked = row<u8>(claim(np))
+    player.copy_bytes(locked.at, kept.at, np)
+    let places = row<u32>(claim(ng * 4 + 4))
+    stamps.fill(np, NONE)
+    let place: u32 = 0
+    for q in 0..ng {
+        places.set(q, place)
+        for i in groups.get(q).to_u64()..groups.get(q + 1).to_u64() {
+            let c = order.get(i).to_u64()
+            place += l.starts.get(c + 1) - l.starts.get(c)
+            for e in l.starts.get(c).to_u64() * 3..l.starts.get(c + 1).to_u64() * 3 {
+                let v = l.corners.get(e).to_u64()
+                let o = stamps.get(v)
+                if o == NONE { stamps.set(v, q.to_u32()) } else if o != q.to_u32() { locked.set(v, 1) }
+            }
+        }
+    }
+    places.set(ng, place)
+    let made = row<Made>(claim(ng * std.mem.size_of<Made>()))
+    let work = row<Simplifying>(claim(std.mem.size_of<Simplifying>()))
+    work.set(0, Simplifying {
+        points: points, level: l, order: order, groups: groups.row(), places: places, locked: locked,
+        corners: row(claim(nt * 12)), materials: row(claim(nt)), made: made,
+    })
+    player.parallel(Work.simplify_group().raw(), work.at, ng)
+    let w = work.get(0)
+    next = Level {
+        corners: row(claim(nt * 12)), materials: row(claim(nt)), starts: Pile.new<u32>(), errors: Pile.new<f32>(),
+        balls: Pile.new<Ball>(), parent_errors: row(0), parent_balls: row(0), around: row(0),
+    }
+    next.starts.push(0)
+    let progress = false
+    let o: u64 = 0
+    for q in 0..ng {
+        let g = made.get(q)
+        let from = groups.get(q).to_u64()
+        let to = groups.get(q + 1).to_u64()
+        if g.stuck {
+            for i in from..to {
+                let c = order.get(i).to_u64()
+                for e in l.starts.get(c).to_u64() * 3..l.starts.get(c + 1).to_u64() * 3 { kept.set(l.corners.get(e).to_u64(), 1) }
+            }
+            continue
+        }
+        progress = true
+        for i in from..to {
+            l.parent_errors.set(order.get(i).to_u64(), g.error)
+            l.parent_balls.set(order.get(i).to_u64(), g.ball)
+        }
+        player.copy_bytes(next.corners.at + o * 12, w.corners.at + places.get(q).to_u64() * 12, g.triangles * 12)
+        player.copy_bytes(next.materials.at + o, w.materials.at + places.get(q).to_u64(), g.triangles)
+        for c in 1..g.starts.count {
+            next.starts.push(o.to_u32() + g.starts.get(c))
+            next.errors.push(g.error)
+            next.balls.push(g.ball)
+        }
+        o += g.triangles
+        g.starts.release()
+    }
+    w.corners.release()
+    w.materials.release()
+    work.release()
+    made.release()
+    places.release()
+    locked.release()
+    groups.release()
+    order.release()
+    progress
+}
+/// One group: its clusters become one mesh with half the triangles, which is cut into clusters again.
+@c_fn("player_simplify_group") @overflow(wrap)
+pub fn simplify_group(index: i64, argument: u64) {
+    provide { std.Unsafe, player.Machine } {
+        let w = row<Simplifying>(argument).get(0)
+        let q = index.to_u64()
+        let l = w.level
+        let from = w.groups.get(q).to_u64()
+        let to = w.groups.get(q + 1).to_u64()
+        let place = w.places.get(q).to_u64()
+        let nt = w.places.get(q + 1).to_u64() - place
+        assert nt <= MOST_IN_GROUP * MOST_TRIANGLES
+        let size: u64 = 64
+        while size < nt * 6 { size = size * 2 }
+        let block = claim(size * 8 + nt * 80 + 2048)
+        let s = Shelf { at: block }
+        let table = s.take<u64>(size)
+        let g = Group {
+            corners: s.take<u32>(nt * 3), materials: s.take<u8>(nt), triangles: nt, points: s.take<Point>(nt * 3),
+            names: s.take<u32>(nt * 3), fixed: s.take<u8>(nt * 3), count: 0,
+        }
+        let corners = s.take<u32>(nt * 3)
+        table.fill(size, 0xffff_ffff_ffff_ffff)
+        let balls: [Ball; 16] = [Ball { x: 0.0, y: 0.0, z: 0.0, r: 0.0 }; 16]
+        let error: f32 = 0.0
+        let o: u64 = 0
+        for i in from..to {
+            let c = w.order.get(i).to_u64()
+            balls[i - from] = l.balls.get(c)
+            error = most(error, l.errors.get(c))
+            let a = l.starts.get(c).to_u64()
+            let n = l.starts.get(c + 1).to_u64() - a
+            player.copy_bytes(g.materials.at + o, l.materials.at + a, n)
+            for e in a * 3..(a + n) * 3 {
+                let v = l.corners.get(e)
+                let h = mix(v).to_u64() & (size - 1)
+                while table.get(h) != 0xffff_ffff_ffff_ffff && table.get(h) >> 32 != v.to_u64() { h = (h + 1) & (size - 1) }
+                if table.get(h) == 0xffff_ffff_ffff_ffff {
+                    table.set(h, v.to_u64() << 32 | g.count)
+                    g.names.set(g.count, v)
+                    g.points.set(g.count, w.points.get(v.to_u64()))
+                    g.fixed.set(g.count, w.locked.get(v.to_u64()))
+                    g.count += 1
+                }
+                g.corners.set(o * 3 + e - a * 3, (table.get(h) & 0xffff_ffff).to_u32())
+            }
+            o += n
+        }
+        player.copy_bytes(corners.at, g.corners.at, nt * 12)
+        let materials = w.materials.from(place)
+        player.copy_bytes(materials.at, g.materials.at, nt)
+        let e = simplify(mut g, nt / 2)
+        if g.triangles.to_f32() > nt.to_f32() * 0.8 {
+            player.copy_bytes(g.corners.at, corners.at, nt * 12)
+            player.copy_bytes(g.materials.at, materials.at, nt)
+            g.triangles = nt
+            e = merge_cells(mut g, nt / 2)
+        }
+        let made = Made {
+            triangles: g.triangles, starts: Pile.new<u32>(), error: most(error, e) * 1.00001 + 1.0e-6,
+            ball: ball_around(balls, to - from), stuck: g.triangles.to_f32() > nt.to_f32() * 0.85 || g.triangles == 0,
+        }
+        if !made.stuck {
+            let order = corners
+            let _ = clusterize(g.points, g.count, g.corners, g.triangles, order, mut made.starts)
+            let out = w.corners.from(place * 3)
+            for i in 0..g.triangles {
+                let t = order.get(i).to_u64()
+                for k in 0..3u64 { out.set(i * 3 + k, g.names.get(g.corners.get(t * 3 + k).to_u64())) }
+                materials.set(i, g.materials.get(t))
+            }
+        }
+        w.made.set(q, made)
+        release(block)
+    }
+}
+/// A ball around the first `count` balls.
+@overflow(wrap)
+fn ball_around(balls: [Ball], count: u64) -> Ball {
+    let c = point(0.0, 0.0, 0.0)
+    for i in 0..count { c = c.plus(balls[i].middle()) }
+    c = c.times(1.0 / count.to_f32())
+    let r: f32 = 0.0
+    for i in 0..count { r = most(r, balls[i].middle().minus(c).length() + balls[i].r) }
+    Ball { x: c.x, y: c.y, z: c.z, r: r * 1.0001 + 1.0e-5 }
+}
+
+/// Puts up to 16 clusters that share many points into each group. `order` gets the clusters, `groups` where each group
+/// begins and, last, how many clusters there are.
+@overflow(wrap)
+fn group_clusters(points: Row<Point>, np: u64, l: Level, stamps: Row<u32>, first: Row<u32>, order: Row<u32>, mut groups: Pile<u32>)
+    needs { std.Unsafe, player.Machine }
+{
+    let n = l.count()
+    let nt = l.starts.get(n).to_u64()
+    let b = box_of(points, l.corners, nt * 3)
+    let scale = 1023.0 / most(b.extent(), 1.0e-6)
+    // The clusters at each point, in rising order: those of point v are at[first[v]..first[v + 1]]
+    first.fill(np + 1, 0)
+    stamps.fill(np, NONE)
+    let sum: u32 = 0
+    for c in 0..n {
+        for i in l.starts.get(c).to_u64() * 3..l.starts.get(c + 1).to_u64() * 3 {
+            let v = l.corners.get(i).to_u64()
+            if stamps.get(v) != c.to_u32() {
+                stamps.set(v, c.to_u32())
+                first.set(v, first.get(v) + 1)
+                sum += 1
+            }
+        }
+    }
+    let at = row<u32>(claim(sum.to_u64() * 4))
+    let block = claim(n * 26 + 8192 + 1024)
+    let s = Shelf { at: block }
+    let curved = s.take<u64>(n)
+    let spare = s.take<u64>(n)
+    let shared = s.take<u32>(n)
+    let candidates = s.take<u32>(n)
+    let used = s.take<u8>(n)
+    let counts = s.take<u32>(2048)
+    sum = 0
+    for v in 0..np + 1 {
+        sum += first.get(v)
+        first.set(v, sum)
+    }
+    stamps.fill(np, NONE)
+    let c = n
+    while c > 0 {
+        c -= 1
+        for i in l.starts.get(c).to_u64() * 3..l.starts.get(c + 1).to_u64() * 3 {
+            let v = l.corners.get(i).to_u64()
+            if stamps.get(v) != c.to_u32() {
+                stamps.set(v, c.to_u32())
+                let to = first.get(v) - 1
+                first.set(v, to)
+                at.set(to.to_u64(), c.to_u32())
+            }
+        }
+    }
+    for i in 0..n { curved.set(i, curve(l.around.get(i).middle(), b.low, scale).to_u64() << 32 | i) }
+    sort_keys(curved, spare, counts, n, 32, 30)
+    used.fill(n, 0)
+    shared.fill(n, 0)
+    stamps.fill(np, NONE)
+    let seed: u64 = 0
+    let done: u64 = 0
+    let group: u32 = 0
+    while done < n {
+        groups.push(done.to_u32())
+        while used.get(curved.get(seed) & 0xffff_ffff) != 0 { seed += 1 }
+        let now = curved.get(seed) & 0xffff_ffff
+        let probe = seed
+        let nc: u64 = 0
+        let size: u64 = 0
+        loop {
+            used.set(now, 1)
+            order.set(done, now.to_u32())
+            done += 1
+            size += 1
+            if size == MOST_IN_GROUP { break }
+            for i in l.starts.get(now).to_u64() * 3..l.starts.get(now + 1).to_u64() * 3 {
+                let v = l.corners.get(i).to_u64()
+                if stamps.get(v) == group { continue }
+                stamps.set(v, group)
+                for a in first.get(v).to_u64()..first.get(v + 1).to_u64() {
+                    let other = at.get(a).to_u64()
+                    if used.get(other) != 0 { continue }
+                    let w = shared.get(other)
+                    if w == 0 {
+                        candidates.set(nc, other.to_u32())
+                        nc += 1
+                    }
+                    shared.set(other, w + 1)
+                }
+            }
+            let best: u32 = 0
+            let found = NONE
+            for i in 0..nc {
+                let other = candidates.get(i)
+                if used.get(other.to_u64()) == 0 && shared.get(other.to_u64()) > best {
+                    best = shared.get(other.to_u64())
+                    found = other
+                }
+            }
+            if found == NONE {
+                while probe < n && used.get(curved.get(probe) & 0xffff_ffff) != 0 { probe += 1 }
+                if probe >= n || probe > seed + 64 { break }
+                found = (curved.get(probe) & 0xffff_ffff).to_u32()
+            }
+            now = found.to_u64()
+        }
+        for i in 0..nc { shared.set(candidates.get(i).to_u64(), 0) }
+        group += 1
+    }
+    groups.push(n.to_u32())
+    release(block)
+    at.release()
+}
+
+/// Appends the clusters of a level to the finished mesh. Each gets its own copies of its points.
+@overflow(wrap)
+fn emit(mut s: Shape, points: Row<Point>, np: u64, l: Level, stamps: Row<u32>, places: Row<u32>) needs { std.Unsafe, player.Machine } {
+    let n = l.count()
+    stamps.fill(np, NONE)
+    let nt = l.starts.get(n).to_u64()
+    s.tri.reserve((s.materials.count + nt) * 3)
+    s.materials.reserve(s.materials.count + nt)
+    s.clusters.reserve(s.clusters.count + n)
+    player.copy_bytes(s.materials.at + s.materials.count, l.materials.at, nt)
+    for c in 0..n {
+        let from = l.starts.get(c).to_u64()
+        let to = l.starts.get(c + 1).to_u64()
+        let v0 = s.vx.count
+        s.vx.reserve(v0 + MOST_CORNERS + 16)
+        s.vy.reserve(v0 + MOST_CORNERS + 16)
+        s.vz.reserve(v0 + MOST_CORNERS + 16)
+        let k: u32 = 0
+        let tri = s.tri.row().from((s.materials.count + from) * 3)
+        for i in from * 3..to * 3 {
+            let v = l.corners.get(i).to_u64()
+            if stamps.get(v) != c.to_u32() {
+                stamps.set(v, c.to_u32())
+                places.set(v, k)
+                let p = points.get(v)
+                s.vx.set(v0 + k.to_u64(), p.x)
+                s.vy.set(v0 + k.to_u64(), p.y)
+                s.vz.set(v0 + k.to_u64(), p.z)
+                k += 1
+            }
+            tri.set(i - from * 3, places.get(v).to_u8())
+        }
+        let end = (v0 + k.to_u64() + 15) & ~15
+        for i in v0 + k.to_u64()..end {
+            s.vx.set(i, 0.0)
+            s.vy.set(i, 0.0)
+            s.vz.set(i, 0.0)
+        }
+        s.vx.count = end
+        s.vy.count = end
+        s.vz.count = end
+        s.clusters.push(Cluster {
+            v: v0.to_u32(), t: (s.materials.count + from).to_u32(), points: k, triangles: (to - from).to_u32(),
+            error: l.errors.get(c), parent_error: l.parent_errors.get(c), ball: l.balls.get(c),
+            parent_ball: l.parent_balls.get(c), around: l.around.get(c),
+        })
+    }
+    s.materials.count += nt
+    s.tri.count = s.materials.count * 3
+}

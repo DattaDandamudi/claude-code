@@ -1,0 +1,185 @@
+/// Everything the steps that make a picture read about the world, in one record of addresses.
+///
+///     let world = World.build()          once
+///     world.refresh()                    once for each picture, after its ticks: things to their new places
+///     world.shadows(eye, ahead, key)     the four shadow maps and the height map; only what changed is drawn
+///     world.lamps(camera, night)         the lamps and the grid in front of the eye
+///     world.view(camera, error)          depth, id and the visible clusters; `error` in pixels, usually 1
+///
+/// A row is the address of its first number, a multiple of 64. At least 16 numbers after its end can be read. Rows of
+/// the geometry never move after `build`. The others stay where they are until the call that fills them runs again.
+namespace player.world
+
+@derive(Copy) @repr(C)
+pub struct World {
+    // ---- geometry: all meshes one after the other
+    /// f32: the points, in the space of their mesh
+    vx: u64
+    vy: u64
+    vz: u64
+    /// u8, three for each triangle: places of its corners among the points of its cluster
+    tri: u64
+    /// u8: the material; ENTITY + kind for things of the program
+    tri_mat: u64
+    /// u32: the direction of the triangle, see `packed_normal`
+    tri_normal: u64
+    points: u64
+    triangles: u64
+    /// u32: the first point and the first triangle of each cluster, and how many it has
+    cluster_v: u64
+    cluster_t: u64
+    cluster_points: u64
+    cluster_triangles: u64
+    clusters: u64
+    /// `Geo` records, one for each mesh; i32: the mesh of each kind of thing, -1 without one
+    geos: u64
+    geo_count: u64
+    kind_geo: u64
+    /// records of `NODE_BYTES` for 16 clusters each, see `NODE_ROWS`; node n has the clusters from 16 * n on
+    nodes: u64
+    node_count: u64
+    /// f32 for each node: the largest parent error, a ball around the parent balls, and one around the triangles
+    node_error: u64
+    node_from: u64
+    node_around: u64
+
+    // ---- things: first those that never move, then those of the program
+    /// f32: where a thing stands, the sine and cosine of its turn, its size
+    inst_at_x: u64
+    inst_at_y: u64
+    inst_at_z: u64
+    inst_sin: u64
+    inst_cos: u64
+    inst_scale: u64
+    /// f32: the same in the picture before. Equal for what stood still or was not there.
+    was_at_x: u64
+    was_at_y: u64
+    was_at_z: u64
+    was_sin: u64
+    was_cos: u64
+    was_scale: u64
+    /// u32: the kind (0xffffffff for the town), the number within the kind, and a random number below 2^31
+    inst_kind: u64
+    inst_ent: u64
+    inst_rnd: u64
+    /// u32: the mesh; f32: a ball around the thing where it stands
+    inst_geo: u64
+    ball_x: u64
+    ball_y: u64
+    ball_z: u64
+    ball_r: u64
+    /// how many never move, how many there are, how many fit
+    still: u64
+    things: u64
+    things_room: u64
+
+    // ---- the view of the camera
+    /// f32: 1 / distance along the view, 0 where nothing is; u32: ((place in the visible clusters + 1) << 7) | triangle
+    depth: u64
+    id: u64
+    /// numbers from one line to the next, a multiple of 16
+    stride: u64
+    width: u64
+    height: u64
+    /// u32: the thing, the first triangle in the pool, and the cluster
+    vis_inst: u64
+    vis_tri: u64
+    vis_cluster: u64
+    visible: u64
+
+    // ---- shadows
+    /// f32, SHADE by SHADE each: larger is closer to the sun
+    shade_0: u64
+    shade_1: u64
+    shade_2: u64
+    shade_3: u64
+    /// f32: x of the four maps, then y, then z; pixels per meter of the four maps
+    shade_at: u64
+    shade_scale: u64
+    shade_right: Point
+    shade_up: Point
+    shade_ahead: Point
+    /// f32, ROOFS by ROOFS: the world from above, larger is higher
+    roofs: u64
+    roofs_x: f32
+    roofs_z: f32
+    roofs_scale: f32
+
+    // ---- lamps
+    /// f32: x of all lamps, then y, then z, each `lamps` numbers; the same for red, green and blue
+    lamp_at: u64
+    lamp_color: u64
+    lamp_range: u64
+    lamps: u64
+    /// u32 for each cell (s * LAMP_ROWS + y) * LAMP_COLUMNS + x of the grid: how many lamps reach it, and which:
+    /// lamp_list[cell * LAMP_PLACES + j]
+    lamps_in: u64
+    lamp_list: u64
+
+    /// what the last picture left behind for the next, see raster.blood and shadows.blood
+    memory: u64
+}
+pub const SHADE: u64 = 2048
+pub const ROOFS: u64 = 512
+pub const LAMP_COLUMNS: u64 = 40
+pub const LAMP_ROWS: u64 = 24
+pub const LAMP_SLICES: u64 = 20
+pub const LAMP_PLACES: u64 = 40
+
+/// One mesh in the pool.
+@derive(Copy) @repr(C)
+pub struct Geo {
+    first_node: u32
+    nodes: u32
+    first_cluster: u32
+    clusters: u32
+    /// triangles before any simplification, and the material of its first one
+    triangles: u32
+    material: u32
+    levels: u32
+    first_triangle: u32
+    around: Ball
+}
+/// Rows of 16 f32 in a node, one number for each of its clusters: its error, that of its parent, the ball from which its
+/// error is seen, that of the parent, and the ball around its triangles. Unused places have parent error 0.
+pub const NODE_ROWS: u64 = 14
+pub const NODE_BYTES: u64 = 896
+const ERROR: u64 = 0
+const PARENT_ERROR: u64 = 64
+const FROM: u64 = 128
+const PARENT_FROM: u64 = 384
+const AROUND: u64 = 640
+
+/// A camera, or the sun as one.
+@derive(Copy) @repr(C)
+pub struct Camera {
+    at: Point
+    right: Point
+    up: Point
+    ahead: Point
+    /// pixels per unit at distance 1, and the middle of the picture in pixels
+    focus: f32
+    middle_x: f32
+    middle_y: f32
+    width: u32
+    height: u32
+    /// without perspective: `scale` pixels per meter, and depth from -deep to deep
+    parallel: bool
+    scale: f32
+    near: f32
+    deep: f32
+}
+/// The direction n in 32 bits: folded onto an octahedron, 16 bits for each of two numbers.
+@overflow(wrap)
+pub fn packed_normal(n: Point) -> u32 {
+    let s = std.f32.abs(n.x) + std.f32.abs(n.y) + std.f32.abs(n.z)
+    if !(s > 0.0) { return 0x7fff_7fff }
+    let a = n.x / s
+    let c = n.z / s
+    if n.y < 0.0 {
+        let b = (1.0 - std.f32.abs(c)) * (if a >= 0.0 { 1.0 } else { -1.0 })
+        c = (1.0 - std.f32.abs(a)) * (if c >= 0.0 { 1.0 } else { -1.0 })
+        a = b
+    }
+    ((a * 0.5 + 0.5) * 65535.0 + 0.5).to_u32() | ((c * 0.5 + 0.5) * 65535.0 + 0.5).to_u32() << 16
+}

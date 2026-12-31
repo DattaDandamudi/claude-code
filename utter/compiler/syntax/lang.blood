@@ -1,0 +1,628 @@
+/// A human language: the wording of every construct, read from its grammar file.
+namespace utter.syntax
+
+/// A word or a sign of a wording.
+pub struct Word {
+    /// as it is written
+    pub text: str
+    /// in small letters, as it is looked for
+    pub low: Vec<u32>
+    /// forms of this word that count as the same
+    pub others: Vec<Vec<u32>>
+}
+pub enum Pat {
+    Lit(Word)
+    /// which part of the construct stands here, and its letter in `ops.blood`
+    Slot { part: u64, ty: u8 }
+}
+pub struct Entry {
+    pub op: str
+    /// Wordings; the first is used for writing.
+    pub alts: Vec<Vec<Pat>>
+    /// The first wording with a colon before the last slot, for actions in the lines below.
+    pub block: Vec<Pat>
+    /// Everything that is understood.
+    pub reads: Vec<Vec<Pat>>
+}
+/// The wordings of a binary operator.
+pub struct Between {
+    pub op: str
+    pub level: u8
+    pub alts: Vec<Vec<Pat>>
+}
+/// One wording to try at a place, and the letter it begins with, so that most of them need no closer look.
+@derive(Copy)
+struct Start {
+    /// 0: it begins with something else than one certain word
+    first: u32
+    /// places in `by_class` and `reads`, or in `infix` and `alts`
+    entry: u32
+    read: u32
+}
+/// Letters that are written in another way than they are read.
+pub struct Change {
+    pub from: Vec<u32>
+    pub to: Vec<u32>
+}
+pub struct Lang {
+    pub code: str
+    pub name: str
+    /// are words set apart by spaces?
+    pub spaced: bool
+    pub decimal_comma: bool
+    pub articles: Vec<Vec<u32>>
+    /// words that join two inputs, and so cannot be inside an unquoted new name
+    pub apart: Vec<Vec<u32>>
+    /// for each `Class`
+    pub by_class: Vec<Vec<Entry>>
+    pub infix: Vec<Between>
+    pub and: Vec<Vec<Pat>>
+    pub or: Vec<Vec<Pat>>
+    pub seq: Vec<Vec<Pat>>
+    /// "otherwise" and "otherwise, if ..." as lines of their own
+    pub other: Vec<Vec<Pat>>
+    pub other_if: Vec<Vec<Pat>>
+    /// between the parts of a list, and before the last one
+    pub list_next: Vec<Vec<Pat>>
+    pub list_last: Vec<Vec<Pat>>
+    pub msgs: Map<str, str>
+    pub props: Map<str, str>
+    /// forms of one word that are read as the same word
+    pub same: Vec<Vec<Vec<u32>>>
+    /// what the compiler says, by its English text
+    pub says: Map<str, str>
+    /// what running programs say, in the order of the player's table
+    pub runs: Vec<str>
+    /// what each library is called, by its English name
+    pub libraries: Map<str, str>
+    /// the English name of each library, by its name in any language in small letters
+    pub known_libraries: Map<str, str>
+    contract: Vec<Change>
+    rewrite: Vec<Change>
+    /// all words of its sentences; single characters where words are not set apart
+    vocabulary: Set<Vec<u32>>
+    /// for each `Class`, wordings that do not begin with a value
+    starts: Vec<Vec<Start>>
+    /// for each binding strength of operators
+    between: Vec<Vec<Start>>
+    /// wordings of values that begin with a value, by the letter of what comes after it; those that begin with a condition
+    leading: Vec<Start>
+    asking: Vec<Start>
+    /// kinds of values that begin with another kind; units; and the value that reaches as far as it can
+    kinds: Vec<Start>
+    units: Vec<Start>
+    wide: Vec<Start>
+    /// beginnings of sentences that introduce a name
+    headings: Vec<Start>
+    prop_low: Vec<Vec<u32>>
+}
+
+/// A grammar file or another file of the compiler that cannot be right.
+pub struct Broken { pub text: str }
+
+/// Words that hold sentences together.
+const PARTS: [str; 7] = ["cond.and", "cond.or", "seq", "otherwise", "list.next", "list.last", "otherwise.if"]
+
+/// `(a|b)` in a grammar line stands for two lines; the first choice is the one used for writing.
+fn expand(src: str, mut out: Vec<str>) {
+    let from = 0
+    while true {
+        let a = src.find_from("(", from) ?? src.len()
+        let b = if a < src.len() { src.find_from(")", a) ?? src.len() } else { src.len() }
+        if b == src.len() { return out.push(src.clone()) }
+        let inner = src[a + 1..b].clone()
+        if inner.contains("|") {
+            for w in inner.split("|") { expand("${src[..a]}$w${src[b + 1..]}", mut out) }
+            return
+        }
+        from = b
+    }
+}
+/// A value that a pattern begins or ends with.
+fn Pat.slot(p: Pat) -> u8 { if p is .Slot { ty, .. } { ty } else { 0 } }
+/// Is it just this sign?
+fn Pat.sign(p: Pat, c: u32) -> bool { if p is .Lit(w) { w.low.len() == 1 && w.low[0] == c } else { false } }
+pub fn Pat.of_sign(c: u32) -> Pat { .Lit(Word.of([c])) }
+pub fn Word.of(cs: [u32]) -> Word { Word { text: text_of(cs), low: lowered(cs), others: [] } }
+
+/// Does the wording begin with a value? Such phrases are found by growing the value before them.
+pub fn leads(p: [Pat]) -> bool {
+    if p.len() == 0 { return false }
+    match p[0].slot() { 'e' | 't' | 'n' | 'a' | '#' | 'c' => true, _ => false }
+}
+/// Splits wording into words and signs.
+pub fn words(cs: [u32], mut out: Vec<Pat>) {
+    let i = 0
+    while i < cs.len() {
+        let s = i
+        i += 1
+        if is_space(cs[s]) { continue }
+        while is_word(cs[s]) && i < cs.len() && is_word(cs[i]) { i += 1 }
+        out.push(.Lit(Word.of(cs[s..i])))
+    }
+}
+/// Adds the forms that a language takes for the same word.
+fn Lang.widen(l: Lang, move p: Vec<Pat>) -> Vec<Pat> {
+    if l.same.is_empty() { return move p }
+    let out: Vec<Pat> = Vec.with_capacity(p.len())
+    for x in p {
+        let .Lit(w) = x else {
+            out.push(x.clone())
+            continue
+        }
+        let others: Vec<Vec<u32>> = []
+        for group in l.same {
+            if group.contains(w.low) { others.append_cloned(group) }
+        }
+        out.push(.Lit(Word { text: w.text.clone(), low: w.low.clone(), others: move others }))
+    }
+    out
+}
+fn compile(src: [u32], slots: str) -> Vec<Pat> fails { Broken } {
+    let cs: Vec<u32> = []
+    for c in src { cs.push(normal(c)) }
+    let out: Vec<Pat> = []
+    let i = 0
+    while i < cs.len() {
+        let e = i
+        while e < cs.len() && cs[e] != '{' { e += 1 }
+        words(cs[i..e], mut out)
+        if e < cs.len() {
+            if e + 1 == cs.len() || !is_digit(cs[e + 1]) { fail Broken { text: "bad slot" } }
+            let d = (cs[e + 1] - '0').to_u64()
+            if d >= slots.len() { fail Broken { text: "slot $d does not exist in '${text_of(src)}'" } }
+            out.push(.Slot { part: d, ty: slots.byte(d) })
+        }
+        i = e + 3
+    }
+    out
+}
+fn block_form(p: Vec<Pat>) -> Option<Vec<Pat>> {
+    let n = p.len()
+    if n == 0 || p[n - 1].slot() != 'S' { return .None }
+    if n > 1 && p[n - 2].sign(':') { return .Some(p.clone()) }
+    let keep = if n > 1 && p[n - 2].sign(',') { n - 2 } else { n - 1 }
+    let v = p.slice(0, keep)
+    v.push(Pat.of_sign(':'))
+    v.push(p[n - 1].clone())
+    .Some(move v)
+}
+fn pat_same(a: Pat, b: Pat) -> bool {
+    match a {
+        .Lit(w) => if b is .Lit(x) { w.text == x.text } else { false }
+        .Slot { part, ty } => if b is .Slot { part: p, ty: t } { p == part && t == ty } else { false }
+    }
+}
+fn pats_same(a: Vec<Pat>, b: Vec<Pat>) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() {
+        if !pat_same(a[i], b[i]) { return false }
+    }
+    true
+}
+fn has_pats(v: Vec<Vec<Pat>>, p: Vec<Pat>) -> bool {
+    for x in v {
+        if pats_same(x, p) { return true }
+    }
+    false
+}
+fn word_list(v: str) -> Vec<Vec<u32>> {
+    let out: Vec<Vec<u32>> = []
+    for w in v.split_whitespace() {
+        let cs = chars(w)
+        for c in mut cs { c = lower(normal(c)) }
+        out.push(move cs)
+    }
+    out
+}
+fn slots_in(p: Vec<Pat>) -> u64 {
+    let n = 0
+    for x in p {
+        if x is .Slot { .. } { n += 1 }
+    }
+    n
+}
+/// The new name of a sentence must come before what explains it, so that it can be found without reading the rest.
+fn name_first(p: Vec<Pat>, name: u64) -> bool {
+    for x in p {
+        if x is .Slot { part, ty } {
+            if part == name { return true }
+            match ty { 'e' | 'c' | 'S' => return false, _ => () }
+        }
+    }
+    true
+}
+
+/// One entry of a grammar file.
+struct Raw {
+    key: str
+    alts: Vec<str>
+}
+fn Lang.empty() -> Lang {
+    Lang {
+        code: "", name: "", spaced: true, decimal_comma: false, articles: [], apart: [], by_class: [[], [], [], [], []], infix: [],
+        and: [], or: [], seq: [], other: [], other_if: [], list_next: [], list_last: [], msgs: Map.new(), props: Map.new(), same: [],
+        says: Map.new(), runs: [], libraries: Map.new(), known_libraries: Map.new(),
+        contract: [], rewrite: [], vocabulary: Set.new(), starts: [[], [], [], [], []], between: [[], [], [], [], []], leading: [],
+        asking: [], kinds: [], units: [], wide: [], headings: [], prop_low: []
+    }
+}
+/// A line that begins with "@".
+fn Lang.setting(mut l: Lang, k: str, v: str) fails { Broken } {
+    match k {
+        "code" => l.code = v.clone()
+        "name" => l.name = v.clone()
+        "spaced" => l.spaced = v == "yes"
+        "comma" => l.decimal_comma = v == "decimal"
+        "articles" => l.articles = word_list(v)
+        "apart" => l.apart = word_list(v)
+        // Forms of one word that differ only in gender, number or case are read as the same word.
+        "same" => l.same.push(word_list(v))
+        // "contract del = de el": read as the long form, written as the short one. "write a = b": agreement applied
+        // only when writing.
+        "contract" | "write" => {
+            let p = v.split_once(" = ") catch { NotFound {} => fail Broken { text: "bad @$k" } }
+            let to = chars(p.after)
+            if k == "write" { return l.rewrite.push(Change { from: chars(p.before), to: move to }) }
+            if p.before.ends_with("'") { to.push(' ') }
+            l.contract.push(Change { from: chars(p.before), to: move to })
+        }
+        _ => fail Broken { text: "unknown setting @$k" }
+    }
+}
+fn Lang.compile_all(l: Lang, alts: Vec<str>, slots: str) -> Vec<Vec<Pat>> fails { Broken } {
+    let out: Vec<Vec<Pat>> = []
+    for a in alts {
+        let all: Vec<str> = []
+        expand(a, mut all)
+        for x in all {
+            out.push(l.widen(compile(l.long(chars(x.trim())), slots)?))
+        }
+    }
+    out
+}
+pub fn Lang.load(src: str) -> Lang fails { Broken } {
+    let l = Lang.empty()
+    let raw: Vec<Raw> = []
+    for line in src.lines() {
+        let t = trim_end(line)
+        if t.is_empty() || t.starts_with("#") { continue }
+        if t.starts_with("@") {
+            let at = t.find(" ") ?? t.len()
+            let value = if at < t.len() { t[at + 1..].clone() } else { "" }
+            l.setting(t[1..at], value)?
+            continue
+        }
+        let s = t.trim()
+        if s.starts_with("| ") {
+            let n = raw.len()
+            if n == 0 { fail Broken { text: "alternative without an entry" } }
+            raw[n - 1].alts.push(s[2..].clone())
+        } else {
+            let at = t.find("=") catch { NotFound {} => fail Broken { text: "line without '=': $t" } }
+            raw.push(Raw { key: t[..at].trim(), alts: [t[at + 1..].trim()] })
+        }
+    }
+    let seen: Set<str> = Set.new()
+    for r in raw {
+        if !seen.insert(r.key.clone()) { fail Broken { text: "${l.code}: '${r.key}' is defined twice" } }
+        l.construct(r.key, r.alts)?
+    }
+    l.other = with_ends(l.other)
+    l.other_if = with_ends(l.other_if)
+    l.complete(seen)?
+    l.sort_out()
+    l
+}
+/// The letter that something to find here must begin with, or 0.
+fn Pat.first(p: Pat) -> u32 {
+    match p {
+        .Lit(w) => if w.others.is_empty() { w.low[0] } else { 0 }
+        .Slot { .. } => 0
+    }
+}
+/// Prepares everything that reading needs again and again.
+fn Lang.sort_out(mut l: Lang) {
+    let all = std.mem.replace(mut l.by_class, [])
+    for c in 0..all.len() {
+        for i in 0..all[c].len() {
+            let e = all[c][i]
+            let name = introduced(e.op) is .Some(_)
+            for j in 0..e.reads.len() {
+                let p = e.reads[j]
+                l.learn(p)
+                let s = Start { first: p[0].first(), entry: i.to_u32(), read: j.to_u32() }
+                let next = Start { first: if p.len() > 1 { p[1].first() } else { 0 }, ..s }
+                if name { l.headings.push(s) }
+                if e.op == WIDE {
+                    l.wide.push(s)
+                    continue
+                }
+                if c == 3 && unit(e.op) is .Some(_) { l.units.push(s) }
+                if c == 3 && leads(p) {
+                    if p[0].slot() == 'c' { l.asking.push(next) } else { l.leading.push(next) }
+                } else if c == 4 && p[0].slot() != 0 {
+                    l.kinds.push(next)
+                } else {
+                    l.starts[c].push(s)
+                }
+            }
+        }
+    }
+    l.by_class = move all
+    let ops = std.mem.replace(mut l.infix, [])
+    for i in 0..ops.len() {
+        for j in 0..ops[i].alts.len() {
+            let p = ops[i].alts[j]
+            l.learn(p)
+            l.between[ops[i].level.to_u64()].push(Start { first: p[0].first(), entry: i.to_u32(), read: j.to_u32() })
+        }
+    }
+    l.infix = move ops
+    for i in 0..PROPS.len() { l.prop_low.push(lowered(chars(l.prop_name(i)))) }
+}
+/// "Otherwise" with ":" for lines below, and with "," for a short action behind it.
+fn with_ends(v: Vec<Vec<Pat>>) -> Vec<Vec<Pat>> {
+    let out: Vec<Vec<Pat>> = []
+    let ends: [u32; 2] = [':', ',']
+    for c in ends {
+        for p in v {
+            let p = p.clone()
+            p.push(Pat.of_sign(c))
+            p.push(.Slot { part: 9, ty: 'S' })
+            out.push(move p)
+        }
+    }
+    out
+}
+fn Lang.learn(mut l: Lang, p: Vec<Pat>) {
+    for x in p {
+        if x is .Lit(w) {
+            for u in l.units(w.low) { let _ = l.vocabulary.insert(u.clone()) }
+        }
+    }
+}
+/// Reads the wording of one construct.
+fn Lang.construct(mut l: Lang, k: str, alts: Vec<str>) fails { Broken } {
+    if k.starts_with("msg.") { return l.msgs.insert(k[4..].clone(), alts[0].clone()) }
+    if k.starts_with("prop.") { return l.props.insert(k[5..].clone(), alts[0].clone()) }
+    if k.starts_with("infix.") { return l.operator(k[6..].clone(), alts)? }
+    match k {
+        "cond.and" => return l.and = l.compile_all(alts, "")?
+        "cond.or" => return l.or = l.compile_all(alts, "")?
+        "seq" => return l.seq = l.compile_all(alts, "")?
+        "otherwise" => return l.other = l.compile_all(alts, "")?
+        "list.next" => return l.list_next = l.compile_all(alts, "")?
+        "list.last" => return l.list_last = l.compile_all(alts, "")?
+        "otherwise.if" => return l.other_if = l.compile_all(alts, "c")?
+        _ => ()
+    }
+    let .Some(d) = def(k) else { fail Broken { text: "${l.code}: unknown construct '$k'" } }
+    let a = l.compile_all(alts, d.slots)?
+    let blocks: Vec<Vec<Pat>> = []
+    for p in mut a {
+        if slots_in(p) != d.slots.len() { fail Broken { text: "${l.code}: '$k' must use each of its ${d.slots.len()} slots once" } }
+        let n = p.len()
+        // A phrase that ends with a value stops before the next operator.
+        if d.class == .Expr && n > 0 && p[n - 1] is .Slot { part, ty: 'e' } { p[n - 1] = .Slot { part, ty: 't' } }
+        if block_form(p) is .Some(b) { blocks.push(b.clone()) }
+    }
+    if d.slots.ends_with("S") && blocks.len() != a.len() { fail Broken { text: "${l.code}: in '$k' the actions must come last" } }
+    if introduced(k) is .Some(i) {
+        for p in a {
+            if !name_first(p, i) { fail Broken { text: "${l.code}: in '$k' the new name must come before its meaning" } }
+        }
+    }
+    let reads = a.clone()
+    for b in blocks {
+        if !has_pats(a, b) { reads.push(b.clone()) }
+    }
+    // "Every tick: …" and "Every tick, …" are both fine.
+    if d.class == .Sent {
+        for i in 0..reads.len() {
+            let found = false
+            let r: Vec<Pat> = []
+            for x in reads[i] {
+                let colon = x.sign(':')
+                found = found || colon
+                r.push(if colon { Pat.of_sign(',') } else { x.clone() })
+            }
+            if found && !has_pats(reads, r) { reads.push(move r) }
+        }
+    }
+    let block = blocks.get(0) ?? []
+    l.by_class[d.class.number()].push(Entry { op: k.clone(), alts: move a, block: move block, reads: move reads })
+}
+fn Lang.operator(mut l: Lang, op: str, alts: Vec<str>) fails { Broken } {
+    let .Some(level) = infix_level(op) else { fail Broken { text: "unknown operator $op" } }
+    let right: u8 = '1' + level
+    let slots = " "
+    std.text.push_byte(mut slots, right)
+    let a = l.compile_all(alts, slots)?
+    for p in mut a {
+        if slots_in(p) == 0 { p.push(.Slot { part: 1, ty: right }) }
+    }
+    let sign: u32 = match op { "plus" => '+', "minus" => '-', "times" => '*', "over" => '/', "power" => '^', _ => 0 }
+    if sign != 0 { a.push([Pat.of_sign(sign), .Slot { part: 1, ty: right }]) }
+    l.infix.push(Between { op: op.clone(), level, alts: move a })
+}
+fn lacking(table: [[str; 2]], seen: Set<str>, mut missing: Vec<str>) {
+    for d in table {
+        if !seen.contains(d[0]) { missing.push(d[0].clone()) }
+    }
+}
+/// Is there a wording for everything?
+fn Lang.complete(l: Lang, seen: Set<str>) fails { Broken } {
+    let missing: Vec<str> = []
+    lacking(SENTENCES, seen, mut missing)
+    lacking(ACTIONS, seen, mut missing)
+    lacking(CONDITIONS, seen, mut missing)
+    lacking(VALUES, seen, mut missing)
+    lacking(KINDS, seen, mut missing)
+    for i in INFIX {
+        if !seen.contains("infix.${i.name}") { missing.push(i.name.clone()) }
+    }
+    for m in MSGS {
+        if !seen.contains("msg.$m") { missing.push(m.clone()) }
+    }
+    for p in PROPS {
+        if !seen.contains("prop.$p") { missing.push(p.clone()) }
+    }
+    for p in PARTS {
+        if !seen.contains(p) { missing.push(p.clone()) }
+    }
+    if missing.len() > 0 { fail Broken { text: "${l.code} grammar lacks: ${std.text.join(missing, ", ")}" } }
+}
+
+/// Its words, or its characters where words are not set apart. Takes small letters.
+fn Lang.units(l: Lang, cs: [u32]) -> Vec<Vec<u32>> {
+    let out: Vec<Vec<u32>> = []
+    if !l.spaced {
+        for c in cs {
+            if c >= 128 && is_word(c) { out.push([c]) }
+        }
+        return move out
+    }
+    let i = 0
+    while i < cs.len() {
+        let s = i
+        while i < cs.len() && is_word(cs[i]) { i += 1 }
+        if i - s > 1 { out.push(cs[s..i].to_vec()) }
+        i += 1
+    }
+    out
+}
+/// Does a text begin with a word of this language, rather than with a name?
+pub fn Lang.opens(l: Lang, cs: [u32], names: Set<str>) -> bool {
+    if !l.spaced { return false }
+    let e = 0
+    while e < cs.len() && is_word(cs[e]) { e += 1 }
+    let w = lowered(cs[..e])
+    l.vocabulary.contains(w) && !names.contains(text_of(w))
+}
+/// How many of a hundred words of a text belong to this language. Takes small letters.
+pub fn Lang.familiar(l: Lang, cs: [u32]) -> u64 {
+    let n: u64 = 0
+    let all: u64 = 1
+    let i: u64 = 0
+    while i < cs.len() && all <= 300 {
+        let s = i
+        while i < cs.len() && is_word(cs[i]) { i += 1 }
+        if i - s > 1 && !is_digit(cs[s]) {
+            all += 1
+            let u = l.units(cs[s..i])
+            let known = u.len() > 0
+            for w in u { known = known && l.vocabulary.contains(w) }
+            if known { n += 1 }
+        }
+        i += 1
+    }
+    n * 100 / all
+}
+/// Expands contractions in the author's words. `mine` says which characters those are; if it is empty, all of them.
+/// `out` receives the characters and `from` the place each of them came from.
+fn Lang.lengthen(l: Lang, cs: [u32], mine: [bool], mut out: Vec<u32>, mut from: Vec<u64>) {
+    let i = 0
+    while i < cs.len() {
+        if l.contract.len() > 0 && (mine.len() == 0 || mine[i]) && (i == 0 || !is_word(cs[i - 1])) && l.contracted(cs, i) is .Some(k) {
+            for c in l.contract[k].to {
+                out.push(c)
+                from.push(i)
+            }
+            i += l.contract[k].from.len()
+            continue
+        }
+        out.push(cs[i])
+        from.push(i)
+        i += 1
+    }
+}
+/// The contraction that stands here.
+fn Lang.contracted(l: Lang, cs: [u32], at: u64) -> Option<u64> {
+    let first = lower(normal(cs[at]))
+    for k in 0..l.contract.len() {
+        let a = l.contract[k].from
+        let n = a.len()
+        if a[0] != first || at + n > cs.len() { continue }
+        let same = true
+        for j in 1..n { same = same && lower(normal(cs[at + j])) == a[j] }
+        if same && (a[n - 1] == '\'' || at + n == cs.len() || !is_word(cs[at + n])) { return .Some(k) }
+    }
+    .None
+}
+pub fn Lang.long(l: Lang, cs: [u32]) -> Vec<u32> {
+    let out: Vec<u32> = Vec.with_capacity(cs.len())
+    let from: Vec<u64> = Vec.with_capacity(cs.len())
+    let none: Vec<bool> = []
+    l.lengthen(cs, none, mut out, mut from)
+    out
+}
+/// Words of a sentence form, one after the other.
+pub fn Lang.joined(l: Lang, words: Vec<str>) -> str {
+    let t = ""
+    for w in words {
+        let close = match w { "," | ":" | "'" | ";" | "%" => true, _ => false }
+        if !t.is_empty() && l.spaced && !close && !t.ends_with("'") { t.push(" ") }
+        t.push(w)
+    }
+    l.shorten(t)
+}
+/// The reverse of `lengthen`, for writing: whole words only.
+fn Lang.shorten(l: Lang, s: str) -> str {
+    if l.contract.is_empty() && l.rewrite.is_empty() { return s.clone() }
+    text_of(l.short_forms(chars(s)))
+}
+fn Lang.short_forms(l: Lang, move c: Vec<u32>) -> Vec<u32> {
+    for r in l.rewrite { c = changed(c, r.from, r.to) }
+    for r in l.contract { c = changed(c, r.to, r.from) }
+    c
+}
+const BEFORE_VOWEL: str = "aeiouyàâéèêëîïôûAEIOUÉ"
+fn changed(c: Vec<u32>, a: Vec<u32>, b: Vec<u32>) -> Vec<u32> {
+    let elide = b[b.len() - 1] == '\''
+    let out: Vec<u32> = Vec.with_capacity(c.len())
+    let first = lower(a[0])
+    let i = 0
+    while i < c.len() {
+        let end = i + a.len()
+        let fits = end <= c.len() && lower(c[i]) == first && (out.is_empty() || !is_word(out[out.len() - 1]))
+        if fits {
+            for j in 1..a.len() { fits = fits && lower(c[i + j]) == lower(a[j]) }
+        }
+        if fits { fits = if elide { end < c.len() && BEFORE_VOWEL.contains(text_of([c[end]])) } else { end == c.len() || !is_word(c[end]) } }
+        if !fits {
+            out.push(c[i])
+            i += 1
+            continue
+        }
+        for j in 0..b.len() { out.push(if j == 0 && lower(c[i]) != c[i] { upper(b[0]) } else { b[j] }) }
+        i = end
+    }
+    out
+}
+/// The wording of a construct.
+pub fn Lang.entry(l: Lang, class: Class, op: str) -> view Entry {
+    let all = l.by_class[class.number()]
+    for i in 0..all.len() {
+        if all[i].op == op { return all[i] }
+    }
+    all[all.len()]
+}
+/// The first wording of a binary operator, without the value before it.
+pub fn Lang.infix_form(l: Lang, op: str) -> view Vec<Pat> {
+    for i in 0..l.infix.len() {
+        if l.infix[i].op == op { return l.infix[i].alts[0] }
+    }
+    l.infix[l.infix.len()].alts[0]
+}
+/// What a property that everything has is called.
+pub fn Lang.prop_name(l: Lang, i: u64) -> str { l.props.get_cloned(PROPS[i]) ?? "?" }
+/// One of the messages in the grammar file.
+pub fn Lang.msg(l: Lang, name: str) -> str { l.msgs.get_cloned(name) ?? "?" }
+/// The place of a language by its code.
+pub fn language(langs: Vec<Lang>, code: str) -> Option<u64> {
+    for i in 0..langs.len() {
+        if langs[i].code == code { return .Some(i) }
+    }
+    .None
+}

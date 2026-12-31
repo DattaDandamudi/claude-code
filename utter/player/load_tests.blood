@@ -1,0 +1,61 @@
+namespace player
+
+test "the best level that the processor can run is chosen" {
+    let first = NEED_FIRST
+    assert best_level(first, NEED_AVX512, SAVED_AVX512, 3) == .Some(1)
+    assert best_level(first, NEED_AVX512, SAVED_AVX512, 1) == .Some(0)
+    // a system that does not save the large registers, and a processor without one part of AVX-512
+    assert best_level(first, NEED_AVX512, SAVED_AVX2, 3) == .Some(0)
+    assert best_level(first, NEED_AVX512 & 0x7fffffff, SAVED_AVX512, 3) == .Some(0)
+    assert best_level(first, NEED_AVX2, SAVED_AVX512, 2) is .None
+    // without AVX2, without FMA, and with a system that saves nothing
+    assert best_level(first, 0x108, SAVED_AVX2, 3) is .None
+    assert best_level(first - (1 << 12), NEED_AVX512, SAVED_AVX512, 3) is .None
+    assert best_level(first, NEED_AVX512, 0, 3) is .None
+}
+/// A program that is nothing but pieces: two bytes of tables, a page of numbers and memory full of zeros.
+fn small_program() -> Vec<u8> {
+    let file: Vec<u8> = Vec.filled(4096, 0)
+    file[0] = 7
+    file[1] = 9
+    for i in 0..4096u64 { file.push((i % 251).to_u8()) }
+    let pieces: [contract.Piece; 4] = [
+        contract.Piece { at: 0x10000000, from: 4096, bytes: 4096, memory: 4096, flags: contract.MAY_READ, levels: 3 },
+        contract.Piece { at: G_KEYS + 200, from: 0, bytes: 2, memory: 2, flags: contract.COPIED, levels: 3 },
+        contract.Piece { at: 0x10010000, from: 0, bytes: 0, memory: 9000, flags: 3, levels: 3 },
+        // for no processor at all: must be left alone
+        contract.Piece { at: 0x10000000, from: 4096, bytes: 4096, memory: 4096, flags: contract.MAY_READ, levels: 4 },
+    ]
+    for p in pieces { p.write(mut file) }
+    let end = file.len() + contract.TRAILER_BYTES
+    contract.Trailer { pieces: 8192, count: 4, file: end, levels: 3 }.write(mut file)
+    file
+}
+/// The path of a new file with these bytes that is only in memory.
+fn memory_file(b: [u8]) -> str needs { std.Unsafe, Machine } {
+    let file = system(319, SCRATCH, 0, 0, 0)
+    let from = fresh(b.len())
+    put_bytes(from, b)
+    assert file > 0 && write_file(file.to_u64(), from, b.len())
+    "/proc/self/fd/$file"
+}
+test "the jumps lead to the functions, and the pieces of a file stand at their addresses" {
+    provide { std.Unsafe, Machine } {
+        let _ = open_tables()
+        // every function is the one that adds, except the last, which gives the place of the stack
+        let functions: Vec<u64> = Vec.filled(contract.FUNCTIONS.len(), ADD_AT)
+        functions[83] = STACK_AT
+        open_jumps(functions)
+        put_u32(G_KEYS + 100, 40)
+        assert Machine.add(contract.JUMPS_AT + 16 * 5, G_KEYS + 100, 2) == 40
+        assert Machine.add(contract.JUMPS_AT, G_KEYS + 100, 0) == 42
+        assert Machine.stack(contract.JUMPS_AT + 16 * 83) > 0x100000000
+
+        assert !load_file(memory_file(b"only a player, much longer than a trailer"))
+        assert load_file(memory_file(small_program()))
+        assert u8_at(0x10000000 + 250) == 250 && u8_at(0x10000000 + 252) == 1
+        assert u8_at(G_KEYS + 200) == 7 && u8_at(G_KEYS + 201) == 9
+        put_u64(0x10010000 + 8992, 5)
+        assert u64_at(0x10010000 + 8992) == 5 && u64_at(0x10010000) == 0
+    }
+}

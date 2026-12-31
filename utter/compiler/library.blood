@@ -1,0 +1,106 @@
+/// The libraries that come with the compiler. They are written in Utter.
+namespace utter
+
+pub struct Library {
+    pub name: str
+    pub text: str
+    /// its name and its phrases in other languages: the English wording, then one indented line for each language
+    pub wording: str
+}
+const LIBRARIES: [str; 17] = [
+    "mathematics", "statistics", "lists", "texts", "chance", "easing", "geometry", "shapes", "colors", "patterns", "motion", "music",
+    "grids", "data", "dates", "codes", "matrices",
+]
+
+/// Its name in a language, if there is one of its own.
+fn Library.title_in(b: Library, code: str) -> Option<str> {
+    let first = true
+    for t in b.wording.lines() {
+        if first {
+            first = false
+            continue
+        }
+        if !t.starts_with("  ") { break }
+        let .Ok(p) = try t[2..].split_once(" ") else { break }
+        if p.before == code { return .Some(p.after.clone()) }
+    }
+    .None
+}
+pub fn Library.title(b: Library, code: str) -> str { b.title_in(code) ?? b.name.clone() }
+/// Tells a language what the libraries are called.
+fn introduce(mut l: utter.syntax.Lang, all: Vec<Library>) {
+    for b in all {
+        l.libraries.insert(b.name.clone(), b.title(l.code))
+        for name in b.called() {
+            if !l.known_libraries.contains(name) { l.known_libraries.insert(name.clone(), b.name.clone()) }
+        }
+    }
+}
+/// Its names in all languages, in small letters.
+fn Library.called(b: Library) -> Vec<str> {
+    let v: Vec<str> = [b.name.clone()]
+    for code in LANGUAGES {
+        if b.title_in(code) is .Some(t) { v.push(std.text.lower(t)) }
+    }
+    v
+}
+/// The place of a library by its name in any language.
+pub fn Share.library(s: Share, name: str) -> Option<u64> {
+    let name = std.text.lower(name)
+    for i in 0..s.libraries.len() {
+        if s.libraries[i].called().contains(name) { return .Some(i) }
+    }
+    .None
+}
+fn library_names() -> str {
+    let v: Vec<str> = []
+    for name in LIBRARIES { v.push(name.clone()) }
+    std.text.join(v, ", ")
+}
+/// What it is for: its first note.
+fn Library.about(b: Library) -> str {
+    let a = b.text.find("[") ?? b.text.len()
+    if a == b.text.len() { return "" }
+    let e = b.text.find_from("]", a) ?? b.text.len()
+    b.text[a + 1..e].trim()
+}
+/// Every library with its name in a language and what it is for.
+pub fn Share.overview(s: Share, l: utter.syntax.Lang) -> str {
+    let out = ""
+    for b in s.libraries {
+        let title = b.title(l.code)
+        out.push(title)
+        for _ in std.num.min(utter.syntax.chars(title).len(), 14)..15 { out.push(" ") }
+        out.push("${b.about()}\n")
+    }
+    out
+}
+/// The phrases of a library.
+pub fn Share.describe(s: Share, name: str, l: utter.syntax.Lang) -> str needs { std.sys.Fs } fails { Problem } {
+    let .Some(at) = s.library(name) else { fail Problem.new("there is no library \"$name\"; there are: ${library_names()}") }
+    let english = s.libraries[at].name.clone()
+    let texts: Map<str, str> = Map.new()
+    texts.insert("ask", "This program uses the library \"$english\".")
+    let found = s.read(["ask"], .Some(0), texts) catch { Faults { list } => fail Problem.new(Faults { list: move list }.show()) }
+    let p = found.program
+    let t = utter.syntax.Trees.new()
+    let text = t.text("text", english)
+    let ask = t.node("use", [text])
+    let w = utter.syntax.Writer { l: l, names: p.names, parens: false, quoted: false, blocks: false }
+    let out = w.sentence(t, ask)
+    out.push("\n")
+    for k in 0..3u64 {
+        let role: utter.syntax.Role = if k == 0 { .Value } else if k == 1 { .Test } else { .Action }
+        let texts = ""
+        for x in p.sents {
+            // Its own phrases, not those of libraries that it uses.
+            if found.files[x.file] != english || !utter.syntax.is_unit(p.trees.nodes[x.n].op) { continue }
+            let new = utter.syntax.introduced(p.trees.nodes[x.n].op) ?? 0
+            let i = p.trees.id(p.trees.kid(x.n, new))
+            if p.names.role(i) != .Some(role) { continue }
+            if p.names.phrase(i, l.code) is .Some(ph) { texts.push("  ${ph.text}\n") }
+        }
+        if !texts.is_empty() { out.push("\n$texts") }
+    }
+    out
+}

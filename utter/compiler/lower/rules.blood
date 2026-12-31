@@ -1,0 +1,373 @@
+/// Rules for all things of a kind, and looking around.
+namespace utter.lower
+
+/// Averages and the like that rules or pictures need, stored for all lanes.
+fn Low.prepare(mut me: Low, mut cx: Cx, list: Vec<Uniform>) fails { utter.Say } {
+    for u in list {
+        let v = me.whole_kind(mut cx, u.n)?
+        for c in 0..parts(v.t) {
+            let x = cx.b.cvt(v.v[c], .S)
+            cx.b.store(at(u.sym, c.to_i64() * 4, STACK), x)
+        }
+    }
+    if cx.temps {
+        cx.temps = false
+        me.wind(mut cx)
+    }
+}
+/// One rule for all things of a kind: 16 things at a time, in chunks that threads share out.
+fn Low.each(mut me: Low, kd: u64, body: u64, name: str) -> u64 fails { utter.Say } {
+    let sym = me.m.code()
+    let cx = me.context("$name chunk", sym, [.L], [], .Each(kd))
+    let chunk = cx.b.f.params[0]
+    let grain: i64 = if within(me.t, body, { n => looks_around(me.t.nodes[n].op) }) { 512 } else { 4096 }
+    let n = me.count[kd].to_i64()
+    let g = cx.b.cl(grain)
+    let lo = cx.b.bin(.Mul, chunk, g)
+    let hi = cx.b.bin(.Add, lo, g)
+    let many = cx.b.cl(n)
+    let less = cx.b.bin(.Lt, hi, many)
+    let hi = cx.b.sel(less, hi, many)
+    let l = cx.b.loop_begin([lo])
+    let first = l.params[0]
+    let c = cx.b.bin(.Lt, first, hi)
+    let go = cx.b.block()
+    let end = cx.b.block()
+    cx.b.br(c, go, end)
+    cx.b.cur = go
+    cx.entry = go
+    cx.lo = first
+    let i = cx.b.iota()
+    let all = cx.b.splat(first)
+    cx.id = cx.b.bin(.Add, i, all)
+    let alive = me.alive[kd]
+    let v = cx.b.load(.F, at(alive, 0, THING).idx(first, 4))
+    let none = cx.b.cf(0.0)
+    let live = cx.b.bin(.Lt, none, v)
+    cx.live = cx.cell(live)
+    me.act(body, mut cx)?
+    for h in cx.props.clone() {
+        if !h.written { continue }
+        for i in 0..parts(me.pty(h.p)?) {
+            let s = me.col(kd, h.p, i)
+            cx.b.store(at(s, 0, THING).idx(cx.lo, 4), cx.get(h.cell + i))
+        }
+    }
+    if cx.vanishes {
+        let l = cx.get(cx.live)
+        let n = cx.b.ci(n.to_i32())
+        let real = cx.b.bin(.Lt, cx.id, n)
+        let l = cx.b.bin(.And, l, real)
+        let unit = cx.b.cf(1.0)
+        let x = cx.b.sel(l, unit, none)
+        cx.b.store(at(alive, 0, THING).idx(cx.lo, 4), x)
+    }
+    let step = cx.b.cl(16)
+    let next = cx.b.bin(.Add, cx.lo, step)
+    cx.b.jmp(l.first, [next])
+    cx.b.loop_end(l.id)
+    cx.b.cur = end
+    // Every total starts at zero before the loop and goes to the shared one after it.
+    let adds = cx.adds.clone()
+    let totals: Vec<u64> = []
+    for _ in adds { totals.push(me.m.room(8, 64)) }
+    for i in 0..adds.len() {
+        let zero = cx.b.cl(0)
+        let v = cx.b.load(.L, ptr(adds[i].slot, 0, STACK))
+        cx.b.atomic_add(at(totals[i], 0, GLOB), v)
+        cx.entry = 0
+        let was = cx.b.go_outside(0)
+        cx.b.store(ptr(adds[i].slot, 0, STACK), zero)
+        cx.b.come_back(move was)
+    }
+    cx.b.ret([])
+    let queries = std.mem.take(mut cx.queries)
+    let uniforms = std.mem.take(mut cx.uniforms)
+    cx.entry = 0
+    me.finish(move cx)
+    for q in queries { me.scan(q) }
+    let whole = me.m.code()
+    let cx = me.context(name, whole, [], [], .Rule)
+    me.prepare(mut cx, uniforms)?
+    for t in totals {
+        let zero = cx.b.cl(0)
+        cx.b.store(at(t, 0, GLOB), zero)
+    }
+    let f = cx.b.addr(sym, 0)
+    let chunks = cx.b.cl((n + grain - 1) / grain)
+    let _ = me.rt(mut cx, "rt_parallel", [f, chunks], [])
+    for i in 0..adds.len() {
+        let v = cx.b.load(.L, at(totals[i], 0, GLOB))
+        let v = cx.b.cvt(v, .D)
+        let v = cx.mul(v, 1.0 / 1048576.0)
+        let shared = me.glob_at[adds[i].glob]
+        let old = cx.b.load(.D, at(shared, 0, GLOB))
+        let v = cx.b.bin(.Add, old, v)
+        cx.b.store(at(shared, 0, GLOB), v)
+    }
+    me.finish(move cx)
+    whole
+}
+/// A number in single precision, one value at a time.
+fn Cx.single(mut cx: Cx, v: f32) -> u64 { cx.b.cvt(cx.b.cd(v.to_f64()), .S) }
+/// What the search for neighbours needs to know about the grid.
+@derive(Copy)
+struct Cells { inv: u64, zero: u64, one: u64 }
+/// The cell of a coordinate, kept inside the grid; "not a number" lands in cell 0.
+fn Cx.cell_of(mut cx: Cx, g: Cells, v: u64, from: u64, n: u64) -> u64 {
+    let v = cx.b.bin(.Sub, v, from)
+    let v = cx.b.bin(.Mul, v, g.inv)
+    let v = cx.b.bin(.Max, v, g.zero)
+    let v = cx.b.cvt(v, .D)
+    let v = cx.b.cvt(v, .L)
+    let last = cx.b.bin(.Sub, n, g.one)
+    let inside = cx.b.bin(.Below, v, n)
+    cx.b.sel(inside, v, last)
+}
+/// One pass over the neighbours of 16 things collects everything a rule asked about them.
+fn Low.scan(mut me: Low, q: Query) {
+    let cx = me.context("look around", q.sym, [.L, .L], [], .Rule)
+    let lo = cx.b.f.params[0]
+    let out = cx.b.f.params[1]
+    let g = me.grid(q.kind)
+    let r = q.radius.to_f32()
+    let r2 = r * r
+    let mine: Vec<u64> = []
+    for c in 0..3u64 { mine.push(me.col(q.me, 0, c)) }
+    let near: Vec<u64> = []
+    for c in 0..3u64 { near.push(me.grid_col(q.kind, 0, c)) }
+    let ids = me.grid_id(q.kind)
+    let alive = me.alive[q.me]
+    // What lanes without a thing report.
+    let none = cx.b.cf(0.0)
+    let far = cx.b.cf(r2)
+    for i in 0..q.cols.len() + 2 { cx.b.store(ptr(out, i.to_i64() * 64, STACK), if i == 1 { far } else { none }) }
+    let x0 = cx.b.load(.S, at(g, 0, GRID))
+    let z0 = cx.b.load(.S, at(g, 4, GRID))
+    let inv = cx.b.load(.S, at(g, 8, GRID))
+    let nx = cx.b.load32(at(g, 12, GRID))
+    let nz = cx.b.load32(at(g, 16, GRID))
+    let starts = cx.b.load(.L, at(g, 24, GRID))
+    let zero = cx.b.cl(0)
+    let unit = cx.b.cl(1)
+    let sixteen = cx.b.cl(16)
+    let radius = cx.single(r)
+    let nothing = cx.single(0.0)
+
+    let lanes = cx.b.loop_begin([zero])
+    let l = lanes.params[0]
+    let c = cx.b.bin(.Lt, l, sixteen)
+    let go = cx.b.block()
+    let end = cx.b.block()
+    cx.b.br(c, go, end)
+    cx.b.cur = go
+    let i = cx.b.bin(.Add, lo, l)
+    let a = cx.b.load(.S, at(alive, 0, THING).idx(i, 4))
+    let c = cx.b.bin(.Lt, nothing, a)
+    let work = cx.b.block()
+    let next = cx.b.block()
+    cx.b.br(c, work, next)
+    cx.b.cur = work
+    let p: Vec<u64> = []
+    for m in mine { p.push(cx.b.load(.S, at(m, 0, THING).idx(i, 4))) }
+    let cells = Cells { inv, zero: nothing, one: unit }
+    let xl = cx.b.bin(.Sub, p[0], radius)
+    let xh = cx.b.bin(.Add, p[0], radius)
+    let zl = cx.b.bin(.Sub, p[2], radius)
+    let zh = cx.b.bin(.Add, p[2], radius)
+    let cx0 = cx.cell_of(cells, xl, x0, nx)
+    let cx1 = cx.cell_of(cells, xh, x0, nx)
+    let cz0 = cx.cell_of(cells, zl, z0, nz)
+    let cz1 = cx.cell_of(cells, zh, z0, nz)
+    let wide: Vec<u64> = []
+    for x in p { wide.push(cx.b.splat(x)) }
+    let id = cx.b.splat(i)
+    // What is gathered: count, nearest and where, sums and the push.
+    let minus = cx.b.ci(-1)
+    let sums: Vec<u64> = []
+    for c in 0..q.cols.len() { if !(q.cols[c] is .Nearest(_, _)) { sums.push(c) } }
+    let start: Vec<u64> = [none, far, minus]
+    for _ in sums { start.push(none) }
+    start.push(cz0)
+    let row = cx.b.loop_begin(start)
+    let k = row.params.len() - 1
+    let z = row.params[k]
+    let c = cx.b.bin(.Le, z, cz1)
+    let row_go = cx.b.block()
+    let row_end = cx.b.block()
+    cx.b.br(c, row_go, row_end)
+    cx.b.cur = row_go
+    let line = cx.b.bin(.Mul, z, nx)
+    let a = cx.b.bin(.Add, line, cx0)
+    let b = cx.b.bin(.Add, line, cx1)
+    let from = cx.b.load32(ptr(starts, 0, GRID).idx(a, 4))
+    let to = cx.b.load32(ptr(starts, 4, GRID).idx(b, 4))
+    let inner = row.params.view_of()[..k].to_vec()
+    inner.push(from)
+    let col = cx.b.loop_begin(inner)
+    let was = col.params.clone()
+    let j = was[k]
+    let c = cx.b.bin(.Lt, j, to)
+    let col_go = cx.b.block()
+    let col_end = cx.b.block()
+    cx.b.br(c, col_go, col_end)
+    cx.b.cur = col_go
+    let d = one(VEC, NONE)
+    for c in 0..3u64 {
+        let v = cx.b.load(.F, at(near[c], 0, GRID).idx(j, 4))
+        d.v[c] = cx.b.bin(.Sub, v, wide[c])
+    }
+    let d2 = cx.dot(d, d)
+    let iota = cx.b.iota()
+    let wj = cx.b.splat(j)
+    let wto = cx.b.splat(to)
+    let place = cx.b.bin(.Add, iota, wj)
+    let real = cx.b.bin(.Lt, place, wto)
+    let close = cx.b.bin(.Le, d2, far)
+    let m = cx.b.bin(.And, real, close)
+    if q.me == q.kind {
+        let other = cx.b.load(.I, at(ids, 0, GRID).idx(j, 4))
+        let other = cx.b.bin(.Ne, other, id)
+        m = cx.b.bin(.And, m, other)
+    }
+    let full = cx.b.cf(1.0)
+    let one_each = cx.b.sel(m, full, none)
+    let now: Vec<u64> = [cx.b.bin(.Add, was[0], one_each)]
+    if q.best {
+        let better = cx.b.bin(.Lt, d2, was[1])
+        let better = cx.b.bin(.And, m, better)
+        now.push(cx.b.sel(better, d2, was[1]))
+        now.push(cx.b.sel(better, place, was[2]))
+    } else {
+        now.push(was[1])
+        now.push(was[2])
+    }
+    let push = NONE
+    for n in 0..sums.len() {
+        let old = was[3 + n]
+        match q.cols[sums[n]] {
+            .Push(c) => {
+                if push == NONE {
+                    let tiny = cx.b.cf(1.0e-4)
+                    let far_enough = cx.b.bin(.Max, d2, tiny)
+                    let w = cx.b.bin(.Div, full, far_enough)
+                    push = cx.b.sel(m, w, none)
+                }
+                let w = cx.b.bin(.Mul, d.v[c], push)
+                now.push(cx.b.bin(.Sub, old, w))
+            }
+            .Sum(p, c) => {
+                let s = me.grid_col(q.kind, p, c)
+                let v = cx.b.load(.F, at(s, 0, GRID).idx(j, 4))
+                let v = cx.b.sel(m, v, none)
+                now.push(cx.b.bin(.Add, old, v))
+            }
+            _ => {}
+        }
+    }
+    now.push(cx.b.bin(.Add, j, sixteen))
+    cx.b.jmp(col.first, move now)
+    cx.b.loop_end(col.id)
+    cx.b.cur = col_end
+    let now = was.view_of()[..k].to_vec()
+    now.push(cx.b.bin(.Add, z, unit))
+    cx.b.jmp(row.first, move now)
+    cx.b.loop_end(row.id)
+    cx.b.cur = row_end
+    let report = ptr(out, 0, STACK).idx(l, 4)
+    let total = cx.b.hsum(row.params[0])
+    cx.b.store(report, total)
+    for n in 0..sums.len() {
+        let v = cx.b.hsum(row.params[3 + n])
+        cx.b.store(report.off((2 + sums[n]).to_i64() * 64), v)
+    }
+    if q.best { me.best_lane(mut cx, q, report, row.params[1], row.params[2], r2 * 1.0001) }
+    cx.b.jmp(next, [])
+    cx.b.cur = next
+    let n = cx.b.bin(.Add, l, unit)
+    cx.b.jmp(lanes.first, [n])
+    cx.b.loop_end(lanes.id)
+    cx.b.cur = end
+    me.finish(move cx)
+}
+/// The best of 16 lanes; the first of equals.
+fn Low.best_lane(mut me: Low, mut cx: Cx, q: Query, report: utter.ir.Mem, distances: u64, places: u64, more: f32) {
+    let zero = cx.b.cl(0)
+    let unit = cx.b.cl(1)
+    let sixteen = cx.b.cl(16)
+    let b = cx.b.slot(64)
+    let w = cx.b.slot(64)
+    cx.b.store(ptr(b, 0, STACK), distances)
+    cx.b.store(ptr(w, 0, STACK), places)
+    let more = cx.single(more)
+    let minus = cx.b.cl(-1)
+    let l = cx.b.loop_begin([zero, more, minus])
+    let i = l.params[0]
+    let c = cx.b.bin(.Lt, i, sixteen)
+    let go = cx.b.block()
+    let end = cx.b.block()
+    cx.b.br(c, go, end)
+    cx.b.cur = go
+    let v = cx.b.load(.S, ptr(b, 0, STACK).idx(i, 4))
+    let place = cx.b.load32(ptr(w, 0, STACK).idx(i, 4))
+    let some = cx.b.bin(.Le, zero, place)
+    let less = cx.b.bin(.Lt, v, l.params[1])
+    let c = cx.b.bin(.And, some, less)
+    let v = cx.b.sel(c, v, l.params[1])
+    let place = cx.b.sel(c, place, l.params[2])
+    let n = cx.b.bin(.Add, i, unit)
+    cx.b.jmp(l.first, [n, v, place])
+    cx.b.loop_end(l.id)
+    cx.b.cur = end
+    let some = cx.b.bin(.Le, zero, l.params[2])
+    let yes = cx.b.block()
+    let done = cx.b.block()
+    cx.b.br(some, yes, done)
+    cx.b.cur = yes
+    cx.b.store(report.off(64), l.params[1])
+    for i in 0..q.cols.len() {
+        if q.cols[i] is .Nearest(p, c) {
+            let g = me.grid_col(q.kind, p, c)
+            let v = cx.b.load(.S, at(g, 0, GRID).idx(l.params[2], 4))
+            cx.b.store(report.off((2 + i).to_i64() * 64), v)
+        }
+    }
+    cx.b.jmp(done, [])
+    cx.b.cur = done
+}
+/// Sorts the things of a kind into the grid.
+fn Low.sort_into_grid(mut me: Low, mut cx: Cx, k: u64) {
+    let .Some(g) = me.grids[k] else { return }
+    let radius = g.radius.to_f32()
+    let props = g.props.clone()
+    let pointers: Vec<utter.link.Pointer> = []
+    for p in props {
+        for c in 0..parts(me.prop_ty[p] ?? NUM) {
+            for sym in [me.col(k, p, c), me.grid_col(k, p, c)] {
+                pointers.push(utter.link.Pointer { at: pointers.len() * 8, sym, add: 0 })
+            }
+        }
+    }
+    let n = me.count[k].to_i64()
+    let many = pointers.len() / 2
+    let table = me.m.blob(Vec.filled(many * 16, 0), 16, move pointers)
+    let r = cx.single(radius)
+    let g = me.grid(k)
+    let ids = me.grid_id(k)
+    let pos = me.col(k, 0, 0)
+    let alive = me.alive[k]
+    let a: Vec<u64> = [
+        cx.b.addr(g, 0), r, cx.b.cl(n), cx.b.addr(pos, 0), cx.b.addr(alive, 0), cx.b.addr(ids, 0), cx.b.addr(table, 0)
+        cx.b.cl(many.to_i64()), cx.b.cl(me.stride(k).to_i64())
+    ]
+    let _ = me.rt(mut cx, "rt_grid", move a, [])
+}
+/// Kinds a rule looks for around itself, in rising order.
+fn near_kinds(t: utter.syntax.Trees, n: u64, mut out: Vec<u64>) {
+    match t.nodes[n].op {
+        "near" | "countnear" | "distnear" | "pushnear" => put_in_order(mut out, t.id(t.kid(n, 0)))
+        "avgnear" | "nearest" => put_in_order(mut out, t.id(t.kid(n, 1)))
+        _ => {}
+    }
+    for k in t.nodes[n].kids { near_kinds(t, k, mut out) }
+}

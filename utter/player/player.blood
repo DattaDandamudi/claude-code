@@ -1,0 +1,4 @@
+namespace player
+
+/// Filled in by the parts that follow.
+pub const VERSION: str = "0.2.0"

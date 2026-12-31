@@ -1,0 +1,85 @@
+/// Characters. Texts are taken apart into their characters, so that every place in a sentence is a number.
+namespace utter.syntax
+
+pub fn chars(s: str) -> Vec<u32> {
+    let v: Vec<u32> = Vec.with_capacity(s.len())
+    for c in s.chars() {
+        let c: u32 = c
+        v.push(c)
+    }
+    v
+}
+pub fn text_of(cs: [u32]) -> str {
+    let s = ""
+    for c in cs { std.text.push_scalar(mut s, c) }
+    s
+}
+pub fn is_word(c: u32) -> bool {
+    if c < 128 { return (c | 32) >= 'a' && (c | 32) <= 'z' || is_digit(c) || c == '_' }
+    std.text.is_alphanumeric(std.text.Char(c)) || c >= 0x900 && c <= 0x963 || c >= 0x300 && c <= 0x36f
+}
+/// Characters of Japanese and Chinese, where words are not set apart.
+pub fn is_cjk(c: u32) -> bool { c >= 0x3040 && c <= 0x30ff || c >= 0x3400 && c <= 0x9fff }
+pub fn is_digit(c: u32) -> bool { c >= '0' && c <= '9' }
+pub fn is_space(c: u32) -> bool {
+    if c < 128 { return c == ' ' || c >= 9 && c <= 13 }
+    std.text.is_whitespace(std.text.Char(c))
+}
+pub fn is_letter(c: u32) -> bool { std.text.is_alphabetic(std.text.Char(c)) }
+/// The small letter, if there is exactly one.
+pub fn lower(c: u32) -> u32 {
+    if c < 128 { return if c >= 'A' && c <= 'Z' { c + 32 } else { c } }
+    if c == 0x130 { c } else { std.text.lower_char(std.text.Char(c)) }
+}
+pub fn upper(c: u32) -> u32 {
+    if c < 128 { return if c >= 'a' && c <= 'z' { c - 32 } else { c } }
+    std.text.upper_char(std.text.Char(c))
+}
+pub fn lowered(cs: [u32]) -> Vec<u32> {
+    let v: Vec<u32> = Vec.with_capacity(cs.len())
+    for c in cs { v.push(lower(c)) }
+    v
+}
+/// The same but for capital letters.
+pub fn alike(a: str, b: str) -> bool { a == b || lowered(chars(a)) == lowered(chars(b)) }
+
+/// A number as people write it: as few digits as say exactly which one it is, never an exponent.
+pub fn decimal(v: f64) -> str {
+    let s = ""
+    std.text.push_f64_shortest(mut s, v)
+    let e = s.find("e") ?? s.len()
+    if e == s.len() || v.is_nan() { return if s.ends_with(".0") { s[..s.len() - 2].clone() } else { move s } }
+    // "1.5e-7": the digits, and where the point goes among them
+    let power = std.num.parse_i64(s[e + 1..]) ?? 0
+    let minus = s.starts_with("-")
+    let digits = s[..e].clone().replace("-", "").replace(".", "")
+    if digits.ends_with("0") && digits.len() == 2 { digits = digits[..1].clone() }
+    let out = if minus { "-" } else { "" }
+    if power < 0 {
+        out.push("0.")
+        for _ in 1..(-power).to_u64() { out.push("0") }
+        out.push(digits)
+        return move out
+    }
+    out.push(digits)
+    for _ in digits.len()..power.to_u64() + 1 { out.push("0") }
+    out
+}
+pub fn trim_end(s: str) -> str {
+    let n = s.len()
+    while n > 0 && std.text.is_ascii_space(s.byte(n - 1)) { n -= 1 }
+    s[..n].clone()
+}
+/// Without the spaces around it, of whatever kind.
+pub fn trimmed(cs: [u32]) -> [u32] from { cs } {
+    let a: u64 = 0
+    let b = cs.len()
+    while a < b && is_space(cs[a]) { a += 1 }
+    while b > a && is_space(cs[b - 1]) { b -= 1 }
+    cs[a..b]
+}
+pub fn trimmed_start(cs: [u32]) -> [u32] from { cs } {
+    let a: u64 = 0
+    while a < cs.len() && is_space(cs[a]) { a += 1 }
+    cs[a..]
+}

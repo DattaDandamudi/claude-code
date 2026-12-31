@@ -1,0 +1,192 @@
+/// The tree every sentence becomes, whatever language it was written in.
+namespace utter.syntax
+
+/// `op` is one of the names in `ops.blood`. Nodes never change once made, so parts of trees can be shared.
+pub struct Node {
+    pub op: str
+    /// places of the parts in `Trees.nodes`
+    pub kids: Vec<u64>
+    /// a number, the number of a name, or for actions the line they are in
+    pub num: f64
+    pub text: str
+}
+/// All nodes of a program. A tree is the place of its top node.
+pub struct Trees { pub nodes: Vec<Node> }
+
+pub fn Trees.new() -> Trees { Trees { nodes: [] } }
+pub fn Trees.add(mut t: Trees, move n: Node) -> u64 {
+    t.nodes.push(move n)
+    t.nodes.len() - 1
+}
+pub fn Trees.node(mut t: Trees, op: str, move kids: Vec<u64>) -> u64 { t.add(Node { op: op.clone(), kids: move kids, num: 0.0, text: "" }) }
+pub fn Trees.num(mut t: Trees, v: f64) -> u64 { t.add(Node { op: "num", kids: [], num: v, text: "" }) }
+pub fn Trees.sym(mut t: Trees, op: str, i: u64) -> u64 { t.add(Node { op: op.clone(), kids: [], num: i.to_f64(), text: "" }) }
+pub fn Trees.text(mut t: Trees, op: str, s: str) -> u64 { t.add(Node { op: op.clone(), kids: [], num: 0.0, text: s.clone() }) }
+/// The same node with other parts.
+pub fn Trees.with(mut t: Trees, n: u64, move kids: Vec<u64>) -> u64 {
+    let op = t.nodes[n].op.clone()
+    let text = t.nodes[n].text.clone()
+    let num = t.nodes[n].num
+    t.add(Node { op: move op, kids: move kids, num, text: move text })
+}
+pub fn Trees.op(t: Trees, n: u64) -> str { t.nodes[n].op.clone() }
+pub fn Trees.kid(t: Trees, n: u64, i: u64) -> u64 { t.nodes[n].kids[i] }
+pub fn Trees.id(t: Trees, n: u64) -> u64 { t.nodes[n].num.to_u64() }
+/// Do two trees say the same, word for word?
+pub fn Trees.same(t: Trees, a: u64, b: u64) -> bool {
+    if a == b { return true }
+    if t.nodes[a].num != t.nodes[b].num || t.nodes[a].op != t.nodes[b].op || t.nodes[a].text != t.nodes[b].text { return false }
+    let n = t.nodes[a].kids.len()
+    if n != t.nodes[b].kids.len() { return false }
+    for i in 0..n {
+        if !t.same(t.nodes[a].kids[i], t.nodes[b].kids[i]) { return false }
+    }
+    true
+}
+/// The names of the inputs of a calculation or procedure.
+pub fn Trees.inputs(t: Trees, n: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    let first = t.nodes[n].kids[0]
+    if t.nodes[first].kids.is_empty() {
+        for k in t.nodes[n].kids.view_of()[1..] {
+            if t.nodes[k].op == "new" { out.push(t.nodes[k].text.clone()) }
+        }
+        return move out
+    }
+    for k in t.nodes[first].kids {
+        if t.nodes[k].op == "new" { out.push(t.nodes[k].text.clone()) }
+    }
+    out
+}
+/// The name an action introduces for the actions after it, or for those inside it.
+pub fn Trees.introduces(t: Trees, n: u64) -> Option<str> {
+    match t.nodes[n].op {
+        "let" | "foreach" | "countup" | "countstep" | "countdown" => .Some(t.nodes[t.nodes[n].kids[0]].text.clone())
+        _ => .None
+    }
+}
+
+/// The value of something that never changes.
+pub fn Trees.constant(t: Trees, n: u64) -> Option<f64> {
+    let op: view str = t.nodes[n].op
+    if op == "num" { return .Some(t.nodes[n].num) }
+    if op == "pi" { return .Some(PI) }
+    let many = t.nodes[n].kids.len()
+    if many == 1 {
+        if op == "neg" {
+            let .Some(a) = t.constant(t.nodes[n].kids[0]) else { return .None }
+            return .Some(-a)
+        }
+        let .Some(u) = unit(op) else { return .None }
+        return .Some(t.nodes[t.nodes[n].kids[0]].num * u)
+    }
+    if many != 2 { return .None }
+    match op { "plus" | "minus" | "times" | "over" => (), _ => return .None }
+    let .Some(a) = t.constant(t.nodes[n].kids[0]) else { return .None }
+    let .Some(b) = t.constant(t.nodes[n].kids[1]) else { return .None }
+    match op {
+        "plus" => .Some(a + b)
+        "minus" => .Some(a - b)
+        "times" => .Some(a * b)
+        _ => if b == 0.0 { .None } else { .Some(a / b) }
+    }
+}
+/// The program with wording removed: constants folded, names replaced by the order in which they appear.
+pub fn Trees.meaning(t: Trees, n: u64) -> str {
+    let s = ""
+    t.mean(n, mut s)
+    s
+}
+/// "a and (b and c)" and "(a and b) and c" are the same thing.
+fn Trees.chain(t: Trees, n: u64, op: str, mut out: Vec<u64>) {
+    for k in t.nodes[n].kids {
+        if t.nodes[k].op == op { t.chain(k, op, mut out) } else { out.push(k) }
+    }
+}
+fn Trees.mean(t: Trees, n: u64, mut out: str) {
+    if t.constant(n) is .Some(v) { return out.push(decimal(v)) }
+    let op: view str = t.nodes[n].op
+    if op == "new" { return out.push("new") }
+    if op == "text" { return push_escaped(mut out, t.nodes[n].text) }
+    if op.ends_with("#") {
+        out.push(op)
+        return std.text.push_u64(mut out, t.id(n))
+    }
+    // A group that holds one group is that group.
+    if op == "seq" && t.nodes[n].kids.len() == 1 && t.nodes[t.nodes[n].kids[0]].op == "seq" { return t.mean(t.nodes[n].kids[0], mut out) }
+    out.push("(")
+    out.push(op)
+    if op == "and" || op == "or" {
+        let v: Vec<u64> = []
+        t.chain(n, op, mut v)
+        for k in v {
+            out.push(" ")
+            t.mean(k, mut out)
+        }
+    } else {
+        for k in t.nodes[n].kids {
+            out.push(" ")
+            t.mean(k, mut out)
+        }
+    }
+    out.push(")")
+}
+/// A text in quotation marks, with a number for each character that cannot be seen on its own.
+fn push_escaped(mut out: str, s: str) {
+    out.push("\"")
+    for c in s.chars() {
+        if c == '"' {
+            out.push("\\\"")
+        } else if c == '\\' {
+            out.push("\\\\")
+        } else if c == '\n' {
+            out.push("\\n")
+        } else if c == '\r' {
+            out.push("\\r")
+        } else if c == '\t' {
+            out.push("\\t")
+        } else if c == 0 {
+            out.push("\\0")
+        } else if is_visible(c) {
+            std.text.push_scalar(mut out, c)
+        } else {
+            out.push("\\u{")
+            std.text.push_hex_u64(mut out, c.to_u64(), 0)
+            out.push("}")
+        }
+    }
+    out.push("\"")
+}
+pub fn plural(s: str) -> str {
+    let c = chars(s)
+    let vowel = c.len() > 1 && "aeiou".contains(text_of([c[c.len() - 2]]))
+    if s.ends_with("y") && !vowel { return "${s[..s.len() - 1]}ies" }
+    if s.ends_with("s") || s.ends_with("x") || s.ends_with("z") || s.ends_with("ch") || s.ends_with("sh") { return "${s}es" }
+    "${s}s"
+}
+/// Keeps, of everything made since there were `mark` nodes, only what belongs to these trees. Reading a sentence tries
+/// many things that come to nothing.
+pub fn Trees.tidy_up(mut t: Trees, mark: u64, mut tops: Vec<u64>) {
+    let fresh: Vec<Node> = []
+    for n in mut tops { n = t.rescue(n, mark, mut fresh) }
+    t.nodes.truncate(mark)
+    for n in move fresh { t.nodes.push(move n) }
+}
+fn Trees.rescue(mut t: Trees, n: u64, mark: u64, mut fresh: Vec<Node>) -> u64 {
+    if n < mark { return n }
+    let node = Node { op: t.nodes[n].op.clone(), kids: t.nodes[n].kids.clone(), num: t.nodes[n].num, text: t.nodes[n].text.clone() }
+    for k in mut node.kids { k = t.rescue(k, mark, mut fresh) }
+    fresh.push(move node)
+    mark + fresh.len() - 1
+}
+/// The meaning of a sentence. The new name that it introduces does not matter here, only that there is one.
+pub fn Trees.plain_meaning(t: Trees, n: u64) -> str {
+    let .Some(name) = introduced(t.nodes[n].op) else { return t.meaning(n) }
+    let s = "(${t.nodes[n].op}"
+    for i in 0..t.nodes[n].kids.len() {
+        s.push(" ")
+        if i == name { s.push("new") } else { t.mean(t.nodes[n].kids[i], mut s) }
+    }
+    s.push(")")
+    s
+}

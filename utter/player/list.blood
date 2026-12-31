@@ -1,0 +1,747 @@
+/// Lists and tables.
+///
+/// A type is one number: 1 number, 2 position (three numbers), 3 truth, 4 text, 5 + item << 4 list,
+/// 6 + key << 4 + value << 8 table.
+namespace player
+
+const NUMBER: u64 = 1
+const POSITION: u64 = 2
+const TRUTH: u64 = 3
+const TEXT: u64 = 4
+const LIST: u64 = 5
+const TABLE: u64 = 6
+
+/// A list is: length, room, address of the items, type of an item, owned. The items lie next to each other.
+const LIST_ROOM: u64 = 8
+const ITEMS: u64 = 16
+const ITEM_TYPE: u64 = 24
+const LIST_OWNED: u64 = 32
+const LIST_SIZE: u64 = 40
+/// A table is: length, used entries, room, address of the entries, address of the index, its size, type, owned.
+/// The entries keep the order of insertion; the index holds their numbers + 1, 4 bytes each.
+const USED: u64 = 8
+const TABLE_ROOM: u64 = 16
+const ENTRIES: u64 = 24
+const INDEX: u64 = 32
+const SLOTS: u64 = 40
+const TABLE_TYPE: u64 = 48
+const TABLE_OWNED: u64 = 56
+const TABLE_SIZE: u64 = 64
+/// An entry is: hash (0: removed), key, value of up to 24 bytes.
+const KEY: u64 = 8
+const VALUE: u64 = 16
+const ENTRY_SIZE: u64 = 40
+
+@overflow(wrap) @inline(always)
+fn size_of_type(t: u64) -> u64 { if (t & 15) == POSITION { 24 } else { 8 } }
+/// Texts, lists and tables stand elsewhere: what is kept is their address.
+@inline(always)
+fn is_address(t: u64) -> bool { (t & 15) >= TEXT }
+@inline(always)
+fn key_type(t: u64) -> u64 needs { std.Unsafe } { (u64_at(t + TABLE_TYPE) >> 4) & 15 }
+@inline(always)
+fn value_type(t: u64) -> u64 needs { std.Unsafe } { u64_at(t + TABLE_TYPE) >> 8 }
+@inline(always)
+fn length_of(l: u64) -> f64 needs { std.Unsafe } { u64_at(l).to_i64().to_f64() }
+
+@overflow(wrap)
+fn list_make(item: u64, cap: u64, owned: bool) -> u64 needs { std.Unsafe, Machine } {
+    let l = room(LIST_SIZE, owned)
+    put_u64(l, 0)
+    put_u64(l + LIST_ROOM, cap)
+    put_u64(l + ITEMS, if cap != 0 { room(cap * size_of_type(item), owned) } else { 0 })
+    put_u64(l + ITEM_TYPE, item)
+    put_u64(l + LIST_OWNED, if owned { 1 } else { 0 })
+    l
+}
+@overflow(wrap)
+fn table_make(t: u64, cap: u64, owned: bool) -> u64 needs { std.Unsafe, Machine } {
+    let m = room(TABLE_SIZE, owned)
+    let slots: u64 = 16
+    while slots < cap * 2 { slots *= 2 }
+    put_u64(m, 0)
+    put_u64(m + USED, 0)
+    put_u64(m + TABLE_ROOM, cap)
+    put_u64(m + ENTRIES, room(cap * ENTRY_SIZE, owned))
+    let index = room(slots * 4, owned)
+    put_u64(m + INDEX, index)
+    put_u64(m + SLOTS, slots)
+    put_u64(m + TABLE_TYPE, t)
+    put_u64(m + TABLE_OWNED, if owned { 1 } else { 0 })
+    zero_bytes(index, slots * 4)
+    m
+}
+
+// ---------------------------------------------------------------- finding an entry
+@overflow(wrap) @inline(always)
+fn mix_words(a: u64, b: u64) -> u64 { (a * b) ^ a.mul_hi(b) }
+const HASH_A: u64 = 0xa0761d6478bd642f
+const HASH_B: u64 = 0xe7037ed1a0b428db
+@overflow(wrap) @inline(always)
+fn hash_key(key: u64, kt: u64) -> u64 needs { std.Unsafe } {
+    if kt != TEXT {
+        let k = if (key << 1) == 0 { 0 } else { key } // both zeros are the same key
+        return mix_words(k ^ HASH_A, HASH_B) | 1
+    }
+    let p = key + LETTERS
+    let n = u64_at(key)
+    let h = HASH_A ^ n
+    let last: u64 = 0
+    if n >= 8 {
+        let i: u64 = 0
+        while i + 8 < n {
+            h = mix_words(h ^ u64_at(p + i), HASH_B)
+            i += 8
+        }
+        last = u64_at(p + n - 8)
+    } else if n >= 4 {
+        last = u32_at(p).to_u64() | u32_at(p + n - 4).to_u64() << 32
+    } else if n > 0 {
+        last = u8_at(p).to_u64() | u8_at(p + n / 2).to_u64() << 8 | u8_at(p + n - 1).to_u64() << 16
+    }
+    mix_words(h ^ last, HASH_B) | 1
+}
+@overflow(wrap) @inline(always)
+fn same_key(a: u64, b: u64, kt: u64) -> bool needs { std.Unsafe } {
+    if kt == TEXT { return u64_at(a) == u64_at(b) && same_bytes(a + LETTERS, b + LETTERS, u64_at(a)) }
+    std.f64.from_bits(a) == std.f64.from_bits(b)
+}
+@overflow(wrap) @inline
+fn index_put(t: u64, e: u64, hash: u64) needs { std.Unsafe } {
+    let index = u64_at(t + INDEX)
+    let last = u64_at(t + SLOTS) - 1
+    let s = hash & last
+    while u32_at(index + s * 4) != 0 { s = (s + 1) & last }
+    put_u32(index + s * 4, (e + 1).to_u32())
+}
+/// The address of the entry with this key, or 0.
+@overflow(wrap) @inline(always)
+fn table_find(t: u64, key: u64, h: u64) -> u64 needs { std.Unsafe } {
+    let index = u64_at(t + INDEX)
+    let entries = u64_at(t + ENTRIES)
+    let last = u64_at(t + SLOTS) - 1
+    let kt = key_type(t)
+    let s = h & last
+    while true {
+        let e = u32_at(index + s * 4).to_u64()
+        if e == 0 { return 0 }
+        let at = entries + (e - 1) * ENTRY_SIZE
+        if u64_at(at) == h && same_key(u64_at(at + KEY), key, kt) { return at }
+        s = (s + 1) & last
+    }
+    0
+}
+/// Adds an entry with a value of zeros; gives its address.
+@overflow(wrap) @inline
+fn table_add(t: u64, owned_key: u64, h: u64) -> u64 needs { std.Unsafe, Machine } {
+    if u64_at(t + USED) == u64_at(t + TABLE_ROOM) { table_grow(t) }
+    let used = u64_at(t + USED)
+    let e = u64_at(t + ENTRIES) + used * ENTRY_SIZE
+    put_u64(e, h)
+    put_u64(e + KEY, owned_key)
+    put_u64(e + VALUE, 0)
+    put_u64(e + VALUE + 8, 0)
+    put_u64(e + VALUE + 16, 0)
+    index_put(t, used, h)
+    put_u64(t, u64_at(t) + 1)
+    put_u64(t + USED, used + 1)
+    e
+}
+/// Makes room, and forgets removed entries.
+@overflow(wrap) @inline(never)
+fn table_grow(t: u64) needs { std.Unsafe, Machine } {
+    let owned = u64_at(t + TABLE_OWNED) != 0
+    let cap = u64_at(t) * 2 + 8
+    let n = table_make(u64_at(t + TABLE_TYPE), cap, owned)
+    let from = u64_at(t + ENTRIES)
+    let to = u64_at(n + ENTRIES)
+    let used: u64 = 0
+    for i in 0..u64_at(t + USED) {
+        let e = from + i * ENTRY_SIZE
+        let h = u64_at(e)
+        if h != 0 {
+            copy_bytes(to + used * ENTRY_SIZE, e, ENTRY_SIZE)
+            index_put(n, used, h)
+            used += 1
+        }
+    }
+    if owned {
+        drop_block(from)
+        drop_block(u64_at(t + INDEX))
+    }
+    put_u64(t + ENTRIES, to)
+    put_u64(t + INDEX, u64_at(n + INDEX))
+    put_u64(t + TABLE_ROOM, cap)
+    put_u64(t + SLOTS, u64_at(n + SLOTS))
+    put_u64(t + USED, used)
+    if owned { drop_block(n) }
+}
+
+// ---------------------------------------------------------------- copies, and the end of a value
+@overflow(wrap)
+fn copy_item(to: u64, from: u64, t: u64, owned: bool) needs { std.Unsafe, Machine } {
+    if is_address(t) {
+        put_u64(to, copy_value(u64_at(from), t, owned))
+    } else {
+        copy_plain(to, from, t)
+    }
+}
+@overflow(wrap) @inline(always)
+fn copy_plain(to: u64, from: u64, t: u64) needs { std.Unsafe } {
+    put_u64(to, u64_at(from))
+    if (t & 15) == POSITION {
+        put_u64(to + 8, u64_at(from + 8))
+        put_u64(to + 16, u64_at(from + 16))
+    }
+}
+@overflow(wrap)
+fn copy_value(v: u64, t: u64, owned: bool) -> u64 needs { std.Unsafe, Machine } {
+    if t == TEXT { return if owned { text_own(v, u64_at(v)) } else { text_of(v + LETTERS, u64_at(v)) } }
+    if (t & 15) == LIST {
+        let n = u64_at(v)
+        let item = u64_at(v + ITEM_TYPE)
+        let l = list_make(item, n, owned)
+        put_u64(l, n)
+        let from = u64_at(v + ITEMS)
+        let to = u64_at(l + ITEMS)
+        if is_address(item) {
+            for i in 0..n { put_u64(to + i * 8, copy_value(u64_at(from + i * 8), item, owned)) }
+        } else {
+            copy_bytes(to, from, n * size_of_type(item))
+        }
+        return l
+    }
+    let kt = key_type(v)
+    let vt = value_type(v)
+    let n = table_make(u64_at(v + TABLE_TYPE), u64_at(v) + 4, owned)
+    let from = u64_at(v + ENTRIES)
+    for i in 0..u64_at(v + USED) {
+        let e = from + i * ENTRY_SIZE
+        let h = u64_at(e)
+        if h == 0 { continue }
+        let key = u64_at(e + KEY)
+        let to = table_add(n, if kt == TEXT { copy_value(key, TEXT, owned) } else { key }, h)
+        copy_item(to + VALUE, e + VALUE, vt, owned)
+    }
+    n
+}
+/// A list made in temporary memory may still refer to variables. This gives the same value without such references,
+/// so that it outlasts them. Memory from `mark` on belongs to the calculation that asks and may be changed. What is
+/// older belongs to whoever called it: that is copied, except in an answer, which goes back there.
+@overflow(wrap)
+fn lasting(v: u64, t: u64, mark: u64, answer: bool) -> u64 needs { std.Unsafe, Machine } {
+    let there = is_temporary(v)
+    if !(there && v >= mark) {
+        let stays = if there { answer || t == TEXT } else { t == TEXT && u64_at(v + TEXT_ROOM) == 0 }
+        return if stays { v } else { copy_value(v, t, false) }
+    }
+    if (t & 15) == LIST {
+        let item = u64_at(v + ITEM_TYPE)
+        if is_address(item) {
+            let items = u64_at(v + ITEMS)
+            for i in 0..u64_at(v) { put_u64(items + i * 8, lasting(u64_at(items + i * 8), item, mark, answer)) }
+        }
+    }
+    if (t & 15) == TABLE {
+        let kt = key_type(v)
+        let vt = value_type(v)
+        let entries = u64_at(v + ENTRIES)
+        for i in 0..u64_at(v + USED) {
+            let e = entries + i * ENTRY_SIZE
+            if u64_at(e) == 0 { continue }
+            if kt == TEXT { put_u64(e + KEY, lasting(u64_at(e + KEY), TEXT, mark, answer)) }
+            if is_address(vt) { put_u64(e + VALUE, lasting(u64_at(e + VALUE), vt, mark, answer)) }
+        }
+    }
+    v
+}
+@overflow(wrap)
+fn free_items(v: u64, t: u64) needs { std.Unsafe } {
+    if (t & 15) == LIST {
+        let item = u64_at(v + ITEM_TYPE)
+        if is_address(item) {
+            let items = u64_at(v + ITEMS)
+            for i in 0..u64_at(v) { free_value(u64_at(items + i * 8), item) }
+        }
+        put_u64(v, 0)
+    }
+    if (t & 15) == TABLE {
+        let kt = key_type(v)
+        let vt = value_type(v)
+        if kt == TEXT || is_address(vt) {
+            let entries = u64_at(v + ENTRIES)
+            for i in 0..u64_at(v + USED) {
+                let e = entries + i * ENTRY_SIZE
+                if u64_at(e) == 0 { continue }
+                if kt == TEXT { free_value(u64_at(e + KEY), TEXT) }
+                if is_address(vt) { free_value(u64_at(e + VALUE), vt) }
+            }
+        }
+        put_u64(v, 0)
+        put_u64(v + USED, 0)
+        zero_bytes(u64_at(v + INDEX), u64_at(v + SLOTS) * 4)
+    }
+}
+@overflow(wrap)
+fn free_value(v: u64, t: u64) needs { std.Unsafe } {
+    if v == 0 || is_temporary(v) { return }
+    if t == TEXT {
+        if u64_at(v + TEXT_ROOM) != 0 { drop_block(v) }
+        return
+    }
+    free_items(v, t)
+    if (t & 15) == LIST {
+        drop_block(u64_at(v + ITEMS))
+    } else {
+        drop_block(u64_at(v + ENTRIES))
+        drop_block(u64_at(v + INDEX))
+    }
+    drop_block(v)
+}
+fn empty_value(t: u64, owned: bool) -> u64 needs { std.Unsafe, Machine } {
+    if t == TEXT { NO_TEXT }
+    else if (t & 15) == LIST { list_make(t >> 4, 0, owned) }
+    else { table_make(t, 8, owned) }
+}
+/// A variable takes a new value. Lists and tables keep their address, so everything that refers to the variable sees
+/// the change.
+@overflow(wrap)
+fn assign(slot: u64, v: u64, t: u64) needs { std.Unsafe, Machine } {
+    let old = u64_at(slot)
+    if old == v { return }
+    if t == TEXT {
+        let n = u64_at(v)
+        let cap = u64_at(old + TEXT_ROOM)
+        if cap >= n && cap <= n * 4 + 64 {
+            move_bytes(old + LETTERS, v + LETTERS, n + 1)
+            let chars = u64_at(v + CHARS)
+            put_u64(old, n)
+            put_u64(old + CHARS, chars)
+            return
+        }
+        put_u64(slot, text_own(v, n))
+        free_value(old, t)
+        return
+    }
+    adopt(old, copy_value(v, t, true), t)
+}
+/// The list or table in `box` becomes `n`, which was made for it.
+@overflow(wrap)
+fn adopt(box: u64, n: u64, t: u64) needs { std.Unsafe } {
+    let words = (if (t & 15) == LIST { LIST_SIZE } else { TABLE_SIZE }) / 8
+    for i in 0..words {
+        let x = u64_at(box + i * 8)
+        put_u64(box + i * 8, u64_at(n + i * 8))
+        put_u64(n + i * 8, x)
+    }
+    free_value(n, t)
+}
+/// New contents for a list or table that stays where it is.
+fn refill(box: u64, v: u64, t: u64) needs { std.Unsafe, Machine } {
+    if box != v { adopt(box, copy_value(v, t, true), t) }
+}
+/// First contents for a shared list or table.
+fn keep_value(box: u64, v: u64, t: u64) needs { std.Unsafe, Machine } {
+    let n = copy_value(v, t, true)
+    copy_bytes(box, n, if (t & 15) == LIST { LIST_SIZE } else { TABLE_SIZE })
+    drop_block(n)
+}
+
+// ---------------------------------------------------------------- comparing and showing
+@overflow(wrap)
+fn same_item(x: u64, y: u64, t: u64) -> bool needs { std.Unsafe } {
+    if is_address(t) { return same_value(u64_at(x), u64_at(y), t) }
+    if t == TRUTH { return u64_at(x) == u64_at(y) }
+    if f64_at(x) != f64_at(y) { return false }
+    size_of_type(t) == 8 || (f64_at(x + 8) == f64_at(y + 8) && f64_at(x + 16) == f64_at(y + 16))
+}
+@overflow(wrap)
+fn same_value(x: u64, y: u64, t: u64) -> bool needs { std.Unsafe } {
+    if t == TEXT { return u64_at(x) == u64_at(y) && same_bytes(x + LETTERS, y + LETTERS, u64_at(x)) }
+    if u64_at(x) != u64_at(y) { return false }
+    if (t & 15) == LIST {
+        let item = u64_at(x + ITEM_TYPE)
+        let z = size_of_type(item)
+        let a = u64_at(x + ITEMS)
+        let b = u64_at(y + ITEMS)
+        for i in 0..u64_at(x) {
+            if !same_item(a + i * z, b + i * z, item) { return false }
+        }
+        return true
+    }
+    let vt = value_type(x)
+    let entries = u64_at(x + ENTRIES)
+    for i in 0..u64_at(x + USED) {
+        let e = entries + i * ENTRY_SIZE
+        let h = u64_at(e)
+        if h == 0 { continue }
+        let other = table_find(y, u64_at(e + KEY), h)
+        if other == 0 || !same_item(e + VALUE, other + VALUE, vt) { return false }
+    }
+    true
+}
+/// Adds the text `s` to the one that grows in `slot`, which starts as 0.
+fn add_text(mut slot: u64, s: u64) needs { std.Unsafe, Machine } {
+    if slot == 0 { slot = text_own(s, u64_at(s) * 2 + 64) } else { slot = appended(slot, s) }
+}
+/// `a` with `b` at its end, perhaps at a new address.
+@overflow(wrap)
+fn appended(a: u64, b: u64) -> u64 needs { std.Unsafe, Machine } {
+    put_u64(APPEND_SLOT, a)
+    append(APPEND_SLOT, b)
+    u64_at(APPEND_SLOT)
+}
+const APPEND_SLOT: u64 = 0x05001060
+fn finished_text(t: u64) -> u64 needs { std.Unsafe, Machine } {
+    let r = text_of(t + LETTERS, u64_at(t))
+    drop_block(t)
+    r
+}
+@overflow(wrap)
+fn show_item(at: u64, t: u64) -> u64 needs { std.Unsafe, Machine } {
+    let k = t & 15
+    if k == NUMBER { return number_text(f64_at(at)) }
+    if k == POSITION { return position_text(f64_at(at), f64_at(at + 8), f64_at(at + 16)) }
+    if k == TRUTH { return u64_at(G_GAME + WORDS + (if u64_at(at) != 0 { 0 } else { 8 })) }
+    show(u64_at(at), t)
+}
+@overflow(wrap)
+fn show(v: u64, t: u64) -> u64 needs { std.Unsafe, Machine } {
+    if t == TEXT { return v }
+    let mark = u64_at(G_ARENA)
+    let b: u64 = 0
+    add_text(mut b, text_from("("))
+    if (t & 15) == LIST {
+        let item = u64_at(v + ITEM_TYPE)
+        for i in 0..u64_at(v) {
+            if i > 0 { add_text(mut b, text_from(", ")) }
+            add_text(mut b, show_item(u64_at(v + ITEMS) + i * size_of_type(item), item))
+            put_u64(G_ARENA, mark)
+        }
+    } else {
+        let first = true
+        for i in 0..u64_at(v + USED) {
+            let e = u64_at(v + ENTRIES) + i * ENTRY_SIZE
+            if u64_at(e) == 0 { continue }
+            if !first { add_text(mut b, text_from(", ")) }
+            first = false
+            add_text(mut b, show_item(e + KEY, key_type(v)))
+            add_text(mut b, text_from(": "))
+            add_text(mut b, show_item(e + VALUE, value_type(v)))
+            put_u64(G_ARENA, mark)
+        }
+    }
+    add_text(mut b, text_from(")"))
+    finished_text(b)
+}
+
+// ---------------------------------------------------------------- lists
+/// Room for one more item.
+@overflow(wrap) @inline
+fn reserve(l: u64) needs { std.Unsafe, Machine } {
+    if u64_at(l) >= u64_at(l + LIST_ROOM) { list_grow(l) }
+}
+@overflow(wrap) @inline(never)
+fn list_grow(l: u64) needs { std.Unsafe, Machine } {
+    let z = size_of_type(u64_at(l + ITEM_TYPE))
+    let n = u64_at(l)
+    let cap = u64_at(l + LIST_ROOM) * 2 + 7
+    let owned = u64_at(l + LIST_OWNED) != 0
+    let items = u64_at(l + ITEMS)
+    if owned && items != 0 && u64_at(items - 16) == 0 {
+        let to = large_grow(items, n * z, cap * z)
+        put_u64(to - 16, 0)
+        put_u64(l + ITEMS, to)
+    } else {
+        let to = room(cap * z, owned)
+        copy_bytes(to, items, n * z)
+        if owned { drop_block(items) }
+        put_u64(l + ITEMS, to)
+    }
+    put_u64(l + LIST_ROOM, cap)
+}
+/// Adds an item of zeros; gives its address.
+@overflow(wrap) @inline
+fn grow(l: u64) -> u64 needs { std.Unsafe, Machine } {
+    reserve(l)
+    let n = u64_at(l)
+    put_u64(l, n + 1)
+    if (u64_at(l + ITEM_TYPE) & 15) == POSITION {
+        let p = u64_at(l + ITEMS) + n * 24
+        put_u64(p, 0)
+        put_u64(p + 8, 0)
+        put_u64(p + 16, 0)
+        return p
+    }
+    let p = u64_at(l + ITEMS) + n * 8
+    put_u64(p, 0)
+    p
+}
+@overflow(wrap)
+fn insert(l: u64, at: f64, place: u64) -> u64 needs { std.Unsafe, Machine } {
+    let n = u64_at(l)
+    if !(at >= 1.0 && at < length_of(l) + 2.0) { fail_with(place, NO_PLACE, at, n.to_i64() + 1, 0) }
+    grow(l)
+    let z = size_of_type(u64_at(l + ITEM_TYPE))
+    let i = at.to_u64() - 1
+    let p = u64_at(l + ITEMS) + i * z
+    move_bytes(p + z, p, (n - i) * z)
+    zero_bytes(p, z)
+    p
+}
+@overflow(wrap)
+fn remove(l: u64, at: f64, place: u64) needs { std.Unsafe, Machine } {
+    let n = u64_at(l)
+    if !(at >= 1.0 && at < length_of(l) + 1.0) { fail_index(at, n.to_i64(), place) }
+    let item = u64_at(l + ITEM_TYPE)
+    let z = size_of_type(item)
+    let i = at.to_u64() - 1
+    let p = u64_at(l + ITEMS) + i * z
+    if is_address(item) { free_value(u64_at(p), item) }
+    move_bytes(p, p + z, (n - 1 - i) * z)
+    put_u64(l, n - 1)
+}
+/// Copies the items from number `a` up to but not including `b`, counted from 0.
+@overflow(wrap)
+fn add_items(to: u64, l: u64, a: u64, b: u64) needs { std.Unsafe, Machine } {
+    let item = u64_at(l + ITEM_TYPE)
+    let z = size_of_type(item)
+    let i = a
+    while i < b {
+        copy_item(grow(to), u64_at(l + ITEMS) + i * z, item, false)
+        i += 1
+    }
+}
+@overflow(wrap)
+fn slice(l: u64, first: f64, last: f64) -> u64 needs { std.Unsafe, Machine } {
+    let n = length_of(l)
+    let from = if first >= 1.0 { first } else { 1.0 }
+    let to = if last <= n { last } else { n }
+    let item = u64_at(l + ITEM_TYPE)
+    let r = list_make(item, 0, false)
+    if from <= to {
+        r = list_make(item, to.to_u64() - from.to_u64() + 1, false)
+        add_items(r, l, from.to_u64() - 1, to.to_u64())
+    }
+    r
+}
+@overflow(wrap)
+fn chain(a: u64, b: u64) -> u64 needs { std.Unsafe, Machine } {
+    let r = list_make(u64_at(a + ITEM_TYPE), u64_at(a) + u64_at(b), false)
+    add_items(r, a, 0, u64_at(a))
+    add_items(r, b, 0, u64_at(b))
+    r
+}
+@overflow(wrap)
+fn reversed(l: u64) -> u64 needs { std.Unsafe, Machine } {
+    let item = u64_at(l + ITEM_TYPE)
+    let z = size_of_type(item)
+    let r = list_make(item, u64_at(l), false)
+    let i = u64_at(l)
+    while i > 0 {
+        i -= 1
+        copy_item(grow(r), u64_at(l + ITEMS) + i * z, item, false)
+    }
+    r
+}
+/// The place of the first item like the one at `like`, counted from 1, or 0.
+@overflow(wrap)
+fn place_of(l: u64, like: u64) -> f64 needs { std.Unsafe } {
+    let item = u64_at(l + ITEM_TYPE)
+    let z = size_of_type(item)
+    let items = u64_at(l + ITEMS)
+    for i in 0..u64_at(l) {
+        if same_item(items + i * z, like, item) { return (i + 1).to_i64().to_f64() }
+    }
+    0.0
+}
+@overflow(wrap)
+fn sorted(l: u64) -> u64 needs { std.Unsafe, Machine } {
+    let item = u64_at(l + ITEM_TYPE)
+    let r = copy_value(l, LIST | item << 4, false)
+    // Equal texts look alike, so any order of equals is the same result.
+    if item == TEXT { sort_texts(u64_at(r + ITEMS), u64_at(r)) } else { sort_numbers(u64_at(r + ITEMS), u64_at(r)) }
+    r
+}
+/// "Not a number" goes to the end.
+@inline(always)
+fn is_less(a: f64, b: f64) -> bool { a < b || (b != b && a == a) }
+/// Quicksort down to 24 items, then by insertion. Equal numbers may only differ as 0 and -0, whose order this fixes too.
+@overflow(wrap)
+fn sort_numbers(from: u64, count: u64) needs { std.Unsafe } {
+    let a = from
+    let n = count
+    while n > 24 {
+        let p = f64_at(a + n / 2 * 8)
+        let i = a
+        let j = a + (n - 1) * 8
+        while true {
+            while is_less(f64_at(i), p) { i += 8 }
+            while is_less(p, f64_at(j)) { j -= 8 }
+            if i >= j { break }
+            let x = f64_at(i)
+            put_f64(i, f64_at(j))
+            put_f64(j, x)
+            i += 8
+            j -= 8
+        }
+        sort_numbers(a, (i - a) / 8)
+        n -= (i - a) / 8
+        a = i
+    }
+    let end = a + n * 8
+    let i = a + 8
+    while i < end {
+        let x = f64_at(i)
+        let j = i
+        while j > a && is_less(x, f64_at(j - 8)) {
+            put_f64(j, f64_at(j - 8))
+            j -= 8
+        }
+        put_f64(j, x)
+        i += 8
+    }
+}
+@overflow(wrap)
+fn sort_texts(from: u64, count: u64) needs { std.Unsafe } {
+    let a = from
+    let n = count
+    while n > 24 {
+        let p = u64_at(a + n / 2 * 8)
+        let i = a
+        let j = a + (n - 1) * 8
+        while true {
+            while compare_texts(u64_at(i), p) < 0 { i += 8 }
+            while compare_texts(p, u64_at(j)) < 0 { j -= 8 }
+            if i >= j { break }
+            let x = u64_at(i)
+            put_u64(i, u64_at(j))
+            put_u64(j, x)
+            i += 8
+            j -= 8
+        }
+        sort_texts(a, (i - a) / 8)
+        n -= (i - a) / 8
+        a = i
+    }
+    let end = a + n * 8
+    let i = a + 8
+    while i < end {
+        let x = u64_at(i)
+        let j = i
+        while j > a && compare_texts(x, u64_at(j - 8)) < 0 {
+            put_u64(j, u64_at(j - 8))
+            j -= 8
+        }
+        put_u64(j, x)
+        i += 8
+    }
+}
+
+// ---------------------------------------------------------------- tables
+/// The address of the value with this key. `make`: add it if it is missing, otherwise stop the program.
+@overflow(wrap)
+fn entry(t: u64, key: u64, make: bool, place: u64) -> u64 needs { std.Unsafe, Machine } {
+    let kt = key_type(t)
+    let h = hash_key(key, kt)
+    let e = table_find(t, key, h)
+    if e != 0 { return e + VALUE }
+    if !make {
+        put_u64(APPEND_SLOT, key)
+        fail_with(place, NO_ENTRY, 0.0, 0, show_item(APPEND_SLOT, kt))
+    }
+    let owned = u64_at(t + TABLE_OWNED) != 0
+    e = table_add(t, if kt == TEXT { copy_value(key, TEXT, owned) } else { key }, h)
+    let vt = value_type(t)
+    if is_address(vt) { put_u64(e + VALUE, empty_value(vt, owned)) }
+    e + VALUE
+}
+/// The address of the value, or 0.
+@overflow(wrap) @inline
+fn look(t: u64, key: u64) -> u64 needs { std.Unsafe } {
+    let e = table_find(t, key, hash_key(key, key_type(t)))
+    if e == 0 { 0 } else { e + VALUE }
+}
+@overflow(wrap)
+fn drop_entry(t: u64, key: u64) needs { std.Unsafe } {
+    let kt = key_type(t)
+    let x = table_find(t, key, hash_key(key, kt))
+    if x == 0 { return }
+    let h = u64_at(x)
+    if u64_at(t + TABLE_OWNED) != 0 {
+        if kt == TEXT { free_value(u64_at(x + KEY), TEXT) }
+        if is_address(value_type(t)) { free_value(u64_at(x + VALUE), value_type(t)) }
+    }
+    let entries = u64_at(t + ENTRIES)
+    let index = u64_at(t + INDEX)
+    let last = u64_at(t + SLOTS) - 1
+    let number = ((x - entries) / ENTRY_SIZE + 1).to_u32()
+    let s = h & last
+    while u32_at(index + s * 4) != number { s = (s + 1) & last }
+    put_u64(x, 0)
+    put_u64(t, u64_at(t) - 1)
+    // Close the gap: entries further along must stay reachable from where their search begins.
+    let n = s
+    while true {
+        n = (n + 1) & last
+        let e = u32_at(index + n * 4)
+        if e == 0 { break }
+        let home = u64_at(entries + (e.to_u64() - 1) * ENTRY_SIZE) & last
+        if ((n - home) & last) >= ((n - s) & last) {
+            put_u32(index + s * 4, e)
+            s = n
+        }
+    }
+    put_u32(index + s * 4, 0)
+}
+@overflow(wrap)
+fn keys_of(t: u64) -> u64 needs { std.Unsafe, Machine } {
+    let kt = key_type(t)
+    let l = list_make(kt, u64_at(t), false)
+    for i in 0..u64_at(t + USED) {
+        let e = u64_at(t + ENTRIES) + i * ENTRY_SIZE
+        if u64_at(e) != 0 { copy_item(grow(l), e + KEY, kt, false) }
+    }
+    l
+}
+
+// ---------------------------------------------------------------- texts and lists of texts
+@overflow(wrap)
+fn split_text(t: u64, by: u64) -> u64 needs { std.Unsafe, Machine } {
+    let l = list_make(TEXT, 0, false)
+    let bytes = u64_at(t)
+    let from = t + LETTERS
+    let i: u64 = 0
+    if u64_at(by) == 0 {
+        while i < bytes {
+            let size = char_size(u8_at(from + i))
+            if size > bytes - i { size = bytes - i }
+            let c = text_of(from + i, size)
+            put_u64(grow(l), c)
+            i += size
+        }
+        return l
+    }
+    while true {
+        let j = find_bytes(t, by, i)
+        let end = if j < 0 { bytes } else { j.to_u64() }
+        let c = text_of(from + i, end - i)
+        put_u64(grow(l), c)
+        if j < 0 { return l }
+        i = end + u64_at(by)
+    }
+    l
+}
+@overflow(wrap)
+fn glue(l: u64, by: u64) -> u64 needs { std.Unsafe, Machine } {
+    let b: u64 = 0
+    add_text(mut b, text_from(""))
+    let mark = u64_at(G_ARENA)
+    let item = u64_at(l + ITEM_TYPE)
+    for i in 0..u64_at(l) {
+        if i > 0 { add_text(mut b, by) }
+        add_text(mut b, show_item(u64_at(l + ITEMS) + i * size_of_type(item), item))
+        if mark > by { put_u64(G_ARENA, mark) }
+    }
+    finished_text(b)
+}

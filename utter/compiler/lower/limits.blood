@@ -1,0 +1,74 @@
+/// What each settled number of a program may be.
+namespace utter.lower
+
+/// Sentence, which part, kind of quantity, least, most, whole numbers only.
+struct Limit { op: str, part: u64, want: str, least: f64, most: f64, whole: bool }
+fn limit(op: str, part: u64, want: str, least: f64, most: f64) -> Limit {
+    Limit { op: op.clone(), part, want: want.clone(), least, most, whole: false }
+}
+/// The limits of the numbers that a sentence of this kind settles.
+fn limits_of(op: str) -> Vec<Limit> {
+    match op {
+        "seed" => [Limit { whole: true, ..limit(op, 0, "a number", 0.0, 4294967295.0) }]
+        "city" => [limit(op, 0, "a distance", 200.0, 8000.0), limit(op, 1, "a distance", 8.0, 900.0)]
+        "fog" => [limit(op, 0, "a distance", 1.0, 1.0e6)]
+        "fogdeep" => [limit(op, 0, "a distance", 1.0, 1.0e5)]
+        "wet" | "clouds" => [limit(op, 0, "a share", 0.0, 1.0)]
+        "bloom" => [limit(op, 0, "a number", 0.0, 10.0)]
+        "exposure" => [limit(op, 0, "a number", 0.01, 100.0)]
+        "water" => [limit(op, 0, "a distance", -1.0e4, 1.0e4)]
+        "fit" => [limit(op, 0, "a file size", 0.0, 1.0e6)]
+        "frametime" => [limit(op, 0, "a short time", 0.0, 1.0e6)]
+        "lens" => [limit(op, 0, "an angle", 0.01745, 2.9671)]
+        "count" => [Limit { whole: true, ..limit(op, 0, "a number", 0.0, 1.0e7) }]
+        "shine" => [limit(op, 2, "a distance", 0.01, 1000.0)]
+        "check" => [limit(op, 0, "a time", 0.0, 86400.0)]
+        "reach" | "near" | "countnear" | "distnear" | "pushnear" => [limit(op, 1, "a distance", 0.001, 1.0e4)]
+        "avgnear" | "nearest" => [limit(op, 2, "a distance", 0.001, 1.0e4)]
+        _ => []
+    }
+}
+fn quantity(op: str) -> Option<str> {
+    match op {
+        "m" | "km" | "cm" => .Some("a distance")
+        "sec" | "minute" => .Some("a time")
+        "ms" => .Some("a short time")
+        "deg" => .Some("an angle")
+        "kmh" => .Some("a speed")
+        "pct" => .Some("a share")
+        "mb" => .Some("a file size")
+        _ => .None
+    }
+}
+/// The quantities that the units in `n` measure.
+fn units(t: utter.syntax.Trees, n: u64, mut out: Vec<str>) {
+    if quantity(t.nodes[n].op) is .Some(q) { return out.push(move q) }
+    for k in t.nodes[n].kids { units(t, k, mut out) }
+}
+fn check_limits(t: utter.syntax.Trees, n: u64) fails { utter.Say } {
+    for l in limits_of(t.nodes[n].op) { check_limit(t, t.nodes[n].kids[l.part], l)? }
+    for k in t.nodes[n].kids { check_limits(t, k)? }
+}
+fn check_limit(t: utter.syntax.Trees, n: u64, l: Limit) fails { utter.Say } {
+    let found: Vec<str> = []
+    units(t, n, mut found)
+    let .Some(v) = t.constant(n) else { fail utter.say("this number cannot be worked out: it divides by zero") }
+    for q in found { if q != l.want { fail utter.say_with("{} is needed here, not {}", [.Word(l.want.clone()), .Word(q.clone())]) } }
+    if found.is_empty() {
+        let unit = match l.want {
+            "an angle" => "degrees"
+            "a file size" => "megabytes"
+            "a short time" => "milliseconds"
+            _ => ""
+        }
+        if unit != "" { fail utter.say_with("say the unit: {}", [.Word(unit)]) }
+    }
+    if l.whole && !is_whole(v) { fail utter.say_with("a whole number is needed here, not {}", [utter.With.num(v)]) }
+    if v >= l.least && v <= l.most { return }
+    let scale = match l.want { "an angle" => 180.0 / utter.syntax.PI, "a share" => 100.0, _ => 1.0 }
+    let sign = if l.want == "a share" { "%" } else { "" }
+    fail utter.say_with("{}{} is outside what works here: {} to {}{}", [
+        utter.With.num(std.f64.round(v * scale * 1000.0) / 1000.0), .Own(sign.clone())
+        utter.With.num(std.f64.round(l.least * scale * 100.0) / 100.0), utter.With.num(std.f64.round(l.most * scale)), .Own(sign.clone())
+    ])
+}

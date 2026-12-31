@@ -1,0 +1,194 @@
+/// A uniform grid, rebuilt every tick with a counting sort. Neighbours end up next to each other in memory, so a query
+/// reads a few straight runs.
+///
+/// In memory: x0, z0, 1 / size (32 bits each), cells along x and along z, an unused number, the address of the starts,
+/// then two growing blocks (address, used, room): the starts of the cells, and the cell of each thing.
+namespace player
+
+const GRID_ARGUMENTS: u64 = 0x050014c0
+
+/// Room for `n` numbers of 32 bits in the growing block described at `v`; the old contents stay.
+@overflow(wrap)
+fn resize(v: u64, n: u64) needs { std.Unsafe, Machine } {
+    let cap = u64_at(v + 16)
+    if n > cap {
+        let more = std.num.max<u64>(std.num.max<u64>(cap * 2, n), 16)
+        let to = large_block(more * 4)
+        let old = u64_at(v)
+        if old != 0 {
+            copy_bytes(to, old, u64_at(v + 8) * 4)
+            large_free(old)
+        }
+        put_u64(v, to)
+        put_u64(v + 16, more)
+    }
+    put_u64(v + 8, n)
+}
+@inline(always)
+fn lower(a: f32, b: f32) -> f32 { if a < b { a } else { b } }
+@inline(always)
+fn higher(a: f32, b: f32) -> f32 { if a > b { a } else { b } }
+fn within(x: f32) -> f32 { lower(higher(x, -1000000.0), 1000000.0) }
+
+/// The smallest and the largest number of the things that are there.
+@overflow(wrap)
+fn bounds(a: u64, alive: u64, n: u64) -> (f32, f32) needs { std.Unsafe } {
+    let low: f32 = 1e30
+    let high: f32 = -1e30
+    let lows = all8(low)
+    let highs = all8(high)
+    let clean = true
+    let i: u64 = 0
+    while i + 8 <= n {
+        let v = lanes_at(a + i * 4)
+        let on = lanes_at(alive + i * 4) > all8(0.0)
+        let v1 = pick8(on, v, lows)
+        lows = less8(lows, v1)
+        highs = more8(highs, pick8(on, v, highs))
+        if std.simd.boolx8.bitmask(v1 == v1) != 255 { clean = false }
+        i += 8
+    }
+    if clean {
+        let x: [f32; 8] = std.simd.f32x8.to_array(lows)
+        let y: [f32; 8] = std.simd.f32x8.to_array(highs)
+        for k in 0..8u64 {
+            low = lower(low, x[k])
+            high = higher(high, y[k])
+        }
+    } else {
+        i = 0 // the result depends on where "not a number" stands: one after the other
+    }
+    while i < n {
+        if f32_at(alive + i * 4) > 0.0 {
+            low = lower(low, f32_at(a + i * 4))
+            high = higher(high, f32_at(a + i * 4))
+        }
+        i += 1
+    }
+    (low, high)
+}
+
+@overflow(wrap)
+fn build_grid(g: u64, wanted: f32, n: u64, position: u64, alive: u64, id: u64, columns: u64, count: u64, stride: u64)
+    needs { std.Unsafe, Machine, Pieces } {
+    let x = position
+    let z = position + 2 * stride * 4
+    let (lx, hx) = bounds(x, alive, n)
+    let (lz, hz) = bounds(z, alive, n)
+    if hx < lx {
+        lx = 0.0
+        hx = 0.0
+        lz = 0.0
+        hz = 0.0
+    }
+    lx = within(lx)
+    hx = within(hx)
+    lz = within(lz)
+    hz = within(hz)
+    let size = wanted
+    let limit = 4.0 * n.to_i64().to_f64() + 4096.0
+    while ((hx - lx) / size + 1.0).to_f64() * ((hz - lz) / size + 1.0).to_f64() > limit { size *= 1.5 }
+    let inverse = 1.0 / size
+    let nx = ((hx - lx) * inverse).to_i32() + 1
+    let nz = ((hz - lz) * inverse).to_i32() + 1
+    let cells = nx.to_i64().to_u64() * nz.to_i64().to_u64()
+    put_f32(g, lx)
+    put_f32(g + 4, lz)
+    put_f32(g + 8, inverse)
+    put_u32(g + 12, nx.to_u32())
+    put_u32(g + 16, nz.to_u32())
+    resize(g + 32, cells + 2)
+    let start = u64_at(g + 32)
+    zero_bytes(start, (cells + 2) * 4)
+    put_u64(g + 24, start)
+    resize(g + 56, n + 16)
+    let cell = u64_at(g + 56)
+    let a = GRID_ARGUMENTS
+    put_u64(a, x)
+    put_u64(a + 8, z)
+    put_u64(a + 16, alive)
+    put_u64(a + 24, cell)
+    put_u64(a + 32, n)
+    put_u64(a + 40, g)
+    parallel(Pieces.find_cells().raw(), a, (n + 8191) / 8192)
+    // Count the things of each cell, then let each cell begin where the one before ends.
+    let s = start + 4
+    for i in 0..n {
+        let c = u32_at(cell + i * 4)
+        if c != 0xffff_ffff { put_u32(s + c.to_u64() * 4, u32_at(s + c.to_u64() * 4) + 1) }
+    }
+    let t: u32 = 0
+    for i in 0..cells {
+        let c = u32_at(s + i * 4)
+        put_u32(s + i * 4, t)
+        t += c
+    }
+    for i in 0..n {
+        let c = u32_at(cell + i * 4)
+        if c != 0xffff_ffff {
+            let at = s + c.to_u64() * 4
+            let k = u32_at(at)
+            put_u32(id + k.to_u64() * 4, i.to_u32())
+            put_u32(at, k + 1) // in the end s[c] ends cell c, so start[c] begins it
+        }
+    }
+    put_u32(start + (cells + 1) * 4, t)
+    put_u64(a, columns)
+    put_u64(a + 8, id)
+    put_u64(a + 16, t.to_u64())
+    parallel(Pieces.gather_column().raw(), a, count)
+}
+/// The cell along one side; "not a number" lands in cell 0.
+@inline(always)
+fn cell_of(v: f32, n: f32) -> i32 { if !(v > 0.0) { 0 } else if v >= n { n.to_i32() - 1 } else { v.to_i32() } }
+@c_fn("player_cells") @overflow(wrap)
+pub fn find_cells(piece: i64, argument: u64) -> u64 {
+    provide { std.Unsafe } {
+        let x = u64_at(argument)
+        let z = u64_at(argument + 8)
+        let alive = u64_at(argument + 16)
+        let cell = u64_at(argument + 24)
+        let n = u64_at(argument + 32)
+        let g = u64_at(argument + 40)
+        let lx = f32_at(g)
+        let lz = f32_at(g + 4)
+        let inverse = f32_at(g + 8)
+        let nx = u32_at(g + 12).to_i32()
+        let fx = nx.to_f32()
+        let fz = u32_at(g + 16).to_i32().to_f32()
+        let i = piece.to_u64() * 8192
+        let end = if i + 8192 < n { i + 8192 } else { n }
+        while i + 8 <= end {
+            let a = (lanes_at(x + i * 4) - all8(lx)) * all8(inverse)
+            let b = (lanes_at(z + i * 4) - all8(lz)) * all8(inverse)
+            // between 0 and the last cell; "not a number" fails the first test
+            let cx = std.simd.f32x8.to_i32(less8(more8(a, all8(0.0)), all8(fx - 1.0)))
+            let cz = std.simd.f32x8.to_i32(less8(more8(b, all8(0.0)), all8(fz - 1.0)))
+            let c = cz * whole8(nx) + cx
+            let there = lanes_at(alive + i * 4) > all8(0.0)
+            put_lanes(cell + i * 4, real8(std.simd.i32x8.select(there, c, whole8(-1))))
+            i += 8
+        }
+        while i < end {
+            let c: i32 = -1
+            if f32_at(alive + i * 4) > 0.0 {
+                c = cell_of((f32_at(z + i * 4) - lz) * inverse, fz) * nx + cell_of((f32_at(x + i * 4) - lx) * inverse, fx)
+            }
+            put_u32(cell + i * 4, c.to_u32())
+            i += 1
+        }
+    }
+    0
+}
+/// One column in the order of the cells.
+@c_fn("player_column") @overflow(wrap)
+pub fn gather_column(piece: i64, argument: u64) -> u64 {
+    provide { std.Unsafe } {
+        let column = u64_at(argument) + piece.to_u64() * 16
+        let from = u64_at(column)
+        let to = u64_at(column + 8)
+        let id = u64_at(argument + 8)
+        for i in 0..u64_at(argument + 16) { put_u32(to + i * 4, u32_at(from + u32_at(id + i * 4).to_u64() * 4)) }
+    }
+    0
+}

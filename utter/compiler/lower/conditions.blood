@@ -1,0 +1,167 @@
+/// Conditions.
+namespace utter.lower
+
+/// One value at a time: goes to `yes` or `no`. The second part of "and"/"or" is looked at only if it matters.
+fn Low.branch(mut me: Low, n: u64, mut cx: Cx, yes: u64, no: u64) fails { utter.Say } {
+    match me.t.op(n) {
+        "and" => {
+            let mid = cx.b.block()
+            me.branch(me.kid(n, 0), mut cx, mid, no)?
+            cx.path(mid)
+            me.branch(me.kid(n, 1), mut cx, yes, no)?
+            cx.b.scope_end()
+        }
+        "or" => {
+            let mid = cx.b.block()
+            me.branch(me.kid(n, 0), mut cx, yes, mid)?
+            cx.path(mid)
+            me.branch(me.kid(n, 1), mut cx, yes, no)?
+            cx.b.scope_end()
+        }
+        "not" => me.branch(me.kid(n, 0), mut cx, no, yes)?
+        _ => {
+            let c = me.cond(n, mut cx)?
+            cx.b.br(c, yes, no)
+        }
+    }
+}
+fn Cx.compare(mut cx: Cx, op: str, a: u64, b: u64) -> u64 {
+    match op {
+        "gt" => cx.b.bin(.Lt, b, a)
+        "lt" => cx.b.bin(.Lt, a, b)
+        "ge" => cx.b.bin(.Le, b, a)
+        _ => cx.b.bin(.Le, a, b)
+    }
+}
+fn Low.same(mut me: Low, n: u64, mut cx: Cx) -> u64 fails { utter.Say } {
+    let a = me.ex(me.kid(n, 0), mut cx)?
+    let b = me.ex(me.kid(n, 1), mut cx)?
+    if a.t != b.t {
+        fail utter.say_with(
+            "{} and {} can never be equal{}", [.Word(type_name(a.t)), .Word(type_name(b.t)), .Own(me.quote(cx, n))])
+    }
+    if is_ref(a.t) {
+        cx.texts_only_in_scripts()?
+        let t = cx.b.cl(a.t)
+        return me.rt(mut cx, "rt_equal", [a.v[0], b.v[0], t], [.L])
+    }
+    if a.t == TRUTH && cx.lanes() { return cx.b.un(.Not, cx.b.bin(.Xor, a.v[0], b.v[0])) }
+    let r = cx.b.bin(.Eq, a.v[0], b.v[0])
+    for c in 1..parts(a.t) {
+        let x = cx.b.bin(.Eq, a.v[c], b.v[c])
+        r = cx.b.bin(.And, r, x)
+    }
+    r
+}
+fn Low.cond(mut me: Low, n: u64, mut cx: Cx) -> u64 fails { utter.Say } {
+    let lanes = cx.lanes()
+    let op = me.t.op(n)
+    match op {
+        "gt" | "lt" | "ge" | "le" => {
+            let a = me.ex(me.kid(n, 0), mut cx)?
+            let b = me.ex(me.kid(n, 1), mut cx)?
+            if a.t == TEXT && b.t == TEXT {
+                let c = me.rt(mut cx, "rt_compare", [a.v[0], b.v[0]], [.L])
+                let z = cx.b.cl(0)
+                return cx.compare(op, c, z)
+            }
+            if a.t != NUM || b.t != NUM { let _ = me.num(me.kid(n, if a.t != NUM { 0 } else { 1 }), mut cx)? }
+            cx.compare(op, a.v[0], b.v[0])
+        }
+        "between" => {
+            let a = me.num(me.kid(n, 0), mut cx)?
+            let lo = me.num(me.kid(n, 1), mut cx)?
+            let hi = me.num(me.kid(n, 2), mut cx)?
+            let x = cx.b.bin(.Le, lo, a)
+            let y = cx.b.bin(.Le, a, hi)
+            cx.b.bin(.And, x, y)
+        }
+        "eq" => me.same(n, mut cx)?
+        "ne" => {
+            let r = me.same(n, mut cx)?
+            if lanes { cx.b.un(.Not, r) } else { cx.b.bin(.Eq, r, cx.b.cl(0)) }
+        }
+        "near" => {
+            let q = me.query(mut cx, me.kid_id(n, 0), me.kid(n, 1))?
+            cx.is_near(q)
+        }
+        "key" => {
+            let c = std.text.lower(me.t.nodes[me.kid(n, 0)].text)
+            let code: i64 = match c {
+                "space" | " " => 32
+                "up" => 1
+                "down" => 2
+                "left" => 3
+                "right" => 4
+                _ => {
+                    if c.len() != 1 { fail utter.say_with("unknown key \"{}\"", [.Own(c)]) }
+                    c.byte(0).to_i64()
+                }
+            }
+            let s = me.m.runtime("g_keys")
+            let v = cx.b.load8(at(s, code, FIXED))
+            if lanes { cx.all_lanes(v) } else { cx.b.bin(.Ne, v, cx.b.cl(0)) }
+        }
+        "istrue" => {
+            let v = me.ex(me.kid(n, 0), mut cx)?
+            if v.t != TRUTH { fail me.mismatch("only yes or no can be true, but this is {}{}", v.t, cx, me.kid(n, 0)) }
+            v.v[0]
+        }
+        "contains" => {
+            cx.texts_only_in_scripts()?
+            let v = me.ex(me.kid(n, 0), mut cx)?
+            let x = me.ex(me.kid(n, 1), mut cx)?
+            let p = me.place_in(mut cx, x, v, me.kid(n, 1), me.kid(n, 0))?
+            cx.b.bin(.Ne, p, cx.b.cd(0.0))
+        }
+        "hasentry" => {
+            cx.texts_only_in_scripts()?
+            let t = me.table(me.kid(n, 0), mut cx)?
+            let key = me.ex(me.kid(n, 1), mut cx)?
+            let key = me.key(mut cx, key, me.kid(n, 1), t.t)?
+            let p = me.rt(mut cx, "rt_look", [t.v[0], key], [.L])
+            cx.b.bin(.Ne, p, cx.b.cl(0))
+        }
+        "isempty" => {
+            cx.texts_only_in_scripts()?
+            let v = me.ex(me.kid(n, 0), mut cx)?
+            if !is_ref(v.t) { fail me.about("only a text, a list or a table can be empty{}", cx, me.kid(n, 0)) }
+            let size = cx.b.load(.L, ptr(v.v[0], 0, if v.t == TEXT { ITEM } else { HEAD }))
+            cx.b.bin(.Eq, size, cx.b.cl(0))
+        }
+        "isnumber" => {
+            cx.texts_only_in_scripts()?
+            let t = me.text(me.kid(n, 0), mut cx)?
+            me.rt(mut cx, "rt_is_number", [t], [.L])
+        }
+        "moreinput" | "fileexists" => {
+            if cx.at != .Script {
+                fail utter.say("files and input can only be used when the program starts, and in what is called from there")
+            }
+            if op == "moreinput" { return me.rt(mut cx, "rt_more_input", [], [.L]) }
+            let t = me.text(me.kid(n, 0), mut cx)?
+            me.rt(mut cx, "rt_file_exists", [t], [.L])
+        }
+        "not" if lanes => {
+            let c = me.cond(me.kid(n, 0), mut cx)?
+            cx.b.un(.Not, c)
+        }
+        "and" | "or" if lanes => {
+            let a = me.cond(me.kid(n, 0), mut cx)?
+            let b = me.cond(me.kid(n, 1), mut cx)?
+            cx.b.bin(if op == "and" { .And } else { .Or }, a, b)
+        }
+        "and" | "or" | "not" => {
+            let yes = cx.b.block()
+            let no = cx.b.block()
+            me.branch(n, mut cx, yes, no)?
+            let cells = cx.cells.clone()
+            cx.path(yes)
+            let a = cx.way(one(TRUTH, cx.b.cl(1)))
+            cx.path(no)
+            let b = cx.way(one(TRUTH, cx.b.cl(0)))
+            cx.either(move cells, a, b)?.v[0]
+        }
+        _ => fail utter.say_with("internal: {} is not a condition", [.Own(op.clone())])
+    }
+}

@@ -1,0 +1,214 @@
+/// JSON, for talking to editors.
+namespace utter
+
+pub enum J {
+    Null
+    Bool(bool)
+    Num(f64)
+    Str(str)
+    List(Vec<J>)
+    Map(Vec<(str, J)>)
+}
+
+pub fn text_j(s: str) -> J { .Str(s.clone()) }
+pub fn number_j(n: u64) -> J { .Num(n.to_f64()) }
+/// What a map has for this name, or nothing.
+pub fn J.get(j: J, key: str) -> J {
+    if j is .Map(m) {
+        for i in 0..m.len() {
+            if m[i].0 == key { return m[i].1.clone() }
+        }
+    }
+    .Null
+}
+pub fn J.str(j: J) -> str { if j is .Str(s) { s.clone() } else { "" } }
+pub fn J.num(j: J) -> u64 {
+    let .Num(n) = j else { return 0 }
+    if n >= 1.0 && n < 1e15 { n.to_u64() } else if n >= 1e15 { 1000000000000000 } else { 0 }
+}
+pub fn J.same(a: J, b: J) -> bool { a.show() == b.show() }
+/// A whole text as one value, or nothing if it is none.
+pub fn J.read(s: str) -> Option<J> {
+    let r = Json { c: utter.syntax.chars(s), p: 0 }
+    let .Some(j) = r.value(0) else { return .None }
+    r.space()
+    if r.p == r.c.len() { .Some(move j) } else { .None }
+}
+/// Reads values from characters.
+struct Json {
+    c: Vec<u32>
+    p: u64
+}
+/// The next character, or 0 at the end.
+fn Json.next(r: Json) -> u32 { if r.p < r.c.len() { r.c[r.p] } else { 0 } }
+fn Json.space(mut r: Json) {
+    while r.next() == ' ' || r.next() == '\n' || r.next() == '\r' || r.next() == '\t' || r.next() == 12 { r.p += 1 }
+}
+fn Json.word(mut r: Json, w: str, move j: J) -> Option<J> {
+    for i in 0..w.len() {
+        if r.p + i >= r.c.len() || r.c[r.p + i] != w.byte(i).to_u32() { return .None }
+    }
+    r.p += w.len()
+    .Some(move j)
+}
+fn Json.value(mut r: Json, depth: u64) -> Option<J> {
+    if depth > 200 { return .None }
+    r.space()
+    match r.next() {
+        0 => .None
+        'n' => r.word("null", .Null)
+        't' => r.word("true", .Bool(true))
+        'f' => r.word("false", .Bool(false))
+        '"' => if r.text() is .Some(s) { .Some(.Str(s.clone())) } else { .None }
+        '[' => r.list(depth)
+        '{' => r.pairs(depth)
+        _ => {
+            let a = r.p
+            while utter.syntax.is_digit(r.next()) || (r.next() | 32) >= 'a' && (r.next() | 32) <= 'z' || r.next() == '+' ||
+                r.next() == '-' || r.next() == '.' { r.p += 1 }
+            let .Ok(n) = try std.num.parse_f64(utter.syntax.text_of(r.c.view_of()[a..r.p])) else { return .None }
+            .Some(.Num(n))
+        }
+    }
+}
+/// After a part of a list: is there one more? Nothing if there is something else.
+fn Json.more(mut r: Json, end: u32) -> Option<bool> {
+    r.space()
+    let c = r.next()
+    r.p += 1
+    if c == ',' { .Some(true) } else if c == end { .Some(false) } else { .None }
+}
+fn Json.is_empty(mut r: Json, end: u32) -> bool {
+    r.p += 1
+    r.space()
+    if r.next() != end { return false }
+    r.p += 1
+    true
+}
+fn Json.list(mut r: Json, depth: u64) -> Option<J> {
+    let v: Vec<J> = []
+    if r.is_empty(']') { return .Some(.List(move v)) }
+    while true {
+        let .Some(j) = r.value(depth + 1) else { return .None }
+        v.push(move j)
+        let .Some(more) = r.more(']') else { return .None }
+        if !more { break }
+    }
+    .Some(.List(move v))
+}
+fn Json.pairs(mut r: Json, depth: u64) -> Option<J> {
+    let v: Vec<(str, J)> = []
+    if r.is_empty('}') { return .Some(.Map(move v)) }
+    while true {
+        r.space()
+        let .Some(k) = r.text() else { return .None }
+        r.space()
+        if r.next() != ':' { return .None }
+        r.p += 1
+        let .Some(j) = r.value(depth + 1) else { return .None }
+        v.push((k.clone(), move j))
+        let .Some(more) = r.more('}') else { return .None }
+        if !more { break }
+    }
+    .Some(.Map(move v))
+}
+/// The four digits of "\u12ab".
+fn Json.unit(mut r: Json) -> Option<u32> {
+    let n: u32 = 0
+    for _ in 0..4u64 {
+        let c = r.next()
+        let d = if utter.syntax.is_digit(c) { c - '0' } else if (c | 32) >= 'a' && (c | 32) <= 'f' { (c | 32) - 'a' + 10 } else { return .None }
+        n = n * 16 + d
+        r.p += 1
+    }
+    .Some(n)
+}
+fn Json.text(mut r: Json) -> Option<str> {
+    if r.next() != '"' { return .None }
+    r.p += 1
+    let s = ""
+    while r.p < r.c.len() {
+        let c = r.c[r.p]
+        r.p += 1
+        if c == '"' { return .Some(move s) }
+        if c != '\\' {
+            std.text.push_scalar(mut s, c)
+            continue
+        }
+        let e = r.next()
+        r.p += 1
+        if e == 0 { return .None }
+        if e != 'u' {
+            std.text.push_scalar(mut s, match e { 'n' => '\n', 't' => '\t', 'r' => '\r', 'b' => 8, 'f' => 12, _ => e })
+            continue
+        }
+        let .Some(high) = r.unit() else { return .None }
+        if high < 0xd800 || high > 0xdfff {
+            std.text.push_scalar(mut s, high)
+            continue
+        }
+        // Escapes give halves of characters; the other half must follow.
+        if high > 0xdbff || r.next() != '\\' { return .None }
+        r.p += 1
+        if r.next() != 'u' { return .None }
+        r.p += 1
+        let .Some(low) = r.unit() else { return .None }
+        if low < 0xdc00 || low > 0xdfff { return .None }
+        std.text.push_scalar(mut s, 0x10000 + (high - 0xd800) * 1024 + (low - 0xdc00))
+    }
+    .None
+}
+
+pub fn J.show(j: J) -> str {
+    let s = ""
+    j.write(mut s)
+    s
+}
+fn write_quoted(mut s: str, t: str) {
+    s.push("\"")
+    for c in t.chars() {
+        let c: u32 = c
+        if c == '"' {
+            s.push("\\\"")
+        } else if c == '\\' {
+            s.push("\\\\")
+        } else if c == '\n' {
+            s.push("\\n")
+        } else if c < 32 {
+            s.push("\\u")
+            for k in 0..4u32 {
+                let d = (c >> (12 - k * 4)) & 15
+                std.text.push_byte(mut s, (if d < 10 { d + '0' } else { d - 10 + 'a' }).to_u8())
+            }
+        } else {
+            std.text.push_scalar(mut s, c)
+        }
+    }
+    s.push("\"")
+}
+fn J.write(j: J, mut s: str) {
+    match j {
+        .Null => s.push("null")
+        .Bool(b) => s.push(if b { "true" } else { "false" })
+        .Num(n) => s.push(utter.syntax.decimal(n))
+        .Str(t) => write_quoted(mut s, t)
+        .List(v) => {
+            s.push("[")
+            for i in 0..v.len() {
+                if i > 0 { s.push(",") }
+                v[i].write(mut s)
+            }
+            s.push("]")
+        }
+        .Map(v) => {
+            s.push("{")
+            for i in 0..v.len() {
+                if i > 0 { s.push(",") }
+                write_quoted(mut s, v[i].0)
+                s.push(":")
+                v[i].1.write(mut s)
+            }
+            s.push("}")
+        }
+    }
+}

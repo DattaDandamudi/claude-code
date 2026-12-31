@@ -1,0 +1,17 @@
+/// A finished program: this player, and behind it the compiled code that it puts in place and runs.
+namespace player
+
+pub fn main() needs { std.sys.Process } {
+    provide { std.Unsafe, Machine, Exports, Pieces, Helper, Files, Steps, world.Work } {
+        if !open_tables() {
+            // Nothing can be printed without the tables, so the number has to say it: 5 is "the memory is taken".
+            std.sys.Process.exit(5)
+        }
+        open_jumps(function_addresses())
+        if !load() {
+            complain("This is the player of the Utter compiler. It runs only as a part of a finished program.\n")
+            leave(2)
+        }
+        leave(run_program())
+    }
+}

@@ -1,0 +1,364 @@
+/// Gives every value a register or a place on the stack for its whole life.
+namespace utter.x86
+
+/// Part of a value's life. Instruction i reads at 4i+1 and writes at 4i+2; a call writes at 4i+3.
+@derive(Copy, Eq)
+struct Range { from: u64, to: u64 }
+/// Where a value would like to be: in a certain register, or in the same one as another value.
+@derive(Copy, Eq)
+enum Hint {
+    Reg(u8)
+    With(u64)
+}
+@derive(Copy)
+struct Rank { weight: f64, v: u64 }
+@derive(Copy)
+struct Spill { v: u64, kind: u64, at: u64 }
+
+/// Kinds of stack slots: for one number, for lanes with AVX-512, for lanes without.
+const SLOT_SIZE: [i64; 3] = [8, 64, 32]
+
+/// Ranges are collected back to front.
+fn extend(mut r: Vec<Range>, from: u64, to: u64) {
+    let n = r.len()
+    if n > 0 && r[n - 1].from <= to {
+        let l = r[n - 1]
+        r[n - 1] = Range { from: std.num.min(from, l.from), to: std.num.max(l.to, to) }
+    } else {
+        r.push(Range { from, to })
+    }
+}
+/// The value is made at `at`: its life starts there.
+fn starts(mut r: Vec<Range>, at: u64) {
+    let n = r.len()
+    if n > 0 && r[n - 1].from <= at { r[n - 1].from = at } else { r.push(Range { from: at, to: at + 1 }) }
+}
+/// How many of the ranges in `used`, which are in order, start before `at`.
+fn before(used: Vec<Range>, at: u64) -> u64 {
+    let low: u64 = 0
+    let high = used.len()
+    while low < high {
+        let mid = (low + high) / 2
+        if used[mid].from < at { low = mid + 1 } else { high = mid }
+    }
+    low
+}
+/// Is a place that is in use during `used` taken in any part of `r`?
+fn clash(used: Vec<Range>, r: Vec<Range>) -> bool {
+    for x in r {
+        let n = before(used, x.to)
+        if n > 0 && used[n - 1].to > x.from { return true }
+    }
+    false
+}
+fn take(mut used: Vec<Range>, r: Vec<Range>) {
+    for x in r {
+        let n = before(used, x.from)
+        if n < used.len() && used[n].from == x.from {
+            used[n] = x
+            continue
+        }
+        used.push(x)
+        let i = used.len() - 1
+        while i > n {
+            used[i] = used[i - 1]
+            i -= 1
+        }
+        used[n] = x
+    }
+}
+/// How much a use counts, from how many loops are around it.
+fn weight_of(depth: u64) -> f64 {
+    let w: f64 = 1.0
+    for _ in 0..std.num.min(depth, 6) { w *= 8.0 }
+    w
+}
+fn mask_of(regs: Vec<u8>) -> u64 {
+    let one: u64 = 1
+    let m: u64 = 0
+    for r in regs { m |= one << r }
+    m
+}
+
+/// What is alive at the start of each block, as `words` words of bits per block.
+fn Gen.live(g: Gen, words: u64) -> Vec<u64> {
+    let nb = g.f.blocks.len()
+    let one: u64 = 1
+    // Values a block needs from before it, and values it makes.
+    let needs: Vec<u64> = Vec.filled(nb * words, 0)
+    let makes: Vec<u64> = Vec.filled(nb * words, 0)
+    let used: Vec<u64> = []
+    for b in g.order {
+        let row = b * words
+        used.clear()
+        g.term_reads(b, mut used)
+        for v in used { needs[row + v / 64] |= one << v % 64 }
+        let i = g.f.blocks[b].ins.len()
+        while i > 0 {
+            i -= 1
+            let v = g.f.blocks[b].ins[i]
+            if g.folded[v] { continue }
+            needs[row + v / 64] &= ~(one << v % 64)
+            makes[row + v / 64] |= one << v % 64
+            used.clear()
+            g.reads(v, mut used)
+            for a in used { needs[row + a / 64] |= one << a % 64 }
+        }
+        for p in g.f.blocks[b].params {
+            needs[row + p / 64] &= ~(one << p % 64)
+            makes[row + p / 64] |= one << p % 64
+        }
+    }
+    let alive: Vec<u64> = Vec.filled(nb * words, 0)
+    let next: Vec<u64> = []
+    let again = true
+    while again {
+        again = false
+        let k = g.order.len()
+        while k > 0 {
+            k -= 1
+            let b = g.order[k]
+            let row = b * words
+            next.clear()
+            g.f.blocks[b].term.next(mut next)
+            for i in 0..words {
+                let s: u64 = 0
+                for t in next { s |= alive[t * words + i] }
+                s = s & ~makes[row + i] | needs[row + i]
+                if s != alive[row + i] {
+                    alive[row + i] = s
+                    again = true
+                }
+            }
+        }
+    }
+    alive
+}
+
+fn Gen.allocate(mut g: Gen) {
+    let n = g.f.vals.len()
+    let words = (n + 63) / 64
+    let alive = g.live(words)
+    // Live ranges, back to front.
+    let ranges: Vec<Vec<Range>> = Vec.with_capacity(n)
+    let hints: Vec<Vec<Hint>> = Vec.with_capacity(n)
+    for _ in 0..n {
+        ranges.push([])
+        hints.push([])
+    }
+    let weight: Vec<f64> = Vec.filled(n, 0.0)
+    let calls: Vec<u64> = []
+    let next: Vec<u64> = []
+    let used: Vec<u64> = []
+    let pos: u64 = 0
+    for b in g.order { pos += g.f.blocks[b].ins.len() + 2 }
+    let k = g.order.len()
+    while k > 0 {
+        k -= 1
+        let b = g.order[k]
+        let count = g.f.blocks[b].ins.len()
+        let end = pos * 4
+        pos -= count + 2
+        let start = pos * 4
+        let w = if g.f.is_dead(b) { 0.01 } else { weight_of(g.f.blocks[b].depth) }
+        next.clear()
+        g.f.blocks[b].term.next(mut next)
+        for i in 0..words {
+            let bits: u64 = 0
+            for t in next { bits |= alive[t * words + i] }
+            while bits != 0 {
+                extend(mut ranges[i * 64 + std.u64.trailing_zeros(bits)], start, end)
+                bits &= bits - 1
+            }
+        }
+        used.clear()
+        g.term_reads(b, mut used)
+        for v in used {
+            extend(mut ranges[v], start, end - 2)
+            weight[v] += w
+        }
+        match g.f.blocks[b].term {
+            .Jmp { to, args } => {
+                for i in 0..std.num.min(args.len(), g.f.blocks[to].params.len()) {
+                    let p = g.f.blocks[to].params[i]
+                    hints[p].push(.With(args[i]))
+                    hints[args[i]].push(.With(p))
+                }
+            }
+            .Ret(args) => {
+                let places = ret_places(g.types(args))
+                for i in 0..args.len() { if places[i] is .R(_, r) { hints[args[i]].push(.Reg(r)) } }
+            }
+            _ => {}
+        }
+        let at_ins = count
+        while at_ins > 0 {
+            at_ins -= 1
+            let v = g.f.blocks[b].ins[at_ins]
+            if g.folded[v] { continue }
+            let x = g.f.vals[v]
+            let i = at_ins
+            // Further results are written by the call itself.
+            while g.f.vals[g.f.blocks[b].ins[i]].op == .Res { i -= 1 }
+            let at = (pos + 1 + i) * 4
+            let early = match x.op {
+                .Gather | .FixSum | .HSum => true
+                .Sel => !(x.ty == .F || x.ty == .I)
+                _ => false
+            }
+            let made = if x.op == .Call || x.op == .Res { at + 3 } else if early { at + 1 } else { at + 2 }
+            if x.ty != .Void {
+                starts(mut ranges[v], made)
+                weight[v] += w
+            }
+            if x.op == .Call {
+                calls.push(at + 2)
+                let args = g.f.calls[x.imm.cast_unsigned()].args
+                let places = arg_places(g.types(args))
+                for i in 0..args.len() { if places[i] is .In(_, r) { hints[args[i]].push(.Reg(r)) } }
+            }
+            used.clear()
+            g.reads(v, mut used)
+            for a in used {
+                extend(mut ranges[a], start, at + 2)
+                weight[a] += w
+            }
+            // Reusing the first operand's register saves a move for whole numbers.
+            if x.ty == .L && x.a != NONE && !x.is_mem() && x.op != .Call {
+                hints[v].push(.With(x.a))
+                hints[x.a].push(.With(v))
+            }
+        }
+        for p in g.f.blocks[b].params {
+            starts(mut ranges[p], start)
+            weight[p] += w
+        }
+    }
+    let params = arg_places(g.types(g.f.params))
+    for i in 0..params.len() {
+        let p = g.f.params[i]
+        let last = ranges[p].len()
+        if last > 0 { ranges[p][last - 1].from = 0 }
+        if params[i] is .In(_, r) { hints[p].push(.Reg(r)) }
+    }
+    calls.sort()
+
+    // The values that are used most for the length of their life choose first.
+    let todo: Vec<Rank> = Vec.with_capacity(n)
+    for v in 0..n {
+        if ranges[v].is_empty() { continue }
+        let len: u64 = 0
+        for r in ranges[v] { len += r.to - r.from }
+        todo.push(Rank { weight: weight[v] / (len.to_f64() + 60.0), v })
+    }
+    todo.sort_by { a, b => if a.weight == b.weight { a.v.cmp(b.v) } else if a.weight > b.weight { .Less } else { .Greater } }
+    let free: Vec<u8> = FREE_G[..].to_vec()
+    let kept: Vec<u8> = KEPT[..].to_vec()
+    let xs: Vec<u8> = []
+    let count: u8 = if g.v4 { 30 } else { 14 }
+    for r in 0..count { xs.push(r) }
+    let ks: Vec<u8> = [1, 2, 3, 4, 5]
+    let free_mask = mask_of(free)
+    let kept_mask = mask_of(kept)
+    let xs_mask = mask_of(xs)
+    let ks_mask = mask_of(ks)
+    // For each kind of register, 32 of them, when it is in use.
+    let taken: Vec<Vec<Range>> = []
+    for _ in 0..96u64 { taken.push([]) }
+    let slots: Vec<Vec<Vec<Range>>> = [[], [], []]
+    let spilled: Vec<Spill> = []
+    for t in todo {
+        let v = t.v
+        let ty = g.f.vals[v].ty
+        let c = g.class(ty)
+        let across = crosses(calls, ranges[v])
+        let may = match c {
+            .G => if across { kept_mask } else { free_mask }
+            .X => if across { 0 } else { xs_mask }
+            .K => if across { 0 } else { ks_mask }
+        }
+        let row: u64 = match c { .G => 0, .X => 32, .K => 64 }
+        let pick: Option<u8> = .None
+        if may != 0 {
+            for h in hints[v] {
+                let want: Option<u8> = match h {
+                    .Reg(r) => .Some(r)
+                    .With(o) => match g.loc[o] { .R(r) if g.class(g.f.vals[o].ty) == c => .Some(r), _ => .None }
+                }
+                if want is .Some(r) && may >> r.to_u64() & 1 != 0 && !clash(taken[row + r.to_u64()], ranges[v]) {
+                    pick = want
+                    break
+                }
+            }
+            if pick is .None {
+                pick = match c {
+                    .G => if across { first_free(kept, taken, row, ranges[v]) } else { first_free(free, taken, row, ranges[v]) }
+                    .X => first_free(xs, taken, row, ranges[v])
+                    .K => first_free(ks, taken, row, ranges[v])
+                }
+            }
+        }
+        if pick is .Some(r) {
+            take(mut taken[row + r.to_u64()], ranges[v])
+            g.loc[v] = .R(r)
+            if c == .G && kept_mask >> r.to_u64() & 1 != 0 && !g.kept.contains(r) { g.kept.push(r) }
+        } else {
+            let lanes = c == .X && (ty == .F || ty == .I || ty == .W || ty == .M)
+            let kind: u64 = if !lanes { 0 } else if g.v4 { 1 } else { 2 }
+            let at: u64 = 0
+            while at < slots[kind].len() && clash(slots[kind][at], ranges[v]) { at += 1 }
+            if at == slots[kind].len() { slots[kind].push([]) }
+            take(mut slots[kind][at], ranges[v])
+            spilled.push(Spill { v, kind, at })
+        }
+    }
+
+    // Stack layout from the bottom: outgoing arguments, wide slots, named slots, narrow slots.
+    let at: i64 = 0
+    for b in g.order {
+        for v in g.f.blocks[b].ins {
+            let x = g.f.vals[v]
+            if x.op != .Call { continue }
+            for p in arg_places(g.types(g.f.calls[x.imm.cast_unsigned()].args)) {
+                if p is .Stack(s) { at = std.num.max(at, s + 8) }
+            }
+        }
+    }
+    let base: [i64; 3] = [0, 0, 0]
+    let kinds: [u64; 3] = [1, 2, 0]
+    for kind in kinds {
+        let size = SLOT_SIZE[kind]
+        if !slots[kind].is_empty() { at = (at + size - 1) / size * size }
+        base[kind] = at
+        at += size * slots[kind].len().to_i64()
+    }
+    for s in spilled { g.loc[s.v] = .S(base[s.kind] + SLOT_SIZE[s.kind] * s.at.to_i64()) }
+    // Only lanes and named slots need the stack aligned to 64; calls need 16.
+    g.wide = !slots[1].is_empty() || !slots[2].is_empty() || !g.f.slots.is_empty()
+    at = if g.wide { (at + 63) / 64 * 64 } else { (at + 15) / 16 * 16 }
+    for s in g.f.slots {
+        g.slot_at.push(at)
+        at += (s.to_i64() + 63) / 64 * 64
+    }
+    g.spill_at = at
+    g.frame = at > 0 || !g.kept.is_empty() || !calls.is_empty()
+    for p in params { if p is .Stack(_) { g.frame = true } }
+    for l in g.f.loops { if g.place_of[l.first] != NONE { g.head[l.first] = true } }
+}
+/// Is there a call during any part of this life?
+fn crosses(calls: Vec<u64>, r: Vec<Range>) -> bool {
+    for x in r {
+        let low: u64 = 0
+        let high = calls.len()
+        while low < high {
+            let mid = (low + high) / 2
+            if calls[mid] < x.from { low = mid + 1 } else { high = mid }
+        }
+        if low < calls.len() && calls[low] < x.to { return true }
+    }
+    false
+}
+fn first_free(regs: Vec<u8>, taken: Vec<Vec<Range>>, row: u64, r: Vec<Range>) -> Option<u8> {
+    for q in regs { if !clash(taken[row + q.to_u64()], r) { return .Some(q) } }
+    .None
+}

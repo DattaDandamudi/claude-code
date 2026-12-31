@@ -1,0 +1,110 @@
+/// The bytes on the right come from the GNU assembler, except that a copy of a register names its target first (8b).
+namespace utter.x86
+
+fn hex(b: [u8]) -> str {
+    let o = std.bytes.Bytes.new()
+    for x in b { o.push_hex(x.to_u64(), 2, .Lower) }
+    o.to_str() ?? ""
+}
+/// `want` has spaces between instructions.
+fn same(b: [u8], want: str) -> bool { hex(b) == want.replace(" ", "") }
+fn bytes_of(move a: Asm) -> Vec<u8> { a.finish().bytes.clone() }
+/// base (99 for none), index with scale 4 (99 for none), distance
+fn mem(base: u8, index: u8, disp: i64) -> Rm {
+    .M(MemRef {
+        base: if base == 99 { .None } else { .Some(base) },
+        index: if index == 99 { .None } else { .Some(index) },
+        scale: if index == 99 { 1 } else { 4 },
+        disp,
+        sym: utter.ir.NONE,
+    })
+}
+fn vector(e: Enc, w: Width, to: u8, second: u8, rm: Rm) -> str {
+    let a = Asm.new()
+    a.vec(e, w, to, second, rm)
+    hex(a.finish().bytes)
+}
+
+test "addresses in memory" {
+    let add = enc4(0, 1, 0x58)
+    assert vector(add, .Z, 1, 2, mem(RAX, 99, 0)) == "62f16c485808"
+    // distances that are a multiple of the size take one byte
+    assert vector(add, .Z, 17, 30, mem(RAX, 1, 64)) == "62e10c40584c8801"
+    assert vector(add, .Z, 9, 2, mem(13, 9, -64)) == "62116c48584c8dff"
+    assert vector(add, .Z, 1, 2, mem(RSP, 99, 100)) == "62f16c48588c2464000000"
+    // rbp, r12 and r13 need another form than the other registers
+    assert vector(add, .Z, 1, 2, mem(RBP, 99, 0)) == "62f16c48584d00"
+    assert vector(add, .Z, 1, 2, mem(12, 99, 0x12345678)) == "62d16c48588c2478563412"
+    // without a register
+    assert vector(add, .Z, 1, 2, mem(99, 1, 0x1000)) == "62f16c48580c8d00100000"
+    assert vector(add, .Z, 1, 2, mem(99, 99, 0x1000)) == "62f16c48580c2500100000"
+}
+test "vector instructions" {
+    let mul = enc4(0, 1, 0x59)
+    assert vector(mul, .Z, 3, 4, .Each(MemRef.from(RAX, 8))) == "62f15c58595802"
+    assert vector(mul, .Z, 3, 20, .R(29)) == "62915c4059dd"
+    // the shorter forms of AVX2
+    let sub = enc4(0, 1, 0x5c)
+    assert vector(sub, .Y, 1, 2, mem(RAX, 99, 100)) == "c5ec5c4864"
+    assert vector(sub, .Y, 1, 2, .R(13)) == "c4c16c5ccd"
+    assert vector(enc8(3, 1, 0x5e), .Scalar, 8, 9, mem(15, 99, 8)) == "c441335e4708"
+}
+test "integer instructions" {
+    let a = Asm.new()
+    a.int(true, 0x8b, RAX, mem(RSP, 99, 0))
+    a.mov(1, 12)
+    a.mov(1, 1) // nothing to do
+    a.mov_imm(RAX, 0)
+    a.mov_imm(10, 0x80000000)
+    a.mov_imm(RAX, -5)
+    a.mov_imm(11, 0x123456789abcdef0)
+    let want = "488b0424 498bcc 31c0 41ba00000080 48c7c0fbffffff 49bbf0debc9a78563412"
+    assert same(bytes_of(move a), want)
+    let b = Asm.new()
+    b.arith_imm(0, .R(RSP), 8)
+    b.arith_imm(7, .R(8), 1000)
+    b.arith(5, 1, mem(RBP, 99, -8))
+    b.shift(4, 9, 3)
+    b.shift(7, 1, 63)
+    b.push(12)
+    b.push(3)
+    assert same(bytes_of(move b), "4883c408 4981f8e8030000 482b4df8 49c1e103 48c1f93f 4154 53")
+}
+test "jumps take their short form when the way is short" {
+    let a = Asm.new()
+    let back = a.label()
+    let on = a.label()
+    a.bind(back)
+    a.push(3)
+    a.jcc(.E, on)
+    a.jmp(back)
+    a.bind(on)
+    a.push(3)
+    assert same(bytes_of(move a), "53 7402 ebfb 53")
+
+    // The second jump just reaches its label in the short form; the first has 2 bytes more to go.
+    let far = Asm.new()
+    let end = far.label()
+    far.jcc(.Ne, end)
+    far.jmp(end)
+    for _ in 0..126u64 { far.push(0) }
+    far.bind(end)
+    let b = far.finish().bytes
+    assert same(b[0..8], "0f8580000000 eb7e")
+    assert b.len() == 8 + 126
+}
+test "places that need an address move with the bytes around them, and loops start at a multiple of 32" {
+    let a = Asm.new()
+    let top = a.label()
+    a.call(7)
+    a.align()
+    a.bind(top)
+    a.mov_addr(RAX, 8, 16)
+    a.jmp(top)
+    let c = a.finish()
+    assert c.relocs.len() == 2
+    assert c.relocs[0] == utter.link.Reloc { at: 1, sym: 7, add: 0, rel: true }
+    assert c.relocs[1] == utter.link.Reloc { at: 33, sym: 8, add: 16, rel: false }
+    assert same(c.bytes[5..32], "660f1f840000000000 660f1f840000000000 660f1f840000000000")
+    assert same(c.bytes[32..], "b800000000 ebf9")
+}

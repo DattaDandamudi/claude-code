@@ -1,0 +1,2 @@
+namespace player.world
+fn new_memory() -> u64 needs { std.Unsafe, player.Machine } { claim_zeros(4096) }

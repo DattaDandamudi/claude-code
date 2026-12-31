@@ -1,0 +1,391 @@
+/// Loops.
+namespace utter.lower
+
+/// What a loop counts, worked out once before it.
+@derive(Copy)
+struct Counting {
+    /// the counter as it begins, or no value
+    from: u64
+    last: u64
+    step: i64
+    /// the step, if it is not the same every time the program runs
+    by: u64
+    list: Value
+    /// Nothing the loop does can touch the list.
+    safe: bool
+}
+/// The cells a loop body may change, in order; they get a new value every round.
+fn Low.changed(mut me: Low, n: u64, mut cx: Cx, mut out: Vec<u64>) fails { utter.Say } {
+    let op = me.t.op(n)
+    let first = NOWHERE
+    let t = NUM
+    if target(op) is .Some(i) {
+        let r = me.root(me.kid(n, i))
+        if me.is(r, "param#") && me.id(r) < cx.vars.len() {
+            let x = cx.vars[me.id(r)]
+            if x.home is .Cells(c) {
+                first = c
+                t = x.t
+            }
+        }
+    }
+    if first != NOWHERE { for c in 0..parts(t) { put_in_order(mut out, first + c) } }
+    if cx.at is .Each(kd) {
+        let p = match op { "set" | "add" | "sub" | "addps" => me.kid_id(n, 0), "move" => 0, _ => NOWHERE }
+        if p != NOWHERE {
+            let (first, t) = me.prop(mut cx, kd, p)?
+            for c in 0..parts(t) { put_in_order(mut out, first + c) }
+        }
+        if op == "vanish" || op == "appear" { put_in_order(mut out, cx.live) }
+    }
+    if op == "answer" && cx.lanes() {
+        for c in 0..3u64 { put_in_order(mut out, cx.ret_cells + c) }
+        put_in_order(mut out, cx.answered)
+    }
+    for i in 0..me.kids(n) { me.changed(me.kid(n, i), mut cx, mut out)? }
+}
+/// Starts a loop in which `cells` and `more` change; gives what `more` has become.
+fn Cx.begin_loop(mut cx: Cx, cells: [u64], more: [u64]) -> utter.ir.Begun {
+    let start: Vec<u64> = []
+    for c in cells { start.push(cx.get(c)) }
+    for v in more { start.push(v) }
+    let l = cx.b.loop_begin(start)
+    for i in 0..cells.len() { cx.put(cells[i], l.params[i]) }
+    l
+}
+/// The test before the first round and at the end of each: gives the blocks for another round and for the end.
+fn Low.goes_on(mut me: Low, op: str, n: u64, mut cx: Cx, c: Counting, i: u64) -> (u64, u64) fails { utter.Say } {
+    let go = cx.b.block()
+    let end = cx.b.block()
+    if op == "while" {
+        me.branch(me.kid(n, 0), mut cx, go, end)?
+        return (go, end)
+    }
+    let on = match op {
+        "foreach" => {
+            let len = cx.head(c.list.v[0], 0)
+            cx.b.bin(.Lt, i, len)
+        }
+        "countdown" => cx.b.bin(.Le, c.last, i)
+        _ => cx.b.bin(.Le, i, c.last)
+    }
+    cx.b.br(on, go, end)
+    (go, end)
+}
+fn Low.counting(mut me: Low, op: str, n: u64, mut cx: Cx) -> Counting fails { utter.Say } {
+    let c = Counting { from: NONE, last: NONE, step: 1, by: NONE, list: one(NUM, NONE), safe: false }
+    match op {
+        "repeat" => {
+            let v = me.num(me.kid(n, 0), mut cx)?
+            c.from = cx.b.cl(1)
+            c.last = cx.limit(v)
+        }
+        "countup" | "countstep" | "countdown" => {
+            let a = me.num(me.kid(n, 1), mut cx)?
+            let b = me.num(me.kid(n, 2), mut cx)?
+            c.from = me.whole_number(mut cx, a)
+            if op == "countdown" {
+                c.step = -1
+                let up = cx.b.un(.Neg, b)
+                let l = cx.limit(up)
+                c.last = cx.b.bin(.Sub, cx.b.cl(0), l)
+            } else {
+                c.last = cx.limit(b)
+            }
+            if op == "countstep" {
+                let s = me.num(me.kid(n, 3), mut cx)?
+                c.by = me.whole_number(mut cx, s)
+                let bad = cx.b.bin(.Lt, c.by, cx.b.cl(1))
+                me.guard(mut cx, bad, "rt_fail_step", [s])
+            }
+        }
+        "foreach" => {
+            let k1 = me.kid(n, 1)
+            let body = me.kid(n, 2)
+            let outer = cx.temps
+            cx.temps = false
+            let list = me.ex(k1, mut cx)?
+            if list.t == TEXT {
+                let none = cx.b.addr(me.empty_text, 0)
+                list = one(list_of(TEXT), me.rt(mut cx, "rt_split", [list.v[0], none], [.L]))
+                c.safe = true
+            } else if list.t & 15 == TABLE {
+                list = one(list_of(list.t >> 4 & 15), me.rt(mut cx, "rt_keys", [list.v[0]], [.L]))
+                c.safe = true
+            } else if list.t & 15 != LIST {
+                fail me.mismatch("a list, a table or a text is needed here, but this is {}{}", list.t, cx, k1)
+            } else if me.touches(body, k1, cx) || me.is_part(k1) && me.risky(body, cx) {
+                // The rounds are for the items there are now, whatever the body does to the list.
+                let t = cx.b.cl(list.t)
+                let no = cx.b.cl(0)
+                list.v[0] = me.rt(mut cx, "rt_temp", [list.v[0], t, cx.mark, no], [.L])
+                c.safe = true
+            }
+            if cx.temps { cx.mark = me.end_of_temporaries(mut cx) }
+            cx.temps = cx.temps || outer
+            c.from = cx.b.cl(0)
+            c.list = list
+        }
+        _ => {}
+    }
+    c
+}
+/// What the program throws away after this must lie behind it.
+fn Low.end_of_temporaries(mut me: Low, mut cx: Cx) -> u64 {
+    let s = me.arena()
+    cx.b.load(.L, at(s, 0, ARENA))
+}
+/// Is this a part of a list or table?
+fn Low.is_part(me: Low, n: u64) -> bool {
+    match me.t.nodes[n].op { "item" | "last" | "entry" | "entryor" => true, _ => false }
+}
+/// Gives the item of this round its name.
+fn Low.name_item(mut me: Low, n: u64, mut cx: Cx, c: Counting, i: u64) {
+    let t = c.list.t >> 4
+    let data = cx.head(c.list.v[0], 16)
+    let place = i
+    if t == VEC { place = cx.b.bin(.Mul, i, cx.b.cl(3)) }
+    let v = cx.load_item(ptr(data, 0, ITEM).idx(place, 8), t)
+    let name = me.t.nodes[me.kid(n, 0)].text.clone()
+    if !is_ref(t) { return me.declare(mut cx, v, name) }
+    if !c.safe && me.risky(me.kid(n, 2), cx) {
+        let a = cx.b.cl(t)
+        let no = cx.b.cl(0)
+        v.v[0] = me.rt(mut cx, "rt_temp", [v.v[0], a, cx.mark, no], [.L])
+        cx.mark = me.end_of_temporaries(mut cx)
+        cx.temps = false
+        cx.made = true
+    }
+    cx.vars.push(Var { t, home: .Lent(v.v[0]), input: false, name: me.call_it(name) })
+}
+fn Low.a_loop(mut me: Low, op: str, n: u64, mut cx: Cx) fails { utter.Say } {
+    let body = me.kid(n, me.kids(n) - 1)
+    let cells: Vec<u64> = []
+    me.changed(n, mut cx, mut cells)?
+    let vars = cx.vars.len()
+    let owned = cx.owned.len()
+    let mark = cx.mark
+    let c = me.counting(op, n, mut cx)?
+    cx.rounds.push(Round { stops: [], nexts: [], stopped: 0, skipped: 0, owned })
+    let made = cx.made
+    let temps = cx.temps
+    cx.made = false
+    cx.temps = false
+    // The test stands before the loop and again at the end of each round.
+    let leave: Vec<End> = []
+    cx.b.scope()
+    let (go, end) = me.goes_on(op, n, mut cx, c, c.from)?
+    if cx.b.goes(cx.b.cur, go) {
+        cx.b.cur = end
+        // There is always a first round.
+        cx.b.dead()
+    } else {
+        leave.push(End { block: end, cells: cx.cells.clone() })
+    }
+    cx.b.cur = go
+    let counter: Vec<u64> = if c.from != NONE { [c.from] } else { [] }
+    let l = cx.begin_loop(cells, counter)
+    cx.b.f.loops[l.id].turned = true
+    let i = if c.from != NONE { l.params[cells.len()] } else { NONE }
+    if cx.temps {
+        me.wind(mut cx)
+        cx.made = true
+        cx.temps = false
+    }
+    let inner = cx.mark
+    match op {
+        "foreach" => me.name_item(n, mut cx, c, i)
+        "countup" | "countstep" | "countdown" => {
+            let d = cx.b.cvt(i, .D)
+            let name = me.t.nodes[me.kid(n, 0)].text.clone()
+            me.declare(mut cx, one(NUM, d), name)
+        }
+        _ => {}
+    }
+    me.act(body, mut cx)?
+    cx.mark = inner
+    let last = cx.rounds.len() - 1
+    if cx.b.open() { cx.rounds[last].nexts.push(cx.state()) }
+    let nexts = std.mem.take(mut cx.rounds[last].nexts)
+    let stops = std.mem.take(mut cx.rounds[last].stops)
+    cx.rounds.truncate(last)
+    for x in nexts { cx.b.release(x.block) }
+    for x in stops { cx.b.release(x.block) }
+    let again = nexts.len() > 0
+    cx.join(move nexts)
+    if again {
+        if cx.made { me.wind(mut cx) }
+        let next = NONE
+        if i != NONE { next = cx.b.bin(.Add, i, if c.by != NONE { c.by } else { cx.b.cl(c.step) }) }
+        let (go, end) = me.goes_on(op, n, mut cx, c, next)?
+        leave.push(End { block: end, cells: cx.cells.clone() })
+        let a: Vec<u64> = []
+        for c in cells { a.push(cx.get(c)) }
+        if next != NONE { a.push(next) }
+        cx.b.cur = go
+        cx.b.jmp(l.first, move a)
+    }
+    cx.b.loop_end(l.id)
+    cx.b.scope_end()
+    leave.append_move(move stops)
+    cx.join(move leave)
+    cx.vars.truncate(vars)
+    cx.owned.truncate(owned)
+    cx.mark = mark
+    cx.temps = temps || cx.made
+    cx.made = cx.made || made
+}
+/// The largest whole number that is not above `v`.
+fn Cx.limit(mut cx: Cx, v: u64) -> u64 {
+    if cx.whole(v) is .Some(x) { return x.0 }
+    if cx.b.number(v) is .Some(k) { return cx.b.cl(std.f64.clamp(std.f64.floor(k), -MOST, MOST).to_i64()) }
+    let v = cx.b.un(.Floor, v)
+    let v = cx.b.bin(.Min, v, cx.b.cd(MOST))
+    cx.b.cvt(v, .L)
+}
+/// `v` as a counter; anything but a whole number stops the program with a message.
+fn Low.whole_number(mut me: Low, mut cx: Cx, v: u64) -> u64 {
+    if cx.whole(v) is .Some(x) { return x.0 }
+    if cx.b.number(v) is .Some(k) { if is_whole(k) && std.f64.abs(k) <= MOST { return cx.b.cl(k.to_i64()) } }
+    let l = cx.b.cvt(v, .L)
+    let back = cx.b.cvt(l, .D)
+    let bad = cx.b.bin(.Ne, back, v)
+    me.guard(mut cx, bad, "rt_fail_whole", [v])
+    l
+}
+
+// ---- what a loop may meddle with
+/// Can this name stand for something that others know under another name?
+fn Low.is_given(me: Low, n: u64, cx: Cx) -> bool {
+    if me.is(n, "glob#") { return true }
+    if !me.is(n, "param#") || me.id(n) >= cx.vars.len() { return false }
+    let v = cx.vars[me.id(n)]
+    v.input && is_ref(v.t)
+}
+/// Is `n` one of the names in `what`, or could it be?
+fn Low.names_one_of(me: Low, n: u64, what: u64, shared: bool, cx: Cx) -> bool {
+    let r = me.root(n)
+    if shared && me.is_given(r, cx) { return true }
+    (me.is(r, "param#") || me.is(r, "glob#"))
+        && within(me.t, what, { y => me.t.nodes[y].op == me.t.nodes[r].op && me.id(y) == me.id(r) })
+}
+/// Could running this change one of the names in `what`? What a procedure was given may be a shared list,
+/// or the same list twice, under another name.
+fn Low.touches(me: Low, n: u64, what: u64, cx: Cx) -> bool {
+    let shared = within(me.t, what, { y => me.is_given(y, cx) })
+    within(me.t, n, { x =>
+        if target(me.t.nodes[x].op) is .Some(i) { return me.names_one_of(me.kid(x, i), what, shared, cx) }
+        if !me.is(x, "do") { return false }
+        let f = me.kid_id(x, 0)
+        if me.effects[f].shared && shared { return true }
+        for i in 0..std.num.min(me.kids(x) - 1, me.effects[f].inputs.len()) {
+            if me.effects[f].inputs[i] && me.names_one_of(me.kid(x, i + 1), what, shared, cx) { return true }
+        }
+        false
+    })
+}
+/// Could running this free or move the item of a list that a loop is looking at?
+fn Low.risky(me: Low, n: u64, cx: Cx) -> bool {
+    within(me.t, n, { x =>
+        if target(me.t.nodes[x].op) is .Some(i) { return is_ref(me.type_of(me.root(me.kid(x, i)), cx) ?? TEXT) }
+        if !me.is(x, "do") { return false }
+        let f = me.kid_id(x, 0)
+        me.effects[f].shared || me.effects[f].inputs.contains(true)
+    })
+}
+/// The type of something with a name, without making any code.
+fn Low.type_of(me: Low, n: u64, cx: Cx) -> Option<i64> {
+    match me.t.nodes[n].op {
+        "param#" => if me.id(n) < cx.vars.len() { .Some(cx.vars[me.id(n)].t) } else { .None }
+        "glob#" => me.glob_ty[me.id(n)]
+        "item" => if me.type_of(me.kid(n, 1), cx) is .Some(t) { .Some(t >> 4) } else { .None }
+        "last" => if me.type_of(me.kid(n, 0), cx) is .Some(t) { .Some(t >> 4) } else { .None }
+        "entry" => if me.type_of(me.kid(n, 1), cx) is .Some(t) { .Some(t >> 8) } else { .None }
+        _ => .Some(NUM)
+    }
+}
+
+// ---- 16 things at once
+fn Low.lane_loop(mut me: Low, op: str, n: u64, mut cx: Cx) fails { utter.Say } {
+    if op == "foreach" { cx.texts_only_in_scripts()? }
+    let cells: Vec<u64> = []
+    me.changed(n, mut cx, mut cells)?
+    let vars = cx.vars.len()
+    let old = cx.mask
+    let salt = cx.salt
+    let last = NONE
+    let step = cx.b.cf(1.0)
+    let x = NOWHERE
+    match op {
+        "repeat" => {
+            let v = me.num(me.kid(n, 0), mut cx)?
+            last = cx.b.un(.Floor, v)
+            x = cx.cell(NONE)
+            cx.put(x, cx.b.cf(1.0))
+            put_in_order(mut cells, x)
+        }
+        "countup" | "countstep" | "countdown" => {
+            let a = me.num(me.kid(n, 1), mut cx)?
+            last = me.num(me.kid(n, 2), mut cx)?
+            if op == "countstep" {
+                step = me.num(me.kid(n, 3), mut cx)?
+                // A step of zero or less would never end.
+                step = cx.b.bin(.Max, step, cx.b.cf(1.0))
+            }
+            x = cx.base.len()
+            let name = me.t.nodes[me.kid(n, 0)].text.clone()
+            me.declare(mut cx, one(NUM, a), name)
+            put_in_order(mut cells, x)
+        }
+        _ => {}
+    }
+    cx.mask = cx.now()
+    let no = cx.b.cm(false)
+    let stopped = cx.cell(no)
+    let skipped = cx.cell(no)
+    cx.put(stopped, no)
+    cx.put(skipped, no)
+    put_in_order(mut cells, stopped)
+    cx.rounds.push(Round { stops: [], nexts: [], stopped, skipped, owned: 0 })
+    let zero = cx.b.ci(0)
+    let l = cx.begin_loop(cells, [if salt == NONE { zero } else { salt }])
+    cx.salt = l.params[cells.len()]
+    let go = cx.b.block()
+    let end = cx.b.block()
+    let c = match op {
+        "while" => me.cond(me.kid(n, 0), mut cx)?
+        "countdown" => cx.b.bin(.Le, last, cx.get(x))
+        _ => cx.b.bin(.Le, cx.get(x), last)
+    }
+    let m = cx.now()
+    let m = cx.b.bin(.And, m, c)
+    let bits = cx.b.bits(m)
+    let any = cx.b.bin(.Ne, bits, cx.b.cl(0))
+    cx.b.br(any, go, end)
+    let leave = cx.cells.clone()
+    cx.path(go)
+    let around = cx.mask
+    cx.mask = m
+    // A lane whose condition once failed stays out.
+    let out = cx.b.un(.Not, m)
+    let s = cx.b.bin(.Or, cx.get(stopped), out)
+    me.act(me.kid(n, me.kids(n) - 1), mut cx)?
+    let s = cx.b.bin(.Or, cx.get(stopped), s)
+    cx.put(stopped, s)
+    cx.put(skipped, no)
+    cx.mask = around
+    cx.b.scope_end()
+    if x != NOWHERE { cx.put(x, cx.b.bin(if op == "countdown" { .Sub } else { .Add }, cx.get(x), step)) }
+    let a: Vec<u64> = []
+    for c in cells { a.push(cx.get(c)) }
+    a.push(cx.b.bin(.Add, cx.salt, cx.b.ci(0x2545f491)))
+    cx.b.jmp(l.first, move a)
+    cx.b.loop_end(l.id)
+    cx.b.cur = end
+    cx.b.meet()
+    cx.cells = move leave
+    cx.rounds.truncate(cx.rounds.len() - 1)
+    cx.vars.truncate(vars)
+    cx.mask = old
+    cx.salt = salt
+}

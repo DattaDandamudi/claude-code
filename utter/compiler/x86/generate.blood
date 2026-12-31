@@ -1,0 +1,299 @@
+/// From the intermediate form to x86-64 machine code.
+///
+/// Every value gets one place for its whole life, a register or a stack slot, chosen by how often it is used and
+/// how deep in loops. Loads used once become part of the instruction that uses them, comparisons merge with
+/// their jump, and loop tests are repeated at the bottom of the loop so each round costs one jump.
+///
+/// The steps: `fold` (here), `allocate` (allocate.blood), `emit` (emit.blood, with instructions.blood for what stands
+/// inside a block and operands.blood for reaching values and moving them about).
+namespace utter.x86
+
+// Scratch registers for whole numbers.
+const G0: u8 = RAX
+const G1: u8 = 11
+const FREE_G: [u8; 12] = [1, 2, 6, 7, 8, 9, 10, 3, 12, 13, 14, 15]
+/// A called function gives these back unchanged.
+const KEPT: [u8; 5] = [3, 12, 13, 14, 15]
+const ARGS: [u8; 6] = [7, 6, 2, 1, 8, 9]
+const RETS: [u8; 4] = [RAX, 2, 7, 6]
+const NONE: u64 = utter.ir.NONE
+
+/// Kinds of registers: for whole numbers, vectors and masks.
+@derive(Copy, Eq)
+enum Class {
+    G
+    X
+    K
+}
+/// Where a value lives.
+@derive(Copy, Eq)
+enum Loc {
+    None
+    R(u8)
+    /// bytes from the start of the spill area
+    S(i64)
+}
+@derive(Copy, Eq)
+enum Place {
+    R(Class, u8)
+    M(MemRef)
+}
+/// What is moved: something in a place, or a value that costs nothing to make.
+@derive(Copy, Eq)
+enum Src {
+    At(Place)
+    Free(u64)
+}
+@derive(Copy, Eq)
+struct Move {
+    to: Place
+    ty: utter.ir.Ty
+    from: Src
+}
+struct Gen {
+    f: utter.ir.Func
+    /// for AVX-512
+    v4: bool
+    m: utter.link.Module
+    a: Asm
+    loc: Vec<Loc>
+    /// part of the one instruction that uses it
+    folded: Vec<bool>
+    /// the blocks that can be reached, in the order of their code
+    order: Vec<u64>
+    /// for each block its place in `order`, or `NONE`
+    place_of: Vec<u64>
+    label: Vec<u64>
+    /// for each block whether a loop starts there
+    head: Vec<bool>
+    spill_at: i64
+    /// the stack must be aligned to 64 bytes
+    wide: bool
+    slot_at: Vec<i64>
+    /// registers this function has to give back unchanged
+    kept: Vec<u8>
+    frame: bool
+}
+/// Where arguments travel: the C convention, so compiled code and the player can call each other.
+@derive(Copy, Eq)
+enum Passed {
+    In(Class, u8)
+    /// on the stack, this far from its start
+    Stack(i64)
+}
+fn arg_places(tys: [utter.ir.Ty]) -> Vec<Passed> {
+    let out: Vec<Passed> = Vec.with_capacity(tys.len())
+    let g: u64 = 0
+    let x: u8 = 0
+    let s: i64 = 0
+    for t in tys {
+        if t == .L && g < 6 {
+            out.push(.In(.G, ARGS[g]))
+            g += 1
+        } else if (t == .D || t == .S) && x < 8 {
+            out.push(.In(.X, x))
+            x += 1
+        } else {
+            assert t == .L || t == .D || t == .S // lanes are passed by address
+            out.push(.Stack(s))
+            s += 8
+        }
+    }
+    out
+}
+fn ret_places(tys: [utter.ir.Ty]) -> Vec<Place> {
+    let out: Vec<Place> = Vec.with_capacity(tys.len())
+    let g: u64 = 0
+    let x: u8 = 0
+    for t in tys {
+        if t == .L {
+            out.push(.R(.G, RETS[g]))
+            g += 1
+        } else {
+            out.push(.R(.X, x))
+            x += 1
+        }
+    }
+    out
+}
+/// Whether an address is built from register `r`.
+fn touches(rm: Rm, r: u8) -> bool {
+    match rm { .M(m) => m.base == .Some(r) || m.index == .Some(r), _ => false }
+}
+fn swaps(op: utter.ir.Op) -> bool { match op { .Add | .Mul | .And | .Or | .Xor => true, _ => false } }
+
+/// Compiles one function, for processors with AVX-512 or without. Constants it needs are added to `m`.
+pub fn generate(move f: utter.ir.Func, v4: bool, mut m: utter.link.Module) -> utter.link.Code {
+    let n = f.vals.len()
+    let nb = f.blocks.len()
+    let reach: Vec<bool> = Vec.filled(nb, false)
+    let todo: Vec<u64> = [0]
+    while todo.try_pop() is .Some(b) {
+        if reach[b] { continue }
+        reach[b] = true
+        assert !(f.blocks[b].term is .None) // every block has an end
+        f.blocks[b].term.next(mut todo)
+    }
+    // Blocks that end in a call that never returns stand behind the others.
+    let order: Vec<u64> = Vec.with_capacity(nb)
+    for b in 0..nb { if reach[b] && (b == 0 || !f.is_dead(b)) { order.push(b) } }
+    for b in 1..nb { if reach[b] && f.is_dead(b) { order.push(b) } }
+    let place_of: Vec<u64> = Vec.filled(nb, NONE)
+    for i in 0..order.len() { place_of[order[i]] = i }
+    let g = Gen {
+        f: move f
+        v4
+        m: std.mem.replace(mut m, utter.link.Module.new())
+        a: Asm.new()
+        loc: Vec.filled(n, .None)
+        folded: Vec.filled(n, false)
+        order: move order
+        place_of: move place_of
+        label: []
+        head: Vec.filled(nb, false)
+        spill_at: 0
+        wide: false
+        slot_at: []
+        kept: []
+        frame: false
+    }
+    g.fold()
+    g.allocate()
+    g.emit()
+    m = move g.m
+    Asm.finish(move g.a)
+}
+fn Gen.class(g: Gen, t: utter.ir.Ty) -> Class { if t == .L { .G } else if t == .M && g.v4 { .K } else { .X } }
+fn Gen.width(g: Gen, t: utter.ir.Ty) -> Width { if t == .D || t == .S { .Scalar } else if g.v4 { .Z } else { .Y } }
+fn Gen.val(g: Gen, v: u64) -> utter.ir.Val { g.f.vals[v] }
+fn Gen.ty(g: Gen, v: u64) -> utter.ir.Ty { g.f.vals[v].ty }
+fn Gen.types(g: Gen, vs: [u64]) -> Vec<utter.ir.Ty> {
+    let out: Vec<utter.ir.Ty> = Vec.with_capacity(vs.len())
+    for v in vs { out.push(g.f.vals[v].ty) }
+    out
+}
+/// Appends the values an instruction reads from registers or slots to `out`, seeing through merged operands.
+fn Gen.reads(g: Gen, v: u64, mut out: Vec<u64>) {
+    let x = g.f.vals[v]
+    if x.op == .Call {
+        for a in g.f.calls[x.imm.cast_unsigned()].args { g.read(a, mut out) }
+        return
+    }
+    if x.a != NONE { g.read(x.a, mut out) }
+    if x.b != NONE { g.read(x.b, mut out) }
+    if x.c != NONE { g.read(x.c, mut out) }
+}
+fn Gen.read(g: Gen, a: u64, mut out: Vec<u64>) {
+    if g.folded[a] { g.reads(a, mut out) } else if !g.f.vals[a].is_free() { out.push(a) }
+}
+/// The same for the end of a block.
+fn Gen.term_reads(g: Gen, b: u64, mut out: Vec<u64>) {
+    match g.f.blocks[b].term {
+        .Jmp { args, .. } => for a in args { g.read(a, mut out) }
+        .Ret(args) => for a in args { g.read(a, mut out) }
+        .Br { on, .. } => g.read(on, mut out)
+        _ => {}
+    }
+}
+
+// ---- merging
+/// Decides which values become part of the one instruction that uses them.
+fn Gen.fold(mut g: Gen) {
+    let n = g.f.vals.len()
+    let uses: Vec<u64> = Vec.filled(n, 0)
+    let used: Vec<u64> = []
+    for b in g.order {
+        for v in g.f.blocks[b].ins { g.f.operands(v, mut used) }
+        g.f.blocks[b].term.operands(mut used)
+        for a in used { uses[a] += 1 }
+        used.clear()
+    }
+    // Loads of this block whose memory has not changed since, and tests that can still merge.
+    let near: Vec<u64> = []
+    let is_near: Vec<bool> = Vec.filled(n, false)
+    let tests: Vec<u64> = []
+    for bi in 0..g.order.len() {
+        let b = g.order[bi]
+        for v in near { is_near[v] = false }
+        near.clear()
+        tests.clear()
+        for i in 0..g.f.blocks[b].ins.len() {
+            let v = g.f.blocks[b].ins[i]
+            let x = g.f.vals[v]
+            let near_a = x.a != NONE && is_near[x.a]
+            let near_b = x.b != NONE && is_near[x.b]
+            let take: u64 = if (near_a || near_b) && x.op != .Call { g.mergeable(v, x, near_a, near_b) } else { NONE }
+            if take != NONE {
+                let y = g.f.vals[take]
+                if y.op == .Load || y.op == .LoadSplat && g.v4 && x.op != .Cvt { g.folded[take] = true }
+            }
+            if x.op == .Sel && !(x.ty == .F || x.ty == .I) && tests.contains(x.a) {
+                let c = g.f.vals[x.a]
+                let t = g.f.vals[c.a].ty
+                let whole = x.ty == .L && (t == .L || c.op == .Lt || c.op == .Le)
+                if whole || x.ty == t && (t == .D || t == .S) { g.folded[x.a] = true }
+            }
+            if x.has_effect() {
+                let hits = if x.op == .Call { g.f.calls[x.imm.cast_unsigned()].writes } else { x.ends() }
+                let kept: u64 = 0
+                for k in 0..near.len() {
+                    let l = near[k]
+                    if g.f.vals[l].kind & hits == 0 {
+                        near[kept] = l
+                        kept += 1
+                    } else {
+                        is_near[l] = false
+                    }
+                }
+                near.truncate(kept)
+                // A merged comparison may itself read memory.
+                kept = 0
+                for k in 0..tests.len() {
+                    let t = tests[k]
+                    let y = g.f.vals[t]
+                    if !g.is_hit(y.a, hits) && !g.is_hit(y.b, hits) && !g.is_hit(y.c, hits) {
+                        tests[kept] = t
+                        kept += 1
+                    }
+                }
+                tests.truncate(kept)
+            } else if x.op == .Load && x.ty != .M && x.ty != .Void || x.op == .LoadSplat {
+                if uses[v] == 1 {
+                    near.push(v)
+                    is_near[v] = true
+                }
+            } else if x.is_test() && x.ty == .L && uses[v] == 1 {
+                tests.push(v)
+            }
+        }
+        if g.f.blocks[b].term is .Br { on, .. } { if tests.contains(on) { g.folded[on] = true } }
+    }
+}
+/// Is `a` a load that is part of another instruction, from memory of the kinds in `hits`?
+fn Gen.is_hit(g: Gen, a: u64, hits: u8) -> bool { a != NONE && g.folded[a] && g.f.vals[a].kind & hits != 0 }
+/// The operand of `x` that may come straight from memory, or `NONE`. May exchange the sides of `x`.
+fn Gen.mergeable(mut g: Gen, v: u64, x: utter.ir.Val, near_a: bool, near_b: bool) -> u64 {
+    match x.op {
+        .Add | .Sub | .Mul | .Div | .Min | .Max | .And | .Or | .Xor if x.ty != .M => {
+            if near_b { return x.b }
+            if near_a && swaps(x.op) && !g.f.vals[x.b].is_free() {
+                g.f.vals[v].a = x.b
+                g.f.vals[v].b = x.a
+                return x.a
+            }
+            NONE
+        }
+        .Lt | .Le | .Eq | .Ne | .Below => {
+            let t = g.f.vals[x.a].ty
+            // For numbers "less" reads its first side from memory.
+            if near_b && (t != .I || g.v4) { return if t == .F || t == .I || t == .L { x.b } else { NONE } }
+            if near_a && (x.op == .Lt || x.op == .Le) && (t == .D || t == .S) { x.a } else { NONE }
+        }
+        .Sel => if (x.ty == .F || x.ty == .I) && near_b { x.b } else { NONE }
+        .Cvt => {
+            let t = g.f.vals[x.a].ty
+            if x.imm == 0 && near_a && (t == .I && x.ty == .F || t == .F && x.ty == .I) { x.a } else { NONE }
+        }
+        _ => NONE
+    }
+}

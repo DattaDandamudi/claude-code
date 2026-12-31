@@ -1,0 +1,151 @@
+/// The words on the command line of a finished program, and recorded input.
+namespace player
+
+const OPTIONS_HELP: str = "options:
+  --out NAME      picture file; with several frames, NAME_0001.png and so on (default out.png)
+  --size WxH      picture size (default 1280x720)
+  --at SECONDS    run the game this long before the first picture
+  --frames N      number of pictures, 60 per second of game time (default 1)
+  --quality N     samples per pixel (default 8; 1 is made for speed: see --live)
+  --live          pictures in real time: each one builds on those before it (the same as --quality 1)
+  --stream        write raw RGB frames to standard output instead of files
+  --keys FILE     recorded input, lines like: 0.5 + W
+  --sound FILE    write the sound as a WAV file (length follows --at and --frames, at least 1 s)
+  --test          run the program's checks and budgets, no pictures
+  --bench         time frames and ticks
+  --hash          print the state of the world after --at seconds
+  --detail PX     allowed geometric error in pixels (default 1; 0 draws every triangle)
+  --threads N     threads to use (default: all)
+"
+struct Options {
+    out: str
+    keys: str
+    sound: str
+    wide: u64
+    high: u64
+    frames: u64
+    quality: u64
+    threads: u64
+    at: f64
+    detail: f64
+    stream: bool
+    test_run: bool
+    bench: bool
+    hash: bool
+    drawn: bool
+}
+/// A plain number: digits, perhaps a point and a minus sign.
+fn plain_number(s: str) -> Option<f64> {
+    let digits = false
+    let point = false
+    for i in 0..s.len() {
+        let c = s.byte(i)
+        if c >= '0' && c <= '9' { digits = true } else if c == '.' && !point { point = true } else if c != '-' || i != 0 { return .None }
+    }
+    if !digits { return .None }
+    (try std.num.parse_f64_bytes(std.bytes.of_str(s))).ok()
+}
+fn wrong_option(name: str, want: str) needs { std.Unsafe, Machine } {
+    complain("$name needs $want\n")
+    leave(2)
+}
+fn value_of(words: Vec<str>, mut i: u64) -> str needs { std.Unsafe, Machine } {
+    if i + 1 >= words.len() { wrong_option(words[i], "a value") }
+    i += 1
+    words[i].clone()
+}
+fn number_of(words: Vec<str>, mut i: u64, low: f64, high: f64) -> f64 needs { std.Unsafe, Machine } {
+    let name = words[i].clone()
+    let v = plain_number(value_of(words, mut i)) ?? std.f64.NAN
+    if !(v >= low && v <= high) { wrong_option(name, if high > 1.0e8 { "a number that is not negative" } else { "a sensible number" }) }
+    v
+}
+/// `words` without the name of the program.
+fn Options.read(words: Vec<str>) -> Options needs { std.Unsafe, Machine } {
+    let o = Options {
+        out: "out.png", keys: "", sound: "", wide: 1280, high: 720, frames: 1, quality: 8, threads: count_processors(), at: 0.0, detail: 1.0
+        stream: false, test_run: false, bench: false, hash: false, drawn: false
+    }
+    let i: u64 = 0
+    while i < words.len() {
+        match words[i] {
+            "--out" => {
+                o.out = value_of(words, mut i)
+                o.drawn = true
+            }
+            "--size" => {
+                let v = value_of(words, mut i)
+                let parts = v.split("x")
+                let w = if parts.len() == 2 { plain_number(parts[0]) ?? 0.0 } else { 0.0 }
+                let h = if parts.len() == 2 { plain_number(parts[1]) ?? 0.0 } else { 0.0 }
+                if !(w >= 16.0 && h >= 16.0 && w <= 16384.0 && h <= 16384.0) { wrong_option("--size", "WIDTHxHEIGHT, 16 to 16384") }
+                o.wide = w.to_u64()
+                o.high = h.to_u64()
+            }
+            "--at" => o.at = number_of(words, mut i, 0.0, 1.0e9)
+            "--frames" => o.frames = number_of(words, mut i, 1.0, 1.0e8).to_u64()
+            "--quality" => o.quality = number_of(words, mut i, 1.0, 4096.0).to_u64()
+            "--live" => o.quality = 1
+            "--stream" => o.stream = true
+            "--keys" => o.keys = value_of(words, mut i)
+            "--sound" => o.sound = value_of(words, mut i)
+            "--test" => o.test_run = true
+            "--bench" => o.bench = true
+            "--hash" => o.hash = true
+            "--detail" => o.detail = number_of(words, mut i, 0.0, 1000.0)
+            "--threads" => o.threads = number_of(words, mut i, 1.0, 256.0).to_u64()
+            "--help" => {
+                print(OPTIONS_HELP)
+                leave(0)
+            }
+            _ => {
+                complain("unknown option ${words[i]}\n$OPTIONS_HELP")
+                leave(2)
+            }
+        }
+        i += 1
+    }
+    o
+}
+
+/// A key that goes down or up at a time.
+@derive(Copy)
+struct Press { at: f64, key: u8, down: bool }
+fn key_named(s: str) -> u8 {
+    let small: Vec<u8> = []
+    for c in std.bytes.of_str(s) { small.push(if c >= 'A' && c <= 'Z' { c + 32 } else { c }) }
+    match std.text.from_utf8_lossy(small) {
+        "up" => 1, "down" => 2, "left" => 3, "right" => 4, "space" => 32
+        _ => small[0]
+    }
+}
+/// Lines like "0.5 + W": W goes down after half a second.
+fn read_keys(path: str) -> Vec<Press> needs { std.Unsafe, Machine } {
+    let n = put_short(path)
+    put_u8(SCRATCH + n, 0)
+    let (at, bytes) = read_whole(SCRATCH)
+    if at == 0 {
+        complain("$path: ${text_at(error_message(bytes))}\n")
+        leave(2)
+    }
+    let v: Vec<u8> = []
+    for i in 0..bytes.to_u64() { v.push(u8_at(at + i)) }
+    large_free(at)
+    let all: Vec<Press> = []
+    let line: u64 = 0
+    for l in std.text.from_utf8_lossy(v).lines() {
+        line += 1
+        let words: Vec<str> = []
+        for w in l.replace("\t", " ").split(" ") { if !w.is_empty() { words.push(w.clone()) } }
+        if words.is_empty() { continue }
+        let t: Option<f64> = if words.len() == 3 { plain_number(words[0]) } else { .None }
+        if t is .Some(time) && (words[1].starts_with("+") || words[1].starts_with("-")) {
+            all.push(Press { at: time, key: key_named(words[2]), down: words[1].starts_with("+") })
+        } else {
+            complain("$path:$line: expected a line like: 0.5 + W\n")
+            leave(2)
+        }
+    }
+    all.sort_by { a, b => if a.at < b.at { .Less } else if a.at > b.at { .Greater } else { .Equal } }
+    all
+}

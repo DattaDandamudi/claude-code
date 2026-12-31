@@ -1,0 +1,299 @@
+/// Source text: characters, quotes, comments, and how sentences and blocks lie in it.
+namespace utter.syntax
+
+/// One character in, one character out, so error positions stay true.
+pub fn normal(c: u32) -> u32 {
+    if c < 128 { return c }
+    match c {
+        '，' | '、' | '،' => ','
+        '：' => ':'
+        '；' => ';'
+        '（' => '('
+        '）' => ')'
+        '％' => '%'
+        '＋' => '+'
+        '－' | '−' => '-'
+        '＊' | '×' => '*'
+        '／' | '÷' => '/'
+        '’' | '‘' => '\''
+        '。' | '।' => STOP
+        '\u{3000}' | '\u{a0}' | '\u{202f}' => ' '
+        _ => {
+            // digits of other scripts
+            if c >= '０' && c <= '９' { return c - '０' + '0' }
+            if c >= '०' && c <= '९' { return c - '०' + '0' }
+            c
+        }
+    }
+}
+/// A full stop that needs no space after it.
+const STOP: u32 = 1
+
+/// Is this a sign that opens quoted text, and does the second one close it?
+fn opens_text(c: u32) -> bool {
+    match c { '"' | '“' | '„' | '«' | '»' | '「' | '『' | '‹' => true, _ => false }
+}
+fn closes_text(open: u32, c: u32) -> bool {
+    match open {
+        '"' => c == '"'
+        '“' => c == '”'
+        '„' => c == '“' || c == '”'
+        '«' => c == '»'
+        '»' => c == '«'
+        '「' => c == '」'
+        '『' => c == '』'
+        _ => c == '›'
+    }
+}
+/// The usual closing sign for an opening one.
+fn closing(open: u32) -> u32 {
+    match open { '"' => '"', '“' => '”', '„' => '“', '«' => '»', '»' => '«', '「' => '」', '『' => '』', _ => '›' }
+}
+@derive(Copy, Eq)
+pub enum How {
+    /// the author's own text
+    Text
+    /// a name, set off from the words around it
+    Name
+    /// a name if there is one like that, otherwise text
+    Either
+}
+pub struct Quoted {
+    pub end: u64
+    pub text: str
+    pub how: How
+}
+@derive(Copy, Eq)
+enum Is {
+    Code
+    Comment
+    /// an opening quote, a character of quoted text, a closing quote
+    Open
+    Text
+    Close
+}
+/// Text that cannot be taken apart into sentences.
+pub struct Unreadable {
+    pub line: u64
+    pub say: utter.Say
+}
+fn line_at(cs: [u32], at: u64) -> u64 {
+    let n: u64 = 1
+    for c in cs[..at] {
+        if c == '\n' { n += 1 }
+    }
+    n
+}
+fn mark(cs: Vec<u32>) -> Vec<Is> fails { Unreadable } {
+    let v: Vec<Is> = Vec.with_capacity(cs.len())
+    let depth: u64 = 0
+    let opened: u64 = 0
+    // the sign that opened the text we are in
+    let quote: u32 = 0
+    for i in 0..cs.len() {
+        let c = cs[i]
+        if quote != 0 {
+            let end = closes_text(quote, c)
+            if end { quote = 0 }
+            v.push(if end { .Close } else { .Text })
+        } else if c == '[' {
+            if depth == 0 { opened = i }
+            depth += 1
+            v.push(.Comment)
+        } else if depth > 0 {
+            if c == ']' { depth -= 1 }
+            v.push(.Comment)
+        } else if opens_text(c) {
+            quote = c
+            opened = i
+            v.push(.Open)
+        } else {
+            v.push(.Code)
+        }
+    }
+    if quote != 0 {
+        let say = utter.say_with("this text never ends; {} is missing", [.Own(text_of([closing(quote)]))])
+        fail Unreadable { line: line_at(cs, opened), say: move say }
+    }
+    if depth > 0 { fail Unreadable { line: line_at(cs, opened), say: utter.say("this comment never ends; ] is missing") } }
+    v
+}
+
+/// A sentence, without its full stop. If it opens a block, it ends just after the colon.
+pub struct Part {
+    pub a: u64
+    pub b: u64
+    pub kids: Vec<Part>
+}
+pub struct Source {
+    pub raw: Vec<u32>
+    /// normalized; comments and quoted text are blank
+    pub cs: Vec<u32>
+    pub low: Vec<u32>
+    kinds: Vec<Is>
+    /// the author's own text, what its characters are, and where each character of `raw` came from
+    orig: Vec<u32>
+    marks: Vec<Is>
+    from: Vec<u64>
+    /// where each line begins
+    lines: Vec<u64>
+    zh: bool
+}
+/// The characters of a file, without those that only matter to machines.
+pub fn author_chars(s: str) -> Vec<u32> {
+    let v: Vec<u32> = Vec.with_capacity(s.len())
+    for c in s.chars() {
+        let c: u32 = c
+        if c != '\r' && c != 0xfeff { v.push(c) }
+    }
+    v
+}
+pub fn Source.new(s: str, l: Lang) -> Source fails { Unreadable } {
+    let orig = author_chars(s)
+    for i in 0..orig.len() {
+        // Hidden direction marks can make a program read differently from what it does.
+        let c = orig[i]
+        if c >= 0x200e && c <= 0x2069 && (c <= 0x200f || c >= 0x202a && c <= 0x202e || c >= 0x2066) {
+            fail Unreadable { line: line_at(orig, i), say: utter.say("hidden text-direction character; remove it") }
+        }
+    }
+    let marks = mark(orig)?
+    let code: Vec<bool> = Vec.with_capacity(marks.len())
+    for m in marks { code.push(m == .Code) }
+    let raw: Vec<u32> = Vec.with_capacity(orig.len())
+    let from: Vec<u64> = Vec.with_capacity(orig.len() + 1)
+    l.lengthen(orig, code, mut raw, mut from)
+    let n = raw.len()
+    let kinds: Vec<Is> = Vec.with_capacity(n)
+    let cs: Vec<u32> = Vec.with_capacity(n)
+    let low: Vec<u32> = Vec.with_capacity(n)
+    let lines: Vec<u64> = [0]
+    for i in 0..n {
+        let k = marks[from[i]]
+        let c = raw[i]
+        let shown: u32 = if k == .Code { normal(c) } else if k == .Open { '"' } else if c == '\n' { '\n' } else { ' ' }
+        kinds.push(k)
+        cs.push(shown)
+        low.push(lower(shown))
+        if c == '\n' { lines.push(i + 1) }
+    }
+    from.push(orig.len())
+    Source {
+        raw: move raw, cs: move cs, low: move low, kinds: move kinds, orig: move orig, marks: move marks, from: move from,
+        lines: move lines, zh: l.code == "zh"
+    }
+}
+/// The author's own text between two positions, on one line.
+pub fn Source.show(s: Source, a: u64, b: u64) -> str {
+    let out = ""
+    for c in s.orig.view_of()[s.from[a]..s.from[b]] { std.text.push_scalar(mut out, if c == '\n' { ' ' } else { c }) }
+    out
+}
+pub fn Source.author(s: Source) -> view Vec<u32> { s.orig }
+/// Is this character of the author's text neither in a note nor in quotes?
+pub fn Source.is_code(s: Source, i: u64) -> bool { s.marks[i] == .Code }
+/// Two positions as characters of the author's own text.
+pub fn Source.span(s: Source, a: u64, b: u64) -> (u64, u64) { (s.from[std.num.min(a, s.cs.len())], s.from[std.num.min(b, s.cs.len())]) }
+pub fn Source.line(s: Source, p: u64) -> u64 {
+    // the number of lines that begin at or before it
+    let a: u64 = 0
+    let b = s.lines.len()
+    while a < b {
+        let m = (a + b) / 2
+        if s.lines[m] <= p { a = m + 1 } else { b = m }
+    }
+    a
+}
+/// Quoted text at `p`: where it ends, what it says, and how to take it.
+pub fn Source.quoted(s: Source, p: u64) -> Option<Quoted> {
+    if !s.is_quote(p) { return .None }
+    let e = s.quote_end(p)
+    if e == s.kinds.len() { return .None }
+    let how: How = match s.raw[p] {
+        '‹' => .Name
+        '「' => .Either
+        '“' => if s.zh { .Either } else { .Text }
+        _ => .Text
+    }
+    .Some(Quoted { end: e + 1, text: text_of(s.raw.view_of()[p + 1..e]), how })
+}
+fn Source.quote_end(s: Source, p: u64) -> u64 {
+    let e = p
+    while e < s.kinds.len() && s.kinds[e] != .Close { e += 1 }
+    e
+}
+pub fn Source.is_quote(s: Source, p: u64) -> bool { p < s.kinds.len() && s.kinds[p] == .Open }
+fn Source.indent(s: Source, p: u64) -> i64 {
+    let n: i64 = 0
+    for i in s.lines[s.line(p) - 1]..s.cs.len() {
+        let c = s.raw[i]
+        if c == '\t' {
+            n = (n / 8 + 1) * 8
+        } else if c == 0x3000 {
+            n += 2
+        } else if s.cs[i] == ' ' {
+            n += 1
+        } else {
+            return n
+        }
+    }
+    n
+}
+fn Source.skip(s: Source, p: u64) -> u64 {
+    let p = p
+    while p < s.cs.len() && is_space(s.cs[p]) { p += 1 }
+    p
+}
+fn Source.wrong(s: Source, at: u64, text: str) -> Unreadable { Unreadable { line: s.line(at), say: utter.say(text) } }
+/// The sentences of the file. A line that ends with a colon opens a block; the lines below it that stand
+/// further to the right belong to it.
+pub fn Source.parts(s: Source) -> Vec<Part> fails { Unreadable } {
+    let at: u64 = 0
+    s.block(mut at, -1)?
+}
+fn Source.block(s: Source, mut at: u64, outer: i64) -> Vec<Part> fails { Unreadable } {
+    let out: Vec<Part> = []
+    let own: Option<i64> = .None
+    let end = s.cs.len()
+    while true {
+        let a = s.skip(at)
+        at = a
+        if a == end { return move out }
+        let ind = s.indent(a)
+        if out.is_empty() || s.line(a) != s.line(end_of(out[out.len() - 1])) {
+            // the first one on its line
+            if ind <= outer { return move out }
+            if outer >= 0 && (own ?? ind) != ind {
+                fail s.wrong(a, "this line should begin exactly below the other lines of its block")
+            }
+            if outer >= 0 { own = .Some(own ?? ind) }
+        }
+        let j = a
+        while true {
+            let c = if j < end { s.cs[j] } else { STOP }
+            let gap = j + 1 >= end || is_space(s.cs[j + 1])
+            if s.is_quote(j) {
+                j = s.quote_end(j)
+            } else if c == STOP || c == '.' && gap {
+                out.push(Part { a, b: std.num.min(j, end), kids: [] })
+                at = std.num.min(j + 1, end)
+                break
+            } else if c == ':' && gap {
+                let n = s.skip(j + 1)
+                if n == end || s.line(n) > s.line(j) {
+                    at = n
+                    let kids: Vec<Part> = []
+                    if n < end { kids = s.block(mut at, ind)? }
+                    if kids.is_empty() {
+                        fail s.wrong(a, "a line that ends with a colon needs lines below it that begin further to the right")
+                    }
+                    out.push(Part { a, b: j + 1, kids: move kids })
+                    break
+                }
+            }
+            j += 1
+        }
+    }
+    out
+}
+fn end_of(p: Part) -> u64 { if p.kids.is_empty() { p.b } else { end_of(p.kids[p.kids.len() - 1]) } }

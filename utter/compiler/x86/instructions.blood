@@ -1,0 +1,579 @@
+/// The code of every operation of the intermediate form.
+namespace utter.x86
+
+/// Compares two single values and says which condition means "true".
+fn Gen.compare_one(mut g: Gen, x: utter.ir.Val) -> Cc {
+    let t = g.f.vals[x.a].ty
+    if t == .L {
+        let y = g.f.vals[x.b]
+        if y.op == .Const && fits32(y.imm) {
+            if y.imm == 0 && (x.op == .Eq || x.op == .Ne) {
+                let r = g.whole(x.a, G0)
+                g.a.int(true, 0x85, r, .R(r))
+            } else {
+                let a = g.whole_rm(x.a, G0)
+                g.a.arith_imm(7, a, y.imm)
+            }
+        } else {
+            let b = g.whole_rm(x.b, G1)
+            let a = g.whole(x.a, G0)
+            g.a.arith(7, a, b)
+        }
+        return match x.op { .Lt => .L, .Le => .Le, .Below => .B, .Ne => .Ne, _ => .E }
+    }
+    // "a < b" is asked as "b > a", which is false when either is not a number.
+    let less = x.op == .Lt || x.op == .Le
+    let rm = g.vec_rm(if less { x.a } else { x.b })
+    let a = g.vec(if less { x.b } else { x.a }, g.x0())
+    g.a.vec(if t == .D { enc8(1, 1, 0x2e) } else { enc4(0, 1, 0x2e) }, .Scalar, a, 0, rm)
+    match x.op { .Lt => .A, .Le => .Ae, .Ne => .Ne, _ => .E }
+}
+/// Compares lanes, or single numbers, into a mask; `to` is a mask register on AVX-512, a vector register before it.
+fn Gen.compare(mut g: Gen, x: utter.ir.Val, to: u8) {
+    let t = g.f.vals[x.a].ty
+    let w = g.width(t)
+    let x0 = g.x0()
+    let x1 = g.x1()
+    if t == .I && !g.v4 {
+        // There is only "greater" and "equal"; the others are turned round.
+        let b = g.vec_rm(if x.op == .Lt { x.a } else { x.b })
+        let a = g.vec(if x.op == .Lt { x.b } else { x.a }, x0)
+        g.a.vec(enc4(1, 1, if x.op == .Lt || x.op == .Le { 0x66 } else { 0x76 }), w, to, a, b)
+        if x.op == .Le || x.op == .Ne {
+            g.a.vec(enc4(1, 1, 0x76), w, x1, x1, .R(x1))
+            g.a.vec(enc4(0, 1, 0x57), w, to, to, .R(x1))
+        }
+        return
+    }
+    let b = g.vec_rm(x.b)
+    let a = g.vec(x.a, x0)
+    if t == .I {
+        g.a.vec(enc4(1, 3, 0x1f), w, to, a, b)
+        return g.a.b.push(match x.op { .Eq => 0, .Lt => 1, .Le => 2, _ => 4 })
+    }
+    let e = if t == .D { enc8(3, 1, 0xc2) } else { enc4(if t == .S { 2 } else { 0 }, 1, 0xc2) }
+    // Always the EVEX form on AVX-512: only that one writes a mask register.
+    if g.v4 { g.a.evex(e, w, to, a, b, 0, false) } else { g.a.vec(e, w, to, a, b) }
+    g.a.b.push(match x.op { .Lt => 0x11, .Le => 0x12, .Eq => 0, _ => 4 })
+}
+/// The opcode of an operation on two numbers or on lanes of numbers.
+fn opcode(op: utter.ir.Op) -> u8 {
+    match op {
+        .Add => 0x58
+        .Sub => 0x5c
+        .Mul => 0x59
+        .Div => 0x5e
+        .Min => 0x5d
+        .Max => 0x5f
+        .And => 0x54
+        .Or => 0x56
+        _ => 0x57
+    }
+}
+/// The form of an operation for one kind of number.
+fn form(t: utter.ir.Ty, op: u8) -> Enc {
+    match t { .W => enc8(1, 1, op), .D => enc8(3, 1, op), .S => enc4(2, 1, op), _ => enc4(0, 1, op) }
+}
+/// Instruction `v`, which stands at `i` in block `b`.
+fn Gen.ins(mut g: Gen, b: u64, i: u64, v: u64) {
+    let x = g.f.vals[v]
+    let x0 = g.x0()
+    let x1 = g.x1()
+    let w = g.width(x.ty)
+    let lanes = x.ty == .F || x.ty == .I || x.ty == .W
+    match x.op {
+        .Param | .Const | .Iota | .Addr | .Slot | .Res => {}
+        .Copy => if g.src(v) is .At(to) {
+            let m = Move { to, ty: x.ty, from: g.src(x.a) }
+            if !m.is_idle() { g.one_move(m) }
+        }
+        .Sp => {
+            let d = g.out(v)
+            g.a.mov(d, RSP)
+            g.done(v)
+        }
+        .And | .Or | .Xor | .Not if x.ty == .M => g.mask_op(v, x)
+        .Lt | .Le | .Eq | .Ne | .Below => {
+            let d = g.out(v)
+            if x.ty == .M {
+                g.compare(x, d)
+            } else if g.f.vals[x.a].ty == .L {
+                let cc = g.compare_one(x)
+                g.a.setcc(cc, d)
+            } else if g.v4 {
+                g.compare(x, 7)
+                g.a.mask(0, false, 0x93, d, 0, .R(7))
+            } else {
+                g.compare(x, x1)
+                g.a.vec(enc(1, 1, 0x7e, true, 8), .X, x1, 0, .R(d))
+                g.a.arith_imm(4, .R(d), 1)
+            }
+            g.done(v)
+        }
+        // ---- whole numbers
+        .Add | .Sub | .Mul | .And | .Or | .Xor if x.ty == .L => g.whole_op(v, x)
+        .Shl | .Shr | .Sar if x.ty == .L => {
+            let d = g.out(v)
+            let a = g.whole(x.a, d)
+            g.a.mov(d, a)
+            g.a.shift(match x.op { .Shl => 4, .Shr => 5, _ => 7 }, d, x.imm.to_u8())
+            g.done(v)
+        }
+        // ---- numbers and lanes
+        .Add | .Sub | .Mul | .Div | .Min | .Max | .And | .Or | .Xor => {
+            let d = g.out(v)
+            let b = g.vec_rm(x.b)
+            let a = g.vec(x.a, x0)
+            let e = if x.ty != .I { form(x.ty, opcode(x.op)) } else {
+                match x.op {
+                    .Add => enc4(1, 1, 0xfe)
+                    .Sub => enc4(1, 1, 0xfa)
+                    .Mul => enc4(1, 2, 0x40)
+                    .Min => enc4(1, 2, 0x39)
+                    .Max => enc4(1, 2, 0x3d)
+                    .And => enc4(1, 1, 0xdb)
+                    .Or => enc4(1, 1, 0xeb)
+                    _ => {
+                        assert x.op == .Xor // whole lanes are not divided
+                        enc4(1, 1, 0xef)
+                    }
+                }
+            }
+            g.a.vec(e, w, d, a, b)
+            g.done(v)
+        }
+        .Shl | .Shr | .Sar => {
+            let d = g.out(v)
+            let a = g.vec(x.a, x0)
+            g.a.vec(enc4(1, 1, 0x72), w, match x.op { .Shl => 6, .Shr => 2, _ => 4 }, d, .R(a))
+            g.a.b.push(x.imm.to_u8())
+            g.done(v)
+        }
+        .Sqrt => {
+            let d = g.out(v)
+            let a = g.vec(x.a, x0)
+            g.a.vec(form(x.ty, 0x51), w, d, if lanes { 0 } else { a }, .R(a))
+            g.done(v)
+        }
+        .Floor => {
+            let d = g.out(v)
+            let a = g.vec(x.a, x0)
+            let e = match x.ty { .W => enc8(1, 3, 0x09), .D => enc8(1, 3, 0x0b), .S => enc4(1, 3, 0x0a), _ => enc4(1, 3, 0x08) }
+            g.a.vec(e, w, d, if lanes { 0 } else { a }, .R(a))
+            g.a.b.push(9)
+            g.done(v)
+        }
+        .Abs | .Neg => g.sign_op(v, x, lanes)
+        .Sel => g.select(v, x)
+        .Cvt => g.convert(v, x)
+        .Splat => {
+            let d = g.out(v)
+            let wide = g.width(.F)
+            if x.ty == .W {
+                let r = g.vec_rm(x.a)
+                g.a.vec(Enc { single: true, ..enc8(1, 2, 0x19) }, wide, d, 0, r)
+            } else if x.ty == .F {
+                let r = g.vec_rm(x.a)
+                g.a.vec(SPREAD, wide, d, 0, r)
+            } else {
+                let r = g.whole(x.a, G0)
+                if g.v4 {
+                    g.a.evex(enc4(1, 2, 0x7c), wide, d, 0, .R(r), 0, false)
+                } else {
+                    g.a.vec(enc4(1, 1, 0x6e), .X, x1, 0, .R(r))
+                    g.a.vec(enc4(1, 2, 0x58), wide, d, 0, .R(x1))
+                }
+            }
+            g.done(v)
+        }
+        .Lane0 => {
+            let d = g.out(v)
+            let r: Rm = match g.vec_rm(x.a) { .Each(m) => .M(m), r => r }
+            g.load(.S, d, r)
+            g.done(v)
+        }
+        .Bits => {
+            let d = g.out(v)
+            if g.v4 {
+                let k = g.mask(x.a, 7)
+                g.a.mask(0, false, 0x93, d, 0, .R(k))
+            } else {
+                let a = g.vec(x.a, x0)
+                g.a.vec(enc4(0, 1, 0x50), .Y, d, 0, .R(a))
+            }
+            g.done(v)
+        }
+        .HSum => {
+            let a = g.vec(x.a, x0)
+            let add = enc4(0, 1, 0x58)
+            if g.v4 {
+                g.a.vec(enc(1, 3, 0x1b, true, 8), .Z, a, 0, .R(x1))
+                g.a.b.push(1)
+                g.a.vec(add, .Y, x0, a, .R(x1))
+                a = x0
+            }
+            g.a.vec(enc4(1, 3, 0x19), .Y, a, 0, .R(x1))
+            g.a.b.push(1)
+            g.a.vec(add, .X, x0, a, .R(x1))
+            g.a.vec(enc4(0, 1, 0x12), .X, x1, x0, .R(x0))
+            g.a.vec(add, .X, x0, x0, .R(x1))
+            g.a.vec(enc4(2, 1, 0x16), .X, x1, 0, .R(x0))
+            let d = g.out(v)
+            g.a.vec(enc4(2, 1, 0x58), .Scalar, d, x0, .R(x1))
+            g.done(v)
+        }
+        .FixSum => g.fix_sum(v, x)
+        // ---- memory
+        .Load => {
+            let d = g.out(v)
+            let m = g.mem(x)
+            if x.ty == .L { g.a.int(true, 0x8b, d, .M(m)) } else { g.load(x.ty, d, .M(m)) }
+            g.done(v)
+        }
+        .Load32 | .Load8 => {
+            let d = g.out(v)
+            let m = g.mem(x)
+            if x.op == .Load32 { g.a.int(true, 0x63, d, .M(m)) } else { g.a.int0f(false, 0xb6, d, .M(m)) }
+            g.done(v)
+        }
+        .LoadSplat => {
+            let d = g.out(v)
+            let m = g.mem(x)
+            g.a.vec(SPREAD, w, d, 0, .M(m))
+            g.done(v)
+        }
+        .Gather => g.gather(v, x)
+        .Store => {
+            let y = g.f.vals[x.c]
+            let m = g.mem(x)
+            if y.ty == .L && y.op == .Const && fits32(y.imm) {
+                g.a.int(true, 0xc7, 0, .M(m))
+                g.a.b.push_u32_le(low(y.imm))
+            } else {
+                assert y.ty != .M // masks are not stored
+                let r = if y.ty == .L { g.whole(x.c, G0) } else { g.vec(x.c, x0) }
+                g.save(y.ty, m, r)
+            }
+        }
+        .AtomicAdd => {
+            let m = g.mem(x)
+            let r = g.whole(x.c, G0)
+            g.a.b.push(0xf0)
+            g.a.int(true, 0x01, r, .M(m))
+        }
+        .Call => g.call(b, i, x)
+        .Not => assert false // only masks are turned round
+    }
+}
+fn Gen.mask_op(mut g: Gen, v: u64, x: utter.ir.Val) {
+    let d = g.out(v)
+    if g.v4 {
+        let a = g.mask(x.a, 6)
+        if x.op == .Not {
+            g.a.mask(0, false, 0x44, d, 0, .R(a))
+        } else {
+            let b = g.mask(x.b, 7)
+            g.a.mask(0, true, match x.op { .And => 0x41, .Or => 0x45, _ => 0x47 }, d, a, .R(b))
+        }
+    } else {
+        let a = g.vec(x.a, g.x0())
+        let b: Rm = if x.op == .Not { .M(g.pool(repeated(-1, 8, 4))) } else { g.vec_rm(x.b) }
+        g.a.vec(enc4(0, 1, match x.op { .And => 0x54, .Or => 0x56, _ => 0x57 }), .Y, d, a, b)
+    }
+    g.done(v)
+}
+/// Abs clears the sign, Neg turns it round.
+fn Gen.sign_op(mut g: Gen, v: u64, x: utter.ir.Val, lanes: bool) {
+    let d = g.out(v)
+    let a = g.vec(x.a, g.x0())
+    let abs = x.op == .Abs
+    let op: u8 = if abs { 0x54 } else { 0x57 }
+    let long = x.ty == .W || x.ty == .D
+    let bits: i64 = if long { if abs { std.i64.MAX } else { std.i64.MIN } } else if abs { 0x7fffffff } else { 0x80000000 }
+    let size: u64 = if long { 8 } else { 4 }
+    let k: Rm = if g.v4 && lanes {
+        .Each(g.pool(repeated(bits, size, 1)))
+    } else {
+        .M(g.pool(repeated(bits, size, if x.ty == .D { 2 } else { 32 / size })))
+    }
+    g.a.vec(if long { enc8(1, 1, op) } else { enc4(0, 1, op) }, if lanes { g.width(x.ty) } else { .X }, d, a, k)
+    g.done(v)
+}
+fn Gen.convert(mut g: Gen, v: u64, x: utter.ir.Val) {
+    let from = g.f.vals[x.a].ty
+    let to = x.ty
+    let w = g.width(to)
+    let x0 = g.x0()
+    let d = g.out(v)
+    if x.imm == 1 {
+        let r = g.vec_rm(x.a)
+        g.load(.F, d, r)
+    } else if from == .I && to == .F || from == .F && to == .I {
+        let r = g.vec_rm(x.a)
+        g.a.vec(enc4(if from == .I { 0 } else { 2 }, 1, 0x5b), w, d, 0, r)
+    } else if from == .D && to == .S || from == .S && to == .D {
+        let a = g.vec(x.a, x0)
+        g.a.vec(form(from, 0x5a), w, d, a, .R(a))
+    } else if from == .L && to == .D {
+        let x1 = g.x1()
+        g.zero(x1)
+        let r = g.whole_rm(x.a, G0)
+        g.a.vec(enc(3, 1, 0x2a, true, 8), w, d, x1, r)
+    } else {
+        assert from == .D && to == .L // there are no other conversions
+        let r = g.vec_rm(x.a)
+        g.a.vec(enc(3, 1, 0x2c, true, 8), .Scalar, d, 0, r)
+    }
+    g.done(v)
+}
+fn Gen.gather(mut g: Gen, v: u64, x: utter.ir.Val) {
+    let x0 = g.x0()
+    let x1 = g.x1()
+    let w = g.width(x.ty)
+    let d = g.out(v)
+    let index = g.vec(x.b, x1)
+    let m = g.mem(x)
+    m.index = .Some(index)
+    m.scale = x.scale
+    g.zero(d)
+    if g.v4 {
+        g.a.mask(0, true, 0x46, 7, 7, .R(7))
+        g.a.evex(GATHER, w, d, 0, .M(m), 7, false)
+        return g.done(v)
+    }
+    // When result and index both live on the stack, a register is borrowed.
+    let mask: u8 = if d != x0 { x0 } else if index != x1 { x1 } else { 13 }
+    let borrowed = mask == 13
+    if borrowed {
+        g.a.arith_imm(5, .R(RSP), 32)
+        g.save(.F, sp(0), 13)
+        if m.base == .Some(RSP) { m.disp += 32 }
+    }
+    g.a.vec(enc4(1, 1, 0x76), w, mask, mask, .R(mask))
+    g.a.vec(GATHER, w, d, mask, .M(m))
+    if borrowed {
+        g.load(.F, 13, .M(sp(0)))
+        g.a.arith_imm(0, .R(RSP), 32)
+    }
+    g.done(v)
+}
+/// The call at `i` in block `b`, with the results that follow it.
+fn Gen.call(mut g: Gen, b: u64, i: u64, x: utter.ir.Val) {
+    let list: Vec<Move> = []
+    let args = g.f.calls[x.imm.cast_unsigned()].args
+    let tys = g.types(args)
+    let places = arg_places(tys)
+    for k in 0..args.len() {
+        let to: Place = match places[k] { .In(c, r) => .R(c, r), .Stack(s) => .M(sp(s)) }
+        list.push(Move { to, ty: tys[k], from: g.src(args[k]) })
+    }
+    g.moves(list)
+    g.a.call(x.sym)
+    let outs: Vec<u64> = []
+    let n = g.f.blocks[b].ins.len()
+    let k = i
+    while k < n {
+        let r = g.f.blocks[b].ins[k]
+        if k > i && g.f.vals[r].op != .Res { break }
+        if g.f.vals[r].ty != .Void { outs.push(r) }
+        k += 1
+    }
+    let got = g.types(outs)
+    let from = ret_places(got)
+    list.clear()
+    for k in 0..outs.len() { if g.src(outs[k]) is .At(to) { list.push(Move { to, ty: got[k], from: .At(from[k]) }) } }
+    g.moves(list)
+}
+/// add, sub, mul, and, or, xor of whole numbers
+fn Gen.whole_op(mut g: Gen, v: u64, x: utter.ir.Val) {
+    let d = g.out(v)
+    let y = g.f.vals[x.b]
+    let which: u8 = match x.op { .Add => 0, .Or => 1, .And => 4, .Sub => 5, _ => 6 }
+    if y.op == .Const && fits32(y.imm) {
+        if x.op == .Mul {
+            let a = g.whole_rm(x.a, G0)
+            g.a.int(true, 0x69, d, a)
+            g.a.b.push_u32_le(low(y.imm))
+            return g.done(v)
+        }
+        let a = g.whole(x.a, d)
+        let step = if x.op == .Sub { - y.imm } else { y.imm }
+        if (x.op == .Add || x.op == .Sub) && a != d && fits32(step) {
+            g.a.int(true, 0x8d, d, .M(MemRef.from(a, step)))
+        } else {
+            g.a.mov(d, a)
+            g.a.arith_imm(which, .R(d), y.imm)
+        }
+        return g.done(v)
+    }
+    let b = g.whole_rm(x.b, G1)
+    let a = g.whole(x.a, G0)
+    if b == .R(d) && a != d {
+        if x.op == .Mul {
+            g.a.int0f(true, 0xaf, d, .R(a))
+        } else if x.op == .Sub {
+            g.a.mov(G0, a)
+            g.a.arith(which, G0, b)
+            g.a.mov(d, G0)
+        } else {
+            g.a.arith(which, d, .R(a))
+        }
+        return g.done(v)
+    }
+    if x.op == .Add && a != d && b is .R(r) {
+        g.a.int(true, 0x8d, d, .M(MemRef { index: .Some(r), ..MemRef.from(a, 0) }))
+        return g.done(v)
+    }
+    // The address of `b` may use the register `d`.
+    let t = if a != d && touches(b, d) { G0 } else { d }
+    g.a.mov(t, a)
+    if x.op == .Mul { g.a.int0f(true, 0xaf, t, b) } else { g.a.arith(which, t, b) }
+    g.a.mov(d, t)
+    g.done(v)
+}
+fn Gen.select(mut g: Gen, v: u64, x: utter.ir.Val) {
+    if x.ty == .L { return g.select_whole(v, x) }
+    if x.ty != .F && x.ty != .I { return g.select_one(v, x) }
+    let x0 = g.x0()
+    let x1 = g.x1()
+    let w = g.width(x.ty)
+    let d = g.out(v)
+    let other = g.f.vals[x.c]
+    let zero = other.op == .Const && other.imm == 0
+    if g.v4 {
+        let k = g.mask(x.a, 7)
+        let a = g.vec_rm(x.b)
+        if zero && !(a is .Each(_)) {
+            g.a.vec_masked(enc4(0, 1, 0x10), w, d, 0, a, k, true)
+        } else {
+            let b = g.vec(x.c, x0)
+            g.a.evex(enc4(1, 2, 0x65), w, d, b, a, k, false)
+        }
+    } else {
+        let a = g.vec_rm(x.b)
+        let k = g.vec(x.a, x0)
+        if zero {
+            g.a.vec(enc4(0, 1, 0x54), w, d, k, a)
+        } else {
+            let b = g.vec(x.c, x1)
+            g.a.vec(enc4(1, 3, 0x4a), w, d, b, a)
+            g.a.b.push(k << 4)
+        }
+    }
+    g.done(v)
+}
+fn Gen.select_whole(mut g: Gen, v: u64, x: utter.ir.Val) {
+    let d = g.out(v)
+    let cc: Cc = .Ne
+    if g.folded[x.a] {
+        cc = g.compare_one(g.val(x.a))
+    } else {
+        let r = g.whole(x.a, G0)
+        g.a.int(false, 0x85, r, .R(r))
+    }
+    let a = g.whole_rm(x.b, G1)
+    let b = g.whole(x.c, G0)
+    g.a.mov(G0, b)
+    g.a.int0f(true, 0x40 | cc.code(), G0, a)
+    g.a.mov(d, G0)
+    g.done(v)
+}
+/// One number out of two.
+fn Gen.select_one(mut g: Gen, v: u64, x: utter.ir.Val) {
+    let x0 = g.x0()
+    let x1 = g.x1()
+    let d = g.out(v)
+    let fused = g.folded[x.a]
+    if g.v4 {
+        if fused {
+            g.compare(g.val(x.a), 7)
+        } else {
+            let r = g.whole(x.a, G0)
+            g.a.mask(0, false, 0x92, 7, 0, .R(r))
+        }
+        let a = g.vec(x.b, x0)
+        let b = g.vec(x.c, x1)
+        g.a.evex(if x.ty == .D { enc(1, 2, 0x65, true, 8) } else { enc4(1, 2, 0x65) }, .X, d, b, .R(a), 7, false)
+        return g.done(v)
+    }
+    if fused {
+        g.compare(g.val(x.a), x1)
+    } else {
+        let r = g.whole(x.a, G0)
+        g.a.mov(G0, r)
+        g.a.shift(4, G0, if x.ty == .S { 31 } else { 63 })
+        g.a.vec(enc(1, 1, 0x6e, true, 8), .X, x1, 0, .R(G0))
+    }
+    let blend = enc(1, 3, if x.ty == .S { 0x4a } else { 0x4b }, false, 8)
+    let rm = g.vec_rm(x.b)
+    let a = x0
+    if rm is .R(r) { a = r } else { g.load(x.ty, x0, rm) }
+    if g.loc[x.c] is .R(b) {
+        g.a.vec(blend, .X, d, b, .R(a))
+    } else {
+        // The mask sits in x1, so the second value has to come straight from memory. Choose the other way round:
+        // where the mask is clear, take the value in memory.
+        let b = g.vec_rm(x.c)
+        let ones = g.pool(repeated(-1, 8, 4))
+        g.a.vec(enc4(0, 1, 0x57), .X, x1, x1, .M(ones))
+        g.a.vec(blend, .X, d, a, b)
+    }
+    g.a.b.push(x1 << 4)
+    g.done(v)
+}
+/// Adds the lanes as whole multiples of 2^-20. Whole-number addition has no rounding, so the order of adding,
+/// and with it the number of threads, cannot change the total.
+fn Gen.fix_sum(mut g: Gen, v: u64, x: utter.ir.Val) {
+    let x0 = g.x0()
+    let x1 = g.x1()
+    let a = g.vec(x.a, x1)
+    let w: Width = if g.v4 { .Z } else { .Y }
+    let scale = g.pool(repeated(utter.ir.bits64(1048576.0), 8, 8))
+    let top = g.pool(repeated(utter.ir.bits64(1125899906842624.0), 8, 8))
+    let bottom = g.pool(repeated(utter.ir.bits64(-1125899906842624.0), 8, 8))
+    let magic = g.pool(repeated(utter.ir.bits64(6755399441055744.0), 8, 8))
+    let add = enc8(1, 1, 0xd4)
+    let d = g.out(v)
+    g.a.int(false, 0x31, G1, .R(G1))
+    for half in 0..2u64 {
+        if half == 0 {
+            g.a.vec(enc4(0, 1, 0x5a), w, x0, 0, .R(a))
+        } else {
+            g.a.vec(if g.v4 { enc(1, 3, 0x1b, true, 8) } else { enc4(1, 3, 0x19) }, w, a, 0, .R(x0))
+            g.a.b.push(1)
+            g.a.vec(enc4(0, 1, 0x5a), w, x0, 0, .R(x0))
+        }
+        g.a.vec(enc8(1, 1, 0x59), w, x0, x0, .M(scale))
+        g.a.vec(enc8(1, 1, 0x5d), w, x0, x0, .M(top))
+        g.a.vec(enc8(1, 1, 0x5f), w, x0, x0, .M(bottom))
+        // Cut toward zero, then read the whole number out of the low bits of a large sum.
+        g.a.vec(enc8(1, 3, 0x09), w, x0, 0, .R(x0))
+        g.a.b.push(11)
+        g.a.vec(enc8(1, 1, 0x58), w, x0, x0, .M(magic))
+        g.a.vec(enc8(1, 1, 0xfb), w, x0, x0, .M(magic))
+        if half == 0 && a == x1 {
+            // No second scratch register is free: go through the stack.
+            g.a.arith_imm(5, .R(RSP), 64)
+            g.a.vec(enc4(0, 1, 0x11), w, x0, 0, .M(sp(0)))
+            let n: i64 = if g.v4 { 8 } else { 4 }
+            for i in 0..n { g.a.arith(0, G1, .M(sp(i * 8))) }
+            g.a.arith_imm(0, .R(RSP), 64)
+            continue
+        }
+        // Fold the lanes together; the last half reuses the register that held the input.
+        if g.v4 {
+            g.a.vec(enc(1, 3, 0x3b, true, 8), w, x0, 0, .R(x1))
+            g.a.b.push(1)
+            g.a.vec(add, .Y, x0, x0, .R(x1))
+        }
+        g.a.vec(enc4(1, 3, 0x39), .Y, x0, 0, .R(x1))
+        g.a.b.push(1)
+        g.a.vec(add, .X, x0, x0, .R(x1))
+        g.a.vec(enc8(1, 1, 0x6d), .X, x1, x0, .R(x0))
+        g.a.vec(add, .X, x0, x0, .R(x1))
+        g.a.vec(enc(1, 1, 0x7e, true, 8), .X, x0, 0, .R(G0))
+        g.a.arith(0, G1, .R(G0))
+    }
+    g.a.mov(d, G1)
+    g.done(v)
+}

@@ -1,0 +1,288 @@
+/// Raw memory, the few instructions Blood has no words for, and the calls to Linux.
+namespace player
+
+/// The player's own memory stands behind the tables that the compiler knows (`contract.TABLES`). Everything starts at zero.
+const OWN: u64 = 0x05001000
+/// Temporary memory: its first byte and its end.
+const ARENA_FROM: u64 = 0x05001000
+const ARENA_END: u64 = 0x05001008
+/// The piece that new small blocks are cut from: next byte and end.
+const SMALL_AT: u64 = 0x05001010
+const SMALL_END: u64 = 0x05001018
+/// The same for large blocks.
+const LARGE_AT: u64 = 0x05001020
+const LARGE_END: u64 = 0x05001028
+/// Bytes that wait to be printed, and the part of the input that is read but not used yet.
+const PRINTED: u64 = 0x05001030
+const INPUT_AT: u64 = 0x05001038
+const INPUT_END: u64 = 0x05001040
+/// How many words the command line has, and where their addresses stand.
+const WORD_COUNT: u64 = 0x05001048
+const WORD_LIST: u64 = 0x05001050
+/// First free small block of each size, 33 addresses.
+const SMALL_FREE: u64 = 0x05001080
+/// First free large block of each size, 48 addresses.
+const LARGE_FREE: u64 = 0x05001200
+/// The text without characters.
+const NO_TEXT: u64 = 0x05001400
+/// The threads; see threads.blood.
+const POOL: u64 = 0x05001800
+const ENGLISH_AT: u64 = 0x05002000
+const SCRATCH: u64 = 0x05008000
+const SCRATCH_BYTES: u64 = 0x8000
+const PRINT_BUFFER: u64 = 0x05010000
+const PRINT_BYTES: u64 = 0x10000
+const INPUT_BUFFER: u64 = 0x05020000
+const INPUT_BYTES: u64 = 0x10000
+const CODE_PAGE: u64 = 0x05040000
+const OWN_END: u64 = 0x05100000
+
+const G_GAME: u64 = 0x05000000
+const G_SAYS: u64 = 0x05000100
+const G_ARENA: u64 = 0x05000200
+const G_STACK_LOW: u64 = 0x05000208
+const G_RANDOM: u64 = 0x05000210
+const G_TIME: u64 = 0x05000218
+const G_TICKS: u64 = 0x05000220
+const G_TIMEF: u64 = 0x05000228
+const G_KEYS: u64 = 0x05000240
+
+// ---------------------------------------------------------------- memory by address
+@overflow(wrap) @inline(always)
+fn u64_at(at: u64) -> u64 needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(at).read() }
+@overflow(wrap) @inline(always)
+fn put_u64(at: u64, v: u64) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(at).write(v) }
+@overflow(wrap) @inline(always)
+fn u32_at(at: u64) -> u32 needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u32>(at).read() }
+@overflow(wrap) @inline(always)
+fn put_u32(at: u64, v: u32) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u32>(at).write(v) }
+@overflow(wrap) @inline(always)
+fn u8_at(at: u64) -> u8 needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u8>(at).read() }
+@overflow(wrap) @inline(always)
+fn put_u8(at: u64, v: u8) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u8>(at).write(v) }
+@overflow(wrap) @inline(always)
+fn f64_at(at: u64) -> f64 needs { std.Unsafe } { std.ffi.MutPtr.from_raw<f64>(at).read() }
+@overflow(wrap) @inline(always)
+fn put_f64(at: u64, v: f64) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<f64>(at).write(v) }
+@overflow(wrap) @inline(always)
+fn f32_at(at: u64) -> f32 needs { std.Unsafe } { std.ffi.MutPtr.from_raw<f32>(at).read() }
+@overflow(wrap) @inline(always)
+fn put_f32(at: u64, v: f32) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<f32>(at).write(v) }
+@overflow(wrap) @inline(always)
+fn block_at(at: u64) -> [u8; 32] needs { std.Unsafe } { std.ffi.MutPtr.from_raw<[u8; 32]>(at).read() }
+@overflow(wrap) @inline(always)
+fn put_block(at: u64, v: [u8; 32]) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<[u8; 32]>(at).write(v) }
+@overflow(wrap) @inline(always)
+fn half_at(at: u64) -> [u8; 16] needs { std.Unsafe } { std.ffi.MutPtr.from_raw<[u8; 16]>(at).read() }
+@overflow(wrap) @inline(always)
+fn put_half(at: u64, v: [u8; 16]) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<[u8; 16]>(at).write(v) }
+
+/// Copies between places that do not overlap. Small sizes take two overlapping moves.
+@overflow(wrap) @inline(always)
+fn copy_bytes(to: u64, from: u64, n: u64) needs { std.Unsafe } {
+    if n > 32 {
+        copy_blocks(to, from, n)
+    } else if n >= 16 {
+        let a = half_at(from)
+        let b = half_at(from + n - 16)
+        put_half(to, a)
+        put_half(to + n - 16, b)
+    } else if n >= 8 {
+        let a = u64_at(from)
+        let b = u64_at(from + n - 8)
+        put_u64(to, a)
+        put_u64(to + n - 8, b)
+    } else if n >= 4 {
+        let a = u32_at(from)
+        let b = u32_at(from + n - 4)
+        put_u32(to, a)
+        put_u32(to + n - 4, b)
+    } else if n > 0 {
+        let a = u8_at(from)
+        let b = u8_at(from + n / 2)
+        let c = u8_at(from + n - 1)
+        put_u8(to, a)
+        put_u8(to + n / 2, b)
+        put_u8(to + n - 1, c)
+    }
+}
+@overflow(wrap) @inline(never)
+fn copy_blocks(to: u64, from: u64, n: u64) needs { std.Unsafe } {
+    let last = block_at(from + n - 32)
+    let i: u64 = 0
+    while i + 32 < n {
+        put_block(to + i, block_at(from + i))
+        i += 32
+    }
+    put_block(to + n - 32, last)
+}
+/// The same for places that may overlap.
+@overflow(wrap)
+fn move_bytes(to: u64, from: u64, n: u64) needs { std.Unsafe } {
+    if to == from || n == 0 { return }
+    if to < from {
+        // Forwards. Each step reads before it writes, and never writes what is still to be read.
+        let i: u64 = 0
+        while i + 32 <= n {
+            put_block(to + i, block_at(from + i))
+            i += 32
+        }
+        while i + 8 <= n {
+            put_u64(to + i, u64_at(from + i))
+            i += 8
+        }
+        while i < n {
+            put_u8(to + i, u8_at(from + i))
+            i += 1
+        }
+        return
+    }
+    let left = n
+    while left >= 32 {
+        left -= 32
+        put_block(to + left, block_at(from + left))
+    }
+    while left >= 8 {
+        left -= 8
+        put_u64(to + left, u64_at(from + left))
+    }
+    while left > 0 {
+        left -= 1
+        put_u8(to + left, u8_at(from + left))
+    }
+}
+@overflow(wrap) @inline
+fn zero_bytes(to: u64, n: u64) needs { std.Unsafe } {
+    let i: u64 = 0
+    let none: [u8; 32] = [0; 32]
+    while i + 32 <= n {
+        put_block(to + i, none)
+        i += 32
+    }
+    while i + 8 <= n {
+        put_u64(to + i, 0)
+        i += 8
+    }
+    while i < n {
+        put_u8(to + i, 0)
+        i += 1
+    }
+}
+/// Below 0, 0 or above 0, as the first bytes that differ compare.
+@overflow(wrap) @inline(always)
+fn compare_bytes(a: u64, b: u64, n: u64) -> i64 needs { std.Unsafe } {
+    let i: u64 = 0
+    while i + 8 <= n {
+        let x = u64_at(a + i)
+        let y = u64_at(b + i)
+        if x != y { return if x.swap_bytes() < y.swap_bytes() { -1 } else { 1 } }
+        i += 8
+    }
+    while i < n {
+        let x = u8_at(a + i)
+        let y = u8_at(b + i)
+        if x != y { return if x < y { -1 } else { 1 } }
+        i += 1
+    }
+    0
+}
+@overflow(wrap) @inline(always)
+fn same_bytes(a: u64, b: u64, n: u64) -> bool needs { std.Unsafe } {
+    if n >= 8 {
+        let i: u64 = 0
+        while i + 8 < n {
+            if u64_at(a + i) != u64_at(b + i) { return false }
+            i += 8
+        }
+        return u64_at(a + n - 8) == u64_at(b + n - 8)
+    }
+    if n >= 4 { return u32_at(a) == u32_at(b) && u32_at(a + n - 4) == u32_at(b + n - 4) }
+    for i in 0..n {
+        if u8_at(a + i) != u8_at(b + i) { return false }
+    }
+    true
+}
+/// The length of a text that ends with a zero byte.
+@overflow(wrap)
+fn length_at(at: u64) -> u64 needs { std.Unsafe } {
+    let n: u64 = 0
+    while u8_at(at + n) != 0 { n += 1 }
+    n
+}
+/// Puts the bytes of `s` at `to`; gives how many.
+@overflow(wrap)
+fn put_bytes(to: u64, s: [u8]) -> u64 needs { std.Unsafe } {
+    for i in 0..s.len() { put_u8(to + i, s[i]) }
+    s.len()
+}
+
+// ---------------------------------------------------------------- instructions without a word in Blood
+/// Five tiny functions for x86-64, 32 bytes apart. They stand in the page at CODE_PAGE and are called by address.
+const SYSTEM_CODE: [u8; 26] = [
+    0x48, 0x89, 0xf8, 0x48, 0x89, 0xf7, 0x48, 0x89, 0xd6, 0x48, 0x89, 0xca, // the number to rax, the rest one place down
+    0x4d, 0x89, 0xc2, 0x4d, 0x89, 0xc8, 0x4c, 0x8b, 0x4c, 0x24, 0x08, 0x0f, 0x05, 0xc3, // syscall, ret
+]
+/// lock xadd [rdi], esi: adds and gives what was there before
+const ADD_CODE: [u8; 7] = [0x89, 0xf0, 0xf0, 0x0f, 0xc1, 0x07, 0xc3]
+/// Reads [rdi] until it differs from esi, at most edx more times, with a pause between; gives what it read last.
+const WATCH_CODE: [u8; 16] = [0x8b, 0x07, 0x39, 0xf0, 0x75, 0x09, 0x83, 0xea, 0x01, 0x78, 0x04, 0xf3, 0x90, 0xeb, 0xf1, 0xc3]
+/// mov rax, rsp
+const STACK_CODE: [u8; 4] = [0x48, 0x89, 0xe0, 0xc3]
+const SYSTEM_AT: u64 = 0x05040000
+const ADD_AT: u64 = 0x05040020
+const WATCH_AT: u64 = 0x05040040
+const STACK_AT: u64 = 0x05040060
+
+shareable extern service Machine {
+    fn map(hint: u64, bytes: u64, protection: i32, flags: i32, file: i32, from: u64) -> u64 = "mmap"
+    fn thread(id: u64, attributes: u64, run: std.ffi.CFn<fn(u64) -> u64>, argument: u64) -> i32 = "pthread_create"
+    @indirect fn system(at: u64, number: u64, a: u64, b: u64, c: u64, d: u64, e: u64, f: u64) -> i64
+    @indirect fn add(at: u64, to: u64, by: u32) -> u32
+    @indirect fn watch(at: u64, from: u64, seen: u32, more: u32) -> u32
+    @indirect fn stack(at: u64) -> u64
+    /// functions of the compiled program
+    @indirect fn run(at: u64)
+    @indirect fn body(at: u64, i: i64, argument: u64)
+    @indirect fn check(at: u64, k: i64) -> i64
+    @indirect fn ground(at: u64, @ptr place: [f32], out: u64)
+}
+const READ: u64 = 0
+const WRITE: u64 = 1
+const OPEN: u64 = 2
+const CLOSE: u64 = 3
+const MAP: u64 = 9
+const MOVE_MAP: u64 = 25
+const ADVISE: u64 = 28
+const ACCESS: u64 = 21
+const FUTEX: u64 = 202
+const AFFINITY: u64 = 204
+const CLOCK: u64 = 228
+const EXIT: u64 = 231
+
+/// A call to Linux; a result below 0 is the number of an error.
+@inline(always)
+fn system(number: u64, a: u64, b: u64, c: u64, d: u64) -> i64 needs { Machine } {
+    Machine.system(SYSTEM_AT, number, a, b, c, d, 0, 0)
+}
+/// Opens the memory at fixed addresses. This comes first, before the program's own tables are copied in.
+@overflow(wrap)
+pub fn open_tables() -> bool needs { std.Unsafe, Machine } {
+    // private, anonymous, exactly here but never over something else
+    let at = Machine.map(contract.TABLES_AT, OWN_END - contract.TABLES_AT, 7, 0x100022, -1, 0)
+    if at != contract.TABLES_AT { return false }
+    put_bytes(SYSTEM_AT, SYSTEM_CODE)
+    put_bytes(ADD_AT, ADD_CODE)
+    put_bytes(WATCH_AT, WATCH_CODE)
+    put_bytes(STACK_AT, STACK_CODE)
+    system(10, CODE_PAGE, 4096, 5, 0) // from now on this page can be run but not changed
+    system(10, contract.TABLES_AT, CODE_PAGE - contract.TABLES_AT, 3, 0)
+    system(10, CODE_PAGE + 4096, OWN_END - CODE_PAGE - 4096, 3, 0)
+    let to = ENGLISH_AT
+    for i in 0..ENGLISH.len() {
+        put_u64(G_SAYS + i * 8, to)
+        to += put_bytes(to, ENGLISH[i])
+        put_u8(to, 0)
+        to += 1
+    }
+    true
+}

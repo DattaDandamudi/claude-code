@@ -1,0 +1,1278 @@
+/// The parser. Every rule returns all the ways it can match; a sentence is accepted only if what survives
+/// has a single meaning.
+namespace utter.syntax
+
+pub enum Failure {
+    /// where it stopped making sense, and what would have
+    Stuck { at: u64, want: Vec<str> }
+    /// all readings
+    Ambiguous { at: u64, ways: Vec<str> }
+    Say { at: u64, text: str }
+}
+/// One way something can be read: where it ends, and its tree.
+@derive(Copy)
+struct Hit {
+    end: u64
+    n: u64
+}
+/// Results that stand together in `Work.hits`.
+@derive(Copy)
+struct Hits {
+    from: u64
+    to: u64
+}
+const NO_HITS: Hits = Hits { from: 0, to: 0 }
+/// Half of a match: where it ends, what each slot holds, and the names known to the slots that follow and
+/// to the actions at the end.
+@derive(Copy)
+struct Way {
+    at: u64
+    /// the last one in `Work.got`
+    got: u64
+    names: u64
+    inside: u64
+}
+/// What one slot holds, and the slot filled before it.
+@derive(Copy)
+struct Got {
+    slot: u64
+    n: u64
+    before: u64
+}
+const NOTHING: u64 = 18446744073709551615
+
+/// A phrase of the author's own, or of a library, as it is read in one language.
+@derive(Copy)
+struct Own {
+    /// the letter it begins with, or 0
+    first: u32
+    func: u64
+    form: u64
+    /// it was written in another language, and there is none in this one
+    foreign: bool
+}
+/// The phrases by how they are used; values that begin with a value stand apart.
+pub struct Phrases {
+    values: Vec<Own>
+    leading: Vec<Own>
+    tests: Vec<Own>
+    actions: Vec<Own>
+}
+pub fn Phrases.of(names: Names, l: Lang) -> Phrases {
+    let p = Phrases { values: [], leading: [], tests: [], actions: [] }
+    for i in 0..names.funcs.len() {
+        let .Phrase { role, forms } = names.funcs[i] else { continue }
+        let own = false
+        for f in forms { own = own || f.lang == l.code }
+        for j in 0..forms.len() {
+            let f = forms[j]
+            if own && f.lang != l.code || f.pat.is_empty() { continue }
+            let lead = role == .Value && leads(f.pat)
+            let first = if !own { 0 } else if lead { if f.pat.len() > 1 { f.pat[1].first() } else { 0 } } else { f.pat[0].first() }
+            let o = Own { first, func: i, form: j, foreign: !own }
+            if lead { p.leading.push(o) } else if role == .Value { p.values.push(o) } else if role == .Test { p.tests.push(o) } else { p.actions.push(o) }
+        }
+    }
+    p
+}
+
+/// What is read: one sentence with the lines below it.
+pub struct Reader {
+    l: view Lang
+    s: view Source
+    names: view Names
+    own: view Phrases
+    start: u64
+    end: u64
+    /// statements of the block that the text up to `end` opens
+    kids: view Vec<Part>
+}
+/// A name known at some place.
+struct Known {
+    text: str
+    low: Vec<u32>
+}
+/// Everything found out so far about the sentence that is being read.
+pub struct Work {
+    pub trees: Trees
+    memo: Map<u64, Hits>
+    hits: Vec<Hit>
+    got: Vec<Got>
+    /// where a condition is being read that a value begins with ("…かどうか"): there, no other such value begins
+    plain: u64
+    known: Vec<Known>
+    /// lists of names, by their places in `known`
+    scopes: Vec<Vec<u64>>
+    blocks: Map<u64, u64>
+    far: u64
+    wants: Set<str>
+    deep: Option<Failure>
+    /// The mistake was explained only by sentences that open with a new name, which could be about anything.
+    pub vague: bool
+    /// Is somebody interested in what would have made sense? Finding that out takes much longer.
+    pub careful: bool
+}
+
+// Things to look for, as numbers: values and conditions with the binding strength they need, one action, several.
+const VALUE: u64 = 0
+const CONDITION: u64 = 6
+const ACTION: u64 = 9
+const ACTION_LIST: u64 = 10
+
+pub fn Work.new(move trees: Trees, careful: bool) -> Work {
+    Work {
+        trees: move trees, memo: Map.new(), hits: [], got: [], plain: NOTHING, known: [], scopes: [[]], blocks: Map.new(), far: 0,
+        wants: Set.new(), deep: .None, vague: false, careful
+    }
+}
+/// Forgets everything but the trees and begins with these names.
+fn Work.begin(mut w: Work, scope: Vec<str>) {
+    w.memo.clear()
+    w.hits.clear()
+    w.got.clear()
+    w.plain = NOTHING
+    w.known.clear()
+    w.scopes.clear()
+    w.blocks.clear()
+    w.far = 0
+    w.wants.clear()
+    w.deep = .None
+    w.vague = false
+    let all: Vec<u64> = []
+    for name in scope { all.push(w.know(name)) }
+    w.scopes.push(move all)
+}
+fn Work.know(mut w: Work, name: str) -> u64 {
+    for i in 0..w.known.len() {
+        if w.known[i].text == name { return i }
+    }
+    w.known.push(Known { text: name.clone(), low: lowered(chars(name)) })
+    w.known.len() - 1
+}
+fn Work.keep(mut w: Work, v: Vec<Hit>) -> Hits {
+    if v.is_empty() { return NO_HITS }
+    let from = w.hits.len()
+    for h in v { w.hits.push(h) }
+    Hits { from, to: w.hits.len() }
+}
+fn Work.keep_one(mut w: Work, end: u64, n: u64) -> Hits {
+    w.hits.push(Hit { end, n })
+    Hits { from: w.hits.len() - 1, to: w.hits.len() }
+}
+/// Notes that something else would have made sense here.
+fn Work.expected(mut w: Work, p: u64, want: str) {
+    if !w.careful || p < w.far { return }
+    if p > w.far {
+        w.far = p
+        w.wants.clear()
+    }
+    if !want.is_empty() && !w.wants.contains(want) { let _ = w.wants.insert(want.clone()) }
+}
+fn Work.trouble(mut w: Work, move f: Failure) {
+    if w.deep is .None { w.deep = .Some(move f) }
+}
+fn Work.push(w: Work, mut v: Vec<Hit>, end: u64, n: u64) {
+    for x in v {
+        if x.end == end && w.trees.same(x.n, n) { return }
+    }
+    v.push(Hit { end, n })
+}
+fn Work.many(mut w: Work, v: Vec<u64>) -> u64 { w.trees.node("many", v.clone()) }
+/// The way with one more slot filled.
+fn Work.fill(mut w: Work, at: Way, slot: u64, n: u64) -> Way {
+    w.got.push(Got { slot, n, before: at.got })
+    Way { got: w.got.len() - 1, ..at }
+}
+
+// ---- scopes
+/// The names of `sc` and one more. The same question gets the same answer, so that results can be reused.
+fn Work.with_name(mut w: Work, sc: u64, name: str) -> u64 {
+    let v = w.scopes[sc].clone()
+    v.push(w.know(name))
+    for i in 0..w.scopes.len() {
+        if w.scopes[i] == v { return i }
+    }
+    w.scopes.push(move v)
+    w.scopes.len() - 1
+}
+/// The names of `sc` as texts.
+fn Work.names_of(w: Work, sc: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    for i in w.scopes[sc] { out.push(w.known[i].text.clone()) }
+    out
+}
+fn Work.variable(w: Work, sc: u64, name: [u32]) -> Option<u64> {
+    let name = lowered(name)
+    for i in 0..w.scopes[sc].len() {
+        if w.known[w.scopes[sc][i]].low == name { return .Some(i) }
+    }
+    .None
+}
+
+pub fn Reader.new(l: Lang, s: Source, names: Names, own: Phrases, part: Part) -> Reader from { l, s, names, own, part } {
+    // A block of one plain sentence reads the same as that sentence behind the colon.
+    if part.kids.len() == 1 && part.kids[0].kids.is_empty() {
+        return Reader { l: l, s: s, names: names, own: own, start: part.a, end: part.kids[0].b, kids: part.kids[0].kids }
+    }
+    Reader { l: l, s: s, names: names, own: own, start: part.a, end: part.b, kids: part.kids }
+}
+/// The next place that is not a space.
+fn Reader.ws(r: Reader, p: u64) -> u64 {
+    let p = p
+    while p < r.end && is_space(r.s.cs[p]) { p += 1 }
+    p
+}
+
+// ---- words
+/// The place behind this word, if it stands here.
+fn Reader.word(r: Reader, w: [u32], p: u64) -> Option<u64> { r.word_at(w, r.ws(p)) }
+fn Reader.word_at(r: Reader, w: [u32], p: u64) -> Option<u64> {
+    let n = w.len()
+    let e = p + n
+    if e > r.end || n == 0 { return .None }
+    let low: [u32] = r.s.low
+    for i in 0..n {
+        if low[p + i] != w[i] && !(w[i] == ' ' && is_space(low[p + i])) { return .None }
+    }
+    if r.s.is_quote(p) != (w[0] == '"') { return .None }
+    if e < r.end {
+        let next = r.s.cs[e]
+        if r.l.spaced {
+            if is_word(w[n - 1]) && is_word(next) { return .None }
+        } else if is_plain(w[n - 1]) && is_plain(next) {
+            return .None
+        }
+    }
+    .Some(e)
+}
+/// Latin letters and digits.
+fn is_plain(c: u32) -> bool { is_digit(c) || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
+fn Reader.sign(r: Reader, c: u32, p: u64) -> Option<u64> {
+    let p = r.ws(p)
+    if p < r.end && r.s.low[p] == c && !r.s.is_quote(p) { .Some(p + 1) } else { .None }
+}
+fn Reader.lit(r: Reader, mut w: Work, x: Word, foreign: bool, p: u64) -> Option<u64> {
+    let p = r.ws(p)
+    if r.word_at(x.low, p) is .Some(e) { return .Some(e) }
+    for o in x.others {
+        if !foreign && r.word_at(o, p) is .Some(e) { return .Some(e) }
+    }
+    if foreign {
+        for g in r.l.same {
+            if !g.contains(x.low) { continue }
+            for o in g {
+                if r.word_at(o, p) is .Some(e) { return .Some(e) }
+            }
+        }
+    }
+    w.expected(p, x.text)
+    .None
+}
+/// All places where one of these fixed wordings ends.
+fn Reader.fixed(r: Reader, mut w: Work, alts: Vec<Vec<Pat>>, p: u64) -> Vec<u64> {
+    let v: Vec<u64> = []
+    for a in alts {
+        if r.follow_fixed(mut w, a, p) is .Some(e) && !v.contains(e) { v.push(e) }
+    }
+    if v.len() > 1 { v.sort() }
+    v
+}
+fn Reader.follow_fixed(r: Reader, mut w: Work, a: [Pat], p: u64) -> Option<u64> {
+    let p = p
+    for x in a {
+        let .Lit(t) = x else { return .None }
+        let .Some(e) = r.lit(mut w, t, false, p) else { return .None }
+        p = e
+    }
+    .Some(p)
+}
+/// This place, and the places after an article.
+fn Reader.articles(r: Reader, p: u64) -> Vec<u64> {
+    let v: Vec<u64> = [p]
+    let q = r.ws(p)
+    for a in r.l.articles {
+        if r.word_at(a, q) is .Some(e) { v.push(e) }
+    }
+    v
+}
+fn Reader.quoted(r: Reader, p: u64) -> Option<Quoted> {
+    let p = r.ws(p)
+    if !r.s.is_quote(p) { return .None }
+    let .Some(q) = r.s.quoted(p) else { return .None }
+    if q.end > r.end { .None } else { .Some(q.clone()) }
+}
+struct Fresh {
+    end: u64
+    text: str
+}
+/// A new name: up to four words, or anything in quotes. Later words of the sentence decide where it ends.
+fn Reader.fresh(r: Reader, mut w: Work, p: u64) -> Vec<Fresh> {
+    if r.quoted(p) is .Some(q) { return [Fresh { end: q.end, text: text_of(trimmed(chars(q.text))) }] }
+    let p = r.ws(p)
+    let v: Vec<Fresh> = []
+    let name = ""
+    let cs: [u32] = r.s.cs
+    for _ in 0..if r.l.spaced { 4u64 } else { 1u64 } {
+        let e = p
+        while e < r.end && (is_word(cs[e]) || cs[e] == '/' && e > p && e + 1 < r.end && is_word(cs[e + 1]))
+            && (r.l.spaced || !is_cjk(cs[e])) { e += 1 }
+        if e == p || is_digit(cs[p]) || r.l.apart.contains(r.s.low.view_of()[p..e].to_vec()) { break }
+        if !name.is_empty() { name.push(" ") }
+        name.push(text_of(r.s.raw.view_of()[p..e]))
+        v.push(Fresh { end: e, text: name.clone() })
+        p = r.ws(e)
+    }
+    if v.is_empty() { w.expected(p, "\"…\"") }
+    v
+}
+/// Names of the author's own that stand here: where each ends, and its number.
+fn Reader.known(r: Reader, mut w: Work, c: Sym, p: u64) -> Vec<(u64, u64)> {
+    let v: Vec<(u64, u64)> = []
+    for q in r.articles(p) {
+        if r.quoted(q) is .Some(t) {
+            if r.find(c, trimmed(chars(t.text))) is .Some(i) { v.push((t.end, i)) }
+            continue
+        }
+        let q = r.ws(q)
+        if c == .Prop {
+            for i in 0..r.l.prop_low.len() {
+                if r.word_at(r.l.prop_low[i], q) is .Some(e) { v.push((e, i)) }
+            }
+        }
+        for i in r.names.by_word[c.number()] {
+            let n = r.names.v[i]
+            for f in n.low {
+                if r.word_at(f, q) is .Some(e) { v.push((e, n.idx)) }
+            }
+        }
+    }
+    if v.is_empty() && w.careful {
+        let p = r.ws(p)
+        if c == .Prop {
+            for i in 0..PROPS.len() { w.expected(p, r.l.prop_name(i)) }
+        }
+        for i in r.names.by_word[c.number()] { w.expected(p, r.names.v[i].forms[0]) }
+    }
+    if v.len() > 1 {
+        v.sort_by { a, b => if a.0 == b.0 { a.1.cmp(b.1) } else { a.0.cmp(b.0) } }
+        v.dedup()
+    }
+    v
+}
+/// The number of a name in quotes.
+fn Reader.find(r: Reader, c: Sym, name: [u32]) -> Option<u64> {
+    let low = lowered(name)
+    if c == .Prop {
+        for i in 0..r.l.prop_low.len() {
+            if r.l.prop_low[i] == low { return .Some(i) }
+        }
+    }
+    r.names.find_low(c, low)
+}
+fn Reader.digit(r: Reader, i: u64) -> bool { i < r.end && is_digit(r.s.cs[i]) }
+fn Reader.is_at(r: Reader, i: u64, c: u32) -> bool { i < r.end && r.s.cs[i] == c }
+/// Exactly three digits after this place.
+fn Reader.group(r: Reader, i: u64) -> bool { r.digit(i + 1) && r.digit(i + 2) && r.digit(i + 3) && !r.digit(i + 4) }
+fn Reader.digits(r: Reader, mut e: u64, mut t: str) {
+    while r.digit(e) {
+        std.text.push_byte(mut t, r.s.cs[e].to_u8())
+        e += 1
+    }
+}
+/// A plain numeral. Returns nothing for forms that mean different numbers in different countries.
+fn Reader.numeral(r: Reader, mut w: Work, p: u64) -> Option<(u64, f64)> {
+    let p = r.ws(p)
+    if !r.digit(p) {
+        w.expected(p, "0…9")
+        return .None
+    }
+    let e = p
+    let t = ""
+    r.digits(mut e, mut t)
+    if r.l.decimal_comma {
+        if r.is_at(e, '.') && e - p <= 3 && r.group(e) && t != "0" {
+            let g = text_of(r.s.cs.view_of()[e + 1..e + 4])
+            w.expected(e, "$t$g / $t,$g")
+            return .None
+        }
+        if (r.is_at(e, ',') || r.is_at(e, '.')) && r.digit(e + 1) {
+            t.push(".")
+            e += 1
+            r.digits(mut e, mut t)
+        }
+    } else {
+        while e < r.end && r.s.raw[e] == ','
+            && (r.group(e) || r.digit(e + 1) && r.digit(e + 2) && r.is_at(e + 3, ',')) {
+            e += 1
+            r.digits(mut e, mut t)
+        }
+        if r.is_at(e, '.') && r.digit(e + 1) {
+            t.push(".")
+            e += 1
+            r.digits(mut e, mut t)
+        }
+    }
+    if r.l.spaced && e < r.end && is_word(r.s.cs[e]) && !is_letter(r.s.cs[e]) { return .None }
+    let v = std.num.parse_f64(t) catch { std.Malformed { .. } => return .None }
+    .Some((e, v))
+}
+fn Reader.clock(r: Reader, mut w: Work, p: u64) -> Option<(u64, f64)> {
+    let p = r.ws(p)
+    let e = p
+    let h: u32 = 0
+    while r.digit(e) && e < p + 2 {
+        h = h * 10 + (r.s.cs[e] - '0')
+        e += 1
+    }
+    if e == p || h > 24 {
+        w.expected(p, "18:40")
+        return .None
+    }
+    if e + 2 < r.end && r.digit(e + 1) && r.digit(e + 2) {
+        let c = r.s.cs[e]
+        if c == ':' || c == 'h' || c == '時' || c == '点' {
+            let m = (r.s.cs[e + 1] - '0') * 10 + (r.s.cs[e + 2] - '0')
+            return if m < 60 { .Some((e + 3, (h * 60 + m).to_f64() / 60.0)) } else { .None }
+        }
+    }
+    .Some((e, h.to_f64()))
+}
+/// The letter at the next place that is not a space, or 0 at the end.
+fn Reader.letter(r: Reader, p: u64) -> u32 {
+    let p = r.ws(p)
+    if p < r.end { r.s.low[p] } else { 0 }
+}
+/// Is it clear from its first letter that a wording does not stand here? While looking for what would have made sense,
+/// everything is tried.
+fn Work.skips(w: Work, first: u32, letter: u32) -> bool { first != 0 && first != letter && !w.careful }
+fn Work.skips_all(w: Work, first: u32, letters: Vec<u32>) -> bool { first != 0 && !w.careful && !letters.contains(first) }
+
+// ---- slots
+/// All results of a rule, as a list of their own.
+fn Reader.all(r: Reader, mut w: Work, what: u64, p: u64, sc: u64) -> Vec<Hit> {
+    let h = r.read(mut w, what, p, sc)
+    let out: Vec<Hit> = Vec.with_capacity(h.to - h.from)
+    for i in h.from..h.to { out.push(w.hits[i]) }
+    out
+}
+fn Work.symbols(mut w: Work, op: str, v: Vec<(u64, u64)>) -> Vec<Hit> {
+    let out: Vec<Hit> = []
+    for x in v { out.push(Hit { end: x.0, n: w.trees.sym(op, x.1) }) }
+    out
+}
+fn may_change(op: str) -> bool {
+    match op { "param#" | "glob#" | "item" | "last" | "entry" | "propof" => true, _ => false }
+}
+/// Everything that can fill a slot of this type.
+fn Reader.slot(r: Reader, mut w: Work, ty: u8, last: bool, way: Way) -> Vec<Hit> {
+    let p = way.at
+    let sc = way.names
+    if ty >= '0' && ty <= '9' { return r.all(mut w, VALUE + (ty - '0').to_u64(), p, sc) }
+    let out: Vec<Hit> = []
+    match ty {
+        'e' => return r.all(mut w, VALUE, p, sc)
+        't' => return r.all(mut w, VALUE + TIGHT.to_u64(), p, sc)
+        'c' => return r.all(mut w, CONDITION, p, sc)
+        'S' => {
+            if r.ws(p) < r.end || r.kids.is_empty() { return r.all(mut w, ACTION_LIST, p, way.inside) }
+            let n = r.block(mut w, way.inside)
+            if n != NOTHING { out.push(Hit { end: r.end, n }) }
+        }
+        'n' => {
+            for x in r.all(mut w, VALUE + TIGHT.to_u64(), p, sc) {
+                if w.trees.constant(x.n) is .Some(_) { out.push(x) }
+            }
+        }
+        'l' => {
+            for x in r.all(mut w, VALUE + TIGHT.to_u64(), p, sc) {
+                if may_change(w.trees.nodes[x.n].op) { out.push(x) }
+            }
+        }
+        'a' => {
+            if last {
+                for x in r.all(mut w, VALUE + TIGHT.to_u64(), p, sc) {
+                    let n = w.many([x.n])
+                    w.push(mut out, x.end, n)
+                }
+            }
+            for x in r.all(mut w, VALUE, p, sc) {
+                if !last {
+                    let n = w.many([x.n])
+                    w.push(mut out, x.end, n)
+                }
+                r.more(mut w, x.end, [x.n], sc, last, mut out)
+            }
+        }
+        'k' | 'K' => {
+            let v = r.known(mut w, .Kind, p)
+            return w.symbols("kind#", v)
+        }
+        'p' => {
+            let v = r.known(mut w, .Prop, p)
+            return w.symbols("prop#", v)
+        }
+        'f' => {
+            let v = r.known(mut w, .Func, p)
+            return w.symbols("func#", v)
+        }
+        's' => {
+            if r.quoted(p) is .Some(q) {
+                out.push(Hit { end: q.end, n: w.trees.text("text", text_of(trimmed(chars(q.text)))) })
+            } else {
+                w.expected(r.ws(p), "\"…\"")
+            }
+        }
+        '#' => {
+            if r.numeral(mut w, p) is .Some(x) { out.push(Hit { end: x.0, n: w.trees.num(x.1) }) }
+        }
+        'h' => {
+            if r.clock(mut w, p) is .Some(x) { out.push(Hit { end: x.0, n: w.trees.num(x.1) }) }
+        }
+        'w' | 'W' | 'u' => {
+            let at = r.articles(p)
+            for i in 0..at.len() {
+                for x in r.fresh(mut w, at[at.len() - 1 - i]) {
+                    out.push(Hit { end: x.end, n: w.trees.text("new", r.without_capital(p, x.text)) })
+                }
+            }
+        }
+        'i' => r.new_names(mut w, p, mut out)
+        'V' | 'C' | 'A' => {
+            for q in r.articles(p) {
+                if r.quoted(q) is .Some(t) {
+                    let role: Role = if ty == 'V' { .Value } else if ty == 'C' { .Test } else { .Action }
+                    let (_, inputs) = phrase(t.text, r.l, role)
+                    let kids: Vec<u64> = []
+                    for i in inputs { kids.push(w.trees.text("new", i)) }
+                    let text = text_of(trimmed(chars(t.text)))
+                    out.push(Hit { end: t.end, n: w.trees.add(Node { op: "phrase", kids: move kids, num: 0.0, text: move text }) })
+                    return move out
+                }
+            }
+            w.expected(r.ws(p), "\"… (x) …\"")
+        }
+        'y' => r.types(mut w, p, sc, mut out)
+        _ => ()
+    }
+    out
+}
+/// At the start of a sentence the capital is not part of the name (except where all nouns have one).
+fn Reader.without_capital(r: Reader, p: u64, t: str) -> str {
+    let at = r.ws(p)
+    if at != r.start || r.l.code == "de" || r.s.is_quote(at) { return t.clone() }
+    let cs = chars(t)
+    if cs.is_empty() || cs.len() > 1 && lower(cs[1]) != cs[1] { return t.clone() }
+    cs[0] = lower(cs[0])
+    text_of(cs)
+}
+/// "a, b and c", all of them new.
+fn Reader.new_names(r: Reader, mut w: Work, p: u64, mut out: Vec<Hit>) {
+    let places: Vec<u64> = [p]
+    let before: Vec<Vec<u64>> = [[]]
+    while places.try_pop() is .Some(p) {
+        let v = before.try_pop() ?? []
+        for x in r.fresh(mut w, p) {
+            let v = v.clone()
+            v.push(w.trees.text("new", x.text))
+            let n = w.many(v)
+            w.push(mut out, x.end, n)
+            for q in r.fixed(mut w, r.l.list_next, x.end) {
+                places.push(q)
+                before.push(v.clone())
+            }
+            for q in r.fixed(mut w, r.l.list_last, x.end) {
+                for y in r.fresh(mut w, q) {
+                    let v = v.clone()
+                    v.push(w.trees.text("new", y.text))
+                    let n = w.many(v)
+                    w.push(mut out, y.end, n)
+                }
+            }
+        }
+    }
+}
+/// The rest of "a, b and c" after "a". At the end of a phrase the last one stops before the next operator.
+fn Reader.more(r: Reader, mut w: Work, e: u64, v: Vec<u64>, sc: u64, last: bool, mut out: Vec<Hit>) {
+    let ending = VALUE + if last { TIGHT.to_u64() } else { 0 }
+    for q in r.fixed(mut w, r.l.list_next, e) {
+        for x in r.all(mut w, VALUE, q, sc) {
+            let v = v.clone()
+            v.push(x.n)
+            r.more(mut w, x.end, v, sc, last, mut out)
+        }
+        // "a, b, c" does without the "and".
+        r.last_one(mut w, ending, q, sc, v, mut out)
+    }
+    for q in r.fixed(mut w, r.l.list_last, e) { r.last_one(mut w, ending, q, sc, v, mut out) }
+}
+fn Reader.last_one(r: Reader, mut w: Work, what: u64, q: u64, sc: u64, v: Vec<u64>, mut out: Vec<Hit>) {
+    for x in r.all(mut w, what, q, sc) {
+        let v = v.clone()
+        v.push(x.n)
+        let n = w.many(v)
+        w.push(mut out, x.end, n)
+    }
+}
+/// The places after one or two articles.
+fn Reader.past(r: Reader, articles: [Vec<u32>], at: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    if articles.len() == 0 { return move out }
+    let p = r.ws(at)
+    for a in articles {
+        if r.word_at(a, p) is .Some(e) { out.push(e) }
+    }
+    for i in 0..out.len() {
+        let p = r.ws(out[i])
+        for a in articles {
+            if r.word_at(a, p) is .Some(e) { out.push(e) }
+        }
+    }
+    out
+}
+/// Follows a pattern. In the author's own phrases, articles may be added or left out.
+fn Reader.follow(r: Reader, mut w: Work, pat: [Pat], skip: [Vec<u32>], foreign: bool, start: Way) -> Vec<Way> {
+    let ways: Vec<Way> = [start]
+    for i in 0..pat.len() {
+        let next: Vec<Way> = []
+        for way in ways {
+            match pat[i] {
+                .Lit(t) => {
+                    let found = r.lit(mut w, t, foreign, way.at)
+                    if found is .None && skip.len() > 0 {
+                        for at in r.past(skip, way.at) {
+                            if found is .None { found = r.lit(mut w, t, foreign, at) }
+                        }
+                    }
+                    if found is .Some(at) { next.push(Way { at, ..way }) }
+                }
+                .Slot { part, ty } => {
+                    let last = i + 1 == pat.len()
+                    let found = r.slot(mut w, ty, last, way)
+                    // "a" can also be a small word that belongs to the phrase, as in Portuguese "de (x) a (y)".
+                    for at in r.past(skip, way.at) {
+                        for x in r.slot(mut w, ty, last, Way { at, ..way }) { w.push(mut found, x.end, x.n) }
+                    }
+                    for x in found {
+                        let more = Way { at: x.end, ..w.fill(way, part, x.n) }
+                        match ty {
+                            'u' => {
+                                let name = w.trees.nodes[x.n].text.clone()
+                                more.inside = w.with_name(way.inside, name)
+                            }
+                            'i' | 'V' | 'C' | 'A' => {
+                                for k in w.trees.nodes[x.n].kids.clone() {
+                                    let name = w.trees.nodes[k].text.clone()
+                                    more.names = w.with_name(more.names, name)
+                                }
+                                more.inside = more.names
+                            }
+                            _ => ()
+                        }
+                        next.push(more)
+                    }
+                }
+            }
+        }
+        ways = move next
+        if ways.is_empty() { break }
+    }
+    ways
+}
+/// Follows a wording of the grammar.
+fn Reader.go(r: Reader, mut w: Work, pat: [Pat], at: u64, sc: u64) -> Vec<Way> {
+    r.follow(mut w, pat, [], false, Way { at, got: NOTHING, names: sc, inside: sc })
+}
+/// What the slots hold, in the order of their numbers.
+fn Work.filled(w: Work, got: u64) -> Vec<Got> {
+    let v: Vec<Got> = []
+    let i = got
+    while i != NOTHING {
+        let g = w.got[i]
+        v.push(g)
+        let at = v.len() - 1
+        while at > 0 && v[at - 1].slot >= g.slot {
+            v.swap(at - 1, at)
+            at -= 1
+        }
+        i = g.before
+    }
+    v
+}
+/// The finished node, or nothing if the number of inputs does not fit. Actions remember their line.
+fn Reader.build(r: Reader, mut w: Work, op: str, action: bool, got: u64, start: u64) -> Option<u64> {
+    let kids: Vec<u64> = []
+    for g in w.filled(got) {
+        if w.trees.nodes[g.n].op == "many" {
+            for k in w.trees.nodes[g.n].kids { kids.push(k) }
+        } else {
+            kids.push(g.n)
+        }
+    }
+    if op == "call" && r.names.funcs[w.trees.id(kids[0])] is .Of(n) && n != kids.len() - 1 { return .None }
+    if op == "use" {
+        // Libraries have a name in every language.
+        let name = std.text.lower(w.trees.nodes[kids[0]].text)
+        if r.l.known_libraries.get_cloned(name) is .Some(english) { kids[0] = w.trees.text("text", english) }
+    }
+    let num = if action { r.s.line(r.ws(start)).to_f64() } else { 0.0 }
+    .Some(w.trees.add(Node { op: op.clone(), kids: move kids, num, text: "" }))
+}
+/// Everything of this class that does not begin with a value.
+fn Reader.class(r: Reader, mut w: Work, c: Class, p: u64, sc: u64) -> Vec<Hit> {
+    let out: Vec<Hit> = []
+    let letter = r.letter(p)
+    for s in r.l.starts[c.number()] {
+        if w.skips(s.first, letter) { continue }
+        let e = r.l.by_class[c.number()][s.entry.to_u64()]
+        for x in r.go(mut w, e.reads[s.read.to_u64()], p, sc) {
+            let .Some(n) = r.build(mut w, e.op, c == .Act, x.got, p) else { continue }
+            if c == .Act && w.trees.introduces(n) is .Some(name) && w.variable(sc, chars(name)) is .Some(_) {
+                let first = w.trees.nodes[w.trees.kid(n, 0)].text.clone()
+                let m = utter.say_with("\"{}\" already has a value here; choose another name, or change it", [.Own(move first)])
+                w.trouble(.Say { at: p, text: m.to(r.l) })
+                continue
+            }
+            w.push(mut out, x.at, n)
+        }
+    }
+    out
+}
+/// Kinds of values: "lists of numbers".
+fn Reader.types(r: Reader, mut w: Work, p: u64, sc: u64, mut out: Vec<Hit>) {
+    for x in r.class(mut w, .Type, p, sc) { out.push(x) }
+    let i: u64 = 0
+    while i < out.len() {
+        let a = out[i]
+        let letter = r.letter(a.end)
+        for s in r.l.kinds {
+            if w.skips(s.first, letter) { continue }
+            let e = r.l.by_class[Class.Type.number()][s.entry.to_u64()]
+            for x in r.go(mut w, e.reads[s.read.to_u64()].view_of()[1..], a.end, sc) {
+                let kids: Vec<u64> = []
+                let full = w.fill(x, 0, a.n)
+                for g in w.filled(full.got) { kids.push(g.n) }
+                let n = w.trees.node(e.op, move kids)
+                w.push(mut out, x.at, n)
+            }
+        }
+        i += 1
+    }
+}
+/// The author's own phrases for one use, those that do not begin with a value.
+fn Reader.own_phrases(r: Reader, mut w: Work, list: Vec<Own>, op: str, p: u64, sc: u64) -> Vec<Hit> {
+    let out: Vec<Hit> = []
+    if list.is_empty() { return move out }
+    let letters = r.letters(p)
+    for o in list {
+        if w.skips_all(o.first, letters) { continue }
+        let .Phrase { forms, .. } = r.names.funcs[o.func] else { continue }
+        let f = forms[o.form]
+        for x in r.follow(mut w, f.pat, f.skip, o.foreign, Way { at: p, got: NOTHING, names: sc, inside: sc }) {
+            let func = w.trees.sym("func#", o.func)
+            let full = w.fill(x, 0, func)
+            if r.build(mut w, op, op == "do", full.got, p) is .Some(n) { out.push(Hit { end: x.at, n }) }
+        }
+    }
+    out
+}
+/// The letters that a phrase could begin with here: after nothing, or after articles.
+fn Reader.letters(r: Reader, p: u64) -> Vec<u32> {
+    let v: Vec<u32> = [r.letter(p)]
+    for q in r.past(r.l.articles, p) { v.push(r.letter(q)) }
+    v
+}
+
+// ---- rules
+/// Everything that `what` can be at this place, with the names of `sc`.
+fn Reader.read(r: Reader, mut w: Work, what: u64, p: u64, sc: u64) -> Hits {
+    let p = r.ws(p)
+    let plain = w.plain
+    let key = what | (if plain == p { 16 } else { 0 }) | sc << 5 | p << 32
+    if w.memo.lookup(key) is .Some(h) { return h }
+    if plain != p { w.plain = NOTHING }
+    let out: Vec<Hit> = []
+    if what == TIGHT.to_u64() {
+        r.tight(mut w, p, sc, mut out)
+    } else if what < TIGHT.to_u64() {
+        r.operators(mut w, what, p, sc, mut out)
+    } else if what == CONDITION + 2 {
+        if r.sign('(', p) is .Some(q) { r.closed(mut w, CONDITION, q, sc, mut out) }
+        for x in r.class(mut w, .Cond, p, sc) { out.push(x) }
+        for x in r.own_phrases(mut w, r.own.tests, "call", p, sc) { out.push(Hit { end: x.end, n: w.trees.node("istrue", [x.n]) }) }
+    } else if what < ACTION {
+        r.joined_conditions(mut w, what, p, sc, mut out)
+    } else if what == ACTION {
+        if r.sign('(', p) is .Some(q) { r.closed(mut w, ACTION_LIST, q, sc, mut out) }
+        for x in r.class(mut w, .Act, p, sc) { out.push(x) }
+        for x in r.own_phrases(mut w, r.own.actions, "do", p, sc) { out.push(x) }
+    } else {
+        r.actions(mut w, p, sc, mut out)
+    }
+    w.plain = plain
+    let h = w.keep(out)
+    w.memo.insert(key, h)
+    h
+}
+fn Reader.joined_conditions(r: Reader, mut w: Work, what: u64, p: u64, sc: u64, mut out: Vec<Hit>) {
+    let either = what == CONDITION
+    for x in r.all(mut w, what + 1, p, sc) { out.push(x) }
+    let i: u64 = 0
+    while i < out.len() {
+        let a = out[i]
+        for q in r.fixed(mut w, if either { r.l.or } else { r.l.and }, a.end) {
+            for b in r.all(mut w, what + 1, q, sc) {
+                let n = w.trees.node(if either { "or" } else { "and" }, [a.n, b.n])
+                w.push(mut out, b.end, n)
+            }
+        }
+        i += 1
+    }
+}
+/// A list of actions in parentheses is part of the list around it, unless it keeps names for itself.
+fn Work.flat(w: Work, a: u64) -> Vec<u64> {
+    if w.trees.nodes[a].op != "seq" { return [a] }
+    for k in w.trees.nodes[a].kids {
+        if w.trees.nodes[k].op == "let" { return [a] }
+    }
+    w.trees.nodes[a].kids.clone()
+}
+fn Reader.actions(r: Reader, mut w: Work, p: u64, sc: u64, mut out: Vec<Hit>) {
+    for a in r.all(mut w, ACTION, p, sc) {
+        let first = w.flat(a.n)
+        let n = w.trees.node("seq", first.clone())
+        w.push(mut out, a.end, n)
+        // An action that holds actions runs to the end of the list; parentheses close it earlier.
+        if holds_actions(w.trees.nodes[a.n].op) { continue }
+        let after = r.fixed(mut w, r.l.seq, a.end)
+        if after.is_empty() { continue }
+        let sc = if w.trees.nodes[a.n].op == "let" {
+            let name = w.trees.nodes[w.trees.kid(a.n, 0)].text.clone()
+            w.with_name(sc, name)
+        } else {
+            sc
+        }
+        for q in after {
+            for b in r.all(mut w, ACTION_LIST, q, sc) {
+                let kids = first.clone()
+                for k in w.trees.nodes[b.n].kids { kids.push(k) }
+                let n = w.trees.node("seq", move kids)
+                w.push(mut out, b.end, n)
+            }
+        }
+    }
+}
+/// Something in parentheses, after the opening one.
+fn Reader.closed(r: Reader, mut w: Work, what: u64, q: u64, sc: u64, mut out: Vec<Hit>) {
+    for x in r.all(mut w, what, q, sc) {
+        if r.sign(')', x.end) is .Some(e) { w.push(mut out, e, x.n) }
+    }
+}
+fn Reader.operators(r: Reader, mut w: Work, level: u64, p: u64, sc: u64, mut out: Vec<Hit>) {
+    for x in r.all(mut w, level + 1, p, sc) { out.push(x) }
+    let i: u64 = 0
+    while i < out.len() {
+        let a = out[i]
+        let letter = r.letter(a.end)
+        for s in r.l.between[level] {
+            if w.skips(s.first, letter) { continue }
+            let e = r.l.infix[s.entry.to_u64()]
+            for x in r.go(mut w, e.alts[s.read.to_u64()], a.end, sc) {
+                let n = w.trees.node(e.op, [a.n, w.got[x.got].n])
+                w.push(mut out, x.at, n)
+            }
+        }
+        i += 1
+    }
+    if level > 0 { return }
+    // "either, when …, a or else b" reaches as far as it can: "b plus 1" is all part of the last choice.
+    let letter = r.letter(p)
+    for s in r.l.wide {
+        if w.skips(s.first, letter) { continue }
+        let e = r.l.by_class[Class.Expr.number()][s.entry.to_u64()]
+        for x in r.go(mut w, e.reads[s.read.to_u64()], p, sc) {
+            if r.build(mut w, e.op, false, x.got, p) is .Some(n) { w.push(mut out, x.at, n) }
+        }
+    }
+}
+/// Minus something. "-600" is a number; the sign never reaches past it into a longer phrase.
+fn Reader.minus(r: Reader, mut w: Work, q: u64, sc: u64, mut out: Vec<Hit>) {
+    let v: Vec<Hit> = []
+    if !r.digit(q) {
+        v = r.all(mut w, TIGHT.to_u64(), q, sc)
+    } else {
+        if r.numeral(mut w, q) is .Some(x) { v.push(Hit { end: x.0, n: w.trees.num(x.1) }) }
+        for s in r.l.units {
+            let e = r.l.by_class[Class.Expr.number()][s.entry.to_u64()]
+            for x in r.go(mut w, e.reads[s.read.to_u64()], q, sc) {
+                if r.build(mut w, e.op, false, x.got, q) is .Some(n) { v.push(Hit { end: x.at, n }) }
+            }
+        }
+    }
+    for x in v {
+        let n = w.trees.node("neg", [x.n])
+        w.push(mut out, x.end, n)
+    }
+}
+/// "(a)" or "(a, b, c)", after the opening sign.
+fn Reader.parentheses(r: Reader, mut w: Work, q: u64, sc: u64, mut out: Vec<Hit>) {
+    for a in r.all(mut w, VALUE, q, sc) {
+        if r.sign(')', a.end) is .Some(e) { w.push(mut out, e, a.n) }
+        for k in 0..2u64 {
+            let sep: u32 = if k == 0 { ',' } else { ';' }
+            let .Some(q) = r.sign(sep, a.end) else { continue }
+            for b in r.all(mut w, VALUE, q, sc) {
+                let .Some(q) = r.sign(sep, b.end) else { continue }
+                for c in r.all(mut w, VALUE, q, sc) {
+                    if r.sign(')', c.end) is .Some(e) {
+                        let n = w.trees.node("vec", [a.n, b.n, c.n])
+                        w.push(mut out, e, n)
+                    }
+                }
+            }
+        }
+    }
+}
+/// Names: the closest one wins, and a name wins over a built-in word. `own` receives where they end.
+fn Reader.named(r: Reader, mut w: Work, p: u64, sc: u64, mut out: Vec<Hit>, mut own: Vec<u64>) {
+    for q in r.articles(p) {
+        if r.quoted(q) is .Some(t) {
+            let name = text_of(trimmed(chars(t.text)))
+            let found: Option<u64> = .None
+            if t.how != .Text {
+                if w.variable(sc, chars(name)) is .Some(i) {
+                    found = .Some(w.trees.sym("param#", i))
+                } else if r.names.find(.Glob, name) is .Some(i) {
+                    found = .Some(w.trees.sym("glob#", i))
+                }
+            }
+            if found is .Some(n) {
+                w.push(mut out, t.end, n)
+            } else if t.how == .Name {
+                w.expected(r.ws(q), r.l.msg("unknown_word"))
+            } else {
+                let n = w.trees.text("text", t.text)
+                w.push(mut out, t.end, n)
+            }
+            continue
+        }
+        let q = r.ws(q)
+        for i in 0..w.scopes[sc].len() {
+            let k = w.scopes[sc][i]
+            if r.word_at(w.known[k].low, q) is .Some(e) {
+                own.push(e)
+                let n = w.trees.sym("param#", i)
+                w.push(mut out, e, n)
+            } else if w.careful {
+                let name = w.known[k].text.clone()
+                w.expected(q, name)
+            }
+        }
+    }
+    if !r.s.is_quote(p) {
+        for x in r.known(mut w, .Glob, p) {
+            if !own.contains(x.0) {
+                let n = w.trees.sym("glob#", x.1)
+                w.push(mut out, x.0, n)
+            }
+        }
+    }
+    for x in out {
+        if w.trees.nodes[x.n].op == "glob#" { own.push(x.end) }
+    }
+}
+/// Values that hold together more tightly than any operator.
+fn Reader.tight(r: Reader, mut w: Work, p: u64, sc: u64, mut out: Vec<Hit>) {
+    if r.numeral(mut w, p) is .Some(x) {
+        let n = w.trees.num(x.1)
+        w.push(mut out, x.0, n)
+    }
+    if r.sign('-', p) is .Some(q) { r.minus(mut w, q, sc, mut out) }
+    if r.sign('(', p) is .Some(q) { r.parentheses(mut w, q, sc, mut out) }
+    let own: Vec<u64> = []
+    r.named(mut w, p, sc, mut out, mut own)
+    for x in r.class(mut w, .Expr, p, sc) {
+        if !w.trees.nodes[x.n].kids.is_empty() || !own.contains(x.end) { out.push(x) }
+    }
+    for x in r.own_phrases(mut w, r.own.values, "call", p, sc) { out.push(x) }
+    if w.plain != p { r.asked(mut w, p, sc, mut out) }
+    r.grow(mut w, p, sc, mut out)
+}
+/// Does this letter stand somewhere from `p` on?
+fn Reader.occurs(r: Reader, first: u32, p: u64) -> bool {
+    if first == 0 { return true }
+    let low: [u32] = r.s.low
+    for i in p..r.end {
+        if low[i] == first { return true }
+    }
+    false
+}
+/// Values that begin with a condition.
+fn Reader.asked(r: Reader, mut w: Work, p: u64, sc: u64, mut out: Vec<Hit>) {
+    for s in r.l.asking {
+        if !w.careful && !r.occurs(s.first, p) { continue }
+        let e = r.l.by_class[Class.Expr.number()][s.entry.to_u64()]
+        w.plain = p
+        let conditions = r.all(mut w, CONDITION, p, sc)
+        w.plain = NOTHING
+        for c in conditions {
+            for x in r.go(mut w, e.reads[s.read.to_u64()].view_of()[1..], c.end, sc) {
+                let full = w.fill(x, 0, c.n)
+                if r.build(mut w, e.op, false, full.got, p) is .Some(n) { out.push(Hit { end: x.at, n }) }
+            }
+        }
+    }
+}
+/// What a wording that begins with a value can begin with: `a` alone, or a list that begins with it.
+fn Reader.openings(r: Reader, mut w: Work, ty: u8, a: Hit, sc: u64, mut lists: Vec<Hit>) -> Vec<Hit> {
+    match ty {
+        'n' => if w.trees.constant(a.n) is .None { return [] }
+        '#' => if w.trees.nodes[a.n].op != "num" { return [] }
+        'c' => return []
+        'a' => {
+            if lists.is_empty() {
+                lists.push(Hit { end: a.end, n: w.many([a.n]) })
+                r.more(mut w, a.end, [a.n], sc, false, mut lists)
+            }
+            return lists.clone()
+        }
+        _ => ()
+    }
+    [a]
+}
+/// Phrases that name the operand first ("Xの長さ"): grow what is already understood.
+fn Reader.grow(r: Reader, mut w: Work, p: u64, sc: u64, mut out: Vec<Hit>) {
+    let i: u64 = 0
+    while i < out.len() {
+        let a = out[i]
+        let letter = r.letter(a.end)
+        let lists: Vec<Hit> = []
+        for s in r.l.leading {
+            let e = r.l.by_class[Class.Expr.number()][s.entry.to_u64()]
+            let pat = e.reads[s.read.to_u64()]
+            let .Slot { part, ty } = pat[0] else { continue }
+            if ty != 'a' && w.skips(s.first, letter) { continue }
+            for f in r.openings(mut w, ty, a, sc, mut lists) {
+                if ty == 'a' && w.skips(s.first, r.letter(f.end)) { continue }
+                for x in r.go(mut w, pat.view_of()[1..], f.end, sc) {
+                    let full = w.fill(x, part, f.n)
+                    if r.build(mut w, e.op, false, full.got, p) is .Some(n) { w.push(mut out, x.at, n) }
+                }
+            }
+        }
+        if r.own.leading.len() > 0 {
+            let letters = r.letters(a.end)
+            for o in r.own.leading {
+                if w.skips_all(o.first, letters) { continue }
+                let .Phrase { forms, .. } = r.names.funcs[o.func] else { continue }
+                let f = forms[o.form]
+                let .Slot { part, .. } = f.pat[0] else { continue }
+                let from = Way { at: a.end, got: NOTHING, names: sc, inside: sc }
+                for x in r.follow(mut w, f.pat.view_of()[1..], f.skip, o.foreign, from) {
+                    let one = w.fill(x, part, a.n)
+                    let func = w.trees.sym("func#", o.func)
+                    let full = w.fill(one, 0, func)
+                    if r.build(mut w, "call", false, full.got, p) is .Some(n) { w.push(mut out, x.at, n) }
+                }
+            }
+        }
+        i += 1
+    }
+}
+
+// ---- blocks and sentences
+/// The statements below this one, read with the names of `sc`.
+fn Reader.block(r: Reader, mut w: Work, sc: u64) -> u64 {
+    if w.blocks.lookup(sc) is .Some(n) { return n }
+    let scope = w.names_of(sc)
+    let inner = Work.new(std.mem.replace(mut w.trees, Trees.new()), w.careful)
+    let out: Vec<u64> = []
+    let done = true
+    for i in 0..r.kids.len() {
+        let one = Reader.new(r.l, r.s, r.names, r.own, r.kids[i])
+        if (try one.statement(mut inner, mut out, mut scope)) is .Err(f) {
+            w.trouble(move f)
+            done = false
+            break
+        }
+    }
+    w.trees = std.mem.replace(mut inner.trees, Trees.new())
+    let n = if done { w.trees.node("seq", move out) } else { NOTHING }
+    w.blocks.insert(sc, n)
+    n
+}
+/// Adds a reading, unless there is one that means the same.
+fn Work.reading(w: Work, mut found: Vec<u64>, n: u64) {
+    for f in found {
+        if w.trees.same(f, n) || w.trees.meaning(f) == w.trees.meaning(n) { return }
+    }
+    found.push(n)
+}
+/// Can "otherwise" still be said about this?
+fn Work.open_if(w: Work, n: u64) -> bool {
+    match w.trees.nodes[n].op {
+        "if" => true
+        "ifelse" => {
+            let other = w.trees.nodes[w.trees.kid(n, 2)].kids
+            other.len() == 1 && w.open_if(other[0])
+        }
+        _ => false
+    }
+}
+fn Work.otherwise(mut w: Work, n: u64, other: u64) -> u64 {
+    let kids = w.trees.nodes[n].kids.clone()
+    if w.trees.nodes[n].op == "if" {
+        kids.push(other)
+    } else {
+        let inner = w.trees.kid(kids[2], 0)
+        let deeper = w.otherwise(inner, other)
+        kids[2] = w.trees.node("seq", [deeper])
+    }
+    let num = w.trees.nodes[n].num
+    w.trees.add(Node { op: "ifelse", kids: move kids, num, text: "" })
+}
+/// "Otherwise: ..." and "Otherwise, if ...: ...", all ways to read them.
+fn Reader.others(r: Reader, mut w: Work, start: u64) -> Vec<u64> {
+    let found: Vec<u64> = []
+    for more in [false, true] {
+        for a in if more { r.l.other_if } else { r.l.other } {
+            for x in r.go(mut w, a, start, 0) {
+                if r.ws(x.at) < r.end { continue }
+                let kids: Vec<u64> = []
+                for g in w.filled(x.got) { kids.push(g.n) }
+                let n = kids[kids.len() - 1]
+                if more {
+                    let one = w.trees.add(Node { op: "if", kids: move kids, num: r.s.line(start).to_f64(), text: "" })
+                    n = w.trees.node("seq", [one])
+                }
+                w.reading(mut found, n)
+            }
+        }
+    }
+    found
+}
+/// Does the sentence begin with "otherwise"?
+fn Reader.says_other(r: Reader, mut w: Work, start: u64) -> bool {
+    for a in r.l.other {
+        if r.follow_fixed(mut w, a.view_of()[..a.len() - 2], start) is .Some(_) { return true }
+    }
+    false
+}
+/// Reads the sentence as an action that follows those in `out`. `scope` holds the names known there; the names that the
+/// action introduces are added.
+pub fn Reader.statement(r: Reader, mut w: Work, mut out: Vec<u64>, mut scope: Vec<str>) fails { Failure } {
+    w.begin(scope)
+    let start = r.ws(r.start)
+    // "Otherwise:" goes on with the "if" just before it.
+    if out.len() > 0 && w.open_if(out[out.len() - 1]) {
+        let found = r.others(mut w, start)
+        found = sensible(w.trees, move found)
+        if found.len() == 1 {
+            let open = out.len() - 1
+            out[open] = w.otherwise(out[open], found[0])
+            return
+        }
+        if found.len() > 1 { fail r.ambiguous(w, start, found, scope) }
+        if r.says_other(mut w, start) { fail w.failure(start) }
+    }
+    let found: Vec<u64> = []
+    for x in r.all(mut w, ACTION_LIST, start, 0) {
+        let e = r.ws(x.end)
+        if e < r.end { w.expected(e, "") } else { w.reading(mut found, x.n) }
+    }
+    found = sensible(w.trees, move found)
+    if found.is_empty() { fail w.failure(start) }
+    if found.len() > 1 { fail r.ambiguous(w, start, found, scope) }
+    for k in w.trees.nodes[found[0]].kids {
+        if w.trees.nodes[k].op == "let" { scope.push(w.trees.nodes[w.trees.kid(k, 0)].text.clone()) }
+        out.push(k)
+    }
+}
+fn Work.failure(mut w: Work, start: u64) -> Failure {
+    if std.mem.replace(mut w.deep, .None) is .Some(f) { return f }
+    let want = w.wants.items()
+    want.sort()
+    .Stuck { at: std.num.max(w.far, start), want: move want }
+}
+fn Reader.ambiguous(r: Reader, w: Work, start: u64, v: Vec<u64>, scope: Vec<str>) -> Failure {
+    let writer = Writer { l: r.l, names: r.names, parens: true, quoted: false, blocks: false }
+    let ways: Vec<str> = []
+    for n in v { ways.push(writer.any(w.trees, n, scope)) }
+    .Ambiguous { at: start, ways: move ways }
+}
+/// Reads one sentence with everything that belongs to it.
+pub fn Reader.sentence(r: Reader, mut w: Work) -> u64 fails { Failure } {
+    w.begin([])
+    let start = r.ws(r.start)
+    let found: Vec<u64> = []
+    let far: u64 = 0
+    let wants: Set<str> = Set.new()
+    let letter = r.letter(start)
+    // Sentences that open with a new name accept almost any opening, so they explain a mistake only when nothing else can.
+    for open in [false, true] {
+        for s in r.l.starts[Class.Sent.number()] {
+            let e = r.l.by_class[Class.Sent.number()][s.entry.to_u64()]
+            let pat = e.reads[s.read.to_u64()]
+            let ty = pat[0].slot()
+            if (ty == 'W' || ty == 'w') != open || w.skips(s.first, letter) { continue }
+            for x in r.go(mut w, pat, start, 0) {
+                let end = r.ws(x.at)
+                if end < r.end {
+                    w.expected(end, "")
+                    continue
+                }
+                if r.build(mut w, e.op, false, x.got, start) is .Some(n) { w.reading(mut found, n) }
+            }
+        }
+        if !open {
+            far = w.far
+            wants = w.wants.clone()
+        }
+    }
+    found = sensible(w.trees, move found)
+    if found.len() == 1 { return found[0] }
+    if found.len() > 1 { fail r.ambiguous(w, start, found, []) }
+    if far > start {
+        w.far = far
+        w.wants = move wants
+    } else {
+        w.vague = true
+    }
+    fail w.failure(start)
+}
+/// The sentence, if it asks for a library or a file.
+pub fn Reader.asks(r: Reader, mut w: Work) -> Option<u64> {
+    w.begin([])
+    let letter = r.letter(r.start)
+    for s in r.l.starts[Class.Sent.number()] {
+        let e = r.l.by_class[Class.Sent.number()][s.entry.to_u64()]
+        if e.op != "use" && e.op != "usefile" || w.skips(s.first, letter) { continue }
+        for x in r.go(mut w, e.reads[s.read.to_u64()], r.start, 0) {
+            if r.ws(x.at) < r.end { continue }
+            if r.build(mut w, e.op, false, x.got, r.start) is .Some(n) { return .Some(n) }
+        }
+    }
+    .None
+}
+/// Only the beginning of a sentence that introduces a name: the sentence, with nothing where its value or
+/// its actions will be. This is how names are known before the sentences that explain them.
+pub fn Reader.heading(r: Reader, mut w: Work) -> Option<u64> {
+    w.begin([])
+    let start = r.ws(r.start)
+    let letter = r.letter(start)
+    for s in r.l.headings {
+        if w.skips(s.first, letter) { continue }
+        let e = r.l.by_class[Class.Sent.number()][s.entry.to_u64()]
+        let pat = e.reads[s.read.to_u64()]
+        // up to the first slot that could hold other names
+        let stop: u64 = 0
+        while stop < pat.len() {
+            match pat[stop].slot() { 'e' | 'c' | 'S' => break, _ => () }
+            stop += 1
+        }
+        for x in r.go(mut w, pat.view_of()[..stop], start, 0) {
+            if stop == pat.len() && r.ws(x.at) < r.end { continue }
+            if r.build(mut w, e.op, false, x.got, start) is .Some(n) { return .Some(n) }
+        }
+    }
+    .None
+}

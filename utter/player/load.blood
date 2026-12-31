@@ -1,0 +1,145 @@
+/// Puts the program in place: finds its pieces in the file that is running, maps them at their addresses and opens the
+/// way from them into the player. contract/payload.blood says how the file is laid out.
+namespace player
+
+const SEEK: u64 = 8
+const PROTECT: u64 = 10
+const READ_AT: u64 = 17
+/// The jumps leave the end of their page free for two tiny functions that ask the processor what it can do.
+const ASK_AT: u64 = 0x04000f00
+const STATE_AT: u64 = 0x04000f40
+/// cpuid for page edi, part esi: what comes back in ebx, and in the upper half what comes back in ecx
+const ASK_CODE: [u8; 18] = [
+    0x53, 0x89, 0xf8, 0x89, 0xf1, 0x0f, 0xa2, 0x89, 0xd8, 0x48, 0xc1, 0xe1, 0x20, 0x48, 0x09, 0xc8, 0x5b, 0xc3,
+]
+/// xgetbv: the registers that the system saves
+const STATE_CODE: [u8; 6] = [0x31, 0xc9, 0x0f, 0x01, 0xd0, 0xc3]
+
+// What the two levels need: bits of cpuid page 1 ecx, of page 7 ebx, and of xgetbv.
+const NEED_FIRST: u64 = 0x1800_1000 // FMA 12, the system saves registers 27, AVX 28
+const NEED_AVX2: u64 = 0x128 // BMI1 3, AVX2 5, BMI2 8
+const NEED_AVX512: u64 = 0xd003_0128 // and AVX-512 F 16, DQ 17, CD 28, BW 30, VL 31
+const SAVED_AVX2: u64 = 0x06
+const SAVED_AVX512: u64 = 0xe6
+
+const SORRY_AVX2: str = "This program needs a processor with AVX2 (Intel from 2013, AMD from 2015).\n"
+const SORRY_AVX512: str =
+    "This program was built for processors with AVX-512. Build it with --cpu any to run it everywhere.\n"
+
+/// The best level that the program has code for and the processor can run. `first` and `more` are what cpuid says on
+/// its pages 1 (ecx) and 7 (ebx), `saved` what xgetbv says.
+fn best_level(first: u64, more: u64, saved: u64, levels: u64) -> Option<u64> {
+    if first & NEED_FIRST != NEED_FIRST { return .None }
+    if levels & 2 != 0 && more & NEED_AVX512 == NEED_AVX512 && saved & SAVED_AVX512 == SAVED_AVX512 { return .Some(1) }
+    if levels & 1 != 0 && more & NEED_AVX2 == NEED_AVX2 && saved & SAVED_AVX2 == SAVED_AVX2 { return .Some(0) }
+    .None
+}
+/// Opens the page of jumps. `functions` holds the addresses of the player's functions in the order of
+/// `contract.FUNCTIONS`.
+@overflow(wrap)
+pub fn open_jumps(functions: [u64]) needs { std.Unsafe, Machine } {
+    assert functions.len() == contract.FUNCTIONS.len()
+    let n = functions.len()
+    map_or_leave(contract.JUMPS_AT, contract.PAGE, 3, 0x100022, NO_PLACE_IN_FILE, 0)
+    let list = contract.JUMPS_AT + 16 * n
+    for i in 0..n {
+        // jmp [the address in the list], counted from the end of this instruction
+        let jump = contract.JUMPS_AT + 16 * i
+        put_u32(jump, 0xcccc_25ff)
+        put_u32(jump + 2, (list + 8 * i - jump - 6).to_u32())
+        put_u64(list + 8 * i, functions[i])
+    }
+    put_bytes(ASK_AT, ASK_CODE)
+    put_bytes(STATE_AT, STATE_CODE)
+    let _ = system(PROTECT, contract.JUMPS_AT, contract.PAGE, 5, 0)
+}
+const NO_PLACE_IN_FILE: u64 = 0xffff_ffff_ffff_ffff
+/// Maps memory exactly at `at`, never over something else. Ends the program when that is not possible.
+fn map_or_leave(at: u64, bytes: u64, may: u64, how: u64, file: u64, from: u64) needs { std.Unsafe, Machine } {
+    let got = Machine.system(SYSTEM_AT, MAP, at, bytes, may, how, file, from)
+    if got == at.to_i64() { return }
+    if got == -12 { out_of_memory() }
+    complain("internal: the memory at $at is not free (${0 - got})\n")
+    leave(3)
+}
+/// Maps the program that this file carries. False if the file is the player alone. `open_tables` and `open_jumps`
+/// come first; `begin` comes later, because it looks into the tables of the program.
+pub fn load() -> bool needs { std.Unsafe, Machine } { load_file("/proc/self/exe") }
+@overflow(wrap)
+fn load_file(path: str) -> bool needs { std.Unsafe, Machine } {
+    let n = put_bytes(SCRATCH, path)
+    put_u8(SCRATCH + n, 0)
+    let file = system(OPEN, SCRATCH, 0x80000, 0, 0)
+    if file < 0 {
+        complain("cannot read the file of this program (${0 - file})\n")
+        leave(3)
+    }
+    let end = system(SEEK, file.to_u64(), 0, 2, 0).to_u64()
+    let found = read_trailer(file.to_u64(), end)
+    if found is .Some(t) {
+        let level = level_or_leave(t.levels)
+        let done: u64 = 0
+        while done < t.count {
+            // As many pieces at a time as the free memory holds
+            let n = std.num.min(t.count - done, SCRATCH_BYTES / contract.PIECE_BYTES)
+            let bytes = n * contract.PIECE_BYTES
+            if !read_at(file.to_u64(), SCRATCH, bytes, t.pieces + done * contract.PIECE_BYTES) { damaged() }
+            for i in 0..n {
+                let p = contract.Piece.read(forty_at(SCRATCH + i * contract.PIECE_BYTES))
+                if p.levels >> level.to_u32() & 1 == 1 { put_piece(p, file.to_u64()) }
+            }
+            done += n
+        }
+    }
+    let _ = system(CLOSE, file.to_u64(), 0, 0, 0)
+    found is .Some(_)
+}
+fn read_trailer(file: u64, end: u64) -> Option<contract.Trailer> needs { std.Unsafe, Machine } {
+    if end < contract.TRAILER_BYTES { return .None }
+    if !read_at(file, SCRATCH, contract.TRAILER_BYTES, end - contract.TRAILER_BYTES) { return .None }
+    contract.Trailer.read(forty_at(SCRATCH), end)
+}
+fn put_piece(p: contract.Piece, file: u64) needs { std.Unsafe, Machine } {
+    let may = (p.flags & 7).to_u64()
+    if p.flags & contract.COPIED != 0 {
+        if !read_at(file, p.at, p.bytes, p.from) { damaged() }
+    } else if p.bytes > 0 {
+        map_or_leave(p.at, p.bytes, may, 0x100002, file, p.from)
+    } else {
+        // zeros; pages are set aside when they are used
+        map_or_leave(p.at, p.memory, may, 0x104022, NO_PLACE_IN_FILE, 0)
+    }
+}
+/// The level to run at. Ends the program when the processor cannot run any of its code.
+fn level_or_leave(levels: u64) -> u64 needs { std.Unsafe, Machine } {
+    let first = ask(ASK_AT, 1, 0) >> 32
+    // xgetbv is there only if cpuid says that the system saves registers
+    let known = first & NEED_FIRST == NEED_FIRST
+    let more = if known { ask(ASK_AT, 7, 0) & 0xffff_ffff } else { 0 }
+    let saved = if known { ask(STATE_AT, 0, 0) } else { 0 }
+    let .Some(level) = best_level(first, more, saved, levels) else {
+        complain(if levels == 2 { SORRY_AVX512 } else { SORRY_AVX2 })
+        leave(4)
+        return 0
+    }
+    level
+}
+/// Calls one of the two tiny functions about the processor.
+fn ask(at: u64, page: u64, part: u64) -> u64 needs { Machine } { Machine.system(at, page, part, 0, 0, 0, 0, 0).to_u64() }
+/// Reads `n` bytes from place `from` of the file to the address `to`.
+@overflow(wrap)
+fn read_at(file: u64, to: u64, n: u64, from: u64) -> bool needs { std.Unsafe, Machine } {
+    let done: u64 = 0
+    while done < n {
+        let r = system(READ_AT, file, to + done, n - done, from + done)
+        if r == -4 { continue } // interrupted
+        if r <= 0 { return false }
+        done += r.to_u64()
+    }
+    true
+}
+fn forty_at(at: u64) -> [u8; 40] needs { std.Unsafe } { std.ffi.MutPtr.from_raw<[u8; 40]>(at).read() }
+fn damaged() needs { std.Unsafe, Machine } {
+    complain("the file of this program is damaged\n")
+    leave(3)
+}

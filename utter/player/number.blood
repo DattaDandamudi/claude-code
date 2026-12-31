@@ -1,0 +1,215 @@
+/// Numbers to text and back, both exact: the shortest text that reads back as the same number.
+namespace player
+
+/// Writes `v` at `out` and gives the number of bytes, at most 400. `decimals` below zero means "as many as needed".
+fn format_number(v: f64, decimals: i64, out: u64) -> u64 needs { std.Unsafe } {
+    let size = std.f64.abs(v)
+    if v.is_nan() { return put_bytes(out, "not a number") }
+    if size > 1.7976931348623157e308 { return put_bytes(out, if v > 0.0 { "infinity" } else { "-infinity" }) }
+    if v == 0.0 && decimals <= 0 { return put_bytes(out, "0") }
+    if decimals >= 0 && size < 1e21 {
+        if decimals > 18 { return format_long(size, v < 0.0, decimals.to_u64(), out) }
+        let s = ""
+        std.text.push_f64_ties_even(mut s, if v == 0.0 { 0.0 } else { v }, decimals.to_u8())
+        return put_bytes(out, s)
+    }
+    format_short(v, size, out)
+}
+/// The fewest digits that mean `v`, with an exponent when it is very large or very small.
+@overflow(wrap)
+fn format_short(v: f64, size: f64, out: u64) -> u64 needs { std.Unsafe } {
+    let s = ""
+    std.text.push_f64_shortest(mut s, size)
+    // The digits without zeros at either end. The number is 0.DIGITS times ten to the power of `point`.
+    let digits: [u8; 32] = [0; 32]
+    let n: u64 = 0
+    let point: i64 = 0
+    let after = false
+    let i: u64 = 0
+    while i < s.len() && s.byte(i) != 'e' {
+        let c = s.byte(i)
+        if c == '.' {
+            after = true
+        } else if n == 0 && c == '0' {
+            if after { point -= 1 }
+        } else {
+            if n < 32 { digits[n] = c }
+            n += 1
+            if !after { point += 1 }
+        }
+        i += 1
+    }
+    if i < s.len() {
+        i += 1
+        let below = s.byte(i) == '-'
+        if below || s.byte(i) == '+' { i += 1 }
+        let e: i64 = 0
+        while i < s.len() {
+            e = e * 10 + (s.byte(i) - '0').to_i64()
+            i += 1
+        }
+        point += if below { 0 - e } else { e }
+    }
+    while n > 1 && digits[n - 1] == '0' { n -= 1 }
+    if is_half_below(size, digits, n, n.to_i64() - point) { digits[n - 1] = digits[n - 1] + 1 }
+    let to = out
+    if v < 0.0 {
+        put_u8(to, '-')
+        to += 1
+    }
+    if size < 1e-7 || size >= 1e21 {
+        put_u8(to, digits[0])
+        to += 1
+        if n > 1 {
+            put_u8(to, '.')
+            to += 1
+            for k in 1..n { put_u8(to + k - 1, digits[k]) }
+            to += n - 1
+        }
+        put_u8(to, 'e')
+        to += 1
+        let e = point - 1
+        if e < 0 {
+            put_u8(to, '-')
+            to += 1
+            e = 0 - e
+        }
+        return to + put_whole(to, e.to_u64()) - out
+    }
+    if point <= 0 {
+        put_u8(to, '0')
+        put_u8(to + 1, '.')
+        to += 2
+        for _ in 0..(0 - point).to_u64() {
+            put_u8(to, '0')
+            to += 1
+        }
+        for k in 0..n { put_u8(to + k, digits[k]) }
+        return to + n - out
+    }
+    let whole = point.to_u64()
+    for k in 0..whole { put_u8(to + k, if k < n { digits[k] } else { '0' }) }
+    to += whole
+    if n > whole {
+        put_u8(to, '.')
+        to += 1
+        for k in whole..n { put_u8(to + k - whole, digits[k]) }
+        to += n - whole
+    }
+    to - out
+}
+/// Two texts can be equally short and equally near: then we take the larger one, and `push_f64_shortest` the even one.
+/// True if the digits stand half a unit of their last place below `size`; `decimals` of them stand behind the point.
+///
+/// The number is odd / 2^b. It has exactly b decimals, so it stands in the middle only when `decimals` is b - 1.
+@overflow(wrap)
+fn is_half_below(size: f64, digits: [u8; 32], n: u64, decimals: i64) -> bool {
+    if decimals < 0 || decimals > 60 { return false }
+    let bits = size.to_bits()
+    let e = (bits >> 52).to_i64()
+    if e == 0 { return false }
+    let m = bits & 0xf_ffff_ffff_ffff | 0x10_0000_0000_0000
+    let zeros = m.trailing_zeros()
+    if 1075 - e - zeros.to_i64() != decimals + 1 { return false }
+    // Twice the digits as a whole number, and twice the number on the same scale. They differ by 1, so the last
+    // 64 bits are enough.
+    let twice: u64 = 0
+    for i in 0..n { twice = twice * 10 + (digits[i] - '0').to_u64() * 2 }
+    let exact = m >> zeros
+    for _ in 0..decimals.to_u64() { exact *= 5 }
+    twice + 1 == exact
+}
+/// The digits of a whole number; gives how many.
+@overflow(wrap) @inline
+fn put_whole(to: u64, v: u64) -> u64 needs { std.Unsafe } {
+    let n: u64 = 1
+    let top = v
+    while top >= 10 {
+        top = top / 10
+        n += 1
+    }
+    let left = v
+    let i = n
+    while i > 0 {
+        i -= 1
+        put_u8(to + i, '0' + (left % 10).to_u8())
+        left = left / 10
+    }
+    n
+}
+/// More than 18 decimals: digit by digit, with all bits of the number.
+@overflow(wrap)
+fn format_long(size: f64, below: bool, decimals: u64, out: u64) -> u64 needs { std.Unsafe } {
+    let bits = size.to_bits()
+    let e = (bits >> 52).to_i64()
+    let m = bits & 0xf_ffff_ffff_ffff | (if e > 0 { 1u64 << 52 } else { 0 })
+    let shift = 1075 - (if e > 0 { e } else { 1 }) // the number is m / 2^shift
+    let to = out
+    if below {
+        put_u8(to, '-')
+        to += 1
+    }
+    // What stands before the point; without a remainder when shift <= 0.
+    let s = ""
+    std.text.push_f64_ties_even(mut s, std.f64.floor(size), 0)
+    to += put_bytes(to, s)
+    put_u8(to, '.')
+    to += 1
+    // What stands behind it, as a fraction of 2^1088 in 34 pieces of 32 bits, the lowest first.
+    let part: [u32; 36] = [0; 36]
+    if shift > 0 {
+        let rest = if shift < 64 { m & ((1u64 << shift.to_u64()) - 1) } else { m }
+        let up = (1088 - shift).to_u64()
+        let k = up / 32
+        let low = rest << (up % 32)
+        let high = if up % 32 == 0 { 0 } else { rest >> (64 - up % 32) }
+        part[k] = low.to_u32()
+        part[k + 1] = (low >> 32).to_u32()
+        if k + 2 < 36 { part[k + 2] = high.to_u32() }
+    }
+    for i in 0..decimals {
+        let carry: u64 = 0
+        for k in 0..34u64 {
+            let x = part[k].to_u64() * 10 + carry
+            part[k] = x.to_u32()
+            carry = x >> 32
+        }
+        put_u8(to + i, '0' + carry.to_u8())
+    }
+    // Round to the nearest, and halves to the even digit.
+    let last = u8_at(to + decimals - 1)
+    let half: u32 = 0x8000_0000
+    let more = part[33] > half
+    if part[33] == half {
+        more = last % 2 == 1
+        for k in 0..33u64 {
+            if part[k] != 0 { more = true }
+        }
+    }
+    let i = decimals
+    // A number this precise never rounds up to the next whole one.
+    while more && i > 0 {
+        i -= 1
+        more = u8_at(to + i) == '9'
+        put_u8(to + i, if more { '0' } else { u8_at(to + i) + 1 })
+    }
+    to + decimals - out
+}
+
+/// The number that the `n` bytes at `at` write out, or "not a number" when they are something else.
+@overflow(wrap)
+fn read_number(at: u64, n: u64) -> f64 needs { std.Unsafe } {
+    for i in 0..n {
+        let c = u8_at(at + i)
+        if !((c >= '0' && c <= '9') || c == '.' || c == '-' || c == '+' || c == 'e' || c == 'E') { return std.f64.NAN }
+    }
+    if n == 0 { return std.f64.NAN }
+    if n <= 64 {
+        let b: [u8; 64] = [0; 64]
+        for i in 0..n { b[i] = u8_at(at + i) }
+        return (try std.num.parse_f64_bytes(b[0..n])).ok() ?? std.f64.NAN
+    }
+    let b: Vec<u8> = Vec.with_capacity(n)
+    for i in 0..n { b.push(u8_at(at + i)) }
+    (try std.num.parse_f64_bytes(b)).ok() ?? std.f64.NAN
+}

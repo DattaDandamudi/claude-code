@@ -1,0 +1,92 @@
+/// `utter format`: the same words, evenly laid out. Notes and quoted text stay as they are.
+namespace utter
+
+/// Where a sentence begins, and how many blocks it stands in.
+@derive(Copy)
+struct Begin {
+    at: u64
+    depth: u64
+}
+fn begins_of(src: utter.syntax.Source, parts: Vec<utter.syntax.Part>, depth: u64, mut out: Vec<Begin>) {
+    for p in parts {
+        out.push(Begin { at: src.span(p.a, p.a).0, depth })
+        begins_of(src, p.kids, depth + 1, mut out)
+    }
+}
+/// Does a sentence begin at this character? `v` rises.
+fn begins_at(v: Vec<Begin>, at: u64) -> bool {
+    let a: u64 = 0
+    let b = v.len()
+    while a < b {
+        let m = (a + b) / 2
+        if v[m].at < at { a = m + 1 } else { b = m }
+    }
+    a < v.len() && v[a].at == at
+}
+/// Four spaces for each block, one space between words, a capital letter at the beginning of each sentence that does not
+/// begin with a name of the author's own, and never two empty lines in a row.
+pub fn tidy(text: str, l: utter.syntax.Lang, own: Set<str>) -> str fails { utter.syntax.Unreadable } {
+    let s = Sheet.of(text, l)?
+    let begins: Vec<Begin> = []
+    begins_of(s.src, s.parts, 0, mut begins)
+    let cs = s.src.author()
+    let out = ""
+    let i: u64 = 0
+    let next: u64 = 0
+    let empty = true
+    let depth: u64 = 0
+    while i < cs.len() {
+        let end = i
+        while end < cs.len() && cs[end] != '\n' { end += 1 }
+        let first = i
+        while first < end && utter.syntax.is_space(cs[first]) { first += 1 }
+        while next < begins.len() && begins[next].at < first {
+            depth = begins[next].depth
+            next += 1
+        }
+        // A line that goes on with a note or a text from the line before is left alone.
+        let inside = first > i && !s.src.is_code(i) || first == i && i > 0 && !s.src.is_code(i - 1)
+        if first == end && !inside {
+            if !empty { out.push("\n") }
+            empty = true
+            i = end + 1
+            continue
+        }
+        empty = false
+        let from = i
+        if !inside {
+            // A note stands with the sentence below it; the rest of a long sentence stands further to the right.
+            let deep = depth
+            if next < begins.len() && (begins[next].at == first || !s.src.is_code(first)) {
+                deep = begins[next].depth
+            } else if s.src.is_code(first) {
+                deep = depth + 2
+            }
+            for _ in 0..deep { out.push("    ") }
+            from = first
+        }
+        let line: Vec<u32> = []
+        for j in from..end {
+            let c = cs[j]
+            let u = utter.syntax.upper(c)
+            if !s.src.is_code(j) {
+                line.push(c)
+            } else if c == ' ' || c == '\t' {
+                if line.is_empty() || line[line.len() - 1] != ' ' { line.push(' ') }
+            } else if u != c && begins_at(begins, j) && l.opens(cs.view_of()[j..end], own) {
+                line.push(u)
+            } else {
+                line.push(c)
+            }
+        }
+        // Spaces at the end of a line belong to a text only if the text goes on below.
+        if end == cs.len() || s.src.is_code(end) {
+            while line.len() > 0 && utter.syntax.is_space(line[line.len() - 1]) { let _ = line.try_pop() }
+        }
+        out.push(utter.syntax.text_of(line))
+        out.push("\n")
+        i = end + 1
+    }
+    while out.ends_with("\n\n") { out = out[..out.len() - 1].clone() }
+    out
+}

@@ -1,0 +1,302 @@
+/// Calculations and procedures.
+namespace utter.lower
+
+/// What holds a value in the machine.
+fn machine(t: i64) -> Vec<utter.ir.Ty> { if t == NUM { [.D] } else if t == VEC { [.D, .D, .D] } else { [.L] } }
+/// Does this calculation hand over the list or table it made, so that nobody has to copy it? It does if each of its
+/// answers is a variable of its own.
+fn Low.hands_over(me: Low, f: u64, t: Option<i64>) -> bool {
+    if !is_box(t ?? NUM) { return false }
+    let .Some(u) = me.units[f] else { return false }
+    u.kind == .Calc && !within(me.t, u.body, { n =>
+        me.is(n, "answer") && !(me.is(me.kid(n, 0), "param#") && me.kid_id(n, 0) >= u.inputs.len())
+    })
+}
+fn Low.call(mut me: Low, n: u64, mut cx: Cx) -> Value fails { utter.Say } {
+    let f = me.kid_id(n, 0)
+    let .Some(u) = me.units[f] else { fail utter.say("this calculation is used before it is introduced") }
+    let kind = u.kind
+    let body = u.body
+    let file = u.file
+    let names = u.inputs.clone()
+    if kind == .Proc {
+        fail utter.say_with(
+            "\"{}\" does something but has no answer, so it is not a value", [.Own(me.p.names.name(.Func, f, false))])
+    }
+    if kind == .Calc && !cx.lanes() { return me.call_unit(f, n, mut cx)? ?? one(NUM, NONE) }
+    if cx.inlined.contains(f) {
+        if kind == .Formula {
+            fail utter.say("a calculation that uses itself needs steps: write \"to find the … of …:\" and below it the simplest case first (\"if …, the answer is …\")")
+        }
+        fail utter.say("a calculation can only use itself in rules without \"for each\"")
+    }
+    if cx.inlined.len() > 24 { fail utter.say("calculations are nested too deeply") }
+    let args: Vec<Value> = []
+    for i in 1..me.kids(n) { args.push(me.ex(me.kid(n, i), mut cx)?) }
+    let vars: Vec<Var> = []
+    for i in 0..std.num.min(args.len(), names.len()) {
+        let a = args[i]
+        let name = me.call_it(names[i])
+        vars.push(Var { t: a.t, home: if is_ref(a.t) { .Lent(a.v[0]) } else { .Cells(cx.cells_for(a)) }, input: true, name })
+    }
+    let old = std.mem.replace(mut cx.vars, move vars)
+    let old_file = me.file
+    let old_line = me.line
+    me.file = file
+    cx.inlined.push(f)
+    let r = try me.inlined(kind, body, mut cx)
+    cx.inlined.truncate(cx.inlined.len() - 1)
+    cx.vars = move old
+    me.file = old_file
+    me.line = old_line
+    match r {
+        .Ok(v) => v
+        .Err(e) => fail e
+    }
+}
+fn Low.inlined(mut me: Low, kind: UnitKind, body: u64, mut cx: Cx) -> Value fails { utter.Say } {
+    if kind == .Formula { me.ex(body, mut cx)? } else { me.inline_calc(body, mut cx)? }
+}
+/// A calculation with steps, for 16 lanes at once: each lane keeps the first answer it reaches.
+fn Low.inline_calc(mut me: Low, body: u64, mut cx: Cx) -> Value fails { utter.Say } {
+    let zero = cx.b.cf(0.0)
+    let no = cx.b.cm(false)
+    let now = cx.now()
+    let mask = cx.mask
+    cx.mask = now
+    let rounds = std.mem.take(mut cx.rounds)
+    let ret = cx.ret
+    let ret_cells = cx.ret_cells
+    let answered = cx.answered
+    let in_calc = cx.in_calc
+    cx.ret = .None
+    cx.in_calc = true
+    cx.ret_cells = cx.base.len()
+    for _ in 0..3u64 {
+        let c = cx.cell(zero)
+        cx.put(c, zero)
+    }
+    cx.answered = cx.cell(no)
+    cx.put(cx.answered, no)
+    me.act(body, mut cx)?
+    let t = cx.ret
+    let v = cx.read_cells(cx.ret_cells, t ?? NUM)
+    cx.rounds = move rounds
+    cx.ret = ret
+    cx.ret_cells = ret_cells
+    cx.answered = answered
+    cx.in_calc = in_calc
+    cx.mask = mask
+    if t is .None { fail utter.say("this calculation never gives an answer") }
+    if v.t == TRUTH { v.v[0] = cx.b.bin(.Ne, v.v[0], zero) }
+    v
+}
+fn Low.perform(mut me: Low, n: u64, mut cx: Cx) fails { utter.Say } {
+    let f = me.kid_id(n, 0)
+    let .Some(u) = me.units[f] else { fail utter.say("this procedure is used before it is introduced") }
+    if u.kind != .Proc {
+        fail utter.say_with("\"{}\" is a calculation: use its answer in a sentence", [.Own(me.p.names.name(.Func, f, false))])
+    }
+    cx.only_scripts("a procedure")?
+    if cx.in_calc && me.effects[f].shared {
+        fail utter.say_with(
+            "a calculation may not change shared values, but \"{}\" does", [.Own(me.p.names.name(.Func, f, false))])
+    }
+    let _ = me.call_unit(f, n, mut cx)?
+}
+fn Low.call_unit(mut me: Low, f: u64, n: u64, mut cx: Cx) -> Option<Value> fails { utter.Say } {
+    let keeps = cx.keeps
+    cx.keeps = false
+    let fx = me.effects[f].clone()
+    let given: Vec<u64> = []
+    let types: Vec<i64> = []
+    let after: Vec<Owned> = []
+    for i in 1..me.kids(n) {
+        let a = me.kid(n, i)
+        let changes = fx.inputs[i - 1]
+        let r = me.root(a)
+        let whole = me.is(a, "param#") || me.is(a, "glob#")
+        let named = (me.is(r, "param#") || me.is(r, "glob#")) && (whole || r != a)
+        let nested = named && !whole
+        let shared = me.is(r, "glob#") || me.is(r, "param#") && me.id(r) < cx.vars.len() && cx.vars[me.id(r)].input
+        let boxed = named && changes && is_box(me.type_of(a, cx) ?? NUM)
+        let v = if boxed { one(NUM, NONE) } else { me.ex(a, mut cx)? }
+        if boxed || is_box(v.t) && changes {
+            if !named {
+                // A list made on the spot: the procedure may change it, and then it is gone.
+                v.v[0] = me.own_until(mut cx, v, mut after)
+            } else {
+                let .Box { v: p, t } = me.place_of(a, mut cx, false)? else { fail utter.say("internal: a list without a place") }
+                if nested && fx.shared && shared {
+                    fail utter.say("this procedure changes shared lists, so it cannot be given a part of one to change")
+                }
+                v = one(t, p)
+            }
+        } else if is_ref(v.t) && named && shared && (nested || v.t == TEXT) && (fx.shared || fx.inputs.contains(true)) {
+            // What it is given could change under its feet.
+            v.v[0] = me.own_until(mut cx, v, mut after)
+        }
+        for c in 0..parts(v.t) { given.push(v.v[c]) }
+        types.push(v.t)
+    }
+    let i = me.instance(f, types, cx.at == .Script)?
+    let sym = me.insts[f][i].sym
+    let ret = me.insts[f][i].ret
+    let calc = if me.units[f] is .Some(u) { u.kind == .Calc } else { false }
+    if calc && ret is .None {
+        fail utter.say("this calculation uses itself before any answer is known; give the simplest case first (\"if …: the answer is …\")")
+    }
+    let gives: Vec<utter.ir.Ty> = if ret is .Some(t) { machine(t) } else { [] }
+    let r = cx.b.call(sym, move given, gives, ALL)
+    let hands_over = me.hands_over(f, ret)
+    if hands_over && !keeps {
+        let t = cx.b.cl(ret ?? NUM)
+        let yes = cx.b.cl(1)
+        let mine = r[0]
+        r = [me.rt(mut cx, "rt_temp", [mine, t, cx.start, yes], [.L])]
+        let _ = me.rt(mut cx, "rt_free", [mine, t], [])
+    }
+    for x in after {
+        let t = cx.b.cl(x.t)
+        let _ = me.rt(mut cx, "rt_free", [x.v, t], [])
+    }
+    if hands_over && keeps { cx.handed = r[0] }
+    let .Some(t) = ret else { return .None }
+    cx.temps = cx.temps || is_ref(t) && !(hands_over && keeps)
+    let v = one(t, NONE)
+    for c in 0..parts(t) { v.v[c] = r[c] }
+    .Some(v)
+}
+/// A copy that is freed after the call.
+fn Low.own_until(mut me: Low, mut cx: Cx, v: Value, mut after: Vec<Owned>) -> u64 {
+    let t = cx.b.cl(v.t)
+    let p = me.rt(mut cx, "rt_own", [v.v[0], t], [.L])
+    after.push(Owned { v: p, t: v.t })
+    p
+}
+/// Compiles a calculation or procedure for one combination of input types, if that is still to do; gives its place in
+/// `insts`.
+fn Low.instance(mut me: Low, f: u64, types: [i64], script: bool) -> u64 fails { utter.Say } {
+    for i in 0..me.insts[f].len() {
+        if me.insts[f][i].script == script && me.insts[f][i].types.view_of() == types {
+            if me.insts[f][i].open { me.insts[f][i].recursive = true }
+            return i
+        }
+    }
+    let .Some(u) = me.units[f] else { fail utter.say("this calculation is used before it is introduced") }
+    let body = u.body
+    let calc = u.kind == .Calc
+    let home = u.line
+    let old_file = me.file
+    let old_line = me.line
+    me.file = u.file
+    me.line = home
+    let inputs = u.inputs.clone()
+    let sym = me.m.code()
+    let place = me.insts[f].len()
+    me.insts[f].push(Inst { types: types.to_vec(), script, sym, ret: .None, open: true, recursive: false })
+    let params: Vec<utter.ir.Ty> = []
+    for t in types { params.append_copy(machine(t)) }
+    let cx = me.context(me.p.names.name(.Func, f, false), sym, params, [], if script { .Script } else { .Rule })
+    cx.in_calc = calc
+    cx.inst = .Some(Key { unit: f, inst: place })
+    let next: u64 = 0
+    for i in 0..types.len() {
+        let v = one(types[i], NONE)
+        for c in 0..parts(v.t) {
+            v.v[c] = cx.b.f.params[next]
+            next += 1
+        }
+        let home: Home = .Box(v.v[0])
+        if !is_ref(v.t) {
+            home = .Cells(cx.cells_for(v))
+        } else if v.t == TEXT {
+            if me.effects[f].inputs[i] {
+                let t = cx.b.cl(TEXT)
+                let p = me.rt(mut cx, "rt_own", [v.v[0], t], [.L])
+                home = me.keep(mut cx, p, TEXT)
+            } else {
+                home = .Lent(v.v[0])
+            }
+        }
+        cx.vars.push(Var { t: v.t, home, input: true, name: me.call_it(inputs[i]) })
+    }
+    if (try me.act(body, mut cx)) is .Err(e) {
+        me.insts[f].truncate(place)
+        if me.trouble is .None { me.trouble = .Some((me.file, me.line)) }
+        fail e
+    }
+    me.line = home
+    if calc && cx.b.open() {
+        if cx.ret is .None {
+            if me.trouble is .None { me.trouble = .Some((me.file, home)) }
+            fail utter.say("this calculation never gives an answer (\"the answer is …\")")
+        }
+        let w = me.here(mut cx)
+        cx.b.call_end(me.m.runtime("rt_fail_answer"), [w])
+    }
+    me.insts[f][place].open = false
+    cx.recursive = me.insts[f][place].recursive
+    me.finish(move cx)
+    me.file = old_file
+    me.line = old_line
+    place
+}
+fn Low.answer(mut me: Low, n: u64, mut cx: Cx) fails { utter.Say } {
+    if !cx.in_calc { fail utter.say("only a calculation has an answer (\"to find the … of …:\")") }
+    let k0 = me.kid(n, 0)
+    let v = me.ex(k0, mut cx)?
+    if cx.ret is .Some(t) {
+        if t != v.t {
+            fail utter.say_with(
+                "this calculation answers with {} elsewhere, but this is {}{}",
+                [.Word(type_name(t)), .Word(type_name(v.t)), .Own(me.quote(cx, k0))])
+        }
+    }
+    cx.ret = .Some(v.t)
+    if cx.lanes() {
+        let m = cx.now()
+        for i in 0..parts(v.t) {
+            let old = cx.get(cx.ret_cells + i)
+            let x = v.v[i]
+            if v.t == TRUTH {
+                let y = cx.b.cf(1.0)
+                let z = cx.b.cf(0.0)
+                x = cx.b.sel(x, y, z)
+            }
+            cx.put(cx.ret_cells + i, cx.b.sel(m, x, old))
+        }
+        return cx.put(cx.answered, cx.b.bin(.Or, cx.get(cx.answered), m))
+    }
+    let .Some(key) = cx.inst else { return }
+    if cx.b.f.ret.len() == 0 {
+        cx.b.f.ret = machine(v.t)
+        me.insts[key.unit][key.inst].ret = .Some(v.t)
+    }
+    let r = v.v[..parts(v.t)].to_vec()
+    if me.hands_over(key.unit, cx.ret) {
+        let mine = NOWHERE
+        for i in 0..cx.owned.len() { if mine == NOWHERE && cx.owned[i].v == r[0] { mine = i } }
+        if mine != NOWHERE {
+            // All others are freed.
+            let all = cx.owned.clone()
+            let _ = cx.owned.try_remove(mine)
+            me.free_from(mut cx, 0)
+            cx.owned = move all
+        } else {
+            r = [me.own(mut cx, v)]
+            me.free_from(mut cx, 0)
+        }
+        me.wind_all(mut cx)
+    } else if is_ref(v.t) {
+        let t = cx.b.cl(v.t)
+        let yes = cx.b.cl(1)
+        r = [me.rt(mut cx, "rt_temp", [r[0], t, cx.start, yes], [.L])]
+        me.free_from(mut cx, 0)
+    } else {
+        me.free_from(mut cx, 0)
+        me.wind_all(mut cx)
+    }
+    cx.temps = false
+    cx.b.ret(move r)
+}

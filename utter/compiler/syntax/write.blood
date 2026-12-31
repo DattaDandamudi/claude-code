@@ -1,0 +1,501 @@
+/// The writer: turns the tree back into sentences of any language.
+namespace utter.syntax
+
+/// `parens` spells out every grouping; `quoted` leaves nothing open: names marked, every part in parentheses; `blocks`
+/// puts longer lists of actions on lines of their own.
+pub struct Writer {
+    pub l: view Lang
+    pub names: view Names
+    pub parens: bool
+    pub quoted: bool
+    pub blocks: bool
+}
+/// Stands for a character of the author's own text while the sentence is put together, so that nothing touches it.
+const HELD: u32 = 0xf0000
+/// Before a name, which keeps its small letter at the start of a sentence.
+const NAME: u32 = 0xe000
+
+/// The text between two signs, held.
+fn hold(open: u32, s: str, close: u32) -> str {
+    let out = ""
+    std.text.push_scalar(mut out, open)
+    for c in s.chars() {
+        let c: u32 = c
+        std.text.push_scalar(mut out, if c < 0xfffd { HELD + c } else { c })
+    }
+    std.text.push_scalar(mut out, close)
+    out
+}
+fn has(s: str, c: u32) -> bool { s.contains(text_of([c])) }
+/// Quotation marks that a text can stand between, best ones first.
+const MARKS: [[u32; 2]; 5] = [['"', '"'], ['«', '»'], ['„', '“'], ['『', '』'], ['「', '」']]
+
+fn Writer.text(w: Writer, s: str) -> str {
+    let japanese = w.l.code == "ja"
+    if japanese && !w.quoted && !has(s, '」') { return hold('「', s, '」') }
+    let best: [u32; 2] = if japanese { ['『', '』'] } else { ['"', '"'] }
+    if !has(s, best[1]) { return hold(best[0], s, best[1]) }
+    for i in 0..4u64 {
+        let m = MARKS[i]
+        if !has(s, m[1]) && (m[0] != '„' || !has(s, '”')) { return hold(m[0], s, m[1]) }
+    }
+    hold(best[0], s, best[1])
+}
+fn Writer.name(w: Writer, s: str) -> str {
+    let l = w.l
+    if !l.spaced {
+        let q: [u32; 2] = if l.code == "ja" { ['「', '」'] } else { ['“', '”'] }
+        return if has(s, q[1]) { hold('‹', s, '›') } else { hold(q[0], s, q[1]) }
+    }
+    let marked = w.quoted || !s.is_empty() && is_digit(s.byte(0).to_u32())
+    if !marked {
+        for c in s.chars() {
+            let c: u32 = c
+            if !is_word(c) && c != '/' && c != ' ' { marked = true }
+        }
+    }
+    if !marked {
+        let parts = s.split(" ")
+        marked = parts.len() > 4
+        for p in parts { marked = marked || l.apart.contains(lowered(chars(p))) }
+    }
+    if marked { return hold('‹', s, '›') }
+    let out = ""
+    std.text.push_scalar(mut out, NAME)
+    out.push(s)
+    out
+}
+fn Writer.sym(w: Writer, c: Sym, i: u64, many: bool) -> str { w.name(w.names.name(c, i, many)) }
+fn Writer.number(w: Writer, v: f64) -> str {
+    let s = decimal(v)
+    if w.l.decimal_comma { s.replace(".", ",") } else { move s }
+}
+/// How a kind of thing is introduced: with its plural, unless that is the usual one.
+fn Writer.kind(w: Writer, i: u64) -> str {
+    let a = w.names.name(.Kind, i, false)
+    let b = w.names.name(.Kind, i, true)
+    if a == b || w.l.code == "en" && plural(a) == b { w.name(a) } else { w.name("$a/$b") }
+}
+fn lits(p: Vec<Pat>, mut out: Vec<str>) {
+    for x in p {
+        if x is .Lit(w) { out.push(w.text.clone()) }
+    }
+}
+fn open_if_needed(yes: bool, mut out: Vec<str>) {
+    if yes { out.push("(") }
+}
+fn close_if_needed(yes: bool, mut out: Vec<str>) {
+    if yes { out.push(")") }
+}
+fn Writer.expr(w: Writer, t: Trees, n: u64, ty: u8, need: u8, scope: Vec<str>, mut out: Vec<str>) {
+    let node = t.nodes[n]
+    let op: view str = node.op
+    match op {
+        "num" => {
+            if ty != 'h' { return out.push(w.number(node.num)) }
+            let m = std.f64.round(node.num * 60.0).to_u64()
+            let s = "${m / 60}:"
+            std.text.push_u64_pad_start(mut s, m % 60, 2, std.text.Char(48))
+            return out.push(move s)
+        }
+        "text" | "phrase" => return out.push(w.text(node.text))
+        "new" => return out.push(w.name(node.text))
+        "kind#" => return out.push(if ty == 'W' { w.kind(t.id(n)) } else { w.sym(.Kind, t.id(n), ty == 'K') })
+        "glob#" => return out.push(w.sym(.Glob, t.id(n), false))
+        "func#" => {
+            if ty != 'V' && ty != 'C' && ty != 'A' { return out.push(w.sym(.Func, t.id(n), false)) }
+            let text = if w.names.phrase(t.id(n), w.l.code) is .Some(p) { p.text.clone() } else { "" }
+            return out.push(w.text(text))
+        }
+        "prop#" => {
+            let i = t.id(n)
+            return out.push(if i < PROPS.len() { w.l.prop_name(i) } else { w.sym(.Prop, i, false) })
+        }
+        "param#" => {
+            let i = t.id(n)
+            return out.push(w.name(if i < scope.len() { scope[i].clone() } else { "?" }))
+        }
+        "vec" => {
+            out.push("(")
+            for i in 0..node.kids.len() {
+                if i > 0 { out.push(if w.l.decimal_comma { ";" } else { "," }) }
+                w.expr(t, node.kids[i], 'e', 0, scope, mut out)
+            }
+            return out.push(")")
+        }
+        "seq" => return w.actions(t, n, scope, mut out)
+        "and" | "or" => {
+            let lv: u8 = if op == "or" { 0 } else { 1 }
+            let wrap = need > lv || w.parens && need > 0
+            open_if_needed(wrap, mut out)
+            w.expr(t, node.kids[0], 'c', if w.parens { 2 } else { lv }, scope, mut out)
+            lits(if lv == 0 { w.l.or[0] } else { w.l.and[0] }, mut out)
+            w.expr(t, node.kids[1], 'c', if w.parens { 2 } else { lv + 1 }, scope, mut out)
+            return close_if_needed(wrap, mut out)
+        }
+        _ => ()
+    }
+    if op == "neg" && t.nodes[node.kids[0]].op == "num" {
+        out.push("-")
+        return out.push(w.number(t.nodes[node.kids[0]].num))
+    }
+    if infix_level(op) is .Some(lv) {
+        let inner: u8 = if w.parens { 'q' } else { 'e' }
+        let wrap = lv < need || w.parens && ty == 'q'
+        open_if_needed(wrap, mut out)
+        w.expr(t, node.kids[0], inner, if t.nodes[node.kids[0]].op == WIDE { TIGHT } else { lv }, scope, mut out)
+        for x in w.l.infix_form(op) {
+            match x {
+                .Lit(a) => out.push(a.text.clone())
+                .Slot { .. } => w.expr(t, node.kids[1], inner, lv + 1, scope, mut out)
+            }
+        }
+        return close_if_needed(wrap, mut out)
+    }
+    let wrap = need > 0 && op == WIDE
+    if !wrap && w.parens && need > 0 && !node.kids.is_empty() && op != "its" && unit(op) is .None { wrap = is_value(op) }
+    open_if_needed(wrap, mut out)
+    w.pattern(t, n, scope, mut out)
+    close_if_needed(wrap, mut out)
+}
+fn is_value(op: str) -> bool {
+    let .Some(d) = def(op) else { return true }
+    d.class == .Expr || d.class == .Cond
+}
+/// Actions one after the other.
+fn Writer.actions(w: Writer, t: Trees, n: u64, scope: Vec<str>, mut out: Vec<str>) {
+    let scope = scope.clone()
+    let many = t.nodes[n].kids.len()
+    for i in 0..many {
+        let k = t.kid(n, i)
+        if i > 0 { lits(w.l.seq[0], mut out) }
+        let wrap = (i + 1 < many || w.parens && i > 0) && holds_actions(t.nodes[k].op)
+        open_if_needed(wrap, mut out)
+        w.pattern(t, k, scope, mut out)
+        close_if_needed(wrap, mut out)
+        if t.nodes[k].op == "let" { scope.push(t.nodes[t.kid(k, 0)].text.clone()) }
+    }
+}
+/// A use of one of the author's own phrases.
+fn Writer.call(w: Writer, t: Trees, n: u64, scope: Vec<str>, mut out: Vec<str>) {
+    let f = t.id(t.kid(n, 0))
+    let .Some(role) = w.names.role(f) else { return }
+    let .Some(ph) = w.names.phrase(f, w.l.code) else { return }
+    let slots: Vec<u64> = []
+    for p in ph.pat {
+        if p is .Slot { part, .. } { slots.push(part) }
+    }
+    let around = pieces(ph.text)
+    for i in 0..around.len() {
+        let found: Vec<Pat> = []
+        words(around[i], mut found)
+        lits(found, mut out)
+        if i >= slots.len() { continue }
+        let first = i == 0 && found.is_empty()
+        let last = i + 1 == slots.len() && (i + 1 >= around.len() || is_blank(around[i + 1]))
+        let tight = role == .Value && (first || last) || first && role == .Test
+        w.expr(t, t.kid(n, slots[i]), 'e', if tight { TIGHT } else { 0 }, scope, mut out)
+    }
+}
+fn is_blank(cs: Vec<u32>) -> bool {
+    for c in cs {
+        if !is_space(c) { return false }
+    }
+    true
+}
+/// Is this a use of a phrase? How is that phrase used?
+fn Writer.phrase_role(w: Writer, t: Trees, n: u64) -> Option<Role> {
+    match t.nodes[n].op {
+        "call" | "do" => w.names.role(t.id(t.kid(n, 0)))
+        _ => .None
+    }
+}
+fn Writer.pattern(w: Writer, t: Trees, n: u64, scope: Vec<str>, mut out: Vec<str>) {
+    if w.phrase_role(t, n) is .Some(_) { return w.call(t, n, scope, mut out) }
+    let op: view str = t.nodes[n].op
+    if op == "istrue" && w.phrase_role(t, t.kid(n, 0)) == .Some(.Test) { return w.call(t, t.kid(n, 0), scope, mut out) }
+    if op == "seq" {
+        out.push("(")
+        w.actions(t, n, scope, mut out)
+        return out.push(")")
+    }
+    let .Some(d) = def(op) else { return out.push("?$op") }
+    // Where every word must be plain, a list says where it begins: "A, B and C の list" does not.
+    let e = w.l.entry(d.class, op)
+    w.slots(t, n, d, e.alts[if w.quoted && op == "list" { e.alts.len() - 1 } else { 0 }], scope, mut out)
+}
+/// Which parts of a node belong to a slot: one, or several where a slot takes a whole list. The first and the last.
+fn parts_of(d: OpDef, many: u64, i: u64) -> (u64, u64) {
+    let s = 0
+    while s < d.slots.len() && d.slots.byte(s) != 'a' && d.slots.byte(s) != 'i' { s += 1 }
+    if s == d.slots.len() || i < s { return (i, i) }
+    let more = many - d.slots.len()
+    (if i == s { s } else { i + more }, i + more)
+}
+/// The names known in the parts of a sentence or action, given those known around it: its inputs, or the name of the
+/// loop.
+pub fn Trees.inside(t: Trees, n: u64, scope: Vec<str>) -> Vec<str> {
+    let op: view str = t.nodes[n].op
+    if is_unit(op) { return t.inputs(n) }
+    let s = scope.clone()
+    if op != "let" && t.introduces(n) is .Some(name) { s.push(name.clone()) }
+    s
+}
+/// An inner "if" would swallow the outer "otherwise".
+fn Writer.clash(w: Writer, t: Trees, n: u64, i: u64) -> bool {
+    let op: view str = t.nodes[n].op
+    let kids = t.nodes[t.kid(n, i)].kids
+    if op == "ifelse" && i == 1 && kids.len() > 0 && holds_actions(t.nodes[kids[kids.len() - 1]].op) { return true }
+    if !w.parens || i == 0 || op != "if" && op != "ifelse" { return false }
+    for k in kids {
+        if holds_actions(t.nodes[k].op) { return true }
+    }
+    false
+}
+/// Fills the slots of a wording.
+fn Writer.slots(w: Writer, t: Trees, n: u64, d: OpDef, pat: [Pat], scope: Vec<str>, mut out: Vec<str>) {
+    let inner = t.inside(n, scope)
+    let unit = is_unit(d.name)
+    let kids = t.nodes[n].kids
+    for j in 0..pat.len() {
+        match pat[j] {
+            .Lit(a) => out.push(a.text.clone())
+            .Slot { part, ty } => {
+                if ty == 'S' {
+                    let wrap = w.clash(t, n, part)
+                    open_if_needed(wrap, mut out)
+                    w.expr(t, kids[part], ty, 0, inner, mut out)
+                    close_if_needed(wrap, mut out)
+                    continue
+                }
+                if d.name == "use" && w.l.libraries.get_view(t.nodes[kids[0]].text) is .Some(title) {
+                    out.push(w.text(title))
+                    continue
+                }
+                let (from, to) = parts_of(d, kids.len(), part)
+                for q in from..to + 1 {
+                    if q > from { lits(if q == to { w.l.list_last[0] } else { w.l.list_next[0] }, mut out) }
+                    let first = j == 0 && d.class == .Expr && q == from
+                    let last = ty == 'a' && q == to && j + 1 == pat.len()
+                    let need: u8 = match ty {
+                        't' | 'n' | 'l' => TIGHT
+                        'e' | 'a' => if first || last || w.quoted { TIGHT } else { 0 }
+                        'c' => if w.parens { 2 } else { 0 }
+                        '0' => if w.quoted { TIGHT } else { 0 }
+                        _ => 0
+                    }
+                    w.expr(t, kids[q], ty, need, if unit { inner } else { scope }, mut out)
+                }
+            }
+        }
+    }
+}
+
+// ---- lines
+fn starts_vowel(s: str) -> bool { !s.is_empty() && "aeiouAEIOU".contains(s[..std.text.scalar_len(s.byte(0))]) }
+/// Is a space needed between two words? `minus`: the first is a minus sign that stands for itself.
+fn Writer.gap(w: Writer, before: u32, minus: bool, first: u32, word: str, next: u32) -> bool {
+    if before == '(' || before == '\'' || before == '-' && minus { return false }
+    // "rain-bow"
+    if word == "-" && is_letter(before) && is_letter(next) { return false }
+    if w.l.code == "fr" && (first == ';' || first == ':') { return true }
+    match first { ',' | ';' | ':' | ')' | '%' | '\'' => return false, _ => () }
+    if w.l.spaced || before == ',' || before == ';' { return true }
+    before < 128 && first < 128 && before != '"' && before != ':' && first != '"'
+}
+/// Puts words together: spaces, capitals, contractions, and the signs the language uses.
+fn Writer.polish(w: Writer, t: Vec<str>, stop: bool) -> str {
+    let l = w.l
+    let words: Vec<Vec<u32>> = []
+    let named = false
+    for x in t {
+        let cs = chars(x)
+        if cs.len() > 0 && cs[0] == NAME {
+            if words.is_empty() { named = true }
+            words.push(cs.slice(1, cs.len()))
+        } else {
+            words.push(move cs)
+        }
+    }
+    if l.code == "en" {
+        for i in 1..words.len() {
+            if words[i - 1].len() == 1 && words[i - 1][0] == 'a' && starts_vowel(text_of(words[i])) { words[i - 1].push('n') }
+        }
+    }
+    let s: Vec<u32> = []
+    for i in 0..words.len() {
+        let x = words[i]
+        let first: u32 = if x.len() > 0 { x[0] } else { ' ' }
+        if s.len() > 0 {
+            let minus = i > 0 && words[i - 1].len() == 1 && words[i - 1][0] == '-'
+            let next: u32 = if i + 1 < words.len() && words[i + 1].len() > 0 { words[i + 1][0] } else { ' ' }
+            if w.gap(s[s.len() - 1], minus, first, if x.len() == 1 && first == '-' { "-" } else { "" }, next) { s.push(' ') }
+        }
+        for c in x { s.push(c) }
+    }
+    if l.spaced && !named && s.len() > 0 && s[0] < HELD { s[0] = upper(s[0]) }
+    s = l.short_forms(move s)
+    if l.code == "ja" || l.code == "zh" {
+        let c = s.clone()
+        let comma: u32 = if l.code == "ja" { '、' } else { '，' }
+        s.clear()
+        for i in 0..c.len() {
+            let x = c[i]
+            if x == ',' {
+                s.push(comma)
+            } else if x == ':' && i > 0 && !is_digit(c[i - 1]) {
+                s.push('：')
+            } else if x == ';' {
+                s.push('；')
+            } else if !(x == ' ' && i > 0 && (c[i - 1] == ',' || c[i - 1] == ';')) {
+                s.push(x)
+            }
+        }
+    }
+    let out = ""
+    for c in s { std.text.push_scalar(mut out, if c >= HELD { c - HELD } else { c }) }
+    if stop { out.push(match l.code { "ja" | "zh" => "。", "hi" => "।", _ => "." }) }
+    out
+}
+fn one_plain(t: Trees, s: u64) -> bool { t.nodes[s].kids.len() == 1 && !holds_actions(t.nodes[t.kid(s, 0)].op) }
+/// Fits on one line: a single action that holds no others.
+fn short(t: Trees, n: u64) -> bool {
+    let kids = t.nodes[n].kids
+    if t.nodes[n].op == "ifelse" {
+        return one_plain(t, kids[1]) && one_plain(t, kids[2]) && t.nodes[t.kid(kids[2], 0)].op != "seq"
+    }
+    if kids.is_empty() { return true }
+    let k = kids[kids.len() - 1]
+    t.nodes[k].op != "seq" || one_plain(t, k)
+}
+/// One line `depth` blocks deep.
+fn Writer.line(w: Writer, words: Vec<str>, stop: bool, depth: u64, mut out: Vec<str>) {
+    let s = ""
+    for _ in 0..depth { s.push("    ") }
+    s.push(w.polish(words, stop))
+    out.push(move s)
+}
+/// The words before the lines below: a pattern without its last slot.
+fn Writer.head(w: Writer, t: Trees, n: u64, d: OpDef, pat: Vec<Pat>, scope: Vec<str>, depth: u64, mut out: Vec<str>) {
+    let words: Vec<str> = []
+    w.slots(t, n, d, pat.view_of()[..pat.len() - 1], scope, mut words)
+    w.line(words, false, depth, mut out)
+}
+/// One action or sentence, with the lines below it.
+fn Writer.lines(w: Writer, t: Trees, n: u64, scope: Vec<str>, depth: u64, mut out: Vec<str>) {
+    let op: view str = t.nodes[n].op
+    let kids = t.nodes[n].kids
+    let words: Vec<str> = []
+    if !w.blocks || !holds_actions(op) || short(t, n) {
+        w.pattern(t, n, scope, mut words)
+        return w.line(words, true, depth, mut out)
+    }
+    if op != "ifelse" {
+        let .Some(d) = def(op) else { return }
+        w.head(t, n, d, w.l.entry(d.class, op).block, scope, depth, mut out)
+        return w.body(t, kids[kids.len() - 1], t.inside(n, scope), depth + 1, mut out)
+    }
+    let d = OpDef { name: "if", class: .Act, slots: "cS" }
+    w.head(t, n, d, w.l.entry(.Act, "if").block, scope, depth, mut out)
+    w.body(t, kids[1], scope, depth + 1, mut out)
+    let other = kids[2]
+    while t.nodes[other].kids.len() == 1 {
+        let k = t.kid(other, 0)
+        let more = t.nodes[k].op == "ifelse"
+        if !more && t.nodes[k].op != "if" { break }
+        w.head(t, k, d, w.l.other_if[0], scope, depth, mut out)
+        w.body(t, t.kid(k, 1), scope, depth + 1, mut out)
+        if !more { return }
+        other = t.kid(k, 2)
+    }
+    lits(w.l.other[0], mut words)
+    w.line(words, false, depth, mut out)
+    w.body(t, other, scope, depth + 1, mut out)
+}
+fn Writer.body(w: Writer, t: Trees, seq: u64, scope: Vec<str>, depth: u64, mut out: Vec<str>) {
+    let scope = scope.clone()
+    for k in t.nodes[seq].kids {
+        w.lines(t, k, scope, depth, mut out)
+        if t.nodes[k].op == "let" { scope.push(t.nodes[t.kid(k, 0)].text.clone()) }
+    }
+}
+pub fn Writer.sentence(w: Writer, t: Trees, n: u64) -> str {
+    let v: Vec<str> = []
+    let scope: Vec<str> = []
+    w.lines(t, n, scope, 0, mut v)
+    std.text.join(v, "\n")
+}
+/// Any part of a program, for messages.
+pub fn Writer.any(w: Writer, t: Trees, n: u64, scope: Vec<str>) -> str {
+    if def(t.nodes[n].op) is .Some(d) && d.class == .Sent { return w.sentence(t, n) }
+    let v: Vec<str> = []
+    w.expr(t, n, 'e', 0, scope, mut v)
+    w.polish(v, true)
+}
+/// One line per sentence form, for people learning the language.
+pub fn Writer.phrasebook(w: Writer) -> str {
+    let s = ""
+    w.phrases(SENTENCES, .Sent, mut s)
+    w.phrases(ACTIONS, .Act, mut s)
+    w.phrases(CONDITIONS, .Cond, mut s)
+    w.phrases(VALUES, .Expr, mut s)
+    w.phrases(KINDS, .Type, mut s)
+    for i in w.l.infix {
+        std.text.push_pad_end(mut s, i.op, 12, std.text.Char(32))
+        s.push(" ‹value› ${w.example(i.alts[0])}\n")
+    }
+    s
+}
+fn Writer.phrases(w: Writer, table: [[str; 2]], class: Class, mut s: str) {
+    for d in table {
+        std.text.push_pad_end(mut s, d[0], 12, std.text.Char(32))
+        s.push(" ${w.example(w.l.entry(class, d[0]).alts[0])}\n")
+    }
+}
+fn Writer.example(w: Writer, p: Vec<Pat>) -> str {
+    let words: Vec<str> = []
+    for x in p {
+        match x {
+            .Lit(a) => words.push(a.text.clone())
+            .Slot { ty, .. } => words.push(match ty {
+                'n' | '#' => "‹123›"
+                'c' => "‹condition›"
+                'S' => "‹actions›"
+                'k' | 'K' | 'W' => "‹thing›"
+                'p' => "‹property›"
+                'f' => "‹calculation›"
+                'a' => "‹value, …›"
+                'l' => "‹name›"
+                'y' => "‹numbers, texts, …›"
+                'w' | 'u' => "‹new name›"
+                'i' => "‹new name, …›"
+                'V' | 'C' | 'A' => "‹\"words (new name) …\"›"
+                's' => "‹\"text\"›"
+                'h' => "‹18:40›"
+                _ => "‹value›"
+            })
+        }
+    }
+    w.l.joined(words)
+}
+/// The words around the inputs of a phrase.
+fn pieces(text: str) -> Vec<Vec<u32>> {
+    let v: Vec<Vec<u32>> = []
+    let now: Vec<u32> = []
+    let open = false
+    for c in text.chars() {
+        let c: u32 = c
+        let k = normal(c)
+        if k == '(' {
+            open = true
+        } else if k == ')' {
+            open = false
+            v.push(move now)
+            now = []
+        } else if !open {
+            now.push(c)
+        }
+    }
+    v.push(move now)
+    v
+}

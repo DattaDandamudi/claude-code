@@ -1,0 +1,266 @@
+/// Arithmetic: on one number, on three, and on 16 things at once.
+namespace utter.lower
+
+fn Cx.map(mut cx: Cx, a: Value, f: (mut Cx, u64) -> u64) -> Value {
+    let v = one(a.t, NONE)
+    for i in 0..parts(a.t) { v.v[i] = f(mut cx, a.v[i]) }
+    v
+}
+/// Part by part; a single number goes with each part of a triple.
+fn Cx.zip(mut cx: Cx, a: Value, b: Value, f: (mut Cx, u64, u64) -> u64) -> Value {
+    let v = one(if b.t == VEC { VEC } else { a.t }, NONE)
+    for i in 0..parts(v.t) { v.v[i] = f(mut cx, a.v[if a.t == VEC { i } else { 0 }], b.v[if b.t == VEC { i } else { 0 }]) }
+    v
+}
+fn Cx.op2(mut cx: Cx, op: utter.ir.Op, a: Value, b: Value) -> Value {
+    let v = one(if b.t == VEC { VEC } else { a.t }, NONE)
+    for i in 0..parts(v.t) { v.v[i] = cx.num2(op, a.v[if a.t == VEC { i } else { 0 }], b.v[if b.t == VEC { i } else { 0 }]) }
+    v
+}
+/// Whole numbers known to be exact stay whole numbers: places in lists are then found without conversion.
+/// Gives the whole number and how large it can be.
+fn Cx.whole(cx: Cx, v: u64) -> Option<(u64, f64)> {
+    let x = cx.b.f.vals[v]
+    if x.op == .Cvt && x.ty == .D && cx.b.ty(x.a) == .L { .Some((x.a, cx.size(x.a, 0))) } else { .None }
+}
+/// An upper bound for the size of a whole number, from how it was made.
+fn Cx.size(cx: Cx, v: u64, depth: u64) -> f64 {
+    if depth > 12 { return 1.0e30 }
+    let x = cx.b.f.vals[v]
+    match x.op {
+        .Const => std.f64.abs(x.imm.to_f64())
+        .Add | .Sub => cx.size(x.a, depth + 1) + cx.size(x.b, depth + 1)
+        .Mul => cx.size(x.a, depth + 1) * cx.size(x.b, depth + 1)
+        .Shl => {
+            let unit: u64 = 1
+            cx.size(x.a, depth + 1) * (unit << std.num.min(x.imm, 62).to_u64()).to_f64()
+        }
+        // Loop counters are kept below 2^52.
+        .Param => MOST
+        // Lengths.
+        .Load => 1.0e12
+        _ => 1.0e30
+    }
+}
+/// The same as `whole`, for numbers that never change too.
+fn Cx.exact(mut cx: Cx, v: u64) -> Option<(u64, f64)> {
+    let .Some(k) = cx.b.number(v) else { return cx.whole(v) }
+    if is_whole(k) && std.f64.abs(k) < 1.0e9 { .Some((cx.b.cl(k.to_i64()), std.f64.abs(k))) } else { .None }
+}
+fn Cx.num2(mut cx: Cx, op: utter.ir.Op, a: u64, b: u64) -> u64 {
+    if !cx.lanes() && (op is .Add | .Sub | .Mul) && (cx.whole(a) is .Some(_) || cx.whole(b) is .Some(_)) {
+        let x = cx.exact(a)
+        let y = cx.exact(b)
+        if x is .Some(p) { if y is .Some(q) {
+            // Below 2^53 both ways of counting agree in every bit; a product of zero and a negative number would not.
+            let bound = if op == .Mul { p.1 * q.1 } else { p.1 + q.1 }
+            let k = cx.b.number(b) ?? cx.b.number(a) ?? 0.0
+            if bound <= 9007199254740992.0 && (op != .Mul || k > 0.0) { return cx.b.cvt(cx.b.bin(op, p.0, q.0), .D) }
+        } }
+    }
+    cx.b.bin(op, a, b)
+}
+fn Cx.dot(mut cx: Cx, a: Value, b: Value) -> u64 {
+    let p = cx.op2(.Mul, a, b)
+    let s = cx.b.bin(.Add, p.v[0], p.v[1])
+    cx.b.bin(.Add, s, p.v[2])
+}
+fn Cx.sqrt(mut cx: Cx, a: u64) -> u64 {
+    if !cx.lanes() { return cx.b.un(.Sqrt, a) }
+    let a = cx.b.bin(.Max, a, cx.b.cf(0.0))
+    cx.b.un(.Sqrt, a)
+}
+fn Cx.length(mut cx: Cx, a: Value) -> u64 {
+    if a.t == NUM { return cx.b.un(.Abs, a.v[0]) }
+    let d = cx.dot(a, a)
+    cx.sqrt(d)
+}
+/// The length of two parts at right angles.
+fn Cx.flat_length(mut cx: Cx, a: u64, b: u64) -> u64 {
+    let a = cx.b.bin(.Mul, a, a)
+    let b = cx.b.bin(.Mul, b, b)
+    let s = cx.b.bin(.Add, a, b)
+    cx.sqrt(s)
+}
+fn Cx.direction(mut cx: Cx, a: Value) -> Value {
+    let l = cx.length(a)
+    let tiny = cx.k(1.0e-12)
+    let unit = cx.k(1.0)
+    let zero = cx.k(0.0)
+    let some = cx.b.bin(.Lt, tiny, l)
+    let d = cx.b.bin(.Max, l, tiny)
+    let r = cx.b.bin(.Div, unit, d)
+    let r = cx.b.sel(some, r, zero)
+    cx.map(a, { mut cx, x => cx.b.bin(.Mul, x, r) })
+}
+fn Cx.floor(mut cx: Cx, a: u64) -> u64 {
+    if !cx.lanes() && cx.whole(a) is .Some(_) { return a }
+    cx.b.un(.Floor, a)
+}
+fn Cx.modulo(mut cx: Cx, a: u64, b: u64) -> u64 {
+    let q = cx.b.bin(.Div, a, b)
+    let q = cx.b.un(.Floor, q)
+    let m = cx.b.bin(.Mul, b, q)
+    cx.b.bin(.Sub, a, m)
+}
+/// c0 + x (c1 + x (c2 + ...))
+fn Cx.poly(mut cx: Cx, x: u64, c: [f64]) -> u64 {
+    let i = c.len() - 1
+    let r = cx.b.cf(c[i].to_f32())
+    while i > 0 {
+        i -= 1
+        let k = cx.b.cf(c[i].to_f32())
+        let m = cx.b.bin(.Mul, x, r)
+        r = cx.b.bin(.Add, k, m)
+    }
+    r
+}
+fn Cx.mul(mut cx: Cx, a: u64, k: f64) -> u64 { cx.b.bin(.Mul, a, cx.k(k)) }
+fn Cx.add(mut cx: Cx, a: u64, k: f64) -> u64 { cx.b.bin(.Add, a, cx.k(k)) }
+fn Cx.lerp(mut cx: Cx, a: u64, b: u64, t: u64) -> u64 {
+    let d = cx.b.bin(.Sub, b, a)
+    let d = cx.b.bin(.Mul, d, t)
+    cx.b.bin(.Add, a, d)
+}
+/// The number that the first of 16 lanes holds.
+fn Cx.first_lane(mut cx: Cx, v: Value) -> Value { cx.map(v, { mut cx, x => cx.b.cvt(cx.b.lane0(x), .D) }) }
+/// A truth for all lanes at once.
+fn Cx.all_lanes(mut cx: Cx, v: u64) -> u64 {
+    let i = cx.b.splat(v)
+    cx.b.bin(.Ne, i, cx.b.ci(0))
+}
+/// The same polynomials as in the player, so light computed there and shapes computed here agree.
+fn Low.sin(mut me: Low, mut cx: Cx, x: u64) -> u64 {
+    if !cx.lanes() { return me.rt(mut cx, "rt_sin", [x], [.D]) }
+    let k = cx.mul(x, 0.318309886183791)
+    let k = cx.add(k, 0.5)
+    let k = cx.b.un(.Floor, k)
+    let r = x
+    for c in [3.140625f64, 0.0009670257568359375, 6.277114152908325e-7] {
+        let m = cx.mul(k, c)
+        r = cx.b.bin(.Sub, r, m)
+    }
+    let s = cx.b.bin(.Mul, r, r)
+    let p = cx.poly(s, [-0.166666597127914, 0.00833307858556509, -0.000198106907191686, 2.6083159809786593e-6])
+    let q = cx.b.bin(.Mul, r, s)
+    let q = cx.b.bin(.Mul, q, p)
+    let p = cx.b.bin(.Add, r, q)
+    let odd = cx.b.cvt(k, .I)
+    let odd = cx.b.shift(.Shl, odd, 31)
+    let p = cx.b.bits_as(p, .I)
+    let p = cx.b.bin(.Xor, p, odd)
+    cx.b.bits_as(p, .F)
+}
+fn Low.cos(mut me: Low, mut cx: Cx, x: u64) -> u64 {
+    if !cx.lanes() { return me.rt(mut cx, "rt_cos", [x], [.D]) }
+    let x = cx.add(x, 1.5707963267949)
+    me.sin(mut cx, x)
+}
+fn Cx.exp2(mut cx: Cx, x: u64) -> u64 {
+    let lo = cx.b.cf(-126.0)
+    let hi = cx.b.cf(126.0)
+    let x = cx.b.bin(.Max, x, lo)
+    let x = cx.b.bin(.Min, x, hi)
+    let f = cx.b.un(.Floor, x)
+    let r = cx.b.bin(.Sub, x, f)
+    let p = cx.poly(r, [
+        1.0, 0.693147180559945, 0.240226506959101, 0.0555041086648216, 0.00961812910762848, 0.00133335581464284,
+        0.000154035303933816,
+    ])
+    let i = cx.b.cvt(f, .I)
+    let i = cx.b.bin(.Add, i, cx.b.ci(127))
+    let i = cx.b.shift(.Shl, i, 23)
+    let s = cx.b.bits_as(i, .F)
+    cx.b.bin(.Mul, p, s)
+}
+fn Cx.log2(mut cx: Cx, x: u64) -> u64 {
+    let x = cx.b.bin(.Max, x, cx.b.cf(1.0e-37))
+    let b = cx.b.bits_as(x, .I)
+    let i = cx.b.bin(.Sub, b, cx.b.ci(0x3f3504f3))
+    let i = cx.b.shift(.Sar, i, 23)
+    let up = cx.b.shift(.Shl, i, 23)
+    let m = cx.b.bin(.Sub, b, up)
+    let m = cx.b.bits_as(m, .F)
+    let unit = cx.b.cf(1.0)
+    let n = cx.b.bin(.Sub, m, unit)
+    let d = cx.b.bin(.Add, m, unit)
+    let t = cx.b.bin(.Div, n, d)
+    let s = cx.b.bin(.Mul, t, t)
+    let p = cx.poly(s, [2.88539008177793, 0.961796693925976, 0.577078016355585, 0.412198583111132, 0.4])
+    let p = cx.b.bin(.Mul, t, p)
+    let i = cx.b.cvt(i, .F)
+    cx.b.bin(.Add, i, p)
+}
+/// Passes lanes to a function of the player through memory and reads the answer back.
+fn Low.lane_call(mut me: Low, mut cx: Cx, name: str, args: [u64], out: u64) -> [u64; 3] {
+    let a = cx.b.slot(args.len() * 64)
+    let r = cx.b.slot(out * 64)
+    for i in 0..args.len() { cx.b.store(ptr(a, i.to_i64() * 64, STACK), args[i]) }
+    let _ = me.rt(mut cx, name, [a, r], [])
+    let v = [NONE, NONE, NONE]
+    for i in 0..out { v[i] = cx.b.load(.F, ptr(r, i.to_i64() * 64, STACK)) }
+    v
+}
+fn Low.power(mut me: Low, mut cx: Cx, a: u64, b: u64) -> u64 {
+    if !cx.lanes() {
+        if cx.b.number(b) == .Some(2.0) { return cx.num2(.Mul, a, a) }
+        return me.rt(mut cx, "rt_pow", [a, b], [.D])
+    }
+    let l = cx.log2(a)
+    let p = cx.b.bin(.Mul, b, l)
+    let p = cx.exp2(p)
+    let zero = cx.b.cf(0.0)
+    let none = cx.b.bin(.Le, a, zero)
+    cx.b.sel(none, zero, p)
+}
+fn Low.atan2(mut me: Low, mut cx: Cx, y: u64, x: u64) -> u64 {
+    if !cx.lanes() { return me.rt(mut cx, "rt_atan2", [y, x], [.D]) }
+    let ax = cx.b.un(.Abs, x)
+    let ay = cx.b.un(.Abs, y)
+    let lo = cx.b.bin(.Min, ax, ay)
+    let hi = cx.b.bin(.Max, ax, ay)
+    let hi = cx.b.bin(.Max, hi, cx.b.cf(1.0e-30))
+    let a = cx.b.bin(.Div, lo, hi)
+    let s = cx.b.bin(.Mul, a, a)
+    let p = cx.poly(s, [
+        0.99999934, -0.33329856, 0.19946536, -0.13908534, 0.09642004, -0.05590983, 0.02186123, -0.00405406,
+    ])
+    let r = cx.b.bin(.Mul, a, p)
+    let half = cx.b.cf(1.5707964)
+    let pi = cx.b.cf(3.1415927)
+    let zero = cx.b.cf(0.0)
+    let steep = cx.b.bin(.Lt, ax, ay)
+    let q = cx.b.bin(.Sub, half, r)
+    let r = cx.b.sel(steep, q, r)
+    let back = cx.b.bin(.Lt, x, zero)
+    let q = cx.b.bin(.Sub, pi, r)
+    let r = cx.b.sel(back, q, r)
+    let below = cx.b.bin(.Lt, y, zero)
+    let q = cx.b.un(.Neg, r)
+    cx.b.sel(below, q, r)
+}
+/// The lowest 32 bits of `v` in all lanes.
+fn Cx.bits32(mut cx: Cx, v: i64) -> u64 { cx.b.ci(utter.ir.low32(v)) }
+fn Cx.mix_bits(mut cx: Cx, start: u64) -> u64 {
+    let h = start
+    let steps: [(i64, i64); 3] = [(16, 0x7feb352d), (15, 0x846ca68b), (16, 1)]
+    for step in steps {
+        let t = cx.b.shift(.Shr, h, step.0)
+        h = cx.b.bin(.Xor, h, t)
+        h = cx.b.bin(.Mul, h, cx.bits32(step.1))
+    }
+    h
+}
+/// A random number from 0 to 1 that depends only on the seed, the place in the program, who asks, and the tick.
+fn Low.random(mut me: Low, mut cx: Cx, site: u64, who: u64, when: u64) -> u64 {
+    let h = cx.b.bin(.Mul, who, cx.bits32(0x9e3779b1))
+    let h = cx.b.bin(.Add, h, cx.bits32((site * 0x85ebca77 + me.seed).to_i64()))
+    let h = cx.mix_bits(h)
+    let w = cx.b.bin(.Mul, when, cx.bits32(0xc2b2ae3d))
+    let w = cx.b.bin(.Add, w, cx.b.ci(0x27d4eb2f))
+    let h = cx.b.bin(.Xor, h, w)
+    let h = cx.mix_bits(h)
+    let h = cx.b.shift(.Shr, h, 8)
+    let f = cx.b.cvt(h, .F)
+    cx.b.bin(.Mul, f, cx.b.cf(1.0 / 16777216.0))
+}

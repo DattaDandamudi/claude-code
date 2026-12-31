@@ -1,0 +1,321 @@
+/// Pictures as PNG files and sounds as WAV files.
+///
+/// A picture is cut into strips of rows. Every thread filters, packs and signs strips of its own, and each strip becomes
+/// one piece ("IDAT") of the file, so nothing has to be put together at the end.
+namespace player
+
+const STRIP: u64 = 32
+/// What the pieces of a file need to know; one file is written at a time.
+const PIXELS: u64 = 0x05001940
+const PIXEL_STRIDE: u64 = 0x05001948
+const PICTURE_WIDE: u64 = 0x05001950
+const PICTURE_HIGH: u64 = 0x05001958
+const FILTERED: u64 = 0x05001960
+const PACKED: u64 = 0x05001968
+const PACKED_ROOM: u64 = 0x05001970
+/// for each strip: its bytes, and the two sums of its checksum
+const STRIP_NOTES: u64 = 0x05001978
+const CRC_TABLE: u64 = 0x05001980
+
+shareable extern service Files {
+    @c_symbol("player_pack_strip") fn pack_strip() -> std.ffi.CFn<fn(i64, u64) -> u64>
+    @c_symbol("player_sound_piece") fn sound_piece() -> std.ffi.CFn<fn(i64, u64) -> u64>
+    /// the sound of the program at 16 moments
+    @indirect fn sound(at: u64, moments: u64, out: u64)
+}
+
+// ---------------------------------------------------------------- PNG: LZ77 with fixed Huffman codes
+/// Bits on their way to memory, the lowest first.
+struct Bits { at: u64, held: u64, count: u64 }
+
+@inline(always) @overflow(wrap)
+fn Bits.put(mut b: Bits, v: u64, n: u64) needs { std.Unsafe } {
+    b.held = b.held | v << b.count
+    b.count += n
+    put_u64(b.at, b.held)
+    let whole = b.count >> 3
+    b.at += whole
+    b.held = b.held >> (whole * 8)
+    b.count = b.count & 7
+}
+@overflow(wrap)
+fn turned_round(v: u64, n: u64) -> u64 {
+    let r: u64 = 0
+    for i in 0..n { r = r | (v >> i & 1) << (n - 1 - i) }
+    r
+}
+/// The fixed code of a byte or a length: its bits, and above them how many there are.
+@overflow(wrap)
+fn fixed_codes() -> [u16; 288] {
+    let all: [u16; 288] = [0; 288]
+    for v in 0..288u64 {
+        let (code, n) = if v < 144 { (0x30 + v, 8u64) } else if v < 256 { (0x190 + v - 144, 9u64) } else if v < 280 { (v - 256, 7u64) } else { (0xc0 + v - 280, 8u64) }
+        all[v] = (turned_round(code, n) | n << 12).to_u16()
+    }
+    all
+}
+const LENGTHS: [u16; 29] = [3, 4, 5, 6, 7, 8, 9, 10, 11, 13, 15, 17, 19, 23, 27, 31, 35, 43, 51, 59, 67, 83, 99, 115, 131, 163, 195, 227, 258]
+const LENGTH_BITS: [u8; 29] = [0, 0, 0, 0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, 4, 4, 5, 5, 5, 5, 0]
+const DISTANCES: [u16; 30] = [
+    1, 2, 3, 4, 5, 7, 9, 13, 17, 25, 33, 49, 65, 97, 129, 193, 257, 385, 513, 769, 1025, 1537, 2049, 3073, 4097, 6145, 8193, 12289, 16385, 24577,
+]
+
+@overflow(wrap)
+fn make_crc_table() needs { std.Unsafe, Machine } {
+    if u64_at(CRC_TABLE) != 0 { return }
+    let t = keep(1024)
+    for i in 0..256u32 {
+        let k = i
+        for _ in 0..8 { k = if k & 1 == 1 { 0xedb88320 ^ (k >> 1) } else { k >> 1 } }
+        put_u32(t + i.to_u64() * 4, k)
+    }
+    put_u64(CRC_TABLE, t)
+}
+@overflow(wrap)
+fn crc_of(at: u64, n: u64) -> u32 needs { std.Unsafe } {
+    let t = u64_at(CRC_TABLE)
+    let c: u32 = 0xffff_ffff
+    for i in 0..n { c = u32_at(t + ((c ^ u8_at(at + i).to_u32()) & 255).to_u64() * 4) ^ (c >> 8) }
+    c ^ 0xffff_ffff
+}
+fn put_big(at: u64, v: u32) needs { std.Unsafe } { put_u32(at, v.swap_bytes()) }
+@inline(always)
+fn far(a: i32, b: i32) -> i32 { if a > b { a - b } else { b - a } }
+
+/// The rows of a strip without the fourth byte, each byte less what its neighbors let expect ("Paeth").
+@overflow(wrap)
+fn filter_rows(from: u64, to: u64) needs { std.Unsafe } {
+    let wide = u64_at(PICTURE_WIDE)
+    let step = u64_at(PIXEL_STRIDE) * 4
+    for y in from..to {
+        let row = u64_at(PIXELS) + y * step
+        let up = row - step
+        let out = u64_at(FILTERED) + y * (wide * 3 + 1)
+        put_u8(out, 4)
+        for x in 0..wide {
+            for c in 0..3u64 {
+                let at = x * 4 + c
+                let l = if x > 0 { u8_at(row + at - 4).to_i32() } else { 0 }
+                let u = if y > 0 { u8_at(up + at).to_i32() } else { 0 }
+                let b = if x > 0 && y > 0 { u8_at(up + at - 4).to_i32() } else { 0 }
+                let p = l + u - b
+                let (pl, pu, pb) = (far(p, l), far(p, u), far(p, b))
+                let guess = if pl <= pu && pl <= pb { l } else if pu <= pb { u } else { b }
+                put_u8(out + 1 + x * 3 + c, ((u8_at(row + at).to_i32() - guess) & 255).to_u8())
+            }
+        }
+    }
+}
+/// Packs the `n` bytes at `from`; gives the end of what it wrote. The packed bytes end on a whole byte, so that the
+/// next strip can follow; `last` closes the row of strips.
+@overflow(wrap)
+fn pack_bytes(from: u64, n: u64, to: u64, last: bool) -> u64 needs { std.Unsafe } {
+    let codes = fixed_codes()
+    // where the last four bytes with this mark stood, plus 1
+    let seen: [u32; 32768] = [0; 32768]
+    let b = Bits { at: to, held: 0, count: 0 }
+    b.put(2, 3) // not the last block, fixed codes
+    let i: u64 = 0
+    while i < n {
+        let best: u64 = 0
+        let back: u64 = 0
+        if i + 4 <= n {
+            let v = u32_at(from + i)
+            let k = (v * 2654435761 >> 17).to_u64()
+            let j = seen[k].to_u64()
+            seen[k] = (i + 1).to_u32()
+            if j > 0 && i + 1 - j <= 32768 && u32_at(from + j - 1) == v {
+                best = 4
+                let most = std.num.min(n - i, 258)
+                while best < most && u8_at(from + j - 1 + best) == u8_at(from + i + best) { best += 1 }
+                back = i + 1 - j
+            }
+        }
+        if best == 0 {
+            let c = codes[u8_at(from + i).to_u64()].to_u64()
+            b.put(c & 0xfff, c >> 12)
+            i += 1
+            continue
+        }
+        let l: u64 = 28
+        while LENGTHS[l].to_u64() > best { l -= 1 }
+        let c = codes[257 + l].to_u64()
+        b.put(c & 0xfff, c >> 12)
+        b.put(best - LENGTHS[l].to_u64(), LENGTH_BITS[l].to_u64())
+        let d: u64 = 29
+        while DISTANCES[d].to_u64() > back { d -= 1 }
+        b.put(turned_round(d, 5), 5)
+        b.put(back - DISTANCES[d].to_u64(), if d < 2 { 0 } else { d / 2 - 1 })
+        i += best
+    }
+    b.put(0, 7)
+    if last {
+        b.put(3, 3) // an empty last block
+        b.put(0, 7)
+        if b.count > 0 { b.put(0, 8 - b.count) }
+    } else {
+        b.put(0, 3) // an empty block of plain bytes, which starts on a whole byte
+        if b.count > 0 { b.put(0, 8 - b.count) }
+        b.put(0xffff_0000, 32)
+    }
+    b.at
+}
+@c_fn("player_pack_strip") @overflow(wrap)
+pub fn pack_strip(i: i64, argument: u64) -> u64 {
+    provide { std.Unsafe, Files } {
+        let k = i.to_u64()
+        let high = u64_at(PICTURE_HIGH)
+        let row = u64_at(PICTURE_WIDE) * 3 + 1
+        let first = k * STRIP
+        let end = std.num.min(first + STRIP, high)
+        filter_rows(first, end)
+        let from = u64_at(FILTERED) + first * row
+        let n = (end - first) * row
+        let a: u64 = 0
+        let b: u64 = 0
+        let at: u64 = 0
+        while at < n {
+            // the sums stay below 2^32 for that long
+            let stop = std.num.min(at + 4096, n)
+            while at < stop {
+                a += u8_at(from + at).to_u64()
+                b += a
+                at += 1
+            }
+            a %= 65521
+            b %= 65521
+        }
+        let to = u64_at(PACKED) + k * u64_at(PACKED_ROOM)
+        put_bytes(to + 4, "IDAT")
+        let data = to + 8
+        if k == 0 {
+            put_u8(data, 0x78)
+            put_u8(data + 1, 1)
+            data += 2
+        }
+        let close = pack_bytes(from, n, data, end == high)
+        put_big(to, (close - to - 8).to_u32())
+        put_big(close, crc_of(to + 4, close - to - 4))
+        let notes = u64_at(STRIP_NOTES) + k * 24
+        put_u64(notes, close + 4 - to)
+        put_u64(notes + 8, a)
+        put_u64(notes + 16, b)
+    }
+    0
+}
+/// Writes one piece of the file from the `n` bytes in `SCRATCH + 8`.
+@overflow(wrap)
+fn write_piece(file: u64, name: str, n: u64) -> bool needs { std.Unsafe, Machine } {
+    put_big(SCRATCH, n.to_u32())
+    put_bytes(SCRATCH + 4, name)
+    put_big(SCRATCH + 8 + n, crc_of(SCRATCH + 4, n + 4))
+    write_file(file, SCRATCH, n + 12)
+}
+/// Opens a file for writing, or says why that is not possible.
+fn open_named(path: str) -> i64 needs { std.Unsafe, Machine } {
+    let n = put_short(path)
+    put_u8(SCRATCH + n, 0)
+    let file = open_file(SCRATCH, true, false)
+    if file < 0 { complain("$path: ${text_at(error_message(file))}\n") }
+    file
+}
+/// A text that ends with a zero byte.
+@overflow(wrap)
+fn text_at(at: u64) -> str needs { std.Unsafe } {
+    let v: Vec<u8> = []
+    for i in 0..length_at(at) { v.push(u8_at(at + i)) }
+    std.text.from_utf8_lossy(v)
+}
+/// Writes a picture with 4 bytes a pixel, red first; the fourth byte is not used.
+@overflow(wrap)
+fn write_png(path: str, pixels: u64, wide: u64, high: u64, stride: u64) -> bool needs { std.Unsafe, Machine, Files } {
+    let file = open_named(path)
+    if file < 0 { return false }
+    let f = file.to_u64()
+    make_crc_table()
+    let strips = (high + STRIP - 1) / STRIP
+    let row = wide * 3 + 1
+    let room = STRIP * row * 9 / 8 + 64
+    let filtered = large_block(row * high + 64)
+    let packed = large_block(room * strips)
+    let notes = large_block(strips * 24)
+    for x in [(PIXELS, pixels), (PIXEL_STRIDE, stride), (PICTURE_WIDE, wide), (PICTURE_HIGH, high), (FILTERED, filtered),
+        (PACKED, packed), (PACKED_ROOM, room), (STRIP_NOTES, notes)] { put_u64(x.0, x.1) }
+    parallel(Files.pack_strip().raw(), 0, strips)
+    let head: [u8; 8] = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+    put_bytes(SCRATCH, head)
+    let ok = write_file(f, SCRATCH, 8)
+    put_big(SCRATCH + 8, wide.to_u32())
+    put_big(SCRATCH + 12, high.to_u32())
+    let kind: [u8; 5] = [8, 2, 0, 0, 0]
+    put_bytes(SCRATCH + 16, kind)
+    ok = ok && write_piece(f, "IHDR", 13)
+    put_u8(SCRATCH + 8, 0)
+    ok = ok && write_piece(f, "sRGB", 1)
+    let a: u64 = 1
+    let b: u64 = 0
+    for k in 0..strips {
+        let n = std.num.min(STRIP, high - k * STRIP) * row
+        ok = ok && write_file(f, packed + k * room, u64_at(notes + k * 24))
+        b = (b + n % 65521 * a + u64_at(notes + k * 24 + 16)) % 65521
+        a = (a + u64_at(notes + k * 24 + 8)) % 65521
+    }
+    put_big(SCRATCH + 8, (b << 16 | a).to_u32())
+    ok = ok && write_piece(f, "IDAT", 4)
+    ok = ok && write_piece(f, "IEND", 0)
+    for block in [filtered, packed, notes] { large_free(block) }
+    ok = close_file(file) && ok
+    if !ok { complain("$path: write failed\n") }
+    ok
+}
+
+// ---------------------------------------------------------------- WAV: one channel, 48000 samples a second, 16 bits
+const RATE: u64 = 48000
+const SOUND_PIECE: u64 = 4096
+@c_fn("player_sound_piece") @overflow(wrap)
+pub fn sound_piece(i: i64, argument: u64) -> u64 {
+    provide { std.Unsafe, Files } {
+        let first = i.to_u64() * SOUND_PIECE
+        let end = std.num.min(first + SOUND_PIECE, u64_at(argument))
+        let out = u64_at(argument + 8)
+        let sound = u64_at(G_GAME + SOUND)
+        // 16 moments and 16 answers, for each piece its own
+        let at = u64_at(argument + 16) + i.to_u64() * 128
+        let k = first
+        while k < end {
+            for j in 0..16u64 { put_f32(at + j * 4, (k + j).to_f32() / 48000.0) }
+            Files.sound(sound, at, at + 64)
+            for j in 0..16u64 {
+                let v = std.f32.min(std.f32.max(f32_at(at + 64 + j * 4), -1.0), 1.0) * 32767.0
+                put_u16(out + (k + j) * 2, v.to_i32().to_u16())
+            }
+            k += 16
+        }
+    }
+    0
+}
+fn put_u16(at: u64, v: u16) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u16>(at).write(v) }
+@overflow(wrap)
+fn write_wav(path: str, seconds: f64) -> bool needs { std.Unsafe, Machine, Files } {
+    let file = open_named(path)
+    if file < 0 { return false }
+    let n = (seconds * 48000.0 + 15.0).to_u64() / 16 * 16
+    let b = n * 2
+    let head: [u64; 11] = [0x46464952, 36 + b, 0x45564157, 0x20746d66, 16, 0x00010001, RATE, RATE * 2, 0x00100002, 0x61746164, b]
+    for i in 0..11u64 { put_u32(SCRATCH + i * 4, head[i].to_u32()) }
+    let ok = write_file(file.to_u64(), SCRATCH, 44)
+    let samples = large_block(b + 64)
+    let argument = keep(24)
+    let pieces = (n + SOUND_PIECE - 1) / SOUND_PIECE
+    let moments = large_block(pieces * 128)
+    put_u64(argument, n)
+    put_u64(argument + 8, samples)
+    put_u64(argument + 16, moments)
+    parallel(Files.sound_piece().raw(), argument, pieces)
+    large_free(moments)
+    ok = write_file(file.to_u64(), samples, b) && ok
+    large_free(samples)
+    ok = close_file(file) && ok
+    if !ok { complain("$path: write failed\n") }
+    ok
+}

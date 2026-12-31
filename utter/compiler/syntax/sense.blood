@@ -1,0 +1,108 @@
+/// Of several readings, some cannot mean anything: "3 with 2 decimals" is a text, and a text has no square root.
+/// This is a first look with what a sentence alone shows; the compiler later checks every type fully.
+namespace utter.syntax
+
+// Kinds of values, as bits; a value that could be anything has them all.
+const N: u8 = 1
+const P: u8 = 2
+const T: u8 = 4
+const L: u8 = 8
+const B: u8 = 16
+const Y: u8 = 32
+const ANY: u8 = 63
+const NP: u8 = 3
+/// Not looked at.
+const FREE: u8 = 0
+
+@derive(Copy)
+struct Rule {
+    takes: [u8; 3]
+    gives: u8
+}
+fn rule(a: u8, b: u8, c: u8, gives: u8) -> Option<Rule> { .Some(Rule { takes: [a, b, c], gives }) }
+/// What an operation takes, and what it gives.
+fn rule_of(op: str) -> Option<Rule> {
+    match op {
+        "mod" | "bitand" | "bitor" | "bitxor" => rule(N, N, FREE, N)
+        "plus" | "minus" | "times" | "over" | "power" | "min" | "max" | "random" | "pick" => rule(NP, NP, FREE, NP)
+        "sin" | "cos" | "exp" | "log" | "abs" | "sqrt" | "floor" | "frac" | "neg" => rule(NP, FREE, FREE, NP)
+        "mix" => rule(NP, NP, NP, NP)
+        "dist" => rule(NP, NP, FREE, N)
+        "x" | "y" | "z" | "angle" => rule(P, FREE, FREE, N)
+        "dir" => rule(P, FREE, FREE, P)
+        "vec" => rule(N, N, N, P)
+        "len" => rule(P | T | L | B, FREE, FREE, N)
+        "char" => rule(N, T, FREE, T)
+        "part" => rule(T | L, N, N, T | L)
+        "place" => rule(ANY, T | L, FREE, N)
+        "upper" | "lower" | "trim" => rule(T, FREE, FREE, T)
+        "replace" => rule(T, T, T, T)
+        "split" => rule(T, T, FREE, L)
+        "glue" => rule(L, T, FREE, T)
+        "tonum" | "code" => rule(T, FREE, FREE, N)
+        "fixed" => rule(N, N, FREE, T)
+        "astext" => rule(ANY, FREE, FREE, T)
+        "fromcode" => rule(N, FREE, FREE, T)
+        "newline" | "input" | "file" => rule(T, FREE, FREE, T)
+        "nolist" | "args" => rule(ANY, FREE, FREE, L)
+        "list" => rule(FREE, FREE, FREE, L)
+        "notable" => rule(ANY, ANY, FREE, B)
+        "item" => rule(N, L, FREE, ANY)
+        "last" => rule(L, FREE, FREE, ANY)
+        "entry" => rule(ANY, B, FREE, ANY)
+        "entryor" => rule(ANY, B, ANY, ANY)
+        "keys" => rule(B, FREE, FREE, L)
+        "sorted" => rule(L, FREE, FREE, L)
+        "reversed" => rule(L | T, FREE, FREE, L | T)
+        "yes" | "no" | "whether" => rule(ANY, FREE, FREE, Y)
+        "text" => rule(FREE, FREE, FREE, T)
+        "num" | "number" | "pi" | "time" | "stopwatch" | "countall" | "countif" | "countnear" | "distnear" => rule(FREE, FREE, FREE, N)
+        "gt" | "lt" | "ge" | "le" => rule(N | T, N | T, FREE, Y)
+        "between" => rule(N | T, N | T, N | T, Y)
+        "eq" | "ne" => rule(ANY, ANY, FREE, Y)
+        "contains" => rule(T | L, ANY, FREE, Y)
+        "hasentry" => rule(B, ANY, FREE, Y)
+        "isempty" => rule(T | L | B, FREE, FREE, Y)
+        "isnumber" | "fileexists" => rule(T, FREE, FREE, Y)
+        "istrue" => rule(Y, FREE, FREE, Y)
+        "repeat" => rule(N, FREE, FREE, 0)
+        "append" => rule(ANY, L | NP, FREE, 0)
+        "insert" => rule(ANY, N, L, 0)
+        "write" | "appendfile" => rule(ANY, T, FREE, 0)
+        _ => .None
+    }
+}
+/// The kinds a value can be of, or nothing if some part of it cannot be right.
+fn kind_of(t: Trees, n: u64) -> Option<u8> {
+    let op: view str = t.nodes[n].op
+    let r = rule_of(op)
+    let right = true
+    let numbers = true
+    let first: u8 = 0
+    let second: u8 = 0
+    for i in 0..t.nodes[n].kids.len() {
+        let .Some(k) = kind_of(t, t.nodes[n].kids[i]) else { return .None }
+        if i == 0 { first = k }
+        if i == 1 { second = k }
+        numbers = numbers && k == N
+        if i < 3 && r is .Some(x) && x.takes[i] != FREE && x.takes[i] & k == 0 { right = false }
+    }
+    if unit(op) is .Some(_) { return .Some(N) }
+    if op == "followed" {
+        // Two lists give a list; anything else gives a text.
+        return .Some(if first & second & L == 0 { T } else if first == L && second == L { L } else { T | L })
+    }
+    let .Some(x) = r else { return .Some(ANY) }
+    if !right { return .None }
+    // Numbers in, a number out.
+    .Some(if x.gives == NP && numbers { N } else { x.gives })
+}
+/// Leaves out readings that cannot mean anything, unless none would be left.
+fn sensible(t: Trees, move v: Vec<u64>) -> Vec<u64> {
+    if v.len() < 2 { return move v }
+    let good: Vec<u64> = []
+    for n in v {
+        if kind_of(t, n) is .Some(_) { good.push(n) }
+    }
+    if good.is_empty() { move v } else { move good }
+}
