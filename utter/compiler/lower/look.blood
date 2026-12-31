@@ -8,6 +8,7 @@ const V3: i64 = 192
 const SURF_WP: i64 = 192
 const SURF_ENT: i64 = 576
 const SURF_COLOR: i64 = 640
+const SURF_VARIANT: i64 = 1152
 
 fn Cx.load3(mut cx: Cx, p: u64, from: i64) -> Value {
     let v = one(VEC, NONE)
@@ -17,12 +18,19 @@ fn Cx.load3(mut cx: Cx, p: u64, from: i64) -> Value {
 fn Cx.store3(mut cx: Cx, p: u64, to: i64, v: Value) {
     for c in 0..3u64 { cx.b.store(ptr(p, to + c.to_i64() * 64, STACK), if v.t == VEC { v.v[c] } else { v.v[0] }) }
 }
-/// A function the player calls with a kind first: goes to the one for that kind.
+/// A function the player calls with a number first, of a kind, a part or a bone: goes to the one made for that.
 fn Low.by_kind(mut me: Low, name: str, params: [utter.ir.Ty], list: [Made]) -> u64 {
     let sym = me.m.code()
     let cx = me.context(name, sym, params, [], .Rule)
     let p = cx.b.f.params.clone()
-    for x in list {
+    // Programs without models keep the code they always had.
+    let many = me.models.some && list.len() > 8
+    if many {
+        let none = cx.b.block()
+        cx.choose(p, list, none)
+        cx.b.cur = none
+    }
+    for x in if many { [] } else { list } {
         let k = cx.b.cl(x.kind.to_i64())
         let c = cx.b.bin(.Eq, p[0], k)
         let yes = cx.b.block()
@@ -37,14 +45,41 @@ fn Low.by_kind(mut me: Low, name: str, params: [utter.ir.Ty], list: [Made]) -> u
         let far = cx.b.cf(1.0e9)
         cx.b.store(ptr(p[2], 0, STACK), far)
     }
+    if name == "pose" {
+        // A bone that nobody turns stays at rest.
+        let zero = cx.b.cf(0.0)
+        for i in 0..6i64 { cx.b.store(ptr(p[2], i * 64, STACK), zero) }
+    }
     me.finish(move cx)
     sym
+}
+/// The same in fewer steps for many functions, whose numbers rise: halves them until one is left.
+fn Cx.choose(mut cx: Cx, p: [u64], list: [Made], none: u64) {
+    if list.is_empty() { return cx.b.jmp(none, []) }
+    let half = list.len() / 2
+    let k = cx.b.cl(list[half].kind.to_i64())
+    let yes = cx.b.block()
+    let no = cx.b.block()
+    if half == 0 {
+        cx.b.br(cx.b.bin(.Eq, p[0], k), yes, no)
+        cx.b.cur = yes
+        let _ = cx.b.call(list[0].sym, p[1..].to_vec(), [], ALL)
+        cx.b.ret([])
+        cx.b.cur = no
+        return cx.b.jmp(none, [])
+    }
+    cx.b.br(cx.b.bin(.Lt, p[0], k), yes, no)
+    cx.b.cur = yes
+    cx.choose(p, list[..half], none)
+    cx.b.cur = no
+    cx.choose(p, list[half..], none)
 }
 fn Low.shape(mut me: Low, n: u64) -> u64 fails { utter.Say } {
     let sym = me.m.code()
     let cx = me.context("shape", sym, [.L, .L], [], .Shape)
     let from = cx.b.f.params[0]
     let to = cx.b.f.params[1]
+    cx.variant = .Some(ptr(from, V3, FIXED))
     cx.point = cx.load3(from, 0)
     let v = me.num(n, mut cx)?
     cx.b.store(ptr(to, 0, STACK), v)
@@ -107,11 +142,19 @@ fn Low.looks(mut me: Low, kd: u64, list: [u64], sym: u64) fails { utter.Say } {
     cx.point = cx.load3(s, 0)
     cx.normal = .Some(cx.load3(s, SURF_WP + V3))
     cx.id = cx.b.load(.I, ptr(s, SURF_ENT, FIXED))
+    cx.variant = .Some(ptr(s, SURF_VARIANT, FIXED))
     for n in list {
-        let k = me.kid(n, 1)
+        // Messages of the running program name the line of the sentence.
+        for x in me.p.sents {
+            if x.n == n {
+                me.file = x.file
+                me.line = x.line
+            }
+        }
+        let k = me.kid(n, me.kids(n) - 1)
         let v = me.ex(k, mut cx)?
         if v.t > VEC { v = me.vec(k, mut cx)? }
-        match me.t.op(n) {
+        match look_of(me.t.nodes[n].op) {
             "color" => cx.store3(s, SURF_COLOR, v)
             "glow" => cx.store3(s, SURF_COLOR + V3 + 128, v)
             op => {

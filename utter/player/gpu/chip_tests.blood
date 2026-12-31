@@ -1,0 +1,37 @@
+namespace player.gpu
+
+test "a real graphics chip comes before one that shares the processor's memory, and a pretended one last" {
+    // Vulkan's numbers: 1 built in, 2 on its own card, 3 lent by another machine, 4 the processor itself.
+    assert rank(2) > rank(1) && rank(1) > rank(3) && rank(3) > rank(0) && rank(0) > rank(4)
+    assert rank(4) == 0
+}
+test "every function has its name in its place" {
+    for i in 0..NAMES.len() { assert NAMES[i].starts_with("vk") }
+    assert NAMES[EARLY - 1] == "vkEnumerateInstanceVersion" && NAMES[DESTROY_INSTANCE] == "vkDestroyInstance"
+    assert NAMES[OF_DEVICE] == "vkDestroyDevice" && NAMES[CREATE_PIPELINES] == "vkCreateComputePipelines"
+    assert NAMES[SUBMIT] == "vkQueueSubmit" && NAMES[DO_BIND] == "vkCmdBindPipeline" && NAMES[DO_CLOCK] == "vkCmdWriteTimestamp"
+}
+test "a sheet of paper is empty again for each call" {
+    provide { std.Unsafe, Pages } {
+        let p = Paper.new()
+        let a = p.record(FOR_FENCE, 24)
+        let b = p.text("main")
+        assert b == a + 24 && u32_at(a) == FOR_FENCE && text_at(b, 100) == "main" && text_at(b, 2) == "ma"
+        p.wipe()
+        let c = p.take(40)
+        assert c == a
+        for i in 0..5u64 { assert u64_at(c + i * 8) == 0 }
+    }
+}
+test "copies reach the last byte and go no further" {
+    provide { std.Unsafe, Pages } {
+        let p = Paper.new()
+        let from = p.take(80)
+        let to = p.take(80)
+        for i in 0..80u64 { std.ffi.MutPtr.from_raw<u8>(from + i).write((i + 1).to_u8()) }
+        copy(to, from, 45)
+        for i in 0..80u64 {
+            assert std.ffi.MutPtr.from_raw<u8>(to + i).read().to_u64() == if i < 45 { i + 1 } else { 0 }
+        }
+    }
+}

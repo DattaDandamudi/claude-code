@@ -1,0 +1,249 @@
+/// The direction of the surface at every corner, and the leaves of a mesh.
+///
+/// Faces that meet at a point at less than about 40 degrees share one direction there, so that round things look round;
+/// at a harder edge every side keeps its own. Large faces count more than small ones: a wall stays flat next to its
+/// narrow slanted edge. The directions are found once, on the finest mesh. Coarser ones take over those of the points
+/// they keep, so the light on a thing does not change when it is drawn with fewer triangles.
+namespace player.world
+
+/// Cosines: 40 degrees; and for parts said to be round, where three or four faces go all around, 127 degrees.
+const SAME_SIDE: f32 = 0.766
+const SAME_ROUND: f32 = -0.6
+/// Directions nearer than this to each other are one.
+const SAME_WAY: f32 = 0.9995
+
+/// Fills in the rows of directions of `g`. `round` has 1 for the triangles of round parts, or is not there.
+@overflow(wrap)
+fn find_normals(mut g: Grown, round: Row<u8>) needs { std.Unsafe, player.Machine } {
+    g.first_normal = row(claim((g.np + 1) * 4))
+    if g.apart {
+        one_normal_each(mut g)
+        return
+    }
+    let block = claim(g.nt * 28 + g.np * 4 + 1024)
+    let s = Shelf { at: block }
+    let first = s.take<u32>(g.np + 2)
+    let at = s.take<u32>(g.nt * 3)
+    let ways = s.take<Point>(g.nt)
+    let sizes = s.take<f32>(g.nt)
+    list_triangles(g.corners, g.nt, g.np, first, at)
+    for t in 0..g.nt {
+        let (a, b, c) = g.corners_of(t)
+        let n = b.minus(a).cross(c.minus(a))
+        let l = n.length()
+        ways.set(t, if l > 1.0e-12 { n.times(1.0 / l) } else { point(0.0, 0.0, 0.0) })
+        sizes.set(t, l)
+    }
+    let most_at: u64 = 0
+    for p in 0..g.np { most_at = std.num.max(most_at, (first.get(p + 1) - first.get(p)).to_u64()) }
+    let weights = row<f32>(claim(most_at * 4))
+    let list = Pile.new<Point>()
+    list.reserve(g.np * 2)
+    for p in 0..g.np {
+        let from = first.get(p).to_u64()
+        let n = first.get(p + 1).to_u64() - from
+        let begin = list.count
+        g.first_normal.set(p, begin.to_u32())
+        for i in 0..n {
+            let t = at.get(from + i).to_u64()
+            weights.set(i, sizes.get(t) * angle_at(g, t, p.to_u32()))
+        }
+        for i in 0..n {
+            let t = at.get(from + i).to_u64()
+            if sizes.get(t) <= 1.0e-12 { continue }
+            let own = ways.get(t)
+            let turning = round.at != 0 && round.get(t) != 0
+            let sum = own.times(1.0e-12)
+            for j in 0..n {
+                let o = at.get(from + j).to_u64()
+                let limit = if turning && round.get(o) != 0 { SAME_ROUND } else { SAME_SIDE }
+                if j == i || own.dot(ways.get(o)) >= limit { sum = sum.plus(ways.get(o).times(weights.get(j))) }
+            }
+            let l = sum.length()
+            let way = if l > 1.0e-20 { sum.times(1.0 / l) } else { own }
+            let known = false
+            for k in begin..list.count { if list.get(k).dot(way) > SAME_WAY { known = true } }
+            if !known { list.push(way) }
+        }
+        if list.count == begin { list.push(point(0.0, 1.0, 0.0)) }
+    }
+    g.first_normal.set(g.np, list.count.to_u32())
+    g.normals = list.row()
+    weights.release()
+    release(block)
+    pack_all(mut g, list.count)
+}
+/// The ground: one direction for each point.
+@overflow(wrap)
+fn one_normal_each(mut g: Grown) needs { std.Unsafe, player.Machine } {
+    g.normals = row(claim(g.np * std.mem.size_of<Point>()))
+    player.zero_bytes(g.normals.at, g.np * std.mem.size_of<Point>())
+    for t in 0..g.nt {
+        let (a, b, c) = g.corners_of(t)
+        let n = b.minus(a).cross(c.minus(a))
+        for k in 0..3u64 {
+            let p = g.corners.get(t * 3 + k).to_u64()
+            g.normals.set(p, g.normals.get(p).plus(n))
+        }
+    }
+    for p in 0..g.np {
+        g.normals.set(p, g.normals.get(p).unit())
+        g.first_normal.set(p, p.to_u32())
+    }
+    g.first_normal.set(g.np, g.np.to_u32())
+    pack_all(mut g, g.np)
+}
+@overflow(wrap)
+fn pack_all(mut g: Grown, count: u64) needs { std.Unsafe, player.Machine } {
+    g.packed = row(claim(count * 4))
+    for i in 0..count { g.packed.set(i, packed_normal(g.normals.get(i))) }
+}
+@overflow(wrap) @inline(always)
+fn Grown.corners_of(g: Grown, t: u64) -> (Point, Point, Point) needs { std.Unsafe } {
+    (g.points.get(g.corners.get(t * 3).to_u64()), g.points.get(g.corners.get(t * 3 + 1).to_u64()), g.points.get(g.corners.get(t * 3 + 2).to_u64()))
+}
+/// The angle of triangle t at its corner p, right to about 0.0001.
+@overflow(wrap)
+fn angle_at(g: Grown, t: u64, p: u32) -> f32 needs { std.Unsafe } {
+    let k: u64 = if g.corners.get(t * 3) == p { 0 } else if g.corners.get(t * 3 + 1) == p { 1 } else { 2 }
+    let a = g.points.get(p.to_u64())
+    let u = g.points.get(g.corners.get(t * 3 + (k + 1) % 3).to_u64()).minus(a).unit()
+    let v = g.points.get(g.corners.get(t * 3 + (k + 2) % 3).to_u64()).minus(a).unit()
+    let c = clamp(u.dot(v), -1.0, 1.0)
+    let x = std.f32.abs(c)
+    let r = std.f32.sqrt(1.0 - x) * (1.5707288 + x * (-0.2121144 + x * (0.074261 - x * 0.0187293)))
+    if c < 0.0 { PI - r } else { r }
+}
+/// Which direction of point `v` fits a triangle that looks along `way`.
+@overflow(wrap) @inline(always)
+fn Grown.nearest_normal(g: Grown, v: u64, way: Point) -> u32 needs { std.Unsafe } {
+    let from = g.first_normal.get(v)
+    let to = g.first_normal.get(v + 1)
+    let found = from
+    if to - from > 1 {
+        let best: f32 = -9.0
+        for i in from..to {
+            let d = g.normals.get(i.to_u64()).dot(way)
+            if d > best {
+                best = d
+                found = i
+            }
+        }
+    }
+    found
+}
+
+// ---------------------------------------------------------------- leaves
+/// A small loose piece of a plant. Such pieces are never simplified: with every level half of them, chosen by chance,
+/// go away, and the others get twice the area. So a crown stays as dense as it is, from near and from far.
+@derive(Copy)
+struct Leaf { middle: Point, chance: u32 }
+/// Pieces with more triangles are simplified like everything else.
+const MOST_IN_LEAF: u32 = 32
+/// Leaves are changed for larger ones when a side of one is about 1 / LEAF_ERROR pixels long.
+const LEAF_ERROR: f32 = 0.4
+
+/// Materials that are seen from both sides.
+@inline(always)
+fn is_thin(material: u8) -> bool { material == LEAF || material == PLANT }
+
+@overflow(wrap)
+fn find_leaves(mut g: Grown) needs { std.Unsafe, player.Machine } {
+    let any = false
+    for t in 0..g.nt { if is_thin(g.materials.get(t)) { any = true } }
+    if !any { return }
+    // Points of one piece get the number of one of them
+    let up = row<u32>(claim(g.np * 4))
+    for p in 0..g.np { up.set(p, p.to_u32()) }
+    for t in 0..g.nt {
+        if !is_thin(g.materials.get(t)) { continue }
+        let a = root(up, g.corners.get(t * 3))
+        for k in 1..3u64 {
+            let b = root(up, g.corners.get(t * 3 + k))
+            if b < a {
+                up.set(a.to_u64(), b)
+                a = b
+            } else {
+                up.set(b.to_u64(), a)
+            }
+        }
+    }
+    let triangles = row<u32>(claim_zeros(g.np * 4))
+    for t in 0..g.nt {
+        let a = root(up, g.corners.get(t * 3)).to_u64()
+        // A piece that hangs on something else is none
+        triangles.set(a, std.num.min(triangles.get(a) + (if is_thin(g.materials.get(t)) { 1 } else { MOST_IN_LEAF + 1 }), 1000))
+        if !is_thin(g.materials.get(t)) {
+            for k in 1..3u64 { triangles.set(root(up, g.corners.get(t * 3 + k)).to_u64(), 1000) }
+        }
+    }
+    g.leaf = row(claim(g.np * 4))
+    let boxes = Pile.new<Box3>()
+    let named = row<u32>(claim(g.np * 4))
+    named.fill(g.np, NONE)
+    for p in 0..g.np {
+        let a = root(up, p.to_u32()).to_u64()
+        let n = triangles.get(a)
+        if n == 0 || n > MOST_IN_LEAF {
+            g.leaf.set(p, NONE)
+            continue
+        }
+        if named.get(a) == NONE {
+            named.set(a, boxes.count.to_u32())
+            boxes.push(Box3.empty())
+        }
+        let i = named.get(a)
+        g.leaf.set(p, i)
+        let b = boxes.get(i.to_u64())
+        b.add(g.points.get(p))
+        boxes.row().set(i.to_u64(), b)
+    }
+    g.leaves = row(claim(boxes.count * std.mem.size_of<Leaf>()))
+    for i in 0..boxes.count {
+        let m = boxes.get(i).low.plus(boxes.get(i).high).times(0.5)
+        g.leaves.set(i, Leaf { middle: m, chance: mix(i.to_u32() * 0x9e37_79b1 ^ g.nt.to_u32()) })
+    }
+    let area: f64 = 0.0
+    for t in 0..g.nt {
+        if g.leaf.get(g.corners.get(t * 3).to_u64()) == NONE { continue }
+        let (a, b, c) = g.corners_of(t)
+        area += b.minus(a).cross(c.minus(a)).length().to_f64() * 0.5
+    }
+    g.leaf_side = std.f32.sqrt((area / std.num.max(boxes.count, 1).to_f64()).to_f32())
+    if boxes.count == 0 {
+        g.leaf.release()
+        g.leaf = row(0)
+    }
+    boxes.release()
+    named.release()
+    triangles.release()
+    up.release()
+}
+@overflow(wrap)
+fn root(up: Row<u32>, p: u32) -> u32 needs { std.Unsafe } {
+    let r = p
+    while up.get(r.to_u64()) != r {
+        up.set(r.to_u64(), up.get(up.get(r.to_u64()).to_u64()))
+        r = up.get(r.to_u64())
+    }
+    r
+}
+/// The leaf that point v belongs to, or NONE.
+@inline(always)
+fn Grown.leaf_of(g: Grown, v: u64) -> u32 needs { std.Unsafe } { if g.leaf.at == 0 { NONE } else { g.leaf.get(v) } }
+/// Whether a leaf is still there on a level.
+@overflow(wrap) @inline(always)
+fn Grown.stays(g: Grown, leaf: u32, level: u64) -> bool needs { std.Unsafe } {
+    level == 0 || g.leaves.get(leaf.to_u64()).chance >> (32 - level).to_u32() == 0
+}
+/// How much longer and wider leaves are on a level.
+fn grown_by(level: u64) -> f32 { (1u64 << level / 2).to_f32() * (if level & 1 != 0 { 1.41421356 } else { 1.0 }) }
+/// Where point v is on a level.
+@inline(always)
+fn Grown.place(g: Grown, v: u64, level: u64) -> Point needs { std.Unsafe } {
+    let p = g.points.get(v)
+    let i = g.leaf_of(v)
+    if i == NONE || level == 0 { return p }
+    let m = g.leaves.get(i.to_u64()).middle
+    m.plus(p.minus(m).times(grown_by(level)))
+}

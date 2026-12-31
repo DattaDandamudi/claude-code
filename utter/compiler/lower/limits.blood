@@ -24,13 +24,18 @@ fn limits_of(op: str) -> Vec<Limit> {
         "shine" => [limit(op, 2, "a distance", 0.01, 1000.0)]
         "check" => [limit(op, 0, "a time", 0.0, 86400.0)]
         "reach" | "near" | "countnear" | "distnear" | "pushnear" => [limit(op, 1, "a distance", 0.001, 1.0e4)]
-        "avgnear" | "nearest" => [limit(op, 2, "a distance", 0.001, 1.0e4)]
+        "avgnear" | "nearest" | "sumnear" => [limit(op, 2, "a distance", 0.001, 1.0e4)]
+        "variants" => [Limit { whole: true, ..limit(op, 1, "a number", 1.0, 1000.0) }]
+        "detail" => [limit(op, 1, "a distance", 0.0001, 10.0)]
+        "partdetail" => [limit(op, 2, "a distance", 0.0001, 10.0)]
+        "grows" => [limit(op, 7, "a number", 0.0001, 10000.0)]
+        "growsall" => [limit(op, 6, "a number", 0.0001, 10000.0)]
         _ => []
     }
 }
 fn quantity(op: str) -> Option<str> {
     match op {
-        "m" | "km" | "cm" => .Some("a distance")
+        "m" | "km" | "cm" | "mm" => .Some("a distance")
         "sec" | "minute" => .Some("a time")
         "ms" => .Some("a short time")
         "deg" => .Some("an angle")
@@ -69,9 +74,10 @@ fn check_limit(t: utter.syntax.Trees, n: u64, l: Limit) fails { utter.Say } {
     if v >= l.least && v <= l.most { return }
     let scale = match l.want { "an angle" => 180.0 / utter.syntax.PI, "a share" => 100.0, _ => 1.0 }
     let sign = if l.want == "a share" { "%" } else { "" }
+    let fine = if l.least > 0.0 && l.least < 0.001 { 100000.0 } else { 100.0 }
     fail utter.say_with("{}{} is outside what works here: {} to {}{}", [
-        utter.With.num(std.f64.round(v * scale * 1000.0) / 1000.0), .Own(sign.clone())
-        utter.With.num(std.f64.round(l.least * scale * 100.0) / 100.0), utter.With.num(std.f64.round(l.most * scale))
+        utter.With.num(std.f64.round(v * scale * fine * 10.0) / (fine * 10.0)), .Own(sign.clone())
+        utter.With.num(std.f64.round(l.least * scale * fine) / fine), utter.With.num(std.f64.round(l.most * scale))
             .Own(sign.clone())
     ])
 }

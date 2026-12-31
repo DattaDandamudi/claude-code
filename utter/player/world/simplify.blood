@@ -12,9 +12,8 @@ pub struct Group {
     corners: Row<u32>
     materials: Row<u8>
     triangles: u64
-    /// where the points are, their numbers in the whole mesh, and 1 for those that must stay
+    /// where the points are, and 1 for those that must stay
     points: Row<Point>
-    names: Row<u32>
     fixed: Row<u8>
     count: u64
 }
@@ -59,58 +58,66 @@ fn add_to(q: Row<Quadric>, i: u64, r: Quadric) needs { std.Unsafe } { q.set(i, q
 pub fn simplify(mut g: Group, target: u64) -> f32 needs { std.Unsafe, player.Machine } {
     let nv = g.count
     let most = g.triangles
-    let block = claim(nv * 140 + most * 90 + 8192 + 2048)
+    let block = claim(nv * 148 + most * 72 + 2048 * 4 + 4096)
     let s = Shelf { at: block }
     let q = s.take<Quadric>(nv)
     let p = s.take<Point>(nv)
     let first = s.take<u32>(nv + 2)
     let at = s.take<u32>(most * 3)
     let renamed = s.take<u32>(nv)
+    let seen = s.take<u32>(nv)
     let touched = s.take<u8>(nv)
-    let edges = s.take<u64>(most * 3)
-    let moves = s.take<u64>(most * 3)
-    let spare = s.take<u64>(most * 3)
+    let moves = Moves { list: s.take<u64>(most * 3), spare: s.take<u64>(most * 3), starts: s.take<u32>(BUCKETS + 1), count: 0, low: 0, high: 0, shift: 0 }
     let counts = s.take<u32>(2048)
     // Near the origin the squares keep more digits
     let origin = g.points.get(0)
     for i in 0..nv { p.set(i, g.points.get(i).minus(origin)) }
-    player.zero_bytes(q.at, nv * 88)
+    player.zero_bytes(q.at, nv * std.mem.size_of<Quadric>())
     let t = g.corners
     let worst: f32 = 0.0
     let begun = false
     while g.triangles > target {
         let nt = g.triangles
-        let ne = sorted_edges(t, nt, edges, spare, counts)
+        list_triangles(t, nt, nv, first, at)
         if !begun {
-            measure(g, p, edges, ne, q)
+            measure(g, p, first, at, q, seen, moves.spare)
             begun = true
         }
-        list_triangles(t, nt, nv, first, at)
-        let n = price_moves(g, p, edges, ne, q, moves)
-        sort_moves(moves, spare, counts, n)
+        price_moves(g, p, first, at, q, seen, mut moves)
+        moves.sort_roughly()
         for i in 0..nv { renamed.set(i, i.to_u32()) }
         player.zero_bytes(touched.at, nv)
         let goal = nt - target
         let removed: u64 = 0
         let done = false
-        let limit = if n > 0 { cost_of(moves.get(std.num.min(goal * 3 / 4, n - 1))) * 1.5 + 1.0e-12 } else { 0.0 }
-        for i in 0..n {
-            if removed >= goal { break }
-            let m = moves.get(i)
-            let a = (m >> NAME) & NAMES
-            let b = m & NAMES
-            if touched.get(a) | touched.get(b) != 0 { continue }
-            let cost = cost_of(m)
-            if cost > limit { break }
-            let gone = try_move(t, p, renamed, at, first.get(a).to_u64(), first.get(a + 1).to_u64(), a, b)
-            if gone < 0 { continue }
-            renamed.set(a, b.to_u32())
-            add_to(q, b, q.get(a))
-            touched.set(a, 1)
-            touched.set(b, 1)
-            removed += if gone > 0 { gone.to_u64() } else { 1 }
-            done = true
-            if cost > worst { worst = cost }
+        let n = moves.count
+        let limit = if n > 0 { moves.cost_at(std.num.min(goal * 3 / 4, n - 1), counts) * 1.5 + 1.0e-12 } else { 0.0 }
+        let bucket: u64 = 0
+        while bucket < BUCKETS {
+            let from = moves.starts.get(bucket).to_u64()
+            let to = moves.starts.get(bucket + 1).to_u64()
+            bucket += 1
+            if from == to { continue }
+            if removed >= goal || moves.least_in(bucket - 1) > limit { break }
+            moves.sort_bucket(from, to, counts)
+            for i in from..to {
+                if removed >= goal { break }
+                let m = moves.list.get(i)
+                let a = (m >> NAME) & NAMES
+                let b = m & NAMES
+                if touched.get(a) | touched.get(b) != 0 { continue }
+                let cost = cost_of(m)
+                if cost > limit { break }
+                let gone = try_move(t, p, renamed, at, first.get(a).to_u64(), first.get(a + 1).to_u64(), a, b)
+                if gone < 0 { continue }
+                renamed.set(a, b.to_u32())
+                add_to(q, b, q.get(a))
+                touched.set(a, 1)
+                touched.set(b, 1)
+                removed += if gone > 0 { gone.to_u64() } else { 1 }
+                done = true
+                if cost > worst { worst = cost }
+            }
         }
         if !done { break }
         let o: u64 = 0
@@ -132,26 +139,10 @@ pub fn simplify(mut g: Group, target: u64) -> f32 needs { std.Unsafe, player.Mac
 }
 @inline(always)
 fn cost_of(m: u64) -> f32 { std.f32.from_bits((m >> 24).to_u32()) }
-/// All edges in the order of their ends, the smaller one first: ends << 32 | triangle.
-@overflow(wrap)
-fn sorted_edges(t: Row<u32>, nt: u64, edges: Row<u64>, spare: Row<u64>, counts: Row<u32>) -> u64 needs { std.Unsafe } {
-    for i in 0..nt {
-        let a = t.get(i * 3).to_u64()
-        let b = t.get(i * 3 + 1).to_u64()
-        let c = t.get(i * 3 + 2).to_u64()
-        edges.set(i * 3, edge(a, b) | i)
-        edges.set(i * 3 + 1, edge(b, c) | i)
-        edges.set(i * 3 + 2, edge(c, a) | i)
-    }
-    // Triangles come in rising order and the sort keeps it
-    sort_keys(edges, spare, counts, nt * 3, 32, 24)
-    nt * 3
-}
-@overflow(wrap) @inline(always)
-fn edge(a: u64, b: u64) -> u64 { (if a < b { a << NAME | b } else { b << NAME | a }) << 32 }
+
 /// The planes of all triangles at each point, and planes that stand on open edges and on edges between materials.
 @overflow(wrap)
-fn measure(g: Group, p: Row<Point>, edges: Row<u64>, ne: u64, q: Row<Quadric>) needs { std.Unsafe } {
+fn measure(g: Group, p: Row<Point>, first: Row<u32>, at: Row<u32>, q: Row<Quadric>, seen: Row<u32>, list: Row<u64>) needs { std.Unsafe } {
     let t = g.corners
     for i in 0..g.triangles {
         let a = p.get(t.get(i * 3).to_u64())
@@ -163,29 +154,41 @@ fn measure(g: Group, p: Row<Point>, edges: Row<u64>, ne: u64, q: Row<Quadric>) n
         let r = quadric_of(n, -n.dot(a), w, w)
         for k in 0..3u64 { add_to(q, t.get(i * 3 + k).to_u64(), r) }
     }
-    let i: u64 = 0
-    while i < ne {
-        let e = edges.get(i) >> 32
-        let j = i + 1
-        while j < ne && edges.get(j) >> 32 == e { j += 1 }
-        let one = j - i == 1
-        let seam = j - i == 2 &&
-            g.materials.get(edges.get(i) & 0xffff_ffff) != g.materials.get(edges.get(i + 1) & 0xffff_ffff)
-        if one || seam {
-            let a = e >> NAME
-            let b = e & NAMES
-            for k in i..j {
-                let tr = edges.get(k) & 0xffff_ffff
-                let o = p.get(t.get(tr * 3).to_u64())
-                let n = p.get(t.get(tr * 3 + 1).to_u64()).minus(o).cross(p.get(t.get(tr * 3 + 2).to_u64()).minus(o))
-                let d = p.get(b).minus(p.get(a))
-                let m = d.cross(n).unit()
-                let r = quadric_of(m, -m.dot(p.get(a)), (d.dot(d) * 2.0).to_f64(), 0.0)
-                add_to(q, a, r)
-                add_to(q, b, r)
+    // Edges from each point to those with larger numbers: other end << 24 | triangle, in rising order
+    for a in 0..g.count {
+        let n: u64 = 0
+        for e in first.get(a).to_u64()..first.get(a + 1).to_u64() {
+            let tr = at.get(e).to_u64()
+            for k in 0..3u64 {
+                let b = t.get(tr * 3 + k).to_u64()
+                if b > a {
+                    list.set(n, b << 24 | tr)
+                    n += 1
+                }
             }
         }
-        i = j
+        sort_small(list, n)
+        let i: u64 = 0
+        while i < n {
+            let b = list.get(i) >> 24
+            let j = i + 1
+            while j < n && list.get(j) >> 24 == b { j += 1 }
+            let one = j - i == 1
+            let seam = j - i == 2 && g.materials.get(list.get(i) & 0xff_ffff) != g.materials.get(list.get(i + 1) & 0xff_ffff)
+            if one || seam {
+                for k in i..j {
+                    let tr = list.get(k) & 0xff_ffff
+                    let o = p.get(t.get(tr * 3).to_u64())
+                    let n = p.get(t.get(tr * 3 + 1).to_u64()).minus(o).cross(p.get(t.get(tr * 3 + 2).to_u64()).minus(o))
+                    let d = p.get(b).minus(p.get(a))
+                    let m = d.cross(n).unit()
+                    let r = quadric_of(m, -m.dot(p.get(a)), (d.dot(d) * 2.0).to_f64(), 0.0)
+                    add_to(q, a, r)
+                    add_to(q, b, r)
+                }
+            }
+            i = j
+        }
     }
 }
 /// For each point the triangles that have it, in rising order: those of point i are at[first[i]..first[i + 1]].
@@ -213,45 +216,98 @@ pub fn list_triangles(t: Row<u32>, nt: u64, nv: u64, first: Row<u32>, at: Row<u3
         }
     }
 }
-/// What it costs to move one end of each edge onto the other: cost << 24 | from << 12 | to, for the cheaper way.
+/// Moves of points, cost << 24 | from << 12 | to, in buckets of rising cost. A bucket is sorted when its turn comes:
+/// mostly the first third of all moves is enough.
+@derive(Copy)
+struct Moves { list: Row<u64>, spare: Row<u64>, starts: Row<u32>, count: u64, low: u32, high: u32, shift: u32 }
+const BUCKETS: u64 = 1024
+
+/// What it costs to move one end of each edge onto the other, for the cheaper way.
 @overflow(wrap)
-fn price_moves(g: Group, p: Row<Point>, edges: Row<u64>, ne: u64, q: Row<Quadric>, moves: Row<u64>) -> u64 needs { std.Unsafe } {
+fn price_moves(g: Group, p: Row<Point>, first: Row<u32>, at: Row<u32>, q: Row<Quadric>, seen: Row<u32>, mut moves: Moves)
+    needs { std.Unsafe }
+{
+    let t = g.corners
     let n: u64 = 0
-    let before: u64 = 0xffff_ffff_ffff_ffff
-    for i in 0..ne {
-        let e = edges.get(i) >> 32
-        if e == before { continue }
-        before = e
-        let a = e >> NAME
-        let b = e & NAMES
+    let low: u32 = 0xffff_ffff
+    let high: u32 = 0
+    seen.fill(g.count, NONE)
+    for a in 0..g.count {
         let stays_a = g.fixed.get(a) != 0
-        let stays_b = g.fixed.get(b) != 0
-        if stays_a && stays_b { continue }
-        let s = q.get(a).plus(q.get(b))
-        let ab = if stays_a { 1.0e30 } else { s.error(p.get(b)) }
-        let ba = if stays_b { 1.0e30 } else { s.error(p.get(a)) }
-        let d = p.get(a).minus(p.get(b))
-        let tie = d.dot(d) * 1.0e-7 // flat areas: short edges first
-        let forth = ab <= ba
-        let cost = (if forth { ab } else { ba }).to_f32() + tie
-        moves.set(n, cost.to_bits().to_u64() << 24 | (if forth { a << NAME | b } else { b << NAME | a }))
-        n += 1
-    }
-    n
-}
-/// By cost, then by the points. Costs are never below 0, so their bits have the same order.
-@overflow(wrap)
-fn sort_moves(moves: Row<u64>, spare: Row<u64>, counts: Row<u32>, n: u64) needs { std.Unsafe } {
-    sort_keys(moves, spare, counts, n, 24, 32)
-    for i in 1..n {
-        let m = moves.get(i)
-        let j = i
-        while j > 0 && moves.get(j - 1) > m {
-            moves.set(j, moves.get(j - 1))
-            j -= 1
+        for e in first.get(a).to_u64()..first.get(a + 1).to_u64() {
+            let tr = at.get(e).to_u64() * 3
+            for k in 0..3u64 {
+                let b = t.get(tr + k).to_u64()
+                if b <= a || seen.get(b) == a.to_u32() { continue }
+                seen.set(b, a.to_u32())
+                let stays_b = g.fixed.get(b) != 0
+                if stays_a && stays_b { continue }
+                let s = q.get(a).plus(q.get(b))
+                let ab = if stays_a { 1.0e30 } else { s.error(p.get(b)) }
+                let ba = if stays_b { 1.0e30 } else { s.error(p.get(a)) }
+                let d = p.get(a).minus(p.get(b))
+                let tie = d.dot(d) * 1.0e-7 // flat areas: short edges first
+                let forth = ab <= ba
+                let cost = ((if forth { ab } else { ba }).to_f32() + tie).to_bits()
+                low = std.num.min(low, cost)
+                high = std.num.max(high, cost)
+                moves.spare.set(n, cost.to_u64() << 24 | (if forth { a << NAME | b } else { b << NAME | a }))
+                n += 1
+            }
         }
-        if j != i { moves.set(j, m) }
     }
+    moves.count = n
+    moves.low = low
+    moves.high = high
+}
+/// Costs are never below 0, so their bits have the same order. Buckets begin at multiples of their width: all costs in
+/// one have the same upper bits, and only the lower ones have to be sorted.
+@overflow(wrap) @inline(always)
+fn Moves.bucket_of(m: Moves, v: u64) -> u64 { (((v >> 24).to_u32() >> m.shift) - (m.low >> m.shift)).to_u64() }
+@overflow(wrap)
+fn Moves.least_in(m: Moves, bucket: u64) -> f32 { std.f32.from_bits(((m.low >> m.shift) + bucket.to_u32()) << m.shift) }
+/// From `spare` into the buckets of `list`.
+@overflow(wrap)
+fn Moves.sort_roughly(mut m: Moves) needs { std.Unsafe } {
+    m.starts.fill(BUCKETS + 1, 0)
+    if m.count == 0 { return }
+    m.shift = 0
+    while (m.high >> m.shift) - (m.low >> m.shift) >= BUCKETS.to_u32() { m.shift += 1 }
+    for i in 0..m.count {
+        let b = m.bucket_of(m.spare.get(i))
+        m.starts.set(b, m.starts.get(b) + 1)
+    }
+    let sum: u32 = 0
+    for b in 0..BUCKETS + 1 {
+        sum += m.starts.get(b)
+        m.starts.set(b, sum)
+    }
+    let i = m.count
+    while i > 0 {
+        i -= 1
+        let v = m.spare.get(i)
+        let b = m.bucket_of(v)
+        let to = m.starts.get(b) - 1
+        m.starts.set(b, to)
+        m.list.set(to.to_u64(), v)
+    }
+}
+/// By cost, then by the points.
+@overflow(wrap)
+fn Moves.sort_bucket(m: Moves, from: u64, to: u64, counts: Row<u32>) needs { std.Unsafe } {
+    if to - from <= 48 {
+        sort_small(m.list.from(from), to - from)
+    } else {
+        sort_keys(m.list.from(from), m.spare, counts, to - from, 0, (24 + m.shift).to_u64())
+    }
+}
+/// The cost of the move that would stand at place `i` if all were sorted.
+@overflow(wrap)
+fn Moves.cost_at(m: Moves, i: u64, counts: Row<u32>) -> f32 needs { std.Unsafe } {
+    let b: u64 = 0
+    while m.starts.get(b + 1).to_u64() <= i { b += 1 }
+    m.sort_bucket(m.starts.get(b).to_u64(), m.starts.get(b + 1).to_u64(), counts)
+    cost_of(m.list.get(i))
 }
 /// How many triangles vanish when point a moves onto b, or -1 if one of them would fold over.
 @overflow(wrap)

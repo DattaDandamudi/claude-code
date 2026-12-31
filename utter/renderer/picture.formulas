@@ -149,7 +149,7 @@ for each pixel light:
         ca = cos(chance * 6.2831853)
         sa = sin(chance * 6.2831853)
         for each k from 0 to 3:
-            rr = reach * (k + 0.5) * 0.25
+            rr = reach * (k + fract(chance * 5.13 + k * 0.618)) * 0.25 + 0.7
             a = k * 2.39996
             ax = sx + (cos(a) * ca - sin(a) * sa) * rr
             ay = sy + (sin(a) * ca + cos(a) * sa) * rr
@@ -179,8 +179,12 @@ for each pixel light:
                 color_there, known = seen_before(eye + spot)
                 m = either(ok and az > 0 and known and dd < 36, facing * 5 / (dd + 1.6), 0)
                 bounced += min(color_there, 12) * m
-        see = sky_seen(wp, flat, chance) * ao
-        amb = ambient(n) * see + ambient((0, 1, 0)) * ((1 - see) * ao * 0.16) + bounced
+        back = n * (2 * dot(n, view)) - view
+        from_sky, from_walls, open_there, walls_there, trusted = light_around(wp + flat * 1.2, n, back)
+        see = 1
+        when trusted < 1: see = sky_seen(wp, flat, chance)
+        amb = lerp(ambient(n) * see + ambient((0, 1, 0)) * ((1 - see) * 0.16), from_sky + from_walls, trusted) * ao + bounced * lerp(1, 0.45, trusted)
+        see = lerp(sat(see * 1.5 + 0.02), open_there, trusted) * sat(ao * 1.6)
         out = dif * amb + glow
 
         # The sun or the moon.
@@ -237,7 +241,7 @@ for each pixel light:
                 rn = unit(n + (ca * rr, abs(sa) * rr * 0.3, sa * rr))
             r = rn * (2 * dot(rn, view)) - view
             up_only = unit((r.x, max(r.y, 0.005), r.z))
-            sky_part = lerp(mirrored_sky(up_only), mean_sky, sat(r2 * 1.4 - 0.25)) * sat(see * 1.5 + 0.02)
+            sky_part = lerp(mirrored_sky(up_only), mean_sky, sat(r2 * 1.4 - 0.25)) * see + walls_there * ((1 - open_there) * trusted * ao)
             when has_before != 0 and r2 < 0.42:
                 there, part = mirrored(rel + flat * (z * 0.002 + 0.01), rn, r, z, r2, chance, sx, sy)
                 sky_part = lerp(sky_part, min(there, 40), part)

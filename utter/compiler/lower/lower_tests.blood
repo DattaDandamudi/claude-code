@@ -92,6 +92,7 @@ test "mistakes in what happens to every thing" {
             ("Every tick, for each car: its position becomes 4.",
                 "6: three parts (x, y, z) are needed here, but this is a single number"),
             ("Every tick, for each car: its size becomes (1; 2; 3).", "a single number is needed here"),
+            ("Every tick, for each car: repeat 3 times: the answer is 3.", "only a calculation has an answer"),
             ("Every tick, for each car: score becomes 4.", "only one could win"),
             ("Every tick, for each car: motto increases by 1.", "things can only add to shared numbers"),
             ("Every tick, for each car: add 1 to marks.", "changing a list works in rules without \"for each\""),
@@ -100,6 +101,21 @@ test "mistakes in what happens to every thing" {
                 "was a different kind of value before"),
             ("Each lamp has a power that starts at the average speed of all cars. Each car has a speed that starts at 1.",
                 "\"speed\" is used before it is introduced"),
+        ]) == ""
+    }
+}
+test "a sum over those near" {
+    provide { std.sys.Host } {
+        let langs = english()?
+        let sum = "Every tick, for each car: its speed becomes the sum of"
+        let before = "A car is a kind of thing. There are 9 cars. Each car has a speed that starts at 1.\n"
+        assert first_other(langs, before, [
+            ("$sum (the speed of the other minus its speed) over the cars within 2 meters.", ""),
+            ("$sum (the length of (the position of the other minus its position)) over the cars within 2 meters.", ""),
+            ("$sum (the number of cars within 1 meter) over the cars within 2 meters.", "only works inside"),
+            ("$sum (the position of the other) over the cars within 2 meters.", "number"),
+            ("$sum (the speed of the other) over the cars within 0 meters.", "0 is outside what works here"),
+            ("Every tick, for each car: its speed becomes the speed of the other.", "\"of the other\" only works inside"),
         ]) == ""
     }
 }

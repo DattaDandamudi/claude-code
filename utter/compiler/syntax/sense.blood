@@ -56,7 +56,7 @@ fn rule_of(op: str) -> Option<Rule> {
         "reversed" => rule(L | T, FREE, FREE, L | T)
         "yes" | "no" | "whether" => rule(ANY, FREE, FREE, Y)
         "text" => rule(FREE, FREE, FREE, T)
-        "num" | "number" | "pi" | "time" | "stopwatch" | "countall" | "countif" | "countnear" | "distnear" => rule(FREE, FREE, FREE, N)
+        "num" | "number" | "pi" | "time" | "variant" | "along" | "strand" | "stopwatch" | "countall" | "countif" | "countnear" | "distnear" => rule(FREE, FREE, FREE, N)
         "gt" | "lt" | "ge" | "le" => rule(N | T, N | T, FREE, Y)
         "between" => rule(N | T, N | T, N | T, Y)
         "eq" | "ne" => rule(ANY, ANY, FREE, Y)
@@ -87,7 +87,7 @@ fn kind_of(t: Trees, n: u64) -> Option<u8> {
         numbers = numbers && k == N
         if i < 3 && r is .Some(x) && x.takes[i] != FREE && x.takes[i] & k == 0 { right = false }
     }
-    if unit(op) is .Some(_) { return .Some(N) }
+    if unit(op) is .Some(_) { return if first & NP == 0 { .None } else { .Some(first & NP) } }
     if op == "followed" {
         // Two lists give a list; anything else gives a text.
         return .Some(if first & second & L == 0 { T } else if first == L && second == L { L } else { T | L })

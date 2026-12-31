@@ -98,6 +98,9 @@ struct Canvas {
     tiles_spare: Pile<u64>
     /// one byte for each tile that something was drawn into, if not 0
     touched: u64
+    /// if `saved` is not 0: a tile without its byte there is copied to `still` before anything is drawn into it
+    still: u64
+    saved: u64
 
     /// for those who measure: clusters looked at twice, clusters in tiles that something else hides
     looked_twice: u64
@@ -185,63 +188,66 @@ fn seen_error(error: simd<f32, 8>, from: u64, step: u64, eye: Point, k: f32, nea
     error * f(k) / std.simd.f32x8.max(away, f(near))
 }
 /// Things index * THINGS .. of the canvas.
-@c_fn("player_cull_things") @overflow(wrap)
+@c_fn("player_cull_things")
 pub fn cull_things(index: i64, argument: u64) {
-    provide { std.Unsafe, player.Machine } {
-        let c = row<Canvas>(argument).get(0)
-        let w = row<World>(c.world).get(0)
-        let q = index.to_u64()
-        let now = c.now.get(q)
-        let late = c.late.get(q)
-        now.count = 0
-        if c.second {
-            for i in 0..late.count {
-                let v = late.get(i)
-                let thing = v >> 32
-                if v & 0xffff_ffff == ALL_OF_IT {
-                    let p = point(row<f32>(w.ball_x).get(thing), row<f32>(w.ball_y).get(thing), row<f32>(w.ball_z).get(thing))
-                    if !c.hides(p, row<f32>(w.ball_r).get(thing)) { cull_thing(c, w, thing, mut now, mut late) }
-                } else if !cluster_hidden(c, w, thing, v & 0xffff_ffff) {
-                    now.push(v)
-                }
-            }
-            c.now.set(q, now)
-            return
-        }
-        late.count = 0
-        let i = c.from + q * THINGS
-        let to = std.num.min(i + THINGS, c.to)
-        while i < to {
-            let x = lanes(w.ball_x + i * 4)
-            let y = lanes(w.ball_y + i * 4)
-            let z = lanes(w.ball_z + i * 4)
-            let r = lanes(w.ball_r + i * 4)
-            let m = whole_steps() < n(std.num.min(to - i, 8).to_i32())
-            for k in 0..c.plane_count {
-                let p = c.planes[k]
-                m = m & (f(p.x) * x + f(p.y) * y + f(p.z) * z + f(c.distances[k]) >= f(0.0) - r)
-            }
-            if c.camera.parallel { m = m & (r * f(c.camera.scale) >= f(0.7)) }
-            let bits = std.simd.boolx8.bitmask(m)
-            while bits != 0 {
-                let thing = i + bits.trailing_zeros().to_u64()
-                bits &= bits - 1
-                if c.casting {
-                    let material = row<Geo>(w.geos).get(row<u32>(w.inst_geo).get(thing).to_u64()).material
-                    if material == WATER.to_u32() || material == GROUND.to_u32() { continue }
-                }
+    provide { std.Unsafe, player.Machine } { look_at_things(index.to_u64(), argument) }
+}
+@overflow(wrap)
+fn look_at_things(q: u64, argument: u64) needs { std.Unsafe, player.Machine } {
+    let c = row<Canvas>(argument).get(0)
+    let w = row<World>(c.world).get(0)
+    let now = c.now.get(q)
+    let late = c.late.get(q)
+    now.count = 0
+    if c.second {
+        for i in 0..late.count {
+            let v = late.get(i)
+            let thing = v >> 32
+            if v & 0xffff_ffff == ALL_OF_IT {
                 let p = point(row<f32>(w.ball_x).get(thing), row<f32>(w.ball_y).get(thing), row<f32>(w.ball_z).get(thing))
-                if c.far_known && c.hides(p, row<f32>(w.ball_r).get(thing)) {
-                    late.push(thing << 32 | ALL_OF_IT)
-                    continue
-                }
-                cull_thing(c, w, thing, mut now, mut late)
+                if !c.hides(p, row<f32>(w.ball_r).get(thing)) { cull_thing(c, w, thing, mut now, mut late) }
+            } else if !cluster_hidden(c, w, thing, v & 0xffff_ffff) {
+                now.push(v)
             }
-            i += 8
         }
         c.now.set(q, now)
-        c.late.set(q, late)
+        return
     }
+    late.count = 0
+    let i = c.from + q * THINGS
+    let to = std.num.min(i + THINGS, c.to)
+    while i < to {
+        let x = lanes(w.ball_x + i * 4)
+        let y = lanes(w.ball_y + i * 4)
+        let z = lanes(w.ball_z + i * 4)
+        let r = lanes(w.ball_r + i * 4)
+        let m = whole_steps() < n(std.num.min(to - i, 8).to_i32())
+        for k in 0..c.plane_count {
+            let p = c.planes[k]
+            m = m & (f(p.x) * x + f(p.y) * y + f(p.z) * z + f(c.distances[k]) >= f(0.0) - r)
+        }
+        if c.camera.parallel { m = m & (r * f(c.camera.scale) >= f(0.7)) }
+        let bits = std.simd.boolx8.bitmask(m)
+        while bits != 0 {
+            let thing = i + bits.trailing_zeros().to_u64()
+            bits &= bits - 1
+            if c.casting {
+                let material = row<Geo>(w.geos).get(row<u32>(w.inst_geo).get(thing).to_u64()).material
+                if material == WATER.to_u32() || material == GROUND.to_u32() { continue }
+                // Seen from straight above, for the light in the open: trees and poles let it through
+                if c.camera.ahead.y < -0.9999 && (material == BARK.to_u32() || material == TRUNK.to_u32() || material == LAMP.to_u32()) { continue }
+            }
+            let p = point(row<f32>(w.ball_x).get(thing), row<f32>(w.ball_y).get(thing), row<f32>(w.ball_z).get(thing))
+            if c.far_known && c.hides(p, row<f32>(w.ball_r).get(thing)) {
+                late.push(thing << 32 | ALL_OF_IT)
+                continue
+            }
+            cull_thing(c, w, thing, mut now, mut late)
+        }
+        i += 8
+    }
+    c.now.set(q, now)
+    c.late.set(q, late)
 }
 @overflow(wrap)
 fn cluster_hidden(c: Canvas, w: World, i: u64, cluster: u64) -> bool needs { std.Unsafe } {

@@ -1,0 +1,756 @@
+/// The kinds of houses of a town. Each is made once for some sizes and then stands in many places, with other colors, other
+/// curtains and other lights each time.
+namespace player.world
+
+pub const WALK_UP: u64 = 0
+pub const PLASTER: u64 = 1
+pub const SLAB_OFFICE: u64 = 2
+pub const GLASS_TOWER: u64 = 3
+pub const STONE_TOWER: u64 = 4
+pub const BALCONIES: u64 = 5
+pub const LOW_SHOPS: u64 = 6
+pub const PARKING: u64 = 7
+
+/// A house `w` wide and `d` deep, its front along z. `corner`: its right side looks at a street as well. `alone`: all do.
+@overflow(wrap)
+pub fn house(kind: u64, w: f32, d: f32, floors: u64, corner: bool, alone: bool, seed: u32) -> Mesh needs { std.Unsafe, player.Machine } {
+    let y = Yard { m: Mesh.new(), r: Random { state: seed * 7919 + 3 } }
+    if kind == WALK_UP { y.walk_up(w, d, floors, corner, alone) }
+    else if kind == PLASTER { y.plaster(w, d, floors, corner, alone) }
+    else if kind == SLAB_OFFICE { y.slab_office(w, d, floors, corner, alone) }
+    else if kind == GLASS_TOWER { y.glass_tower(w, d, floors) }
+    else if kind == STONE_TOWER { y.stone_tower(w, d, floors) }
+    else if kind == BALCONIES { y.balconies(w, d, floors) }
+    else if kind == LOW_SHOPS { y.low_shops(w, d, floors, corner, alone) }
+    else { y.parking(w, d, floors) }
+    y.m
+}
+/// A wall without windows, as beside a house that was torn down. Neighbors usually hide it.
+fn Yard.blank(mut y: Yard, f: Face, top: f32, wall: u8) needs { std.Unsafe, player.Machine } {
+    y.m.flat(f.s, 0.0, f.long, 0.0, top, 0.0, wall)
+}
+
+// ---------------------------------------------------------------- brick houses from around 1910
+@overflow(wrap)
+fn Yard.walk_up(mut y: Yard, w: f32, d: f32, floors: u64, corner: bool, alone: bool) needs { std.Unsafe, player.Machine } {
+    let faces = faces_of(w, d, corner, alone)
+    let top = LOW + (floors - 1).to_f32() * HOME
+    let arched = y.pick(3)
+    let kind: u64 = if y.chance(0.7) { 0 } else { 3 }
+    let look = Window { deep: 0.19, wall: BRICK, glass: GLASS, frame: FRAME, thick: 0.05, kind: kind }
+    let stairs = y.chance(0.6)
+    for k in 0..4u64 {
+        let f = faces[k]
+        if !f.street && k != 2 {
+            y.blank(f, top, BRICK)
+            y.edge(f, top, 0.6, BRICK, STONE)
+            continue
+        }
+        y.ground(f, if f.street { STONE } else { BRICK }, 0.85)
+        let n = std.num.max((f.long / 2.35 + 0.5).to_u64(), 2)
+        let cell = f.long / n.to_f32()
+        for q in 0..floors - 1 {
+            let h = LOW + q.to_f32() * HOME
+            for i in 0..n {
+                let x = i.to_f32() * cell
+                let c = x + cell * 0.5
+                let b0 = h + 0.75
+                let b1 = h + 2.55
+                y.window(f.s, x, x + cell, h, h + HOME, c - 0.5, c + 0.5, b0, b1, look)
+                y.m.mould(f.s, c - 0.6, c + 0.6, b0 - 0.13, [[0.0, 0.0], [0.0, 0.05], [0.03, 0.08], [0.11, 0.08], [0.13, 0.0]], 0.0, 0.0, STONE)
+                if !f.street { continue }
+                y.lintel(f.s, c, b1, arched)
+                if y.chance(0.13) { y.cooler(f.s, c, b0 - 0.02) } else if y.chance(0.07) { y.flower_box(f.s, c, b0) }
+            }
+        }
+        if f.street {
+            // A band of stone over the ground floor, another under the last floor
+            y.m.mould(f.s, 0.0, f.long, LOW - 0.26, [[0.0, 0.0], [0.0, 0.07], [0.05, 0.09], [0.12, 0.09], [0.16, 0.16], [0.22, 0.18], [0.26, 0.18], [0.29, 0.0]], f.l, f.r, STONE)
+            if floors > 3 { y.m.mould(f.s, 0.0, f.long, top - HOME - 0.06, [[0.0, 0.0], [0.0, 0.05], [0.08, 0.07], [0.12, 0.07], [0.14, 0.0]], f.l, f.r, STONE) }
+            y.cornice(f, top)
+            if stairs && (k == 0) != alone { y.fire_stairs(f, cell, n, floors) }
+            y.drain(f.s, 0.12, top)
+        } else {
+            y.edge(f, top, 0.6, BRICK, STONE)
+            y.drain(f.s, f.long - 0.3, top)
+            if stairs && !alone { y.fire_stairs(f, cell, n, floors) }
+        }
+    }
+    y.roof(w - 0.6, d - 0.6, top + 0.02, 0.6)
+}
+/// Over a window: a flat stone, bricks on end with a keystone, or a small roof of stone.
+@overflow(wrap)
+fn Yard.lintel(mut y: Yard, s: Side, c: f32, h: f32, kind: u64) needs { std.Unsafe, player.Machine } {
+    if kind == 0 {
+        y.m.bar(s, c - 0.64, c + 0.64, h, h + 0.23, 0.0, 0.025, STONE)
+    } else if kind == 1 {
+        for i in 0..11u64 {
+            let t = (i.to_f32() - 5.0) / 5.0
+            let x = c + t * 0.56
+            let key = i == 5
+            let z: f32 = if key { 0.05 } else { 0.014 }
+            let up = 0.26 + (1.0 - t * t) * 0.05 + (if key { 0.05f32 } else { 0.0 })
+            y.m.bar(s, x - 0.047, x + 0.047, h, h + up, 0.0, z, if key { STONE } else { BRICK })
+        }
+    } else {
+        y.m.mould(s, c - 0.62, c + 0.62, h, [[0.0, 0.0], [0.0, 0.03], [0.2, 0.03], [0.22, 0.1], [0.28, 0.14], [0.31, 0.14], [0.35, 0.0]], 0.0, 0.0, STONE)
+        for e in 0..2u64 {
+            let x = c + (e.to_f32() * 2.0 - 1.0) * 0.53
+            y.m.bar(s, x - 0.045, x + 0.045, h + 0.02, h + 0.21, 0.03, 0.09, STONE)
+        }
+    }
+}
+@overflow(wrap)
+fn Yard.flower_box(mut y: Yard, s: Side, c: f32, h: f32) needs { std.Unsafe, player.Machine } {
+    y.m.block(s, c - 0.42, c + 0.42, h, h + 0.17, 0.09, 0.27, 0.008, TRUNK)
+    y.m.flat(Side { o: s.at(0.0, h + 0.15, 0.0), r: s.r, n: point(0.0, 1.0, 0.0) }, c, c, 0.0, 0.0, 0.0, SOIL)
+    for i in 0..44u64 {
+        let x = c + y.between(-0.4, 0.4)
+        let z = y.between(0.1, 0.27)
+        let from = s.at(x, h + 0.14, z)
+        let to = from.plus(point(y.between(-0.1, 0.1), y.between(0.06, 0.26), y.between(-0.1, 0.1))).plus(s.n.times(0.05))
+        y.leaf(from, to, y.between(0.03, 0.055), PLANT)
+    }
+}
+/// A leaf from its foot to its tip: two halves, seen from both sides.
+@overflow(wrap)
+fn Yard.leaf(mut y: Yard, a: Point, b: Point, wide: f32, material: u8) needs { std.Unsafe, player.Machine } {
+    let d = b.minus(a)
+    let side = d.cross(point(y.between(-1.0, 1.0), 0.6, y.between(-1.0, 1.0))).unit().times(wide)
+    let mid = a.plus(d.times(0.45))
+    let i = y.m.points.count.to_u32()
+    y.m.points.push(a)
+    y.m.points.push(mid.plus(side))
+    y.m.points.push(b)
+    y.m.points.push(mid.minus(side))
+    y.m.triangle(i, i + 1, i + 2, material)
+    y.m.triangle(i, i + 2, i + 3, material)
+}
+/// The head of a house: a row of blocks, brackets and a far standing edge, once made of pressed metal.
+@overflow(wrap)
+fn Yard.cornice(mut y: Yard, f: Face, top: f32) needs { std.Unsafe, player.Machine } {
+    let h = top
+    y.m.mould(f.s, 0.0, f.long, h, [
+        [0.0, 0.0], [0.0, 0.05], [0.06, 0.07], [0.12, 0.07], [0.14, 0.04], [0.56, 0.04], [0.6, 0.1], [0.68, 0.14], [0.7, 0.42], [0.76, 0.46], [0.8, 0.46],
+        [0.86, 0.52], [0.93, 0.56], [0.97, 0.56], [1.02, 0.1], [1.04, 0.0],
+    ], f.l, f.r, SIGN)
+    let n = (f.long / 0.24).to_u64()
+    for i in 0..n {
+        let c = (i.to_f32() + 0.5) * f.long / n.to_f32()
+        y.m.bar(f.s, c - 0.06, c + 0.06, h + 0.5, h + 0.68, 0.04, 0.17, SIGN)
+    }
+    let b = std.num.max((f.long / 1.15).to_u64(), 2)
+    for i in 0..b + 1 {
+        let c = 0.12 + (f.long - 0.24) * i.to_f32() / b.to_f32()
+        let s = f.s
+        // A scroll: three steps that grow outward
+        y.m.bar(s, c - 0.07, c + 0.07, h + 0.16, h + 0.3, 0.04, 0.11, SIGN)
+        y.m.bar(s, c - 0.07, c + 0.07, h + 0.3, h + 0.48, 0.04, 0.2, SIGN)
+        y.m.bar(s, c - 0.07, c + 0.07, h + 0.48, h + 0.7, 0.04, 0.38, SIGN)
+        y.m.bar(s, c - 0.045, c + 0.045, h + 0.34, h + 0.66, 0.2, 0.23, SIGN)
+    }
+    let t = f.s
+    y.m.quad(t.at(f.long, h, -0.28), t.at(0.0, h, -0.28), t.at(0.0, h + 1.04, 0.0), t.at(f.long, h + 1.04, 0.0), ROOF)
+}
+/// Iron stairs before the windows: landings of flat bars, railings, steps between them, a ladder below.
+@overflow(wrap)
+fn Yard.fire_stairs(mut y: Yard, f: Face, cell: f32, n: u64, floors: u64) needs { std.Unsafe, player.Machine } {
+    if n < 3 || floors < 3 { return }
+    let first = 1 + y.pick(n - 2)
+    let x0 = first.to_f32() * cell - cell * 0.1
+    let x1 = std.num.min(x0 + cell * 2.0 + 0.4, f.long - 0.2)
+    let out: f32 = 1.05
+    let s = f.s
+    for q in 1..floors - 1 {
+        let h = LOW + q.to_f32() * HOME + 0.62 - HOME
+        y.m.slab(s, x0, x1, h - 0.07, h, out - 0.02, out, IRON)
+        y.m.bar(s, x0, x0 + 0.02, h - 0.07, h, 0.0, out, IRON)
+        y.m.bar(s, x1 - 0.02, x1, h - 0.07, h, 0.0, out, IRON)
+        // The way down goes through a hole at one end
+        let hole = q > 1
+        let hx0 = if q & 1 != 0 { x0 + 0.1 } else { x1 - 0.8 }
+        for i in 0..17u64 {
+            let z = 0.05 + i.to_f32() * 0.058
+            let cut = hole && z > 0.45
+            if cut && q & 1 != 0 { y.m.slab(s, hx0 + 0.7, x1, h - 0.03, h, z, z + 0.022, IRON) }
+            else if cut { y.m.slab(s, x0, hx0, h - 0.03, h, z, z + 0.022, IRON) }
+            else { y.m.slab(s, x0, x1, h - 0.03, h, z, z + 0.022, IRON) }
+        }
+        y.railing(s, x0, x1, h, h + 0.95, out - 0.01, 0.13, IRON)
+        y.railing_across(s, x0 + 0.01, h, h + 0.95, out - 0.01, 0.13, IRON)
+        y.railing_across(s, x1 - 0.01, h, h + 0.95, out - 0.01, 0.13, IRON)
+        for e in 0..2u64 {
+            let x = if e == 0 { x0 + 0.15 } else { x1 - 0.15 }
+            y.m.tube(s.at(x, h - 0.75, 0.0), s.at(x, h - 0.05, out - 0.08), 0.014, 0.014, 5, IRON)
+        }
+        if q + 1 < floors - 1 {
+            // Stairs to the next landing, along the wall
+            let up = h + HOME
+            let (a, b) = if q & 1 != 0 { (x0 + 0.75, x1 - 0.75) } else { (x1 - 0.75, x0 + 0.75) }
+            for e in 0..2u64 {
+                let z = 0.52 + e.to_f32() * 0.44
+                y.m.tube(s.at(a, h, z), s.at(b, up, z), 0.025, 0.025, 4, IRON)
+                y.m.tube(s.at(a, h + 0.85, z), s.at(b, up + 0.85, z), 0.012, 0.012, 5, IRON)
+            }
+            for i in 1..13u64 {
+                let t = i.to_f32() / 13.0
+                let x = a + (b - a) * t
+                y.m.slab(s, x - 0.09, x + 0.09, h + HOME * t - 0.012, h + HOME * t + 0.012, 0.52, 0.96, IRON)
+            }
+        } else {
+            y.ladder(s, x0 + 0.5, h, h + HOME + 1.6, 0.12)
+        }
+    }
+    y.ladder(s, x1 - 0.7, 2.75, LOW + 0.62 + 0.9, out - 0.12)
+}
+@overflow(wrap)
+fn Yard.ladder(mut y: Yard, s: Side, x: f32, h0: f32, h1: f32, z: f32) needs { std.Unsafe, player.Machine } {
+    y.m.tube(s.at(x, h0, z), s.at(x, h1, z), 0.016, 0.016, 5, IRON)
+    y.m.tube(s.at(x + 0.42, h0, z), s.at(x + 0.42, h1, z), 0.016, 0.016, 5, IRON)
+    let n = ((h1 - h0) / 0.28).to_u64()
+    for i in 1..n {
+        let h = h0 + i.to_f32() * 0.28
+        y.m.tube(s.at(x, h, z), s.at(x + 0.42, h, z), 0.01, 0.01, 5, IRON)
+    }
+}
+/// A pipe for the rain from the roof to the ground, held by rings, with a shoe below.
+@overflow(wrap)
+fn Yard.drain(mut y: Yard, s: Side, x: f32, top: f32) needs { std.Unsafe, player.Machine } {
+    y.m.pipe([s.at(x, top + 0.05, 0.1), s.at(x, 0.35, 0.1), s.at(x, 0.2, 0.16), s.at(x, 0.12, 0.26)], 0.045, 8, METAL)
+    let n = (top / 2.2).to_u64()
+    for i in 1..n + 1 {
+        let h = i.to_f32() * 2.1
+        y.m.turned_part(s.at(x, h, 0.1), [[0.0, 0.045], [0.0, 0.058], [0.04, 0.058], [0.04, 0.045]], 8, METAL)
+        y.m.bar(s, x - 0.015, x + 0.015, h, h + 0.04, 0.0, 0.06, METAL)
+    }
+}
+
+// ---------------------------------------------------------------- plastered houses with flats, 1930 to 1975
+@overflow(wrap)
+fn Yard.plaster(mut y: Yard, w: f32, d: f32, floors: u64, corner: bool, alone: bool) needs { std.Unsafe, player.Machine } {
+    let faces = faces_of(w, d, corner, alone)
+    let top = LOW + (floors - 1).to_f32() * HOME
+    let shutters = y.chance(0.6)
+    let every = 2 + y.pick(2)
+    let shift = y.pick(2)
+    let solid = y.chance(0.4)
+    let bands = y.chance(0.5)
+    let look = Window { deep: 0.24, wall: WALL, glass: GLASS, frame: PLASTIC, thick: 0.065, kind: 1 }
+    for k in 0..4u64 {
+        let f = faces[k]
+        if !f.street && k != 2 {
+            y.blank(f, top, WALL)
+            y.edge(f, top, 0.7, WALL, METAL)
+            continue
+        }
+        y.ground(f, if f.street { CONCRETE } else { WALL }, 0.6)
+        let n = std.num.max((f.long / 3.1 + 0.5).to_u64(), 2)
+        let cell = f.long / n.to_f32()
+        for q in 0..floors - 1 {
+            let h = LOW + q.to_f32() * HOME
+            for i in 0..n {
+                let x = i.to_f32() * cell
+                let c = x + cell * 0.5
+                let balcony = f.street && (i + shift) % every == 0 && i > 0 && i < n - 1 || !f.street && i % 3 == 1
+                let half = if balcony { cell * 0.38 } else { 0.75f32 }
+                let b0 = h + (if balcony { 0.06f32 } else { 0.95 })
+                let b1 = h + 2.5
+                let v = look
+                if balcony { v.kind = 2 }
+                y.window(f.s, x, x + cell, h, h + HOME, c - half, c + half, b0, b1, v)
+                if balcony {
+                    // A glass door beside a window, and the slab before them
+                    y.m.bar(f.s, c - 0.05, c + 0.05, b0, b1, -0.24, -0.17, PLASTIC)
+                    y.balcony(f.s, x + 0.12, x + cell - 0.12, h, 1.3, solid)
+                } else {
+                    y.m.mould(f.s, c - half - 0.06, c + half + 0.06, b0 - 0.05, [[0.0, 0.0], [0.0, 0.05], [0.02, 0.06], [0.05, 0.0]], 0.0, 0.0, METAL)
+                }
+                if shutters {
+                    // A box above and slats that are let down as far as someone liked
+                    let down = if y.chance(0.45) { y.between(0.15, 1.0) } else { 0.06f32 }
+                    let low = b1 - 0.02 - (b1 - b0 - 0.02) * down
+                    let ribs = std.num.max(((b1 - low) / 0.075).to_u64(), 1)
+                    for t in 0..ribs {
+                        let r0 = low + (b1 - low) * t.to_f32() / ribs.to_f32()
+                        let r1 = low + (b1 - low) * (t + 1).to_f32() / ribs.to_f32()
+                        y.m.quad(f.s.at(c - half, r0, -0.12), f.s.at(c + half, r0, -0.12), f.s.at(c + half, r1, -0.105), f.s.at(c - half, r1, -0.105), PLASTIC)
+                    }
+                    y.m.bar(f.s, c - half, c + half, low - 0.03, low, -0.13, -0.095, PLASTIC)
+                }
+                if f.street && !balcony && y.chance(0.2) { y.cooler(f.s, c + half + 0.05, h + 0.1) }
+            }
+        }
+        if bands && f.street {
+            for q in 0..floors - 1 { y.m.mould(f.s, 0.0, f.long, LOW + q.to_f32() * HOME - 0.12, [[0.0, 0.0], [0.0, 0.03], [0.2, 0.03], [0.21, 0.0]], f.l, f.r, CONCRETE) }
+        }
+        y.edge(f, top, 0.85, WALL, METAL)
+        y.drain(f.s, if k & 1 != 0 { 0.2 } else { f.long - 0.2 }, top)
+        if !f.street { y.cables(f, top) }
+    }
+    y.roof(w - 0.6, d - 0.6, top + 0.02, 0.1)
+    for _ in 0..y.pick(4) { y.dish(point(y.between(-w * 0.4, w * 0.4), top, y.between(-d * 0.4, d * 0.4))) }
+}
+/// A slab with a drip edge, and a railing or a solid parapet. Some have plants, a chair, or something drying.
+@overflow(wrap)
+fn Yard.balcony(mut y: Yard, s: Side, x0: f32, x1: f32, h: f32, out: f32, solid: bool) needs { std.Unsafe, player.Machine } {
+    y.m.block(s, x0, x1, h - 0.14, h + 0.03, 0.0, out, 0.01, CONCRETE)
+    if solid {
+        y.m.block(s, x0, x1, h + 0.03, h + 0.95, out - 0.1, out, 0.012, WALL)
+        y.m.block(s, x0, x0 + 0.1, h + 0.03, h + 0.95, 0.0, out - 0.1, 0.004, WALL)
+        y.m.block(s, x1 - 0.1, x1, h + 0.03, h + 0.95, 0.0, out - 0.1, 0.004, WALL)
+        y.m.tube(s.at(x0 + 0.05, h + 1.06, out - 0.05), s.at(x1 - 0.05, h + 1.06, out - 0.05), 0.022, 0.022, 7, METAL)
+    } else {
+        y.railing(s, x0 + 0.03, x1 - 0.03, h + 0.03, h + 1.08, out - 0.05, 0.115, IRON)
+        y.railing_across(s, x0 + 0.03, h + 0.03, h + 1.08, out - 0.05, 0.115, IRON)
+        y.railing_across(s, x1 - 0.03, h + 0.03, h + 1.08, out - 0.05, 0.115, IRON)
+    }
+    let what = y.r.next()
+    if what < 0.25 {
+        let c = y.between(x0 + 0.5, x1 - 0.5)
+        y.m.turned_part(s.at(c, h + 0.03, out - 0.35), [[0.0, 0.0], [0.0, 0.11], [0.26, 0.16], [0.27, 0.175], [0.31, 0.175], [0.31, 0.15], [0.27, 0.0]], 12, AWNING)
+        for i in 0..38u64 {
+            let a = i.to_f32() * 2.4
+            let o = s.at(c, h + 0.3, out - 0.35)
+            let t = o.plus(point(cos(a) * y.between(0.1, 0.34), y.between(0.2, 0.85), sin(a) * y.between(0.1, 0.34)))
+            y.leaf(o.plus(t.minus(o).times(0.35)), t, y.between(0.04, 0.08), PLANT)
+        }
+    } else if what < 0.42 {
+        // A chair of plastic
+        let g = s.from(y.between(x0 + 0.5, x1 - 0.6), h + 0.03, 0.35)
+        y.m.block(g, -0.21, 0.21, 0.4, 0.43, 0.0, 0.42, 0.01, PLASTIC)
+        y.m.block(g, -0.21, 0.21, 0.43, 0.84, -0.03, 0.01, 0.01, PLASTIC)
+        for e in 0..4u64 {
+            let a: f32 = if e & 1 != 0 { 0.18 } else { -0.18 }
+            let b: f32 = if e & 2 != 0 { 0.38 } else { 0.02 }
+            y.m.tube(g.at(a * 1.15, 0.0, b), g.at(a, 0.41, b), 0.015, 0.02, 6, PLASTIC)
+        }
+    }
+}
+/// A dish that listens to a satellite.
+@overflow(wrap)
+fn Yard.dish(mut y: Yard, o: Point) needs { std.Unsafe, player.Machine } {
+    let f = facing(o, 0.7)
+    y.m.tube(f.at(0.0, 0.0, 0.0), f.at(0.0, 0.9, 0.0), 0.024, 0.024, 7, METAL)
+    let mid = f.at(0.0, 0.95, 0.12)
+    let axis = f.n.times(0.78).plus(point(0.0, 0.62, 0.0)).unit()
+    let u = f.r
+    let v = axis.cross(u)
+    for ring in 0..4u64 {
+        let r0 = ring.to_f32() * 0.105
+        let r1 = r0 + 0.105
+        for i in 0..18u64 {
+            let a = (i * 2).to_f32() * PI / 18.0
+            let b = ((i + 1) * 2).to_f32() * PI / 18.0
+            let p0 = mid.plus(u.times(cos(a) * r0)).plus(v.times(sin(a) * r0)).plus(axis.times(r0 * r0 * 0.6))
+            let p1 = mid.plus(u.times(cos(b) * r0)).plus(v.times(sin(b) * r0)).plus(axis.times(r0 * r0 * 0.6))
+            let p2 = mid.plus(u.times(cos(b) * r1)).plus(v.times(sin(b) * r1)).plus(axis.times(r1 * r1 * 0.6))
+            let p3 = mid.plus(u.times(cos(a) * r1)).plus(v.times(sin(a) * r1)).plus(axis.times(r1 * r1 * 0.6))
+            y.m.quad(p0, p3, p2, p1, PLASTIC)
+            y.m.quad(p0, p1, p2, p3, PLASTIC)
+        }
+    }
+    let tip = mid.plus(axis.times(0.42))
+    y.m.tube(mid.minus(v.times(0.4)).plus(axis.times(0.09)), tip, 0.009, 0.009, 5, METAL)
+    y.m.tube(tip, tip.minus(axis.times(0.09)), 0.024, 0.03, 8, PLASTIC)
+}
+/// Cables along a back wall.
+@overflow(wrap)
+fn Yard.cables(mut y: Yard, f: Face, top: f32) needs { std.Unsafe, player.Machine } {
+    for _ in 0..3u64 {
+        let x = y.between(1.0, f.long - 1.0)
+        let h = y.between(LOW, top)
+        y.m.tube(f.s.at(x, h, 0.015), f.s.at(x, top + 0.8, 0.015), 0.007, 0.007, 4, FRAME)
+        y.m.tube(f.s.at(x, h, 0.015), f.s.at(x + y.between(-2.0, 2.0), h - 0.1, 0.015), 0.007, 0.007, 4, FRAME)
+    }
+}
+
+// ---------------------------------------------------------------- offices of concrete, around 1965
+@overflow(wrap)
+fn Yard.slab_office(mut y: Yard, w: f32, d: f32, floors: u64, corner: bool, alone: bool) needs { std.Unsafe, player.Machine } {
+    let faces = faces_of(w, d, corner, alone)
+    let top = LOW + (floors - 1).to_f32() * WORK
+    let ribs = y.chance(0.6)
+    let look = Window { deep: 0.16, wall: CONCRETE, glass: OFFICE, frame: FRAME, thick: 0.045, kind: 4 }
+    for k in 0..4u64 {
+        let f = faces[k]
+        let s = f.s
+        if !f.street && k != 2 {
+            y.blank(f, top, CONCRETE)
+            y.edge(f, top, 0.9, CONCRETE, METAL)
+            continue
+        }
+        // The ground floor stands back behind round columns, with glass from floor to ceiling
+        if f.street {
+            let deep: f32 = 2.2
+            let a = f.l * deep
+            let b = f.long - f.r * deep
+            y.m.flat(s, a, b, 0.0, 0.18, -deep, STONE)
+            y.m.flat(s, a, b, 0.18, LOW - 0.45, -deep, SHOP)
+            y.m.flat(s, a, b, LOW - 0.45, LOW, -deep, CONCRETE)
+            let n = ((b - a) / 1.8).to_u64()
+            for i in 0..n + 1 {
+                let c = a + (b - a) * i.to_f32() / n.to_f32()
+                y.m.bar(s, c - 0.03, c + 0.03, 0.18, LOW - 0.45, -deep, -deep + 0.12, METAL)
+            }
+            y.m.bar(s, a, b, 2.45, 2.52, -deep, -deep + 0.1, METAL)
+            // Its ceiling with lamps, and the floor of stone before it
+            y.m.quad(s.at(0.0, LOW, 0.0), s.at(a, LOW, -deep), s.at(b, LOW, -deep), s.at(f.long, LOW, 0.0), CONCRETE)
+            y.m.quad(s.at(0.0, 0.03, 0.0), s.at(f.long, 0.03, 0.0), s.at(b, 0.03, -deep), s.at(a, 0.03, -deep), STONE)
+            let posts = std.num.max((f.long / 6.0 + 0.5).to_u64(), 1)
+            for i in 0..posts + 1 {
+                let c = 0.45 + (f.long - 0.9) * i.to_f32() / posts.to_f32()
+                y.m.turned_part(s.at(c, 0.0, -0.5), [[0.0, 0.34], [0.12, 0.34], [0.14, 0.29], [LOW, 0.29]], 20, CONCRETE)
+                if i < posts {
+                    let l = c + (f.long - 0.9) / posts.to_f32() * 0.5
+                    y.m.turned_part(s.at(l, LOW - 0.03, -1.2), [[0.0, 0.0], [0.0, 0.13], [0.03, 0.13]], 14, BULB)
+                }
+            }
+            let word = "OFFICES"
+            y.m.word(s, word, 1.2, LOW + 0.18, 0.38, 0.05, 0.09, METAL)
+        } else {
+            y.m.flat(s, 0.0, f.long, 0.0, LOW, 0.0, CONCRETE)
+        }
+        let n = std.num.max((f.long / 1.55 + 0.5).to_u64(), 2)
+        let cell = f.long / n.to_f32()
+        for q in 0..floors - 1 {
+            let h = LOW + q.to_f32() * WORK
+            for i in 0..n {
+                let x = i.to_f32() * cell
+                y.window(s, x, x + cell, h, h + WORK, x + 0.1, x + cell - 0.1, h + 0.95, h + 3.25, look)
+                // A panel below the window
+                y.m.bar(s, x + 0.13, x + cell - 0.13, h + 0.12, h + 0.86, 0.0, 0.03, PANEL)
+                if ribs { y.m.bar(s, x - 0.075, x + 0.075, h, h + WORK, 0.0, 0.34, CONCRETE) }
+            }
+            y.m.mould(s, 0.0, f.long, h - 0.16, [[0.0, 0.0], [0.0, 0.07], [0.24, 0.07], [0.26, 0.0]], f.l, f.r, CONCRETE)
+        }
+        if ribs { y.m.bar(s, f.long - 0.075, f.long + 0.075, LOW, top, 0.0, 0.34, CONCRETE) }
+        y.m.mould(s, 0.0, f.long, top - 0.2, [[0.0, 0.0], [0.0, 0.4], [1.3, 0.4], [1.34, 0.36], [1.36, 0.0]], f.l, f.r, CONCRETE)
+        y.m.quad(s.at(f.long, top, -0.28), s.at(0.0, top, -0.28), s.at(0.0, top + 1.16, 0.0), s.at(f.long, top + 1.16, 0.0), CONCRETE)
+    }
+    y.louvers(w * 0.45, d * 0.4, top, 3.2)
+    y.roof(w - 0.6, d - 0.6, top + 0.02, 0.0)
+}
+/// The room of the machines on a roof, behind slanted slats.
+@overflow(wrap)
+fn Yard.louvers(mut y: Yard, w: f32, d: f32, h: f32, high: f32) needs { std.Unsafe, player.Machine } {
+    let faces = faces_of(w, d, false, true)
+    for k in 0..4u64 {
+        let s = faces[k].s.from(0.0, h, 0.0)
+        let long = faces[k].long
+        let n = (high / 0.16).to_u64()
+        y.m.flat(s, 0.0, long, 0.0, high, -0.12, FRAME)
+        for i in 0..n {
+            let q = i.to_f32() * 0.16
+            y.m.quad(s.at(0.0, q, 0.0), s.at(long, q, 0.0), s.at(long, q + 0.14, -0.1), s.at(0.0, q + 0.14, -0.1), METAL)
+        }
+        let posts = std.num.max((long / 2.4).to_u64(), 1)
+        for i in 0..posts + 1 {
+            let c = long * i.to_f32() / posts.to_f32()
+            y.m.bar(s, c - 0.05, c + 0.05, 0.0, high, -0.12, 0.03, METAL)
+        }
+        y.m.mould(s, 0.0, long, high, [[0.0, 0.0], [0.0, 0.05], [0.12, 0.05], [0.14, -0.2]], 1.0, 1.0, METAL)
+    }
+    y.m.quad(point(-w / 2.0, h + high, d / 2.0), point(w / 2.0, h + high, d / 2.0), point(w / 2.0, h + high, -d / 2.0), point(-w / 2.0, h + high, -d / 2.0), GRAVEL)
+}
+
+// ---------------------------------------------------------------- towers of glass, after 1990
+@overflow(wrap)
+fn Yard.curtain_wall(mut y: Yard, f: Face, h0: f32, floors: u64, look: u64) needs { std.Unsafe, player.Machine } {
+    let s = f.s
+    let n = std.num.max((f.long / 1.5 + 0.5).to_u64(), 2)
+    let cell = f.long / n.to_f32()
+    let top = h0 + floors.to_f32() * WORK
+    for q in 0..floors {
+        let h = h0 + q.to_f32() * WORK
+        for i in 0..n {
+            let x = i.to_f32() * cell
+            // Clear glass before the room, colored glass before the floor and the ceiling
+            y.m.flat(s, x, x + cell, h + 0.75, h + 3.3, 0.0, OFFICE)
+            y.m.flat(s, x, x + cell, h, h + 0.75, 0.0, PANEL)
+            y.m.flat(s, x, x + cell, h + 3.3, h + WORK, 0.0, PANEL)
+        }
+        let z: f32 = if look == 1 { 0.2 } else { 0.05 }
+        y.m.mould(s, 0.0, f.long, h + 0.72, [[0.0, 0.0], [0.0, z], [0.06, z], [0.06, 0.0]], f.l, f.r, METAL)
+        y.m.mould(s, 0.0, f.long, h + 3.27, [[0.0, 0.0], [0.0, 0.05], [0.06, 0.05], [0.06, 0.0]], f.l, f.r, METAL)
+        if look == 3 { y.m.mould(s, 0.0, f.long, h - 0.02, [[0.0, 0.0], [0.0, 0.45], [0.05, 0.45], [0.06, 0.0]], f.l, f.r, METAL) }
+    }
+    for i in 0..n + 1 {
+        let c = i.to_f32() * cell
+        let deep: f32 = if look == 0 { 0.09 } else if look == 1 { 0.09 } else if look == 2 && i % 2 == 0 { 0.42 } else { 0.07 }
+        let t: f32 = if deep > 0.3 { 0.03 } else { 0.028 }
+        y.m.bar(s, c - t, c + t, h0, top, 0.0, deep, METAL)
+    }
+}
+@overflow(wrap)
+fn Yard.glass_tower(mut y: Yard, w: f32, d: f32, floors: u64) needs { std.Unsafe, player.Machine } {
+    let look = y.pick(4)
+    let faces = faces_of(w, d, false, true)
+    // The hall: tall panes held by steel, a roof over the door
+    for k in 0..4u64 {
+        let f = faces[k]
+        let s = f.s
+        let b = 1.4f32
+        y.m.flat(s, b, f.long - b, 0.0, LOW - 0.3, -b, SHOP)
+        y.m.quad(s.at(0.0, LOW - 0.3, 0.0), s.at(b, LOW - 0.3, -b), s.at(f.long - b, LOW - 0.3, -b), s.at(f.long, LOW - 0.3, 0.0), PANEL)
+        y.m.mould(s, 0.0, f.long, LOW - 0.3, [[0.0, 0.0], [0.0, 0.12], [0.3, 0.12], [0.3, 0.0]], 1.0, 1.0, METAL)
+        y.m.quad(s.at(0.0, 0.03, 0.0), s.at(f.long, 0.03, 0.0), s.at(f.long - b, 0.03, -b), s.at(b, 0.03, -b), STONE)
+        let n = ((f.long - 2.0 * b) / 2.4).to_u64()
+        for i in 0..n + 1 {
+            let c = b + (f.long - 2.0 * b) * i.to_f32() / n.to_f32()
+            y.m.bar(s, c - 0.025, c + 0.025, 0.0, LOW - 0.3, -b, -b + 0.2, METAL)
+        }
+        let posts = std.num.max((f.long / 8.0 + 0.5).to_u64(), 1)
+        for i in 0..posts + 1 {
+            let c = 0.5 + (f.long - 1.0) * i.to_f32() / posts.to_f32()
+            y.m.turned_part(s.at(c, 0.0, -0.5), [[0.0, 0.42], [0.1, 0.42], [0.1, 0.36], [LOW - 0.3, 0.36]], 24, METAL)
+        }
+        if k == 0 { y.hall_door(s, f.long * 0.5, b) }
+    }
+    let split = if floors > 16 && y.chance(0.6) { (floors.to_f32() * y.between(0.5, 0.75)).to_u64() } else { floors - 1 }
+    for k in 0..4u64 { y.curtain_wall(faces[k], LOW, split, look) }
+    let h = LOW + split.to_f32() * WORK
+    for k in 0..4u64 { y.edge(faces[k], h, 1.1, PANEL, METAL) }
+    if split < floors - 1 {
+        let (a, b) = (w * 0.78, d * 0.78)
+        let upper = faces_of(a, b, false, true)
+        for k in 0..4u64 { y.curtain_wall(upper[k], h, floors - 1 - split, look) }
+        let top = h + (floors - 1 - split).to_f32() * WORK
+        y.m.quad(point(-w / 2.0, h, d / 2.0), point(w / 2.0, h, d / 2.0), point(w / 2.0, h, -d / 2.0), point(-w / 2.0, h, -d / 2.0), GRAVEL)
+        for k in 0..4u64 { y.edge(upper[k], top, 1.6, PANEL, METAL) }
+        y.louvers(a * 0.6, b * 0.6, top, 4.0)
+        y.roof(a - 0.6, b - 0.6, top + 0.02, 0.0)
+        y.mast(point(0.0, top + 4.0, 0.0), y.between(9.0, 24.0))
+    } else {
+        y.louvers(w * 0.6, d * 0.6, h, 4.4)
+        y.roof(w - 0.6, d - 0.6, h + 0.02, 0.0)
+        if floors > 20 { y.mast(point(0.0, h + 4.4, 0.0), y.between(9.0, 24.0)) }
+    }
+}
+/// A roof of glass and steel over a door that turns.
+@overflow(wrap)
+fn Yard.hall_door(mut y: Yard, s: Side, c: f32, back: f32) needs { std.Unsafe, player.Machine } {
+    y.m.block(s, c - 3.0, c + 3.0, 3.0, 3.14, -back, 2.4, 0.02, METAL)
+    for e in 0..2u64 {
+        let x = c + (e.to_f32() * 2.0 - 1.0) * 2.4
+        y.m.tube(s.at(x, 3.14, 2.0), s.at(x, LOW + 0.9, 0.05), 0.02, 0.02, 6, METAL)
+    }
+    for i in 0..5u64 { y.m.turned_part(s.at(c - 2.4 + i.to_f32() * 1.2, 2.97, 1.0), [[0.0, 0.0], [0.0, 0.08], [0.03, 0.08]], 12, BULB) }
+    let g = s.from(c, 0.03, -back + 0.6)
+    y.m.turned_part(g.o, [[2.35, 0.0], [2.35, 1.12], [2.6, 1.12], [2.6, 0.0]], 24, METAL)
+    for i in 0..4u64 {
+        let t = facing(g.o, i.to_f32() * PI / 2.0 + 0.5)
+        y.m.frame(t, 0.03, 1.05, 0.0, 2.35, -0.02, 0.02, 0.05, METAL)
+        y.m.flat(t, 0.08, 1.0, 0.05, 2.3, 0.0, SHOP)
+    }
+}
+@overflow(wrap)
+fn Yard.mast(mut y: Yard, o: Point, high: f32) needs { std.Unsafe, player.Machine } {
+    let p = [[0.0f32, 0.28], [high * 0.4, 0.2], [high * 0.4, 0.13], [high * 0.75, 0.09], [high * 0.75, 0.05], [high, 0.03]]
+    y.m.turned_part(o, p, 8, METAL)
+    y.m.turned_part(o.plus(point(0.0, high, 0.0)), [[0.0, 0.03], [0.0, 0.1], [0.2, 0.1], [0.28, 0.0]], 8, BULB)
+}
+
+// ---------------------------------------------------------------- towers of stone, around 1930
+@overflow(wrap)
+fn Yard.stone_tower(mut y: Yard, w: f32, d: f32, floors: u64) needs { std.Unsafe, player.Machine } {
+    let a = w
+    let b = d
+    let h: f32 = 0.0
+    let left = floors
+    let part = 0u64
+    while left > 0 {
+        let share = if part == 0 { std.num.min((floors.to_f32() * 0.45).to_u64() + 2, left) } else { std.num.max(left / 2, std.num.min(left, 3)) }
+        if part == 3 || left < 5 { share = left }
+        let top = y.stone_part(a, b, h, share, part == 0)
+        left -= share
+        h = top
+        if left == 0 {
+            y.crown(a, b, h)
+        } else {
+            y.m.quad(point(-a / 2.0, h, b / 2.0), point(a / 2.0, h, b / 2.0), point(a / 2.0, h, -b / 2.0), point(-a / 2.0, h, -b / 2.0), GRAVEL)
+        }
+        a = a * 0.8
+        b = b * 0.8
+        part += 1
+    }
+}
+/// Piers that run up without a break, windows and dark panels between them.
+@overflow(wrap)
+fn Yard.stone_part(mut y: Yard, w: f32, d: f32, low: f32, floors: u64, first: bool) -> f32 needs { std.Unsafe, player.Machine } {
+    let faces = faces_of(w, d, false, true)
+    let from = if first { low + LOW } else { low }
+    let count = if first { floors - 1 } else { floors }
+    let top = from + count.to_f32() * WORK
+    let look = Window { deep: 0.26, wall: PANEL, glass: OFFICE, frame: FRAME, thick: 0.05, kind: 0 }
+    for k in 0..4u64 {
+        let f = faces[k]
+        let s = f.s
+        if first {
+            y.ground(f, STONE, 0.75)
+            y.m.mould(s, 0.0, f.long, LOW - 0.3, [[0.0, 0.0], [0.0, 0.16], [0.1, 0.2], [0.22, 0.2], [0.27, 0.32], [0.33, 0.34], [0.36, 0.0]], 1.0, 1.0, STONE)
+        }
+        let n = std.num.max((f.long / 2.5 + 0.5).to_u64(), 2)
+        let cell = f.long / n.to_f32()
+        for i in 0..n {
+            let x = i.to_f32() * cell
+            for q in 0..count {
+                let h = from + q.to_f32() * WORK
+                y.window(s, x + 0.42, x + cell - 0.42, h, h + WORK, x + 0.52, x + cell - 0.52, h + 0.85, h + 3.1, look)
+                y.m.bar(s, x + 0.6, x + cell - 0.6, h + 0.12, h + 0.72, 0.0, 0.03, PANEL)
+                for t in 0..3u64 { y.m.bar(s, x + cell * (0.35 + 0.15 * t.to_f32()) - 0.03, x + cell * (0.35 + 0.15 * t.to_f32()) + 0.03, h + 0.16, h + 0.68, 0.03, 0.06, PANEL) }
+            }
+        }
+        for i in 0..n + 1 {
+            let c = i.to_f32() * cell
+            let wide = i == 0 || i == n
+            let l = if i == 0 { c } else { c - 0.42 }
+            let r = if i == n { c } else { c + 0.42 }
+            let z: f32 = if wide { 0.0 } else if i % 2 == 0 { 0.34 } else { 0.24 }
+            if wide {
+                y.m.flat(s, l, r, from, top, 0.34, STONE)
+                y.m.quad(s.at(if i == 0 { r } else { l }, from, 0.34), s.at(if i == 0 { r } else { l }, from, 0.0), s.at(if i == 0 { r } else { l }, top, 0.0), s.at(if i == 0 { r } else { l }, top, 0.34), STONE)
+                y.m.quad(s.at(if i == 0 { r } else { l }, from, 0.0), s.at(if i == 0 { r } else { l }, from, 0.34), s.at(if i == 0 { r } else { l }, top, 0.34), s.at(if i == 0 { r } else { l }, top, 0.0), STONE)
+                // Around the corner
+                let e = if i == 0 { c - 0.34 } else { c + 0.34 }
+                y.m.flat(s, std.num.min(c, e), std.num.max(c, e), from, top, 0.34, STONE)
+            } else {
+                y.m.bar(s, l, r, from, top, 0.0, z, STONE)
+                y.m.bar(s, c - 0.16, c + 0.16, from, top + 0.9, z, z + 0.07, STONE)
+            }
+        }
+        // The upper edge: steps and small blocks
+        y.m.mould(s, 0.0, f.long, top, [[0.0, 0.0], [0.0, 0.36], [0.35, 0.36], [0.4, 0.42], [0.5, 0.42], [0.55, 0.3], [1.1, 0.3], [1.16, 0.36], [1.24, 0.36], [1.28, -0.2]], 1.0, 1.0, STONE)
+        y.m.quad(s.at(f.long, top, -0.3), s.at(0.0, top, -0.3), s.at(0.0, top + 1.28, -0.2), s.at(f.long, top + 1.28, -0.2), STONE)
+        for i in 0..n * 2 {
+            let c = (i.to_f32() + 0.5) * cell * 0.5
+            y.m.bar(s, c - 0.22, c + 0.22, top + 0.6, top + 1.05, 0.3, 0.35, STONE)
+        }
+    }
+    top
+}
+/// Steps that grow narrower, and a needle.
+@overflow(wrap)
+fn Yard.crown(mut y: Yard, w: f32, d: f32, h: f32) needs { std.Unsafe, player.Machine } {
+    let a = w * 0.5
+    let b = d * 0.5
+    y.m.quad(point(-a, h, b), point(a, h, b), point(a, h, -b), point(-a, h, -b), GRAVEL)
+    let q = h
+    for i in 0..4u64 {
+        a = a * 0.76
+        b = b * 0.76
+        let t = 2.6 - i.to_f32() * 0.4
+        let f = upright(point(0.0, q, 0.0))
+        y.m.block(f, -a, a, 0.0, t, -b, b, 0.05, STONE)
+        let faces = faces_of(a * 2.0, b * 2.0, false, true)
+        for k in 0..4u64 {
+            let n = std.num.max((faces[k].long / 0.9).to_u64(), 2)
+            for j in 0..n {
+                let c = (j.to_f32() + 0.5) * faces[k].long / n.to_f32()
+                y.m.bar(faces[k].s, c - 0.16, c + 0.16, q + 0.3, q + t - 0.35, -0.02, 0.09, STONE)
+            }
+        }
+        q += t
+    }
+    if y.chance(0.7) { y.mast(point(0.0, q, 0.0), y.between(8.0, 18.0)) }
+}
+
+// ---------------------------------------------------------------- towers of flats with balconies all around, after 1980
+@overflow(wrap)
+fn Yard.balconies(mut y: Yard, w: f32, d: f32, floors: u64) needs { std.Unsafe, player.Machine } {
+    let (a, b) = (w - 3.0, d - 3.0)
+    let faces = faces_of(a, b, false, true)
+    let top = LOW + (floors - 1).to_f32() * HOME
+    let look = Window { deep: 0.12, wall: WALL, glass: GLASS, frame: PLASTIC, thick: 0.06, kind: 1 }
+    let solid = y.chance(0.35)
+    let wave = y.chance(0.5)
+    for k in 0..4u64 {
+        let f = faces[k]
+        let s = f.s
+        y.ground(f, STONE, 0.5)
+        let n = std.num.max((f.long / 3.7 + 0.5).to_u64(), 2)
+        let cell = f.long / n.to_f32()
+        for q in 0..floors - 1 {
+            let h = LOW + q.to_f32() * HOME
+            for i in 0..n {
+                let x = i.to_f32() * cell
+                let open = (i + (if wave { q / 3 } else { 0 })) % 3 != 2
+                let half = if open { cell * 0.4 } else { cell * 0.24 }
+                let c = x + cell * 0.5
+                y.window(s, x, x + cell, h, h + HOME, c - half, c + half, h + (if open { 0.08f32 } else { 0.9 }), h + 2.6, look)
+                if open { y.balcony(s, x + 0.02, x + cell - 0.02, h, 1.5, solid) }
+            }
+        }
+        y.edge(f, top, 1.1, WALL, METAL)
+    }
+    y.louvers(a * 0.5, b * 0.5, top, 3.0)
+    y.roof(a - 0.6, b - 0.6, top + 0.02, 0.0)
+}
+
+// ---------------------------------------------------------------- low rows of shops, and houses for cars
+@overflow(wrap)
+fn Yard.low_shops(mut y: Yard, w: f32, d: f32, floors: u64, corner: bool, alone: bool) needs { std.Unsafe, player.Machine } {
+    let faces = faces_of(w, d, corner, alone)
+    let wall = if y.chance(0.5) { BRICK } else { WALL }
+    let top = LOW + (floors - 1).to_f32() * HOME
+    let look = Window { deep: 0.18, wall: wall, glass: GLASS, frame: FRAME, thick: 0.05, kind: 3 }
+    for k in 0..4u64 {
+        let f = faces[k]
+        if f.street {
+            let n = std.num.max((f.long / 5.8 + 0.4).to_u64(), 1)
+            let each = f.long / n.to_f32()
+            for i in 0..n { y.shop(f.s, i.to_f32() * each, (i + 1).to_f32() * each, wall) }
+        } else {
+            y.m.flat(f.s, 0.0, f.long, 0.0, LOW, 0.0, wall)
+        }
+        for q in 0..floors - 1 {
+            let h = LOW + q.to_f32() * HOME
+            let n = std.num.max((f.long / 2.6 + 0.5).to_u64(), 2)
+            let cell = f.long / n.to_f32()
+            if !f.street && k != 2 {
+                y.m.flat(f.s, 0.0, f.long, h, h + HOME, 0.0, wall)
+                continue
+            }
+            for i in 0..n {
+                let x = i.to_f32() * cell
+                let c = x + cell * 0.5
+                y.window(f.s, x, x + cell, h, h + HOME, c - 0.7, c + 0.7, h + 0.8, h + 2.4, look)
+                y.m.mould(f.s, c - 0.78, c + 0.78, h + 0.68, [[0.0, 0.0], [0.0, 0.06], [0.1, 0.07], [0.12, 0.0]], 0.0, 0.0, STONE)
+            }
+        }
+        y.edge(f, top, 1.0, wall, STONE)
+        if f.street { y.m.mould(f.s, 0.0, f.long, top + 0.1, [[0.0, 0.0], [0.0, 0.05], [0.1, 0.12], [0.2, 0.12], [0.24, 0.0]], f.l, f.r, STONE) }
+    }
+    y.roof(w - 0.6, d - 0.6, top + 0.02, 0.0)
+}
+@overflow(wrap)
+fn Yard.parking(mut y: Yard, w: f32, d: f32, floors: u64) needs { std.Unsafe, player.Machine } {
+    let faces = faces_of(w, d, false, true)
+    let each: f32 = 3.1
+    let f0 = upright(point(0.0, 0.0, 0.0))
+    for q in 0..floors {
+        let h = 0.05 + q.to_f32() * each
+        y.m.slab(f0, -w / 2.0, w / 2.0, h - 0.3, h, -d / 2.0, d / 2.0, CONCRETE)
+        for i in 0..4u64 {
+            for j in 0..4u64 {
+                let px = -w / 2.0 + 0.6 + (w - 1.2) * i.to_f32() / 3.0
+                let pz = -d / 2.0 + 0.6 + (d - 1.2) * j.to_f32() / 3.0
+                let g = upright(point(px, h, pz))
+                y.m.slab(g, -0.25, 0.25, 0.0, each - 0.3, -0.25, 0.25, CONCRETE)
+                y.m.slab(g, 1.0, 2.2, each - 0.42, each - 0.36, -0.08, 0.08, BULB)
+            }
+        }
+        for k in 0..4u64 {
+            let s = faces[k].s
+            let gap = q == 0 && k == 0
+            let from: f32 = if gap { 6.5 } else { 0.0 }
+            y.m.slab(s, from, faces[k].long, h + 0.0, h + 1.0, -0.18, 0.0, CONCRETE)
+            y.m.tube(s.at(from, h + 1.15, -0.09), s.at(faces[k].long, h + 1.15, -0.09), 0.03, 0.03, 7, METAL)
+            if gap {
+                y.m.block(s, 0.4, 6.1, h + 2.35, h + 2.75, 0.0, 0.12, 0.01, SIGN)
+                y.m.word(s, "PARKING", 1.6, h + 2.42, 0.27, 0.12, 0.14, LETTER)
+            }
+        }
+    }
+    let t = facing(point(w * 0.3, 0.05 + (floors - 1).to_f32() * each, -d * 0.3), 0.0)
+    y.m.block(t, -1.5, 1.5, 0.0, 2.7, -2.0, 2.0, 0.02, CONCRETE)
+}

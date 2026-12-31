@@ -70,7 +70,11 @@ pub fn Phrases.of(names: Names, l: Lang) -> Phrases {
             let lead = role == .Value && leads(f.pat)
             let first = if !own { 0 } else if lead { if f.pat.len() > 1 { f.pat[1].first() } else { 0 } } else { f.pat[0].first() }
             let o = Own { first, func: i, form: j, foreign: !own }
-            if lead { p.leading.push(o) } else if role == .Value { p.values.push(o) } else if role == .Test { p.tests.push(o) } else { p.actions.push(o) }
+            if lead {
+                p.leading.push(o)
+                continue
+            }
+            match role { .Value => p.values.push(o), .Test => p.tests.push(o), .Action => p.actions.push(o) }
         }
     }
     p
@@ -515,6 +519,19 @@ fn Reader.slot(r: Reader, mut w: Work, ty: u8, last: bool, way: Way) -> Vec<Hit>
             let v = r.known(mut w, .Func, p)
             return w.symbols("func#", v)
         }
+        'j' => {
+            let v = r.known(mut w, .Part, p)
+            return w.symbols("part#", v)
+        }
+        'b' => {
+            let v = r.known(mut w, .Bone, p)
+            return w.symbols("bone#", v)
+        }
+        'm' => {
+            for i in 0..MATERIALS.len() {
+                for e in r.fixed(mut w, r.l.materials[i], p) { out.push(Hit { end: e, n: w.trees.sym("material#", i) }) }
+            }
+        }
         's' => {
             if r.quoted(p) is .Some(q) {
                 out.push(Hit { end: q.end, n: w.trees.text("text", text_of(trimmed(chars(q.text)))) })
@@ -524,6 +541,9 @@ fn Reader.slot(r: Reader, mut w: Work, ty: u8, last: bool, way: Way) -> Vec<Hit>
         }
         '#' => {
             if r.numeral(mut w, p) is .Some(x) { out.push(Hit { end: x.0, n: w.trees.num(x.1) }) }
+            if r.sign('(', p) is .Some(_) {
+                for x in r.all(mut w, TIGHT.to_u64(), p, sc) { if r.in_parentheses(p, x.end) { out.push(x) } }
+            }
         }
         'h' => {
             if r.clock(mut w, p) is .Some(x) { out.push(Hit { end: x.0, n: w.trees.num(x.1) }) }
@@ -798,7 +818,9 @@ fn Reader.read(r: Reader, mut w: Work, what: u64, p: u64, sc: u64) -> Hits {
     } else if what == CONDITION + 2 {
         if r.sign('(', p) is .Some(q) { r.closed(mut w, CONDITION, q, sc, mut out) }
         for x in r.class(mut w, .Cond, p, sc) { out.push(x) }
-        for x in r.own_phrases(mut w, r.own.tests, "call", p, sc) { out.push(Hit { end: x.end, n: w.trees.node("istrue", [x.n]) }) }
+        for x in r.own_phrases(mut w, r.own.tests, "call", p, sc) {
+            out.push(Hit { end: x.end, n: w.trees.node("istrue", [x.n]) })
+        }
     } else if what < ACTION {
         r.joined_conditions(mut w, what, p, sc, mut out)
     } else if what == ACTION {
@@ -1022,11 +1044,27 @@ fn Reader.asked(r: Reader, mut w: Work, p: u64, sc: u64, mut out: Vec<Hit>) {
         }
     }
 }
+/// Does everything from `p` to `end` stand in one pair of parentheses? "(2 plus the variant) meters"
+fn Reader.in_parentheses(r: Reader, p: u64, end: u64) -> bool {
+    let i = r.ws(p)
+    let deep: u64 = 0
+    while i < end {
+        if deep > 0 && r.quoted(i) is .Some(q) {
+            i = q.end
+            continue
+        }
+        if r.s.cs[i] == '(' { deep += 1 }
+        if deep == 0 { return false }
+        if r.s.cs[i] == ')' { deep -= 1 }
+        i += 1
+    }
+    deep == 0
+}
 /// What a wording that begins with a value can begin with: `a` alone, or a list that begins with it.
-fn Reader.openings(r: Reader, mut w: Work, ty: u8, a: Hit, sc: u64, mut lists: Vec<Hit>) -> Vec<Hit> {
+fn Reader.openings(r: Reader, mut w: Work, ty: u8, p: u64, a: Hit, sc: u64, mut lists: Vec<Hit>) -> Vec<Hit> {
     match ty {
         'n' => if w.trees.constant(a.n) is .None { return [] }
-        '#' => if w.trees.nodes[a.n].op != "num" { return [] }
+        '#' => if w.trees.nodes[a.n].op != "num" && !r.in_parentheses(p, a.end) { return [] }
         'c' => return []
         'a' => {
             if lists.is_empty() {
@@ -1051,7 +1089,7 @@ fn Reader.grow(r: Reader, mut w: Work, p: u64, sc: u64, mut out: Vec<Hit>) {
             let pat = e.reads[s.read.to_u64()]
             let .Slot { part, ty } = pat[0] else { continue }
             if ty != 'a' && w.skips(s.first, letter) { continue }
-            for f in r.openings(mut w, ty, a, sc, mut lists) {
+            for f in r.openings(mut w, ty, p, a, sc, mut lists) {
                 if ty == 'a' && w.skips(s.first, r.letter(f.end)) { continue }
                 for x in r.go(mut w, pat.view_of()[1..], f.end, sc) {
                     let full = w.fill(x, part, f.n)

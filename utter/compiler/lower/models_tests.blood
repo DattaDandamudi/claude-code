@@ -1,0 +1,273 @@
+namespace utter.lower
+
+const PEOPLE: str = "A person is a kind of thing. There are 20 persons. A person is at most 2 meters big.
+The camera is at (0, 1, 5) and looks at (0, 1, 0).\n"
+/// A person with a jacket and a head that has hair, and two bones.
+const DRESSED: str = "A cloud is a kind of thing. There are 3 clouds. Each cloud shines with color (1, 1, 1) as far as 10 meters.
+A person has a part called jacket. A person has a part called head. A person has a part called hair.
+The shape of the jacket of a person is a ball of radius (1 plus the variant).
+The shape of the head of a person is a ball of radius 0.1 moved by (0, 2, 0).
+The hair of a person grows on its head where the y of the surface direction is greater than the strand, in the direction (0, 0, the way along), (10 plus the variant) centimeters long and 0.06 millimeters wide, with 120 strands to a square centimeter.
+A person has a bone called shin from (0, 0.5, 0) to (0, 0, 0) that hangs on the thigh.
+A person has a bone called thigh from (0, 1, the variant) to (0, 0.5, 0).
+A person comes in 12 variants.\n"
+
+fn close(a: f64, b: f64) -> bool { std.f64.abs(a - b) < 0.0001 }
+/// A program and the names that its sentences use, ready to run.
+fn people(text: str) -> Trial needs { std.sys.Fs } fails { utter.syntax.Broken } { Trial.of(english()?, "$PEOPLE$text") }
+/// Asks a function that takes a number, an address with numbers and an address for the answer; gives lane 1 of each row.
+fn Trial.ask(mut t: Trial, f: u64, number: u64, given: [f64], rows: u64) -> Vec<f64> {
+    for i in 0..given.len() { t.row(GIVEN + i * 64, given[i]) }
+    let _ = t.run(f, [[number], [GIVEN], [TAKEN]])
+    Vec.from_fn(rows, { i => t.float(TAKEN + i * 64 + 4) })
+}
+fn all_close(a: Vec<f64>, b: [f64]) -> bool {
+    if a.len() != b.len() { return false }
+    for i in 0..a.len() { if !close(a[i], b[i]) { return false } }
+    true
+}
+
+test "programs without models have nothing of them" {
+    provide { std.sys.Host } {
+        let t = people("The shape of a person is a ball of radius 1. The color of a person is (1, 0, 0).")?
+        for at in [KIND_ROWS, PART_ROWS, BONE_ROWS, MODEL_CALLS] { assert t.placed(at) == 0 }
+        // Memory for a position, a velocity, a heading, a size and whether each is there; none for a variant.
+        assert t.module.memory() < 9 * 32 * 4 + 64
+    }
+}
+test "the rows that describe parts and bones" {
+    provide { std.sys.Host } {
+        let t = people("$DRESSED
+The material of a person is cloth. The material of the head of a person is skin. The finest detail of the jacket of a person is 2 millimeters.
+The glow of the head of a person is (1, 0, 0). The roughness of the jacket of a person is 0.1 times its number.
+The hair of a person follows the shin.")?
+        // person: 12 variants, 3 parts from 0, 2 bones from 0. cloud: one variant, nothing else
+        let kinds = t.placed(KIND_ROWS)
+        assert [t.get32(kinds + i * 4) for i in 0..6u64] == [12u64, 3, 0, 2, 0, 0]
+        assert t.get64(kinds + 24) != 0
+        assert [t.get32(kinds + 32 + i * 4) for i in 0..8u64] == [1u64, 0, 3, 0, 2, 0, 0, 0]
+        let parts = t.placed(PART_ROWS)
+        assert t.get32(parts - 16) == 3
+        // jacket: cloth, 2 mm, no bone, its look differs between things, its shape between variants
+        assert [t.get32(parts + 8 + i * 4) for i in 0..2u64] == [0u64, 2]
+        assert close(t.float(parts + 16), 0.002)
+        assert [t.get32(parts + 20 + i * 4) for i in 0..3u64] == [NO, CHANGES | VARIES, NO]
+        // head: skin, glows
+        assert [t.get32(parts + 64 + 8 + i * 4) for i in 0..6u64] == [0u64, 1, 0, NO, GLOWS, NO]
+        // hair: follows the shin, which is bone 1 because the thigh comes first; grows on part 1
+        assert [t.get32(parts + 128 + 20 + i * 4) for i in 0..3u64] == [1u64, GROWS | VARIES, 1]
+        assert close(t.float(parts + 128 + 32), 1200000.0)
+        let bones = t.placed(BONE_ROWS)
+        assert [t.get32(bones + 8 + i * 4) for i in 0..2u64] == [NO, 0]
+        assert [t.get32(bones + 24 + i * 4) for i in 0..2u64] == [0u64, 0]
+        // the first letters of "jacket" and "thigh"
+        assert t.get32(t.get64(parts)) & 0xff == 106 && t.get32(t.get64(bones)) & 0xff == 116
+    }
+}
+test "shapes and what grows, in numbers" {
+    provide { std.sys.Host } {
+        let t = people(DRESSED)?
+        let shape = t.placed(SHAPE)
+        // The point (3, 0, 0) is 3 from the middle; variant 1 has radius 2.
+        assert all_close(t.ask(shape, 0, [3.0, 0.0, 0.0, 1.0], 1), [1.0])
+        assert all_close(t.ask(shape, 0, [3.0, 0.0, 0.0, 4.0], 1), [-2.0])
+        assert all_close(t.ask(shape, 1, [0.0, 2.5, 0.0, 4.0], 1), [0.4])
+        // Hair has no shape.
+        assert t.ask(shape, 2, [0.0, 2.5, 0.0, 4.0], 1)[0] > 1.0e8
+        let grow = t.get64(t.placed(MODEL_CALLS) + 16)
+        assert all_close(t.ask(grow, 2, [0.0, 2.1, 0.0, 0.0, 1.0, 0.0, 0.5, 0.25, 3.0], 7), [0.0, 0.0, 0.5, 0.13, 0.00006, 1.0, 0.0])
+        assert all_close(t.ask(grow, 2, [0.0, 2.1, 0.0, 0.0, 0.2, 0.0, 0.5, 0.25, 3.0], 7), [0.0, 0.0, 0.5, 0.13, 0.00006, 0.0, 0.0])
+    }
+}
+test "bones at rest and in motion, in numbers" {
+    provide { std.sys.Host } {
+        let t = people("$DRESSED
+The shin of a person is turned by (10 times its variant, 0, 0) degrees. The shin of a person is shifted by (0, its number, 0).
+The thigh of a person is turned by 90 degrees.")?
+        let calls = t.placed(MODEL_CALLS)
+        t.row(GIVEN, 7.0)
+        let _ = t.run(t.get64(calls), [[0], [GIVEN], [TAKEN]])
+        assert all_close(Vec.from_fn(6, { i => t.float(TAKEN + i * 64) }), [0.0, 1.0, 7.0, 0.0, 0.5, 0.0])
+        // Things take their variants in turn.
+        let _ = t.run(t.placed(START), [])
+        // Lane 1 of the second group is thing 17 of 0..19: variant 5, number 18.
+        let _ = t.run(t.get64(calls + 8), [[1], [16], [TAKEN]])
+        assert all_close(Vec.from_fn(6, { i => t.float(TAKEN + i * 64 + 4) }), [50.0, 0.0, 0.0, 0.0, 18.0, 0.0])
+        // A single number turns around y.
+        let _ = t.run(t.get64(calls + 8), [[0], [16], [TAKEN]])
+        assert all_close(Vec.from_fn(6, { i => t.float(TAKEN + i * 64 + 4) }), [0.0, 90.0, 0.0, 0.0, 0.0, 0.0])
+    }
+}
+test "a program changes variants, and may start with its own" {
+    provide { std.sys.Host } {
+        let t = people("A person comes in 4 variants. The shape of a person is a ball of radius (1 plus the variant).
+At the start, for each person: if its number is 2, its variant becomes 3.")?
+        let _ = t.run(t.placed(START), [])
+        let at = t.get64(t.placed(KIND_ROWS) + 24)
+        assert all_close([t.float(at + i * 4) for i in 0..6u64], [0.0, 3.0, 2.0, 3.0, 0.0, 1.0])
+    }
+}
+test "looks of parts come from the part, then from the kind" {
+    provide { std.sys.Host } {
+        let t = people("$DRESSED
+The color of a person is (0.1, 0.2, 0.3). The roughness of a person is 0.5.
+The color of the head of a person is (the variant, 0, 0). The glow of the head of a person is (0, 0, 9).")?
+        let look = t.placed(SURFACE)
+        // Color begins at 640, roughness at 832, glow at 960; the variant is at 1152.
+        t.row(GIVEN + 1152, 6.0)
+        for part in 0..3u64 {
+            for row in 10..18u64 { t.row(GIVEN + row * 64, -1.0) }
+            let _ = t.run(look, [[part], [GIVEN]])
+            assert close(t.float(GIVEN + 640), if part == 1 { 6.0 } else { 0.1 })
+            assert close(t.float(GIVEN + 832), 0.5)
+            // What nobody has said stays as the player put it there: only the head glows, and nothing is metal.
+            assert close(t.float(GIVEN + 960 + 128), if part == 1 { 9.0 } else { -1.0 })
+            assert close(t.float(GIVEN + 896), -1.0)
+        }
+    }
+}
+test "many parts are found by their numbers" {
+    provide { std.sys.Host } {
+        let text = ""
+        for i in 0..23u64 {
+            let name = "p${std.text.from_utf8_lossy([97 + (i % 26).to_u8()])}q"
+            text.push("A person has a part called $name. The shape of the $name of a person is a ball of radius $i.\n")
+        }
+        let t = people(text)?
+        for i in 0..23u64 { assert all_close(t.ask(t.placed(SHAPE), i, [30.0, 0.0, 0.0, 0.0], 1), [30.0 - i.to_f64()]) }
+        assert t.ask(t.placed(SHAPE), 23, [30.0, 0.0, 0.0, 0.0], 1)[0] > 1.0e8
+    }
+}
+test "a solid keeps its size where a look asks for it" {
+    provide { std.sys.Host } {
+        let t = people("The shape of a person is a ball of radius 1.
+The color of a person is (1, 1, 1) times (a ball of radius 0.1 scaled by 2). A person comes in 2 variants.")?
+        t.row(GIVEN, 0.0)
+        t.row(GIVEN + 64, 0.5)
+        let _ = t.run(t.placed(SURFACE), [[0], [GIVEN]])
+        assert close(t.float(GIVEN + 640), 0.3)
+    }
+}
+test "equal work is done once" {
+    provide { std.sys.Host } {
+        // 2^22 calls if each were worked out anew
+        let text = "To find the deepa of p, use the noise at p.\n"
+        let names = "abcdefghijklmnopqrstuvw"
+        for i in 1..22u64 {
+            let before = names[i - 1..i]
+            text.push("To find the deep${names[i..i + 1]} of p, use (the deep$before of p) plus 0.5 times (the deep$before of p).\n")
+        }
+        let t = people("${text}The shape of a person is the deepv of the point.")?
+        let .Some(k) = t.function(t.placed(SHAPE)) else { assert false }
+        let noises: u64 = 0
+        for f in t.funcs { for x in f.vals { if x.op == .Call && f.name == "shape" { noises += 1 } } }
+        // the noise, and the one that asks for the kind
+        assert noises == 2 && t.funcs[k].vals.len() < 30
+        assert close(t.ask(t.placed(SHAPE), 0, [0.25, 0.0, 0.0, 0.0], 1)[0], 0.25 * std.f64.pow(1.5, 21.0))
+    }
+}
+test "dice in a calculation are thrown each time" {
+    provide { std.sys.Host } {
+        let t = people("To find the luck of p, use a random number between 0 and p.
+The shape of a person is a ball of radius 1. The color of a person is (the luck of 1, the luck of 1, 0).")?
+        let _ = t.run(t.placed(SURFACE), [[0], [GIVEN]])
+        assert t.float(GIVEN + 640) != t.float(GIVEN + 704)
+    }
+}
+test "a program goes before its libraries" {
+    provide { std.sys.Host } {
+        let langs = english()?
+        let p = read_sentences(langs, "${PEOPLE}${DRESSED}The material of the head of a person is skin. The material of the head of a person is eye.") catch {
+            utter.Faults { .. } => { assert false; return }
+        }
+        assert told_about(langs, p).contains("says something else about the same thing")
+        // The same sentences, but the first comes from a library.
+        let found = false
+        for s in mut p.sents {
+            if !found && p.trees.nodes[s.n].op == "partmaterial" {
+                s.lib = true
+                found = true
+            }
+        }
+        assert told_about(langs, p) == ""
+    }
+}
+test "mistakes in models" {
+    provide { std.sys.Host } {
+        let langs = english()?
+        let circle = "A person has a bone called arm from (0, 1, 0) to (0, 0, 0) that hangs on the hand. A person has a bone called hand from (0, 0, 0) to (0, 0, 1) that hangs on the arm."
+        let bones = ""
+        for i in 0..257u64 { bones.push("A person has a bone called \"b$i\" from (0, 0, 0) to (0, 1, 0).\n") }
+        assert first_other(langs, "$PEOPLE$DRESSED", [
+            ("The shape of the jacket of a cloud is a ball of radius 1.", "a cloud has no jacket"),
+            ("The shape of a person is a ball of radius 1.", "a person has parts, so each part needs a shape of its own"),
+            ("The shape of the jacket of a person is a ball of radius 1.", "line 5 says something else about the same thing"),
+            ("The shape of the hair of a person is a ball of radius 1.", "the hair of a person grows, so it has no shape of its own"),
+            ("A person has a part called belt. The belt of a person grows all over its belt, in the direction (0, 1, 0), 1 centimeter long and 1 millimeter wide, with 5 strands to a square centimeter.",
+                "the belt cannot grow on itself"),
+            ("A person has a part called fur. The fur of a person grows all over its hair, in the direction (0, 1, 0), 1 centimeter long and 1 millimeter wide, with 5 strands to a square centimeter.",
+                "nothing can grow on the hair of a person: it has no shape"),
+            ("A person has a part called fur. The fur of a person grows all over its jacket, in the direction (0, 1, 0), 12 long and 6 wide, with 5 strands to a square centimeter.",
+                "a strand cannot be 6 meters long or wide; perhaps you mean millimeters"),
+            ("A person has a part called fur. The fur of a person grows all over its jacket, in the direction 1, 1 centimeter long and 1 millimeter wide, with 5 strands to a square centimeter.",
+                "three parts (x, y, z) are needed here"),
+            (circle, "the arm hangs on itself, over the bones it hangs on"),
+            ("A person has a bone called arm from (0, 1, 0) to (0, 0, 0) that hangs on the arm.", "the arm hangs on itself"),
+            (bones, "a person has more than 256 bones"),
+            ("The jacket of a cloud follows the thigh.", "a cloud has no jacket"),
+            ("The thigh of a person is turned by (30, 0, 0).", "say the unit: degrees"),
+            ("The thigh of a person is turned by 3 centimeters.", "an angle is needed here, not a distance"),
+            ("The thigh of a person is shifted by 1.", "three parts (x, y, z) are needed here"),
+            ("The thigh of a person is shifted by the point.", "\"the point\" only works in"),
+            ("A person has a bone called arm from (0, the time, 0) to (0, 0, 0).", "a bone at rest does not move"),
+            ("A person has a bone called arm from its position to (0, 0, 0).", "needs a thing"),
+            ("Every tick, for each person: its size becomes the variant.", "one thing has \"its variant\""),
+            ("The color of a person is (the way along, 0, 0).", "only work in what grows"),
+            ("The height of the ground is a ball of radius 1.", "solids only have a place in shapes, looks and what grows"),
+            ("The finest detail of a person is 3 seconds.", "a distance is needed here, not a time"),
+            ("The finest detail of a person is 0.01 millimeters.", "is outside what works here"),
+            ("A cloud comes in 2.5 variants.", "whole number"),
+            ("A cloud comes in 0 variants.", "outside"),
+        ]) == ""
+        // Names that the sentences do not know are found while reading.
+        for (text, want) in [
+            ("The hair of a person follows the tail.", "expected"),
+            ("The material of a person is cheese.", "expected"),
+            ("A person has a part called head.", "\"head\" already exists"),
+            ("A person has a bone called shin from (0, 0, 0) to (0, 1, 0).", "\"shin\" already exists"),
+        ] { assert told(langs, "$PEOPLE$DRESSED$text").contains(want) }
+        // Two kinds may both have a head.
+        assert told(langs, "$PEOPLE${DRESSED}A cloud has a part called head. The shape of the head of a cloud is a ball of radius 1.\n")
+            == "note: no sentence says how big a cloud can be; assuming 5 meters\n"
+    }
+}
+test "what may be forgotten in models" {
+    provide { std.sys.Host } {
+        let langs = english()?
+        assert first_other(langs, PEOPLE, [
+            ("A person has a part called hat. A person has a part called coat. The shape of the coat of a person is a ball of radius 1.",
+                "note: the hat of a person is invisible: it has no shape and does not grow"),
+            ("The shape of a person is a ball of radius (1 plus the variant).",
+                "\"the variant\" is always 0 here: no sentence says in how many variants a person comes"),
+        ]) == ""
+        assert told(langs, "$PEOPLE$DRESSED") == ""
+    }
+}
+/// The player turns bones the same way, so this is written down in numbers: a ball that stands ahead, above or to the side.
+test "which way things turn" {
+    provide { std.sys.Host } {
+        let turns: Vec<(str, f64, f64, f64)> = [
+            ("(a ball of radius 0.1 moved by (0, 0, 1)) turned by 90 degrees", 1.0, 0.0, 0.0),
+            ("(a ball of radius 0.1 moved by (0, 0, 1)) turned by (0, 90, 0) degrees", 1.0, 0.0, 0.0),
+            ("(a ball of radius 0.1 moved by (0, 0, 1)) turned by (90, 0, 0) degrees", 0.0, 1.0, 0.0),
+            ("(a ball of radius 0.1 moved by (1, 0, 0)) turned by (0, 0, 90) degrees", 0.0, 1.0, 0.0),
+            // First around z, then around x, then around y.
+            ("(a ball of radius 0.1 moved by (1, 0, 0)) turned by (90, 0, 90) degrees", 0.0, 0.0, -1.0),
+            ("(a ball of radius 0.1 moved by (0, 0, 1)) turned by (30, 90, 0) degrees", 0.8660254, 0.5, 0.0),
+        ]
+        for (what, x, y, z) in turns {
+            let t = people("The shape of a person is $what.")?
+            assert std.f64.abs(t.ask(t.placed(SHAPE), 0, [x, y, z, 0.0], 1)[0] + 0.1) < 0.001
+        }
+    }
+}

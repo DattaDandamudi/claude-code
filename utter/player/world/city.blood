@@ -1,4 +1,6 @@
-/// The things a town is made of: buildings, pavement, street lamps, trees.
+/// Buildings as they stand in real towns, each kind with the rules and the measurements of its time. Heights are the same
+/// everywhere, so that the rooms behind the windows (renderer/surfaces.formulas) meet the floors: the ground floor is 4.2
+/// meters high, a floor of a home 3.3, a floor of an office 3.9.
 namespace player.world
 
 // Materials. Those of the program's own things follow from ENTITY on.
@@ -8,7 +10,7 @@ pub const FRAME: u8 = 2
 pub const CONCRETE: u8 = 3
 pub const ROOF: u8 = 4
 pub const METAL: u8 = 5
-pub const NEON: u8 = 6
+pub const LAWN: u8 = 6
 pub const ROAD: u8 = 7
 pub const WALK: u8 = 8
 pub const WATER: u8 = 9
@@ -18,373 +20,467 @@ pub const LEAF: u8 = 12
 pub const LAMP: u8 = 13
 pub const BULB: u8 = 14
 pub const SHOP: u8 = 15
+pub const BRICK: u8 = 16
+pub const STONE: u8 = 17
+pub const PANEL: u8 = 18
+pub const SIGN: u8 = 19
+pub const AWNING: u8 = 20
+pub const SHUTTER: u8 = 21
+pub const IRON: u8 = 22
+pub const DOOR: u8 = 23
+pub const GRAVEL: u8 = 24
+pub const PLASTIC: u8 = 25
+pub const LETTER: u8 = 26
+pub const PLANT: u8 = 27
+pub const BARK: u8 = 28
+pub const SIGNAL: u8 = 29
+pub const OFFICE: u8 = 30
+pub const SOIL: u8 = 31
 pub const ENTITY: u8 = 32
 
-/// From the middle of one street to the next, how wide a street is, and the pavement.
-pub const PITCH: f32 = 100.0
-pub const STREET: f32 = 18.0
-pub const PAVEMENT: f32 = 4.0
+pub const LOW: f32 = 4.2
+pub const HOME: f32 = 3.3
+pub const WORK: f32 = 3.9
 
-// ---------------------------------------------------------------- building blocks
-@overflow(wrap)
-fn Mesh.quad(mut m: Mesh, a: Point, b: Point, c: Point, d: Point, material: u8) needs { std.Unsafe, player.Machine } {
-    let i = m.points.count.to_u32()
-    m.points.push(a)
-    m.points.push(b)
-    m.points.push(c)
-    m.points.push(d)
-    m.triangle(i, i + 1, i + 2, material)
-    m.triangle(i, i + 2, i + 3, material)
-}
-/// A wall: where it begins, right, outward. Up is up.
+/// What is being built, and chance.
 @derive(Copy)
-struct Side { o: Point, r: Point, n: Point }
-@inline
-fn Side.at(s: Side, x: f32, y: f32, z: f32) -> Point { s.o.plus(s.r.times(x)).plus(point(0.0, y, 0.0)).plus(s.n.times(z)) }
-/// A wall at `o` that faces along z.
-fn upright(o: Point) -> Side { Side { o: o, r: point(1.0, 0.0, 0.0), n: point(0.0, 0.0, 1.0) } }
+struct Yard { m: Mesh, r: Random }
+fn Yard.chance(mut y: Yard, p: f32) -> bool { y.r.next() < p }
+fn Yard.between(mut y: Yard, a: f32, b: f32) -> f32 { y.r.between(a, b) }
+fn Yard.pick(mut y: Yard, n: u64) -> u64 { std.num.min((y.r.next() * n.to_f32()).to_u64(), n - 1) }
 
-fn Mesh.slab(mut m: Mesh, s: Side, x0: f32, x1: f32, y0: f32, y1: f32, z0: f32, z1: f32, material: u8)
-    needs { std.Unsafe, player.Machine }
-{
-    m.quad(s.at(x0, y0, z1), s.at(x1, y0, z1), s.at(x1, y1, z1), s.at(x0, y1, z1), material)
-    m.quad(s.at(x1, y0, z0), s.at(x0, y0, z0), s.at(x0, y1, z0), s.at(x1, y1, z0), material)
-    m.quad(s.at(x1, y0, z1), s.at(x1, y0, z0), s.at(x1, y1, z0), s.at(x1, y1, z1), material)
-    m.quad(s.at(x0, y0, z0), s.at(x0, y0, z1), s.at(x0, y1, z1), s.at(x0, y1, z0), material)
-    m.quad(s.at(x0, y1, z1), s.at(x1, y1, z1), s.at(x1, y1, z0), s.at(x0, y1, z0), material)
-    m.quad(s.at(x0, y0, z0), s.at(x1, y0, z0), s.at(x1, y0, z1), s.at(x0, y0, z1), material)
-}
-/// A wall with a hole.
-fn Mesh.ring(mut m: Mesh, s: Side, ox0: f32, ox1: f32, oy0: f32, oy1: f32, x0: f32, x1: f32, y0: f32, y1: f32, z: f32, material: u8)
-    needs { std.Unsafe, player.Machine }
-{
-    m.quad(s.at(ox0, oy0, z), s.at(ox1, oy0, z), s.at(x1, y0, z), s.at(x0, y0, z), material)
-    m.quad(s.at(ox1, oy0, z), s.at(ox1, oy1, z), s.at(x1, y1, z), s.at(x1, y0, z), material)
-    m.quad(s.at(ox1, oy1, z), s.at(ox0, oy1, z), s.at(x0, y1, z), s.at(x1, y1, z), material)
-    m.quad(s.at(ox0, oy1, z), s.at(ox0, oy0, z), s.at(x0, y0, z), s.at(x0, y1, z), material)
-}
-/// The sides of a hole.
-fn Mesh.reveal(mut m: Mesh, s: Side, x0: f32, x1: f32, y0: f32, y1: f32, a: f32, b: f32, material: u8)
-    needs { std.Unsafe, player.Machine }
-{
-    m.quad(s.at(x0, y0, a), s.at(x1, y0, a), s.at(x1, y0, b), s.at(x0, y0, b), material)
-    m.quad(s.at(x1, y0, a), s.at(x1, y1, a), s.at(x1, y1, b), s.at(x1, y0, b), material)
-    m.quad(s.at(x1, y1, a), s.at(x0, y1, a), s.at(x0, y1, b), s.at(x1, y1, b), material)
-    m.quad(s.at(x0, y1, a), s.at(x0, y0, a), s.at(x0, y0, b), s.at(x0, y1, b), material)
-}
-
+/// A face of a building: its wall, how long it is, whether it looks at a street, and where it goes around a corner.
 @derive(Copy)
-struct Style {
-    kind: u64
-    bay: f32
-    floor: f32
-    /// of a window: its part of the bay, where it begins and ends as parts of the floor, how deep it sits
-    win_w: f32
-    win_y0: f32
-    win_y1: f32
-    depth: f32
-    sill: bool
-    balcony: bool
-    fins: bool
-    ledge: bool
-    /// bars across the window
-    bars: u64
-}
-@overflow(wrap)
-fn Mesh.bay(mut m: Mesh, f: Side, s: Style, x: f32, y: f32, ground: bool, corner: bool, mut r: Random)
-    needs { std.Unsafe, player.Machine }
-{
-    let ox0 = x
-    let ox1 = x + s.bay
-    let oy1 = y + s.floor
-    let w = s.bay * s.win_w
-    let x0 = x + (s.bay - w) / 2.0
-    let x1 = x0 + w
-    let y0 = y + s.floor * s.win_y0
-    let y1 = y + s.floor * s.win_y1
-    let d = -s.depth
-    let glass = GLASS
-    if ground {
-        x0 = ox0 + 0.25
-        x1 = ox1 - 0.25
-        y0 = y + 0.35
-        y1 = oy1 - 0.9
-        glass = SHOP
-        d = -0.35
-    }
-    let wall = if ground { CONCRETE } else { WALL }
-    m.ring(f, ox0, ox1, y, oy1, x0, x1, y0, y1, 0.0, wall)
-    m.reveal(f, x0, x1, y0, y1, 0.0, d, wall)
-    m.quad(f.at(x0, y0, d), f.at(x1, y0, d), f.at(x1, y1, d), f.at(x0, y1, d), glass)
-    let t: f32 = 0.06
-    m.slab(f, x0, x0 + t, y0, y1, d, d + 0.07, FRAME)
-    m.slab(f, x1 - t, x1, y0, y1, d, d + 0.07, FRAME)
-    m.slab(f, x0, x1, y0, y0 + t, d, d + 0.07, FRAME)
-    m.slab(f, x0, x1, y1 - t, y1, d, d + 0.07, FRAME)
-    for i in 1..s.bars + 1 {
-        let c = x0 + (x1 - x0) * i.to_f32() / (s.bars + 1).to_f32()
-        m.slab(f, c - t / 2.0, c + t / 2.0, y0, y1, d, d + 0.06, FRAME)
-    }
-    if ground { return }
-    if s.sill { m.slab(f, x0 - 0.08, x1 + 0.08, y0 - 0.1, y0, -0.02, 0.12, CONCRETE) }
-    if s.balcony && !corner {
-        m.slab(f, ox0 + 0.1, ox1 - 0.1, y - 0.12, y + 0.04, 0.0, 1.25, CONCRETE)
-        m.slab(f, ox0 + 0.1, ox1 - 0.1, y + 1.02, y + 1.08, 1.17, 1.23, METAL)
-        let n = (s.bay / 0.16).to_u64()
-        for i in 0..n + 1 {
-            let c = ox0 + 0.14 + (s.bay - 0.28) * i.to_f32() / n.to_f32()
-            m.slab(f, c - 0.012, c + 0.012, y + 0.04, y + 1.02, 1.19, 1.215, METAL)
-        }
-    } else if s.kind == 1 && r.next() < 0.18 {
-        let c = (x0 + x1) / 2.0
-        m.slab(f, c - 0.4, c + 0.4, y0 - 0.65, y0 - 0.12, 0.0, 0.42, METAL)
-        for i in 0..6u64 {
-            let h = i.to_f32() * 0.08
-            m.slab(f, c - 0.36, c + 0.36, y0 - 0.6 + h, y0 - 0.57 + h, 0.42, 0.44, FRAME)
-        }
-    }
-    if s.fins { m.slab(f, ox0 - 0.07, ox0 + 0.07, y, oy1, 0.0, 0.32, METAL) }
-}
-/// A point on a circle around `f`.
-fn on_circle(f: Side, a: f32, r: f32, y: f32) -> Point { f.at(cos(a) * r, y, sin(a) * r) }
-/// Boxes, now and then a water tank and an aerial.
-@overflow(wrap)
-fn Mesh.roof(mut m: Mesh, w: f32, d: f32, y: f32, mut r: Random) needs { std.Unsafe, player.Machine } {
-    let n = 2 + r.whole(0, 4)
-    for _ in 0..n {
-        let x = r.between(-w * 0.35, w * 0.35)
-        let z = r.between(-d * 0.35, d * 0.35)
-        let a = r.between(0.8, 2.2)
-        let b = r.between(0.8, 1.8)
-        let h = r.between(0.8, 1.7)
-        let f = upright(point(x, y, z))
-        m.slab(f, -a, a, 0.15, h, -b, b, METAL)
-        for k in 0..8u64 {
-            let low = 0.25 + k.to_f32() * (h - 0.4) / 8.0
-            let high = 0.25 + (k.to_f32() + 0.5) * (h - 0.4) / 8.0
-            m.slab(f, -a * 0.9, a * 0.9, low, high, b, b + 0.03, FRAME)
-        }
-    }
-    if r.next() < 0.5 {
-        let x = r.between(-w * 0.2, w * 0.2)
-        let z = r.between(-d * 0.2, d * 0.2)
-        let f = upright(point(x, y, z))
-        let round: f32 = 1.6
-        for i in 0..20u64 {
-            let a0 = (i * 2).to_f32() * PI / 20.0
-            let a1 = ((i + 1) * 2).to_f32() * PI / 20.0
-            m.quad(on_circle(f, a1, round, 2.2), on_circle(f, a0, round, 2.2), on_circle(f, a0, round, 5.4), on_circle(f, a1, round, 5.4), TRUNK)
-            m.quad(on_circle(f, a1, round, 5.4), on_circle(f, a0, round, 5.4), on_circle(f, a0, 0.01, 6.4), on_circle(f, a1, 0.01, 6.4), ROOF)
-            m.quad(on_circle(f, a0, round, 2.2), on_circle(f, a1, round, 2.2), on_circle(f, a1, 0.01, 2.2), on_circle(f, a0, 0.01, 2.2), TRUNK)
-        }
-        for k in 0..4u64 {
-            let sx: f32 = if k & 1 != 0 { 1.0 } else { -1.0 }
-            let sz: f32 = if k & 2 != 0 { 1.0 } else { -1.0 }
-            m.slab(f, sx - 0.08, sx + 0.08, 0.0, 2.2, sz - 0.08, sz + 0.08, METAL)
-        }
-    }
-    if r.next() < 0.4 {
-        let x = r.between(-3.0, 3.0)
-        let z = r.between(-3.0, 3.0)
-        let f = upright(point(x, y, z))
-        m.slab(f, -0.05, 0.05, 0.0, 9.0, -0.05, 0.05, METAL)
-        m.slab(f, -0.09, 0.09, 9.0, 9.2, -0.09, 0.09, BULB)
-    }
-}
-@overflow(wrap)
-fn Mesh.tower(mut m: Mesh, w0: f32, d0: f32, low: f32, floors: u64, s: Style, ground: bool, mut r: Random)
-    needs { std.Unsafe, player.Machine }
-{
-    let nx = (w0 / s.bay + 0.5).to_u64()
-    let nz = (d0 / s.bay + 0.5).to_u64()
-    let w = nx.to_f32() * s.bay
-    let d = nz.to_f32() * s.bay
-    let top = low + floors.to_f32() * s.floor
-    let sides: [Side; 4] = [
-        Side { o: point(-w / 2.0, 0.0, d / 2.0), r: point(1.0, 0.0, 0.0), n: point(0.0, 0.0, 1.0) },
-        Side { o: point(w / 2.0, 0.0, d / 2.0), r: point(0.0, 0.0, -1.0), n: point(1.0, 0.0, 0.0) },
-        Side { o: point(w / 2.0, 0.0, -d / 2.0), r: point(-1.0, 0.0, 0.0), n: point(0.0, 0.0, -1.0) },
-        Side { o: point(-w / 2.0, 0.0, -d / 2.0), r: point(0.0, 0.0, 1.0), n: point(-1.0, 0.0, 0.0) },
+struct Face { s: Side, long: f32, street: bool, l: f32, r: f32 }
+/// The four faces of a house `w` wide and `d` deep around its middle, `low` above the ground. A house in a row has blank
+/// walls beside it.
+fn faces_of(w: f32, d: f32, corner: bool, alone: bool) -> [Face; 4] {
+    let a = w / 2.0
+    let b = d / 2.0
+    let side = corner || alone
+    let t: f32 = if side { 1.0 } else { 0.0 }
+    [
+        Face { s: Side { o: point(-a, 0.0, b), r: point(1.0, 0.0, 0.0), n: point(0.0, 0.0, 1.0) }, long: w, street: true, l: if alone { 1.0 } else { 0.0 }, r: t },
+        Face { s: Side { o: point(a, 0.0, b), r: point(0.0, 0.0, -1.0), n: point(1.0, 0.0, 0.0) }, long: d, street: side, l: t, r: if alone { 1.0 } else { 0.0 } },
+        Face { s: Side { o: point(a, 0.0, -b), r: point(-1.0, 0.0, 0.0), n: point(0.0, 0.0, -1.0) }, long: w, street: alone, l: if alone { 1.0 } else { 0.0 }, r: if alone { 1.0 } else { 0.0 } },
+        Face { s: Side { o: point(-a, 0.0, -b), r: point(0.0, 0.0, 1.0), n: point(-1.0, 0.0, 0.0) }, long: d, street: alone, l: if alone { 1.0 } else { 0.0 }, r: if alone { 1.0 } else { 0.0 } },
     ]
+}
+
+// ---------------------------------------------------------------- windows
+/// What sits in a hole of a wall: how deep, and how it is divided.
+@derive(Copy)
+struct Window { deep: f32, wall: u8, glass: u8, frame: u8, thick: f32, kind: u64 }
+/// A piece of wall x0..x1, y0..y1 with a window in the hole a0..a1, b0..b1. Kinds: 0 two sashes that slide past each other,
+/// 1 two wings, 2 one pane, 3 many small panes, 4 a pane with a small one above.
+@overflow(wrap)
+fn Yard.window(mut y: Yard, s: Side, x0: f32, x1: f32, y0: f32, y1: f32, a0: f32, a1: f32, b0: f32, b1: f32, w: Window)
+    needs { std.Unsafe, player.Machine }
+{
+    y.m.ring(s, x0, x1, y0, y1, a0, a1, b0, b1, 0.0, w.wall)
+    y.m.reveal(s, a0, a1, b0, b1, 0.0, -w.deep, w.wall)
+    y.pane(s, a0, a1, b0, b1, w)
+}
+/// The window alone, in a hole that is there already.
+@overflow(wrap)
+fn Yard.pane(mut y: Yard, s: Side, a0: f32, a1: f32, b0: f32, b1: f32, w: Window) needs { std.Unsafe, player.Machine } {
+    let z = -w.deep
+    let t = w.thick
+    y.m.flat(s, a0, a1, b0, b1, z, w.glass)
+    y.m.frame(s, a0, a1, b0, b1, z, z + 0.055, t, w.frame)
+    let mx = (a0 + a1) * 0.5
+    if w.kind == 0 {
+        // The upper sash stands in front of the lower one
+        let my = b0 + (b1 - b0) * 0.5
+        y.m.bar(s, a0 + t, a1 - t, my - 0.025, my + 0.025, z, z + 0.045, w.frame)
+        y.m.bar(s, a0 + t, a0 + t + 0.04, my, b1 - t, z, z + 0.04, w.frame)
+        y.m.bar(s, a1 - t - 0.04, a1 - t, my, b1 - t, z, z + 0.04, w.frame)
+    } else if w.kind == 1 {
+        y.m.bar(s, mx - 0.045, mx + 0.045, b0 + t, b1 - t, z, z + 0.05, w.frame)
+    } else if w.kind == 3 {
+        for i in 1..3u64 {
+            let c = a0 + (a1 - a0) * i.to_f32() / 3.0
+            y.m.bar(s, c - 0.014, c + 0.014, b0 + t, b1 - t, z, z + 0.03, w.frame)
+        }
+        for i in 1..4u64 {
+            let c = b0 + (b1 - b0) * i.to_f32() / 4.0
+            let h: f32 = if i == 2 { 0.028 } else { 0.014 }
+            y.m.bar(s, a0 + t, a1 - t, c - h, c + h, z, z + 0.032, w.frame)
+        }
+    } else if w.kind == 4 {
+        let c = b1 - (b1 - b0) * 0.26
+        y.m.bar(s, a0 + t, a1 - t, c - 0.03, c + 0.03, z, z + 0.05, w.frame)
+    }
+}
+/// A machine that cools a room, on brackets under a window.
+@overflow(wrap)
+fn Yard.cooler(mut y: Yard, s: Side, x: f32, h: f32) needs { std.Unsafe, player.Machine } {
+    y.m.block(s, x - 0.42, x + 0.42, h, h + 0.6, 0.1, 0.42, 0.015, PLASTIC)
+    // The fan behind its grille: rings and a hub
+    let c = x - 0.12
     for k in 0..4u64 {
-        let f = sides[k]
-        let n = if k & 1 != 0 { nz } else { nx }
-        for y in 0..floors {
-            for x in 0..n {
-                m.bay(f, s, x.to_f32() * s.bay, low + y.to_f32() * s.floor, ground && y == 0, x == 0 || x == n - 1, mut r)
+        let q = 0.08 + k.to_f32() * 0.055
+        for i in 0..12u64 {
+            let a = (i * 2).to_f32() * PI / 12.0
+            let b = ((i + 1) * 2).to_f32() * PI / 12.0
+            y.m.stroke(s, c + cos(a) * q, h + 0.3 + sin(a) * q, c + cos(b) * q, h + 0.3 + sin(b) * q, 0.01, 0.42, 0.432, FRAME)
+        }
+    }
+    for i in 0..5u64 { y.m.bar(s, x + 0.2, x + 0.36, h + 0.12 + i.to_f32() * 0.08, h + 0.14 + i.to_f32() * 0.08, 0.42, 0.43, FRAME) }
+    for e in 0..2u64 {
+        let q = x - 0.3 + e.to_f32() * 0.6
+        y.m.bar(s, q - 0.02, q + 0.02, h - 0.04, h, 0.0, 0.42, IRON)
+        y.m.bar(s, q - 0.02, q + 0.02, h - 0.3, h - 0.04, 0.0, 0.03, IRON)
+    }
+    y.m.tube(s.at(x + 0.38, h + 0.1, 0.2), s.at(x + 0.5, h + 0.1, 0.01), 0.018, 0.018, 6, PLASTIC)
+}
+/// Bars of a railing between x0 and x1 with a round rail on top, `z` in front of the wall.
+@overflow(wrap)
+fn Yard.railing(mut y: Yard, s: Side, x0: f32, x1: f32, h0: f32, h1: f32, z: f32, gap: f32, material: u8)
+    needs { std.Unsafe, player.Machine }
+{
+    y.m.tube(s.at(x0, h1, z), s.at(x1, h1, z), 0.022, 0.022, 6, material)
+    y.m.slab(s, x0, x1, h0 + 0.05, h0 + 0.08, z - 0.012, z + 0.012, material)
+    let n = std.num.max(((x1 - x0) / gap).to_u64(), 1)
+    for i in 0..n + 1 {
+        let c = x0 + (x1 - x0) * i.to_f32() / n.to_f32()
+        let t: f32 = if i % 10 == 0 { 0.018 } else { 0.007 }
+        y.m.slab(s, c - t, c + t, h0, h1, z - t, z + t, material)
+    }
+}
+/// The same across the wall, from the wall to `z`.
+fn Yard.railing_across(mut y: Yard, s: Side, x: f32, h0: f32, h1: f32, z: f32, gap: f32, material: u8) needs { std.Unsafe, player.Machine } {
+    let t = Side { o: s.at(x, 0.0, 0.0), r: s.n, n: s.r.times(-1.0) }
+    y.railing(t, 0.0, z, h0, h1, 0.0, gap, material)
+}
+
+// ---------------------------------------------------------------- shops and doors
+fn trade(i: u64) -> str {
+    let all = ["BAKERY", "PHARMACY", "BOOKS", "CAFE", "LAUNDRY", "HARDWARE", "FLOWERS", "BARBER", "DELI", "PIZZA", "NOODLES", "OPTICIAN", "MARKET", "SHOES", "TAILOR", "TOYS", "MUSIC", "DENTIST", "GYM", "KEYS", "WINE", "FISH", "BIKES", "PAPER"]
+    all[i % 24].clone()
+}
+/// A shop between x0 and x1 on the ground floor: base, windows, a door that stands back, a board with raised letters, and
+/// sometimes an awning or a shutter that is down.
+@overflow(wrap)
+fn Yard.shop(mut y: Yard, s: Side, x0: f32, x1: f32, wall: u8) needs { std.Unsafe, player.Machine } {
+    let a = x0 + 0.42
+    let b = x1 - 0.42
+    let top: f32 = 3.05
+    let deep: f32 = 0.24
+    y.m.ring(s, x0, x1, 0.0, LOW, a, b, 0.0, top, 0.0, wall)
+    // Pillars with a foot and a head
+    for e in 0..2u64 {
+        let p = if e == 0 { x0 + 0.05 } else { b }
+        y.m.bar(s, p, p + 0.37, 0.0, 3.1, 0.0, 0.07, STONE)
+        y.m.bar(s, p - 0.02, p + 0.39, 0.0, 0.34, 0.07, 0.1, STONE)
+        y.m.bar(s, p - 0.02, p + 0.39, 2.94, 3.1, 0.07, 0.11, STONE)
+    }
+    let shut = y.chance(0.12)
+    let door_left = y.chance(0.5)
+    let wide: f32 = 1.25
+    let d0 = if b - a > 5.0 { (a + b - wide) * 0.5 } else if door_left { a + 0.1 } else { b - 0.1 - wide }
+    let d1 = d0 + wide
+    y.m.quad(s.at(a, top, 0.0), s.at(a, top, -1.1), s.at(b, top, -1.1), s.at(b, top, 0.0), STONE)
+    if shut {
+        // Ribs of a rolled shutter
+        y.m.reveal(s, a, b, 0.0, top, 0.0, -deep, wall)
+        let n = 34u64
+        for i in 0..n {
+            let h0 = top * i.to_f32() / n.to_f32()
+            let h1 = top * (i + 1).to_f32() / n.to_f32()
+            let mid = (h0 + h1) * 0.5
+            y.m.quad(s.at(a, h0, -deep), s.at(b, h0, -deep), s.at(b, mid, -deep + 0.022), s.at(a, mid, -deep + 0.022), SHUTTER)
+            y.m.quad(s.at(a, mid, -deep + 0.022), s.at(b, mid, -deep + 0.022), s.at(b, h1, -deep), s.at(a, h1, -deep), SHUTTER)
+        }
+        y.m.bar(s, a, a + 0.07, 0.0, top, -deep, -deep + 0.06, METAL)
+        y.m.bar(s, b - 0.07, b, 0.0, top, -deep, -deep + 0.06, METAL)
+        y.m.bar(s, (a + b) * 0.5 - 0.12, (a + b) * 0.5 + 0.12, 0.1, 0.16, -deep + 0.02, -deep + 0.05, IRON)
+    } else {
+        let panes: [[f32; 2]; 2] = [[a, d0], [d1, b]]
+        for k in 0..2u64 {
+            let (p0, p1) = (panes[k][0], panes[k][1])
+            if p1 - p0 < 0.4 {
+                y.m.flat(s, p0, p1, 0.0, top, -deep, DOOR)
+                continue
+            }
+            // Base with panels, the big pane, small panes above
+            y.m.flat(s, p0, p1, 0.0, 0.52, -deep + 0.05, DOOR)
+            y.m.bar(s, p0, p1, 0.0, 0.1, -deep + 0.05, -deep + 0.09, DOOR)
+            y.m.frame(s, p0 + 0.08, p1 - 0.08, 0.13, 0.46, -deep + 0.05, -deep + 0.075, 0.05, DOOR)
+            y.m.bar(s, p0, p1, 0.52, 0.58, -deep, -deep + 0.13, DOOR)
+            y.m.flat(s, p0, p1, 0.58, top, -deep, SHOP)
+            y.m.frame(s, p0, p1, 0.58, top, -deep, -deep + 0.07, 0.06, DOOR)
+            y.m.bar(s, p0 + 0.06, p1 - 0.06, 2.42, 2.48, -deep, -deep + 0.06, DOOR)
+            let n = ((p1 - p0) / 1.7 + 0.5).to_u64()
+            for i in 1..n {
+                let c = p0 + (p1 - p0) * i.to_f32() / n.to_f32()
+                y.m.bar(s, c - 0.03, c + 0.03, 0.58, top - 0.06, -deep, -deep + 0.06, DOOR)
             }
         }
-        let long = n.to_f32() * s.bay
-        if s.ledge {
-            let y: u64 = if ground { 1 } else { 0 }
-            while y <= floors {
-                let h = low + y.to_f32() * s.floor
-                m.slab(f, -0.18, long + 0.18, h - 0.14, h + 0.1, 0.0, 0.2, CONCRETE)
-                y += if y == 0 { 1 } else { 4 }
-            }
-        }
-        m.slab(f, -0.1, long + 0.1, top, top + 1.05, -0.25, 0.1, CONCRETE)
-        if ground && k == 0 {
-            m.slab(f, 0.4, long - 0.4, low + s.floor - 0.75, low + s.floor - 0.6, 0.02, 1.5, METAL)
-            m.slab(f, 0.6, long - 0.6, low + s.floor - 0.55, low + s.floor - 0.42, 0.22, 0.3, NEON)
+        y.recessed_door(s, d0, d1, top, deep)
+    }
+    // The board above, and what is written on it
+    y.m.block(s, x0 + 0.08, x1 - 0.08, 3.16, 3.84, 0.0, 0.1, 0.012, SIGN)
+    y.m.mould(s, x0 + 0.03, x1 - 0.03, 3.84, [[0.0, 0.0], [0.0, 0.12], [0.03, 0.14], [0.05, 0.2], [0.09, 0.22], [0.11, 0.22], [0.13, 0.0]], 0.0, 0.0, STONE)
+    let word = trade(y.pick(24))
+    let high = std.num.min(0.4f32, (x1 - x0 - 0.7) / width_of(word, 1.0))
+    y.m.word(s, word, (x0 + x1 - width_of(word, high)) * 0.5, 3.5 - high * 0.5, high, 0.1, 0.135, LETTER)
+    let extra = y.r.next()
+    if extra < 0.42 && !shut {
+        y.awning(s, a - 0.1, b + 0.1)
+    } else if extra < 0.75 {
+        // Lamps on bent arms light the board
+        let n = std.num.max(((x1 - x0) / 1.9).to_u64(), 2)
+        for i in 0..n {
+            let c = x0 + (x1 - x0) * (i.to_f32() + 0.5) / n.to_f32()
+            y.m.pipe([s.at(c, 3.98, 0.0), s.at(c, 4.12, 0.2), s.at(c, 4.12, 0.42), s.at(c, 4.03, 0.5)], 0.011, 5, IRON)
+            y.m.tube(s.at(c, 4.05, 0.49), s.at(c, 3.93, 0.55), 0.03, 0.09, 10, IRON)
+            y.m.tube(s.at(c, 3.945, 0.54), s.at(c, 3.94, 0.543), 0.075, 0.001, 10, BULB)
         }
     }
-    m.quad(point(-w / 2.0, top, d / 2.0), point(w / 2.0, top, d / 2.0), point(w / 2.0, top, -d / 2.0), point(-w / 2.0, top, -d / 2.0), ROOF)
 }
-/// Kind 0 is a glass tower, 1 brick and stone, 2 apartments with balconies.
+/// A glass door a meter behind the wall, with slanted cheeks and a step.
 @overflow(wrap)
-pub fn building(w: f32, d: f32, tall: f32, kind: u64, seed: u32) -> Mesh needs { std.Unsafe, player.Machine } {
-    let m = Mesh.new()
-    let r = Random { state: seed }
-    let s = Style {
-        kind: 0, bay: 1.5, floor: 3.8, win_w: 0.94, win_y0: 0.06, win_y1: 0.96, depth: 0.1, sill: false, balcony: false,
-        fins: false, ledge: false, bars: 0,
-    }
-    if kind == 0 {
-        s.fins = r.next() < 0.7
-    } else if kind == 1 {
-        s = Style {
-            kind: 1, bay: 3.2, floor: 3.3, win_w: r.between(0.42, 0.6), win_y0: 0.27, win_y1: 0.82, depth: 0.22, sill: true,
-            balcony: false, fins: false, ledge: true, bars: 1,
-        }
-    } else {
-        s = Style {
-            kind: 2, bay: 3.9, floor: 3.1, win_w: 0.74, win_y0: 0.05, win_y1: 0.84, depth: 0.3, sill: false, balcony: true,
-            fins: false, ledge: r.next() < 0.4, bars: 2,
-        }
-    }
-    let floors = std.num.max((tall / s.floor).to_u64(), 2)
-    let high = floors.to_f32() * s.floor
-    if floors > 14 && kind != 2 {
-        // The upper part stands back
-        let a = (floors.to_f32() * r.between(0.45, 0.7)).to_u64()
-        m.tower(w, d, 0.0, a, s, true, mut r)
-        m.tower(w * 0.72, d * 0.72, a.to_f32() * s.floor, floors - a, s, false, mut r)
-        m.roof(w * 0.6, d * 0.6, high, mut r)
-    } else {
-        m.tower(w, d, 0.0, floors, s, true, mut r)
-        m.roof(w * 0.8, d * 0.8, high, mut r)
-    }
-    m
+fn Yard.recessed_door(mut y: Yard, s: Side, d0: f32, d1: f32, top: f32, deep: f32) needs { std.Unsafe, player.Machine } {
+    let back: f32 = -1.05
+    let e0 = d0 + 0.14
+    let e1 = d1 - 0.14
+    y.m.quad(s.at(d0, 0.0, -deep), s.at(e0, 0.0, back), s.at(e0, top, back), s.at(d0, top, -deep), DOOR)
+    y.m.quad(s.at(e1, 0.0, back), s.at(d1, 0.0, -deep), s.at(d1, top, -deep), s.at(e1, top, back), DOOR)
+    y.m.quad(s.at(d0, 0.04, -0.02), s.at(d1, 0.04, -0.02), s.at(e1, 0.04, back), s.at(e0, 0.04, back), STONE)
+    y.m.flat(s, d0, d1, 0.0, 0.04, -0.02, STONE)
+    y.m.flat(s, e0, e1, 0.04, top, back, SHOP)
+    y.m.frame(s, e0, e1, 0.04, 2.2, back, back + 0.06, 0.09, DOOR)
+    y.m.bar(s, e0 + 0.09, e1 - 0.09, 0.13, 0.36, back, back + 0.045, DOOR)
+    y.m.frame(s, e0, e1, 2.2, top, back, back + 0.05, 0.06, DOOR)
+    let h = e1 - 0.17
+    y.m.pipe([s.at(h, 0.92, back + 0.04), s.at(h, 0.92, back + 0.1), s.at(h, 1.32, back + 0.1), s.at(h, 1.32, back + 0.04)], 0.012, 6, METAL)
 }
 @overflow(wrap)
-fn Mesh.tube(mut m: Mesh, a: Point, b: Point, ra: f32, rb: f32, n: u64, material: u8) needs { std.Unsafe, player.Machine } {
-    let d = b.minus(a).unit()
-    let u = d.cross(if most(d.x, -d.x) < 0.8 { point(1.0, 0.0, 0.0) } else { point(0.0, 0.0, 1.0) }).unit()
-    let v = d.cross(u)
+fn Yard.awning(mut y: Yard, s: Side, a: f32, b: f32) needs { std.Unsafe, player.Machine } {
+    let out = y.between(0.95, 1.35)
+    let high: f32 = 3.12
+    let low: f32 = 2.52
+    // Cloth hangs through a little between its frame
+    let steps = 6u64
+    let from: [f32; 2] = [high, 0.06]
+    for i in 0..steps {
+        let t = (i + 1).to_f32() / steps.to_f32()
+        let to: [f32; 2] = [high + (low - high) * t - 0.05 * sin(PI * t), 0.06 + (out - 0.06) * t]
+        y.m.quad(s.at(a, to[0], to[1]), s.at(b, to[0], to[1]), s.at(b, from[0], from[1]), s.at(a, from[0], from[1]), AWNING)
+        y.m.quad(s.at(b, to[0] - 0.004, to[1]), s.at(a, to[0] - 0.004, to[1]), s.at(a, from[0] - 0.004, from[1]), s.at(b, from[0] - 0.004, from[1]), AWNING)
+        from = to
+    }
+    // The edge hangs down in waves
+    let n = ((b - a) / 0.28).to_u64()
     for i in 0..n {
-        let t0 = (i * 2).to_f32() * PI / n.to_f32()
-        let t1 = ((i + 1) * 2).to_f32() * PI / n.to_f32()
-        let e0 = u.times(cos(t0)).plus(v.times(sin(t0)))
-        let e1 = u.times(cos(t1)).plus(v.times(sin(t1)))
-        m.quad(a.plus(e0.times(ra)), a.plus(e1.times(ra)), b.plus(e1.times(rb)), b.plus(e0.times(rb)), material)
+        let c0 = a + (b - a) * i.to_f32() / n.to_f32()
+        let c1 = a + (b - a) * (i + 1).to_f32() / n.to_f32()
+        let m = (c0 + c1) * 0.5
+        for q in 0..2u64 {
+            let z = out + (if q == 0 { 0.002f32 } else { -0.002f32 })
+            let (l, r) = if q == 0 { (c0, c1) } else { (c1, c0) }
+            y.m.quad(s.at(l, low - 0.13, z), s.at(m, low - 0.2, z), s.at(r, low - 0.13, z), s.at(r, low, z), AWNING)
+            let i0 = y.m.points.count.to_u32()
+            y.m.points.push(s.at(l, low - 0.13, z))
+            y.m.points.push(s.at(r, low, z))
+            y.m.points.push(s.at(l, low, z))
+            y.m.triangle_of(i0, AWNING)
+        }
     }
+    for e in 0..2u64 {
+        let x = if e == 0 { a + 0.05 } else { b - 0.05 }
+        y.m.tube(s.at(x, 2.35, 0.0), s.at(x, low - 0.03, out - 0.02), 0.014, 0.014, 6, IRON)
+    }
+    y.m.tube(s.at(a, low - 0.01, out - 0.02), s.at(b, low - 0.01, out - 0.02), 0.018, 0.018, 6, IRON)
 }
+fn Mesh.triangle_of(mut m: Mesh, first: u32, material: u8) needs { std.Unsafe, player.Machine } { m.triangle(first, first + 1, first + 2, material) }
+
+/// The door of a house, between x0 and x1: steps, a frame of stone, a wooden door with panels, a small window above,
+/// a lamp, bells and the number.
 @overflow(wrap)
-pub fn palm(seed: u32) -> Mesh needs { std.Unsafe, player.Machine } {
-    let m = Mesh.new()
-    let r = Random { state: seed }
-    let high = r.between(7.0, 11.0)
-    let lean = r.between(0.2, 1.2)
-    let to = r.between(0.0, 6.28)
-    let p = point(0.0, 0.0, 0.0)
-    for i in 0..28u64 {
-        let t = (i.to_f32() + 1.0) / 28.0
-        let q = point(cos(to) * lean * t * t, high * t, sin(to) * lean * t * t)
-        let ra = 0.2 - 0.07 * t
-        m.tube(p, q, ra + 0.035, ra, 12, TRUNK)
-        p = q
+fn Yard.house_door(mut y: Yard, s: Side, x0: f32, x1: f32, wall: u8) needs { std.Unsafe, player.Machine } {
+    let c = (x0 + x1) * 0.5
+    let a = c - 0.56
+    let b = c + 0.56
+    let foot: f32 = 0.3
+    let top: f32 = 2.95
+    let z: f32 = -0.32
+    y.m.ring(s, x0, x1, 0.0, LOW, a, b, 0.0, top, 0.0, wall)
+    y.m.reveal(s, a, b, 0.0, top, 0.0, z, STONE)
+    for i in 0..2u64 {
+        let h = foot * (i + 1).to_f32() / 2.0
+        y.m.block(s, a - 0.12, b + 0.12, 0.0, h, z, 0.62 - i.to_f32() * 0.32, 0.012, STONE)
     }
-    for i in 0..20u64 {
-        let a = i.to_f32() * 2.39996
-        let slope = 0.9 - 1.5 * i.to_f32() / 20.0
-        let long = r.between(2.6, 3.4)
-        let dir = point(cos(a), 0.0, sin(a))
-        let side = point(-dir.z, 0.0, dir.x)
-        let q = p
-        for k in 0..26u64 {
-            let t = k.to_f32() / 26.0
-            let flat = std.f32.sqrt(1.0 / (1.0 + slope * slope))
-            let n = q.plus(dir.times(long / 26.0 * flat)).plus(point(0.0, long / 26.0 * slope * flat, 0.0))
-            slope -= 0.075
-            m.tube(q, n, 0.025 * (1.0 - t) + 0.006, 0.025 * (1.0 - t) + 0.004, 4, LEAF)
-            let w = 0.62 * sin(PI * (t * 0.88 + 0.1))
-            for s in 0..2u64 {
-                let sd: f32 = if s == 0 { -1.0 } else { 1.0 }
-                let tip = q.plus(side.times(sd * w)).plus(dir.times(w * 0.55)).plus(point(0.0, -w * 0.42, 0.0))
-                let v0 = m.points.count.to_u32()
-                m.points.push(q)
-                m.points.push(q.plus(n.minus(q).times(0.72)))
-                m.points.push(tip)
-                if s == 1 { m.triangle(v0, v0 + 1, v0 + 2, LEAF) } else { m.triangle(v0 + 1, v0, v0 + 2, LEAF) }
+    y.m.bar(s, a - 0.17, a, 0.0, top + 0.03, 0.0, 0.06, STONE)
+    y.m.bar(s, b, b + 0.17, 0.0, top + 0.03, 0.0, 0.06, STONE)
+    y.m.mould(s, a - 0.17, b + 0.17, top + 0.03, [[0.0, 0.0], [0.0, 0.06], [0.16, 0.07], [0.18, 0.12], [0.22, 0.2], [0.27, 0.24], [0.3, 0.24], [0.33, 0.0]], 0.0, 0.0, STONE)
+    // The leaf with four sunk panels
+    let h1 = foot + 2.1
+    y.m.flat(s, a, b, foot, h1, z + 0.02, DOOR)
+    y.m.frame(s, a, b, foot, h1, z + 0.02, z + 0.06, 0.12, DOOR)
+    y.m.bar(s, c - 0.055, c + 0.055, foot + 0.12, h1 - 0.12, z + 0.02, z + 0.06, DOOR)
+    y.m.bar(s, a + 0.12, b - 0.12, foot + 0.85, foot + 1.0, z + 0.02, z + 0.058, DOOR)
+    y.m.bar(s, a, b, foot, foot + 0.2, z + 0.06, z + 0.066, METAL)
+    y.m.turned_knob(s.at(b - 0.17, foot + 1.0, z + 0.06), s.n)
+    y.m.bar(s, a, b, h1, h1 + 0.07, z, z + 0.08, FRAME)
+    y.m.flat(s, a, b, h1 + 0.07, top, z + 0.01, GLASS)
+    y.m.bar(s, c - 0.02, c + 0.02, h1 + 0.07, top, z + 0.01, z + 0.05, FRAME)
+    // Bells beside it, a lamp above them, the number
+    y.m.block(s, b + 0.3, b + 0.42, 1.35, 1.65, 0.0, 0.018, 0.004, METAL)
+    for i in 0..4u64 { y.m.bar(s, b + 0.385, b + 0.405, 1.39 + i.to_f32() * 0.06, 1.41 + i.to_f32() * 0.06, 0.018, 0.024, PLASTIC) }
+    y.m.bar(s, b + 0.31, b + 0.41, 2.3, 2.42, 0.0, 0.05, IRON)
+    y.m.turned_part(s.at(b + 0.36, 2.2, 0.13), [[0.0, 0.0], [0.0, 0.055], [0.05, 0.07], [0.17, 0.07], [0.2, 0.0]], 8, BULB)
+    y.m.turned_part(s.at(b + 0.36, 2.37, 0.13), [[0.0, 0.085], [0.02, 0.09], [0.07, 0.0]], 8, IRON)
+    let house_number = 12 + y.pick(180)
+    let n = "$house_number"
+    y.m.word(s, n, a - 0.17 - width_of(n, 0.16) - 0.1, 1.75, 0.16, 0.0, 0.015, METAL)
+}
+fn Mesh.turned_knob(mut m: Mesh, o: Point, n: Point) needs { std.Unsafe, player.Machine } {
+    m.tube(o, o.plus(n.times(0.045)), 0.012, 0.012, 8, METAL)
+    m.tube(o.plus(n.times(0.045)), o.plus(n.times(0.06)), 0.015, 0.032, 10, METAL)
+    m.tube(o.plus(n.times(0.06)), o.plus(n.times(0.085)), 0.032, 0.026, 10, METAL)
+    m.tube(o.plus(n.times(0.085)), o.plus(n.times(0.095)), 0.026, 0.0005, 10, METAL)
+}
+/// A garage door in ribs.
+@overflow(wrap)
+fn Yard.gate(mut y: Yard, s: Side, x0: f32, x1: f32, wall: u8) needs { std.Unsafe, player.Machine } {
+    let a = x0 + 0.3
+    let b = x1 - 0.3
+    let top: f32 = 2.6
+    y.m.ring(s, x0, x1, 0.0, LOW, a, b, 0.0, top, 0.0, wall)
+    y.m.reveal(s, a, b, 0.0, top, 0.0, -0.3, wall)
+    for i in 0..5u64 {
+        let h = i.to_f32() * top / 5.0
+        y.m.flat(s, a, b, h, h + top / 5.0, -0.3, SHUTTER)
+        y.m.bar(s, a + 0.05, b - 0.05, h + 0.015, h + top / 5.0 - 0.015, -0.3, -0.275, SHUTTER)
+    }
+    y.m.block(s, b + 0.08, b + 0.2, 1.1, 1.3, 0.0, 0.05, 0.006, PLASTIC)
+}
+/// The ground floor of a face: shops with the doors of the house between them.
+@overflow(wrap)
+fn Yard.ground(mut y: Yard, f: Face, wall: u8, shops: f32) needs { std.Unsafe, player.Machine } {
+    if !f.street {
+        y.m.flat(f.s, 0.0, f.long, 0.0, LOW, 0.0, wall)
+        return
+    }
+    let n = std.num.max((f.long / 5.6 + 0.4).to_u64(), 1)
+    let door = y.pick(n + 1)
+    let door_wide: f32 = 2.2
+    let each = (f.long - door_wide) / n.to_f32()
+    let x: f32 = 0.0
+    for i in 0..n + 1 {
+        if i == door {
+            y.house_door(f.s, x, x + door_wide, wall)
+            x += door_wide
+            continue
+        }
+        if y.chance(shops) {
+            y.shop(f.s, x, x + each, wall)
+        } else if y.chance(0.25) && each < 6.0 {
+            y.gate(f.s, x, x + each, wall)
+        } else {
+            // Two windows with bars before them
+            let w = Window { deep: 0.2, wall: wall, glass: GLASS, frame: FRAME, thick: 0.055, kind: 1 }
+            for k in 0..2u64 {
+                let c = x + each * (0.25 + 0.5 * k.to_f32())
+                y.window(f.s, c - each * 0.25, c + each * 0.25, 0.0, LOW, c - 0.6, c + 0.6, 1.25, 2.85, w)
+                y.m.bar(f.s, c - 0.7, c + 0.7, 1.13, 1.25, 0.0, 0.07, STONE)
+                for b in 0..9u64 {
+                    let q = c - 0.56 + b.to_f32() * 0.14
+                    y.m.tube(f.s.at(q, 1.26, -0.04), f.s.at(q, 2.84, -0.04), 0.008, 0.008, 5, IRON)
+                }
             }
-            q = n
+        }
+        x += each
+    }
+}
+
+// ---------------------------------------------------------------- roofs
+/// What stands on a flat roof of w by d at the height h.
+@overflow(wrap)
+fn Yard.roof(mut y: Yard, w: f32, d: f32, h: f32, tank: f32) needs { std.Unsafe, player.Machine } {
+    y.m.quad(point(-w / 2.0, h, d / 2.0), point(w / 2.0, h, d / 2.0), point(w / 2.0, h, -d / 2.0), point(-w / 2.0, h, -d / 2.0), GRAVEL)
+    // The house of the stairs, with a door and a lamp
+    let sx = y.between(-w * 0.2, w * 0.2)
+    let sz = y.between(-d * 0.22, d * 0.1)
+    let f = upright(point(sx, h, sz))
+    y.m.block(f, -1.4, 1.4, 0.0, 2.6, -2.0, 2.0, 0.02, WALL)
+    y.m.block(f, -1.52, 1.52, 2.6, 2.74, -2.12, 2.12, 0.02, CONCRETE)
+    y.m.bar(f, -0.45, 0.45, 0.05, 2.1, 2.0, 2.03, DOOR)
+    y.m.frame(f, -0.5, 0.5, 0.0, 2.15, 2.0, 2.05, 0.05, FRAME)
+    // Machines that cool, with ribs, a fan on top and pipes
+    let n = 1 + y.pick(3)
+    for _ in 0..n {
+        let x = y.between(-w * 0.36, w * 0.36)
+        let z = y.between(-d * 0.36, d * 0.36)
+        let a = y.between(0.7, 1.4)
+        let b = y.between(0.6, 1.1)
+        let t = y.between(0.9, 1.5)
+        let g = facing(point(x, h, z), y.pick(2).to_f32() * PI / 2.0)
+        for e in 0..2u64 {
+            let q = (e.to_f32() * 2.0 - 1.0) * a * 0.7
+            y.m.slab(g, q - 0.06, q + 0.06, 0.0, 0.18, -b, b, CONCRETE)
+        }
+        y.m.block(g, -a, a, 0.18, t, -b, b, 0.02, METAL)
+        let ribs = (t * 9.0).to_u64()
+        for k in 0..ribs {
+            let q = 0.27 + (t - 0.4) * k.to_f32() / ribs.to_f32()
+            y.m.bar(g, -a * 0.9, a * 0.9, q, q + 0.03, b, b + 0.025, FRAME)
+        }
+        y.m.turned_part(g.at(0.0, t, 0.0), [[0.0, b * 0.75], [0.12, b * 0.75], [0.12, b * 0.7], [0.05, b * 0.68], [0.05, 0.0]], 18, METAL)
+        y.m.pipe([g.at(-a, 0.4, 0.0), g.at(-a - 0.3, 0.4, 0.0), g.at(-a - 0.3, 0.12, 0.0), g.at(-a - 0.3, 0.12, -2.0)], 0.05, 8, METAL)
+    }
+    // Vents, and an aerial
+    for _ in 0..3 + y.pick(4) {
+        let o = point(y.between(-w * 0.42, w * 0.42), h, y.between(-d * 0.42, d * 0.42))
+        let q = y.between(0.05, 0.11)
+        let t = y.between(0.4, 0.9)
+        y.m.turned_part(o, [[0.0, q * 1.8], [0.05, q * 1.2], [0.06, q], [t, q], [t, q * 1.9], [t + 0.05, q * 1.9], [t + 0.16, 0.0]], 10, METAL)
+    }
+    if y.chance(0.45) {
+        let g = facing(point(y.between(-w * 0.3, w * 0.3), h, y.between(-d * 0.3, d * 0.3)), y.between(0.0, 3.0))
+        y.m.tube(g.at(0.0, 0.0, 0.0), g.at(0.0, 3.4, 0.0), 0.025, 0.02, 6, METAL)
+        y.m.tube(g.at(-0.8, 3.1, 0.0), g.at(0.8, 3.1, 0.0), 0.012, 0.012, 5, METAL)
+        for i in 0..9u64 {
+            let q = -0.75 + i.to_f32() * 0.18
+            let t = 0.36 - i.to_f32() * 0.025
+            y.m.tube(g.at(q, 3.1, -t), g.at(q, 3.1, t), 0.005, 0.005, 4, METAL)
         }
     }
-    m
+    if y.chance(tank) { y.tank(point(y.between(-w * 0.25, w * 0.25), h, y.between(-d * 0.25, d * 0.25))) }
 }
+/// A wooden tank for water on a frame of steel, with hoops and a pointed roof.
 @overflow(wrap)
-pub fn street_lamp() -> Mesh needs { std.Unsafe, player.Machine } {
-    let m = Mesh.new()
-    m.tube(point(0.0, 0.0, 0.0), point(0.0, 0.5, 0.0), 0.16, 0.11, 14, LAMP)
-    m.tube(point(0.0, 0.5, 0.0), point(0.0, 7.4, 0.0), 0.085, 0.06, 12, LAMP)
-    let p = point(0.0, 7.4, 0.0)
-    for i in 0..8u64 {
-        let a = (i + 1).to_f32() * PI / 16.0
-        let q = point(sin(a) * 1.0 + a * 0.55, 7.4 + (1.0 - cos(a)) * 0.7, 0.0)
-        m.tube(p, q, 0.055, 0.05, 10, LAMP)
-        p = q
+fn Yard.tank(mut y: Yard, o: Point) needs { std.Unsafe, player.Machine } {
+    let f = facing(o, y.between(0.0, 1.5))
+    for k in 0..4u64 {
+        let sx: f32 = if k & 1 != 0 { 1.1 } else { -1.1 }
+        let sz: f32 = if k & 2 != 0 { 1.1 } else { -1.1 }
+        y.m.slab(f, sx - 0.07, sx + 0.07, 0.0, 2.6, sz - 0.07, sz + 0.07, IRON)
+        y.m.slab(f, sx - 0.16, sx + 0.16, 0.0, 0.04, sz - 0.16, sz + 0.16, IRON)
     }
-    let f = upright(p)
-    m.slab(f, -0.1, 0.75, -0.06, 0.06, -0.15, 0.15, LAMP)
-    m.slab(f, 0.05, 0.68, -0.075, -0.06, -0.11, 0.11, BULB)
-    m
-}
-/// Raised pavement with a rounded curb, for one block between streets.
-@overflow(wrap)
-pub fn pavement() -> Mesh needs { std.Unsafe, player.Machine } {
-    let m = Mesh.new()
-    let h = (PITCH - STREET) / 2.0
-    // from the street inwards: how far, how high
-    let curb: [[f32; 2]; 5] = [[0.0, 0.0], [0.0, 0.1], [0.015, 0.135], [0.05, 0.15], [0.35, 0.15]]
-    let corners: [Point; 4] = [point(-1.0, 0.0, 1.0), point(1.0, 0.0, 1.0), point(1.0, 0.0, -1.0), point(-1.0, 0.0, -1.0)]
-    for s in 0..4u64 {
-        for k in 0..4u64 {
-            let a = corners[s]
-            let b = corners[(s + 1) % 4]
-            let a0 = point(a.x * (h - curb[k][0]), curb[k][1], a.z * (h - curb[k][0]))
-            let b0 = point(b.x * (h - curb[k][0]), curb[k][1], b.z * (h - curb[k][0]))
-            let a1 = point(a.x * (h - curb[k + 1][0]), curb[k + 1][1], a.z * (h - curb[k + 1][0]))
-            let b1 = point(b.x * (h - curb[k + 1][0]), curb[k + 1][1], b.z * (h - curb[k + 1][0]))
-            for d in 0..24u64 {
-                let t0 = d.to_f32() / 24.0
-                let t1 = (d.to_f32() + 1.0) / 24.0
-                let lower = b0.minus(a0)
-                let upper = b1.minus(a1)
-                m.quad(a0.plus(lower.times(t0)), a0.plus(lower.times(t1)), a1.plus(upper.times(t1)), a1.plus(upper.times(t0)), WALK)
-            }
-        }
+    for k in 0..2u64 {
+        let z: f32 = if k == 0 { 1.1 } else { -1.1 }
+        y.m.tube(f.at(-1.1, 0.2, z), f.at(1.1, 2.4, z), 0.02, 0.02, 5, IRON)
+        y.m.tube(f.at(1.1, 0.2, z), f.at(-1.1, 2.4, z), 0.02, 0.02, 5, IRON)
+        y.m.tube(f.at(z, 0.2, -1.1), f.at(z, 2.4, 1.1), 0.02, 0.02, 5, IRON)
+        y.m.tube(f.at(z, 0.2, 1.1), f.at(z, 2.4, -1.1), 0.02, 0.02, 5, IRON)
     }
-    m.fields(h - 0.35, 0.15, 24, WALK)
-    m
-}
-/// A flat square around the middle, cut into n by n fields.
-@overflow(wrap)
-fn Mesh.fields(mut m: Mesh, half: f32, y: f32, n: u64, material: u8) needs { std.Unsafe, player.Machine } {
-    let k = n.to_f32()
-    let long = 2.0 * half
-    for z in 0..n {
-        let z0 = -half + long * z.to_f32() / k
-        let z1 = -half + long * (z + 1).to_f32() / k
-        for x in 0..n {
-            let x0 = -half + long * x.to_f32() / k
-            let x1 = -half + long * (x + 1).to_f32() / k
-            m.quad(point(x0, y, z1), point(x1, y, z1), point(x1, y, z0), point(x0, y, z0), material)
-        }
+    for i in 0..7u64 { y.m.slab(f, -1.7, 1.7, 2.6, 2.75, -1.5 + i.to_f32() * 0.48, -1.38 + i.to_f32() * 0.48, TRUNK) }
+    y.m.turned_part(f.at(0.0, 2.75, 0.0), [[0.0, 0.0], [0.0, 1.62], [3.1, 1.55]], 28, TRUNK)
+    for i in 0..7u64 {
+        let q = 0.15 + i.to_f32() * i.to_f32() * 0.075
+        let s = 1.62 - q * 0.0226
+        y.m.turned_part(f.at(0.0, 2.75 + q, 0.0), [[0.0, s], [0.0, s + 0.02], [0.035, s + 0.02], [0.035, s]], 28, IRON)
     }
+    y.m.turned_part(f.at(0.0, 5.82, 0.0), [[0.0, 1.55], [0.0, 1.76], [0.04, 1.76], [1.05, 0.05], [1.12, 0.0]], 28, ROOF)
+    y.m.tube(f.at(1.72, 0.3, 0.0), f.at(1.66, 5.7, 0.0), 0.03, 0.03, 6, METAL)
 }
-pub fn water() -> Mesh needs { std.Unsafe, player.Machine } {
-    let m = Mesh.new()
-    m.fields(24000.0, 0.0, 16, WATER)
-    m
+/// The wall around a roof with a cover of stone or metal on it.
+fn Yard.edge(mut y: Yard, f: Face, h: f32, high: f32, wall: u8, cover: u8) needs { std.Unsafe, player.Machine } {
+    y.m.flat(f.s, 0.0, f.long, h, h + high, 0.0, wall)
+    let t = f.s
+    y.m.quad(t.at(f.long, h, -0.28), t.at(0.0, h, -0.28), t.at(0.0, h + high, -0.28), t.at(f.long, h + high, -0.28), wall)
+    y.m.mould(t.from(0.0, 0.0, -0.3), 0.0, f.long, h + high, [[0.0, 0.0], [0.0, 0.36], [0.07, 0.36], [0.1, 0.0]], 0.0, 0.0, cover)
 }

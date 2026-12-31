@@ -8,24 +8,32 @@ to find step_up(edge, x): give either(x >= edge, 1, 0)
 to find line(x, width, foot): give 1 - smooth(width, width + foot, abs(x))
 to find one_of(t, a, b, c, d): give either(t < 0.25, a, either(t < 0.5, b, either(t < 0.75, c, d)))
 
-# Rooms behind a window: the ray goes on into a box behind the pane.
-to find room(p, n, dir, rnd, shop):
+# Rooms behind a window: the ray goes on into a box behind the pane. Floors are where the houses have them: the ground floor is
+# 4.2 m high, a floor of a home 3.3, a floor of an office 3.9. what: 1 a home, 15 a shop, 30 an office.
+to find room(p, n, dir, rnd, what):
+    shop = what == 15
+    office = what == 30
     side = abs(n.x) > 0.5
     u = either(side, p.z, p.x)
     du = either(side, dir.z, dir.x)
     dn = max(abs(either(side, dir.x, dir.z)), 0.02)
     dy = dir.y
-    wide_room = either(shop, 9.6, 4.8)
-    deep = either(shop, 8, 5)
-    cu = floor(u / wide_room)
-    cy = floor(p.y / 3.3)
+    wide_room = either(shop, 5.6, either(office, 7.5, 4.6))
+    deep = either(shop, 7.5, either(office, 9, 4.8))
+    each = either(office, 3.9, 3.3)
+    cy = either(shop or p.y < 4.2, -1, floor((p.y - 4.2) / each))
+    low = either(cy < 0, 0.05, 4.2 + cy * each)
+    high = either(cy < 0, 3.9, each - 0.3)
+    # Neighboring floors are not cut at the same places.
+    slide = either(shop, 0, chance_of(rnd + whole(cy + 1) * 31, 21) * wide_room)
+    cu = floor((u + slide) / wide_room)
     wall_no = either(side, 3, 0) + either(either(side, n.x, n.z) > 0, 1, 0)
     room_no = whole(cu) * 7919 + whole(cy) * 104729 + rnd + whole(wall_no) * 31337
-    fu = u - cu * wide_room
-    fy = p.y - cy * 3.3
+    fu = u + slide - cu * wide_room
+    fy = clamp(p.y - low, 0, high)
     tb = deep / dn
     tu = either(du > 0, wide_room - fu, fu) / max(abs(du), 0.0001)
-    ty = either(dy > 0, 3.3 - fy, fy) / max(abs(dy), 0.0001)
+    ty = either(dy > 0, high - fy, fy) / max(abs(dy), 0.0001)
     t = min(tb, min(tu, ty))
     hu = fu + du * t
     hy = fy + dy * t
@@ -33,22 +41,88 @@ to find room(p, n, dir, rnd, shop):
     a = chance_of(room_no, 1)
     b = chance_of(room_no, 2)
     middle = wide_room * 0.5
-    wall = lerp((0.62, 0.55, 0.45), (0.45, 0.52, 0.56), a) * (0.7 + 0.5 * b)
-    level = t == ty
-    wall = either(level and dy > 0, (0.75, 0.73, 0.7), either(level and dy <= 0, (0.24, 0.16, 0.1), wall))
-    picture = a >= 0.3 and abs(hu - middle) <= 0.9 and abs(hy - 1.7) <= 0.45 and t == tb
-    wall = either(picture, one_of(b, (0.5, 0.12, 0.1), (0.1, 0.25, 0.4), (0.55, 0.45, 0.15), (0.12, 0.3, 0.18)), wall)
-    furniture = hy <= 0.5 + 1.1 * a and abs(hu - wide_room * (0.25 + 0.5 * b)) <= 0.8 and hz >= deep * 0.45
-    wall = either(furniture, wall * 0.3, wall)
-    lit = either(chance_of(room_no, 3) < either(shop, 0.8, 0.2 + 0.32 * night), 0.15 + 0.85 * night, 0)
-    tint = lerp((1, 0.62, 0.3), (0.85, 0.92, 1), step_up(0.68, chance_of(room_no, 4)))
-    fall = 1 / (1 + ((hu - middle) * (hu - middle) + (hy - 3.3) * (hy - 3.3) + (hz - deep * 0.5) * (hz - deep * 0.5)) * 0.12)
-    seen = wall * (tint * (lit * fall * either(shop, 0.62, 0.34)) + mean_sky * (exp(-hz * 0.35) * 0.5))
+    ceiling = t == ty and dy > 0
+    ground = t == ty and dy <= 0
+    back = t == tb
+    wall = lerp((0.66, 0.6, 0.51), (0.52, 0.57, 0.6), a) * (0.75 + 0.4 * b)
+    when office: wall = (0.62, 0.62, 0.6) * (0.85 + 0.25 * b)
+    lit = 0
+    chance = chance_of(room_no, 3)
+    when shop: lit = either(chance < 0.75, 0.3 + 0.7 * night, 0)
+    when office: lit = either(chance < 0.62 - 0.3 * night, 0.35 + 0.65 * night, 0)
+    when not shop and not office: lit = either(chance < 0.1 + 0.42 * night, 0.15 + 0.85 * night, 0)
+    tint = lerp((1, 0.6, 0.3), (1, 0.78, 0.55), chance_of(room_no, 4))
+    when office or shop: tint = lerp((0.86, 0.94, 1), (1, 0.84, 0.62), step_up(0.55, chance_of(room_no, 4)))
+    lamp = 0
+    when ceiling:
+        wall = (0.8, 0.79, 0.76)
+        when office:
+            # Flat lamps in a ceiling of plates.
+            gx = abs(fract(hu / 2.5) - 0.5) * 2.5
+            gz = abs(fract(hz / 2.4) - 0.5) * 2.4
+            lamp = either(gx < 0.6 and gz < 0.15, 1, 0)
+            plates = max(line(fract(hu / 0.625) - 0.5, 0.02, 0.05), line(fract(hz / 0.6) - 0.5, 0.02, 0.05))
+            wall = wall * (1 - 0.18 * plates)
+        when shop: lamp = either(abs(fract(hu / 1.4) - 0.5) < 0.05 and abs(fract(hz / 1.6) - 0.5) < 0.045, 1.6, 0)
+        when not office and not shop:
+            ox = hu - middle
+            oz = hz - deep * 0.5
+            lamp = either(ox * ox + oz * oz < 0.05, 1.5, 0)
+    when ground:
+        boards = either(fract(hu / 0.14) < 0.06, 0.6, 1) * (0.85 + 0.3 * share(mixed(whole(floor(hu / 0.14)) * 91 + room_no)))
+        wall = lerp((0.3, 0.19, 0.11), (0.2, 0.13, 0.09), b) * boards
+        when office: wall = lerp((0.13, 0.14, 0.17), (0.22, 0.2, 0.18), b)
+        when shop: wall = lerp((0.42, 0.4, 0.37), (0.24, 0.17, 0.12), step_up(0.5, b))
+    when shop and back:
+        # Shelves with goods along the back wall, a counter before them.
+        shelf = floor(hy / 0.42)
+        good = floor(hu / 0.16 + 0.37 * shelf)
+        kind = mixed(whole(good) * 7 + whole(shelf) * 131 + room_no)
+        goods = (0.15 + 0.6 * share(kind), 0.13 + 0.5 * share(mixed(kind)), 0.1 + 0.45 * share(mixed(kind + 5)))
+        full = hy < 2.5 and fract(hy / 0.42) < 0.35 + 0.5 * share(kind + 77) and fract(hu / 0.16 + 0.37 * shelf) > 0.08
+        wall = either(full, goods * 0.75, either(hy < 2.55, (0.16, 0.12, 0.09), wall))
+        when hy < 1.02 and abs(hu - middle) < 1.5: wall = lerp((0.34, 0.24, 0.15), (0.5, 0.5, 0.48), b)
+    when office and not ceiling and not ground:
+        # Low walls between desks, screens on them, a door and a clock further back.
+        when hy < 1.25 and hz > 1.5: wall = lerp((0.3, 0.32, 0.36), (0.42, 0.4, 0.36), a) * either(hy > 1.2, 1.3, 1)
+        when back and hy < 2.1 and abs(hu - wide_room * (0.2 + 0.6 * a)) < 0.45: wall = (0.27, 0.18, 0.11)
+        when back and hy > 0.85 and hy < 1.2 and fract(hu / 1.6) > 0.3 and fract(hu / 1.6) < 0.62: wall = (0.03, 0.04, 0.06) + tint * (0.25 * lit)
+    when not office and not shop and not ceiling and not ground:
+        picture = a >= 0.3 and abs(hu - middle * (0.7 + 0.6 * b)) <= 0.35 + 0.3 * b and abs(hy - 1.65) <= 0.32
+        when picture and back:
+            paint = noise2(hu * 3 + a * 50, hy * 4 + b * 30)
+            wall = lerp((0.5, 0.42, 0.3), one_of(b, (0.35, 0.1, 0.08), (0.08, 0.2, 0.32), (0.5, 0.38, 0.12), (0.1, 0.25, 0.14)), sat(paint * 1.5 + 0.5))
+        place = wide_room * (0.25 + 0.5 * b)
+        # A cupboard, a door, a couch with its lamp.
+        when back and hy < 1.95 and abs(hu - (wide_room - place)) < 0.5: wall = lerp((0.24, 0.15, 0.09), (0.6, 0.58, 0.54), step_up(0.6, a)) * either(abs(hu - (wide_room - place)) < 0.01, 0.5, 1)
+        when back and hy < 0.45 + 0.4 * smooth(0.95, 0.8, abs(hu - place)) and abs(hu - place) < 1: wall = one_of(a, (0.25, 0.1, 0.09), (0.1, 0.14, 0.2), (0.3, 0.27, 0.22), (0.12, 0.17, 0.12))
+        when hy < 0.09: wall = wall * 0.8
+    ox = hu - middle
+    oy = hy - (high - 0.35)
+    oz = hz - deep * 0.5
+    fall = 1 / (1 + (ox * ox + oy * oy + oz * oz) * either(office, 0.05, 0.12))
+    # Daylight comes in through the window and gets weaker further back; corners are darker.
+    corner = min(min(hu, wide_room - hu), min(hy, high - hy))
+    corner = either(back, corner, min(corner, deep - hz))
+    dark = 0.62 + 0.38 * smooth(0, 0.5, corner)
+    seen = wall * dark * (tint * (lit * fall * either(shop, 0.6, either(office, 0.5, 0.34))) + mean_sky * (exp(-hz * 0.42) * 0.42))
+    seen += tint * (lamp * lit * 1.6)
     drawn = chance_of(room_no, 5)
-    gap = wide_room * 0.5 * (drawn - 0.3)
-    curtain = not shop and drawn > 0.55 and (fu <= gap or fu >= wide_room - gap)
-    cloth = (tint * (lit * 0.13) + mean_sky * 0.12) * (0.8 + 0.2 * sin(fu * 26))
-    give either(curtain, cloth, seen) * 0.92
+    give_back = seen
+    when not shop and not office:
+        # Curtains at both sides, or a blind.
+        gap = wide_room * 0.5 * (drawn - 0.25)
+        curtain = drawn > 0.5 and (fu <= gap or fu >= wide_room - gap)
+        fold = 0.78 + 0.22 * sin(fu * 31 + 2 * sin(fu * 7))
+        dyed = one_of(b, (0.8, 0.76, 0.68), (0.55, 0.5, 0.46), (0.62, 0.42, 0.33), (0.4, 0.46, 0.5))
+        when curtain: give_back = dyed * (tint * (lit * 0.16) + mean_sky * 0.2) * fold
+    when office:
+        # Slats let down as far as someone liked.
+        down = either(drawn > 0.6, (drawn - 0.55) * 2.2, 0)
+        blind = p.y - low > 3.3 - 2.4 * down
+        slat = 0.7 + 0.3 * sin((p.y - low) * 125)
+        when blind: give_back = lerp(seen, (0.62, 0.61, 0.57) * (tint * (lit * 0.14) + mean_sky * 0.2) * slat, 0.8)
+    give give_back * 0.9
 
 # The road, with its markings, cracks and puddles.
 # A row of numbers between 0 and 1 for a cell, always the same for the same cell.
@@ -156,7 +230,11 @@ to find road(x, z, rx, rz, f):
         c = c * (1 - 0.5 * wet)
         # Between the puddles a film of water over the stones: they show only from close by, further away it is rougher.
         rough = lerp(rough - 0.38 * wet, 0.045, puddle * puddle)
-        stones = (1 - puddle) * 0.35 * smooth(0.02, 0.004, f)
+        # What is too small to be seen as a slope is roughness instead.
+        shown = smooth(0.012, 0.0015, f)
+        stones = (1 - puddle) * 0.3 * shown
+        blurred = (1 - puddle) * 0.3 * (1 - shown)
+        rough = sqrt(rough * rough + blurred * blurred * 0.5)
         when stones > 0: n2 = unit((noise2(x * 70, z * 70) * stones, 1, noise2(x * 70 + 40, z * 70) * stones))
     when wet <= 0 and f < 0.012:
         rise = 0.45 * smooth(0.012, 0.003, f)
@@ -194,6 +272,53 @@ to find waves(x, z, f):
         a *= 0.56
     give unit((-dx, 1, -dz))
 
+# One of eight colors of painted metal and wood on houses and streets.
+to find painted_as(k):
+    c = one_of(real(k & 3) * 0.25 + 0.1, (0.03, 0.1, 0.06), (0.42, 0.035, 0.025), (0.025, 0.06, 0.17), (0.02, 0.02, 0.022))
+    d = one_of(real(k & 3) * 0.25 + 0.1, (0.62, 0.57, 0.46), (0.16, 0.03, 0.035), (0.62, 0.37, 0.04), (0.2, 0.26, 0.3))
+    give either(k & 4 != 0, d, c)
+# Bricks of 21.5 by 6.5 cm with a cm of mortar, every second row shifted, each burnt a little differently.
+to find brickwork(u, y, rnd, f):
+    t = chance_of(rnd, 7)
+    base = one_of(t, (0.34, 0.125, 0.075), (0.25, 0.095, 0.062), (0.46, 0.33, 0.2), (0.3, 0.16, 0.1))
+    when chance_of(rnd, 8) < 0.16: base = one_of(t, (0.6, 0.57, 0.51), (0.44, 0.44, 0.43), (0.55, 0.42, 0.34), (0.32, 0.33, 0.33))
+    row = floor(y / 0.075)
+    bx = u / 0.225 + fract(row * 0.5)
+    k = mixed(whole(floor(bx)) * 7919 + whole(row) * 104729)
+    near = smooth(0.06, 0.012, f)
+    one = base * (0.78 + 0.44 * share(k))
+    one = lerp(one, base * (0.5, 0.45, 0.5), either(share(mixed(k)) < 0.07, 0.8, 0))
+    fy = fract(y / 0.075) - 0.5
+    fx = fract(bx) - 0.5
+    # 1 inside a brick, 0 in the mortar; bricks have worn edges
+    dy = (0.5 - abs(fy)) * 0.075
+    dx = (0.5 - abs(fx)) * 0.225
+    edge = min(dx, dy)
+    inside = smooth(0.0035 - f * 0.4, 0.0065 + f * 0.6, edge + 0.0016 * noise2(u * 90, y * 90) * near)
+    mortar = (0.42, 0.39, 0.35) * (0.8 + 0.3 * chance_of(rnd, 11))
+    grain = 0
+    when f < 0.006: grain = noise2(u * 260, y * 260) * smooth(0.006, 0.0015, f)
+    c = lerp(mortar, one, inside) * (1 + 0.16 * grain)
+    c = lerp(lerp(base, mortar, 0.2), c, near)
+    # The mortar lies 5 mm deeper: light catches the edges
+    lean_u = 0
+    lean_y = 0
+    when f < 0.01:
+        slope = 1.1 * smooth(0.01, 0.002, f) * inside * (1 - inside) * 4
+        lean_u = either(dx < dy, slope * either(fx > 0, 1, -1), 0)
+        lean_y = either(dx < dy, 0, slope * either(fy > 0, 1, -1))
+    give c, lean_u, lean_y
+# Rain and soot on a wall: streaks from above, splashes below, darker under edges.
+to find weathered(c, u, y, rnd, f):
+    r = c * (1 + 0.28 * clouded2(u * 0.3 + real(rnd & 63), y * 0.14, 3))
+    when f < 0.4:
+        much = smooth(0.4, 0.08, f)
+        streak = noise2(u * 2.7 + real(rnd & 255), y * 0.16) * 0.5 + noise2(u * 9, y * 0.3 + 9) * 0.35
+        r = r * (1 - 0.26 * smooth(0.05, 0.55, streak) * much)
+        splash = smooth(0.9, 0.05, y + 0.35 * noise2(u * 1.7, 3))
+        r = lerp(r, r * (0.6, 0.56, 0.5), splash * 0.75)
+    give r
+
 # mat: what the triangle is made of. p, n0, dir: place, normal and view in the thing's own space. f: meters per pixel.
 to find surface(mat, ent, rnd, p, n0, dir, wp, n, f, s, co):
     color = (0.5, 0.5, 0.5)
@@ -202,8 +327,11 @@ to find surface(mat, ent, rnd, p, n0, dir, wp, n, f, s, co):
     glow = (0, 0, 0)
     thin = 0
     own = no
-    side = abs(n0.x) > 0.5
+    side = abs(n0.x) > abs(n0.z)
     u = either(side, p.z, p.x)
+    lying = abs(n0.y) > 0.7
+    lean_u = 0
+    lean_y = 0
     when mat == 10:
         rx = wp.x - floor(wp.x * 0.01 + 0.5) * 100
         rz = wp.z - floor(wp.z * 0.01 + 0.5) * 100
@@ -212,45 +340,230 @@ to find surface(mat, ent, rnd, p, n0, dir, wp, n, f, s, co):
         when not town: color = ground_paint(wp, n, open_ground(wp, n, f))
         when town: color, rough, n = road(wp.x, wp.z, rx, rz, f)
     when mat == 0:
+        # Plaster, painted once and long ago.
         t = chance_of(rnd, 7)
         t2 = chance_of(rnd, 8)
-        light_one = one_of(t, (0.72, 0.66, 0.56), (0.68, 0.48, 0.38), (0.55, 0.64, 0.62), (0.74, 0.7, 0.66))
-        dark_one = one_of(t, (0.42, 0.2, 0.14), (0.62, 0.58, 0.52), (0.7, 0.52, 0.5), (0.36, 0.33, 0.31))
-        c = either(t2 < 0.5, light_one, dark_one)
-        when t2 >= 0.5 and t < 0.25 and f < 0.05:
-            row = floor(p.y / 0.075)
-            bx = u / 0.22 + fract(row * 0.5)
-            mortar = max(line(fract(p.y / 0.075), 0.09, f / 0.075), line(fract(bx), 0.035, f / 0.22))
-            v = lattice(whole(floor(bx)), whole(row), 3) * 0.22
-            c = lerp(c, lerp(c * (1 + v), (0.5, 0.47, 0.43), mortar), smooth(0.05, 0.012, f))
-        color = c * (1 + clouded((u * 0.35, p.y * 0.1, share(mixed(rnd + 77 * 0x9e3779b1)) * 50)) * 0.35)
-        rough = 0.85
-        when f < 0.3:
-            # Rain leaves streaks, the street splashes the lowest part, and dust stays on what lies flat.
-            streak = noise2(u * 3.1 + rnd * 0.01, p.y * 0.22) * 0.5 + noise2(u * 11, p.y * 0.35 + 9) * 0.35
-            color = color * (1 - 0.3 * smooth(0.05, 0.55, streak) * smooth(0.3, 0.05, f))
-            splash = smooth(0.9, 0.1, p.y + 0.35 * noise2(u * 1.7, 3))
-            color = lerp(color, color * (0.55, 0.5, 0.45), splash * 0.75)
-            plaster = noise((u * 17, p.y * 17, 3)) * smooth(0.05, 0.008, f)
-            color = color * (1 + 0.1 * plaster)
-    glass = mat == 1 or mat == 15
+        light_one = one_of(t, (0.68, 0.61, 0.49), (0.62, 0.44, 0.33), (0.52, 0.58, 0.54), (0.7, 0.67, 0.62))
+        dark_one = one_of(t, (0.58, 0.42, 0.22), (0.6, 0.57, 0.52), (0.55, 0.36, 0.31), (0.42, 0.41, 0.39))
+        color = either(t2 < 0.55, light_one, dark_one)
+        rough = 0.88
+        when f < 0.05:
+            coarse = noise2(u * 41, p.y * 41) * 0.6 + noise2(u * 130, p.y * 130) * 0.5
+            shown = smooth(0.05, 0.006, f)
+            color = color * (1 + 0.09 * coarse * shown)
+            when f < 0.008:
+                q = 0.5 * smooth(0.008, 0.002, f)
+                lean_u = noise2(u * 170, p.y * 170) * q
+                lean_y = noise2(u * 170 + 40, p.y * 170) * q
+            # Where water got in, plaster falls off and shows what is under it; cracks run from there.
+            sore = clouded2(u * 0.31 + real(rnd & 127), p.y * 0.33, 4)
+            gone = smooth(0.4, 0.42 + f, sore)
+            under, under_u, under_y = brickwork(u, p.y, rnd + 5, f)
+            color = lerp(color, under * 0.85, gone)
+            color = color * (1 - 0.5 * line(sore - 0.4, 0.012, 0.01 + f * 0.3) * shown)
+            crack = abs(noise2(u * 0.9 + 31, p.y * 0.9) + 0.3 * noise2(u * 4, p.y * 4))
+            color = color * (1 - 0.4 * line(crack, 0.004, f * 1.5 + 0.003) * smooth(0.12, 0.3, sore) * shown)
+        color = weathered(color, u, p.y, rnd, f)
+    when mat == 16:
+        color, lean_u, lean_y = brickwork(u, p.y, rnd, f)
+        color = weathered(color, u, p.y, rnd, f)
+        rough = 0.9
+    when mat == 17:
+        # Limestone, sandstone or brown stone, cut in blocks; its upper sides are black from soot.
+        color = one_of(chance_of(rnd, 13), (0.54, 0.5, 0.42), (0.47, 0.45, 0.41), (0.27, 0.18, 0.135), (0.58, 0.55, 0.49))
+        k = clouded((p.x * 1.1, p.y * 1.1, p.z * 1.1))
+        color = color * (1 + 0.3 * k)
+        rough = 0.82
+        when f < 0.02:
+            spots = noise((p.x * 75, p.y * 75, p.z * 75)) * smooth(0.02, 0.004, f)
+            color = color * (1 + 0.15 * spots)
+            lean_u = spots * 0.12
+            lean_y = noise((p.x * 75 + 9, p.y * 75, p.z * 75)) * 0.12 * smooth(0.02, 0.004, f)
+        when lying: color = color * (0.62, 0.6, 0.58)
+        color = weathered(color, u, p.y, rnd, f)
+    when mat == 18:
+        # Plates of enamel, bronze or colored glass between windows.
+        color = one_of(chance_of(rnd, 14), (0.035, 0.055, 0.075), (0.1, 0.07, 0.045), (0.05, 0.085, 0.075), (0.3, 0.31, 0.31))
+        rough = 0.22 + 0.08 * noise2(u * 0.8, p.y * 0.8)
+        metal = 0.25
+    when mat == 19:
+        # Painted wood or metal: a board, the head of a house, a hydrant.
+        color = painted_as(rnd & 7)
+        rough = 0.42
+        when f < 0.03:
+            chips = clouded((p.x * 9, p.y * 9, p.z * 9)) + 0.4 * noise((p.x * 60, p.y * 60, p.z * 60))
+            bare = smooth(0.52, 0.56 + f * 2, chips) * smooth(0.03, 0.01, f)
+            color = lerp(color * (1 + 0.2 * chips), (0.2, 0.09, 0.045), bare)
+            rough = lerp(rough + 0.1 * chips, 0.9, bare)
+        when lying: color = lerp(color, (0.2, 0.18, 0.15), 0.45)
+    when mat == 20:
+        # Cloth over a shop: plain or with stripes, bleached by the sun, light comes through.
+        k = (rnd >> 3) & 7
+        color = painted_as(k)
+        stripes = chance_of(rnd, 16) < 0.5
+        when stripes:
+            w = fract(u / 0.36)
+            color = lerp(color, (0.7, 0.67, 0.6), smooth(-f * 3, f * 3, abs(w - 0.5) - 0.25))
+        color = lerp(color, (0.4, 0.38, 0.35), 0.14 + 0.1 * clouded((p.x, p.y * 3, p.z)))
+        when f < 0.002:
+            color = color * (0.85 + 0.15 * sin(u * 3000) * sin(p.y * 3000))
+        rough = 0.9
+        thin = 0.35
+    when mat == 21:
+        # Rolled steel, zinc plated or painted, dirty below.
+        color = either(chance_of(rnd, 17) < 0.5, (0.42, 0.42, 0.41), painted_as((rnd >> 5) & 7) * 0.8 + 0.06)
+        metal = either(chance_of(rnd, 17) < 0.5, 0.55, 0)
+        rough = 0.5
+        dirt = smooth(0.9, 0, p.y + 0.4 * noise2(u * 2.1, p.y * 1.2))
+        rust = smooth(0.38, 0.6, clouded2(u * 1.7 + real(rnd & 31), p.y * 0.8, 4) + 0.35 * dirt)
+        color = lerp(color * (1 - 0.4 * dirt), (0.17, 0.075, 0.035), rust)
+        metal = metal * (1 - rust)
+        rough = lerp(rough, 0.92, rust)
+    when mat == 22:
+        # Iron, painted black many times, with rust in the corners.
+        rust = smooth(0.12, 0.5, clouded((p.x * 2.3, p.y * 2.3, p.z * 2.3)) + 0.3 * noise((p.x * 23, p.y * 23, p.z * 23)))
+        color = lerp((0.022, 0.023, 0.024), (0.15, 0.062, 0.028), rust * 0.75)
+        rough = lerp(0.45, 0.9, rust)
+    when mat == 23:
+        # Doors and the wood of shops: painted or oiled.
+        k = (rnd >> 8) & 7
+        color = either(chance_of(rnd, 18) < 0.3, (0.2, 0.105, 0.05), painted_as(k))
+        rough = 0.36
+        when f < 0.02:
+            fiber = noise((p.x * 60, p.y * 3.5, p.z * 60)) * smooth(0.02, 0.004, f)
+            color = color * (1 + 0.16 * fiber)
+            lean_u = fiber * 0.05
+        worn = smooth(0.5, 0, p.y) * 0.4
+        color = lerp(color, (0.14, 0.125, 0.105), worn)
+        rough = rough + worn * 0.4
+    when mat == 24:
+        # A flat roof: tar and gravel, seams, patches, places where water stood.
+        spots = clouded2(p.x * 0.5 + real(rnd & 63), p.z * 0.5, 4)
+        color = lerp((0.17, 0.165, 0.16), (0.3, 0.29, 0.27), sat(0.5 + spots)) * either(chance_of(rnd, 19) < 0.3, 1.5, 1)
+        when f < 0.05: color = color * (1 + 0.45 * noise2(p.x * 55, p.z * 55) * smooth(0.05, 0.01, f))
+        seam = line(abs(fract(p.x) - 0.5) - 0.49, 0.012, f)
+        color = color * (1 - 0.35 * seam)
+        stood = smooth(0.3, 0.34, clouded2(p.x * 0.23 + 7, p.z * 0.23, 3))
+        color = color * (1 - 0.3 * stood)
+        rough = 0.95 - 0.7 * wet * stood
+    when mat == 25:
+        color = lerp((0.68, 0.67, 0.63), (0.6, 0.55, 0.45), chance_of(rnd, 20)) * (1 + 0.12 * noise((p.x * 5, p.y * 2, p.z * 5)))
+        rough = 0.42
+    when mat == 26:
+        # Letters: painted, some with light inside.
+        k = chance_of(rnd, 21)
+        bright = one_of(k, (1, 0.93, 0.78), (1, 0.12, 0.05), (1, 0.62, 0.2), (0.35, 0.7, 1))
+        color = either(k < 0.25, (0.75, 0.73, 0.68), bright * 0.6 + 0.08)
+        shines = chance_of(rnd, 22) < 0.7
+        when shines: glow = bright * (0.05 + 2.6 * night)
+        rough = 0.35
+    when mat == 27:
+        # Leaves: each a little different, lighter below, light shines through.
+        k = mixed(whole(floor(p.x * 9)) * 7919 + whole(floor(p.y * 9)) * 104729 + whole(floor(p.z * 9)) * 31337)
+        color = lerp((0.045, 0.1, 0.018), (0.1, 0.15, 0.03), share(k)) * lerp(0.85, 1.25, chance_of(rnd, 23))
+        color = lerp(color, (0.2, 0.17, 0.04), either(share(mixed(k)) < 0.035, 0.7, 0))
+        rough = 0.5
+        thin = 0.55
+    when mat == 28:
+        # Bark: ridges along the trunk, moss on the side away from the sun.
+        ridge = noise((p.x * 26, p.y * 3.4, p.z * 26)) * 0.7 + noise((p.x * 60, p.y * 11, p.z * 60)) * 0.4
+        color = (0.17, 0.135, 0.1) * (1 + 0.65 * ridge)
+        color = lerp(color, (0.075, 0.095, 0.035), smooth(0.1, 0.6, -n0.z * 0.5 + noise((p.x * 3, p.y * 3, p.z * 3)) * 0.6 - p.y * 0.25) * 0.6)
+        lean_y = ridge * 0.25 * smooth(0.02, 0.004, f)
+        lean_u = noise((p.x * 26 + 5, p.y * 3.4, p.z * 26)) * 0.6 * smooth(0.02, 0.004, f)
+        rough = 0.95
+    when mat == 29:
+        # Signals change together: 28 s for one street, 28 s for the other, 4 s of amber within each, 2 s for all red.
+        ways = abs(s) > 0.5
+        clock = time + either(ways, 32, 0)
+        phase = clock - floor(clock / 64) * 64
+        when p.y < 3.2:
+            walk = phase >= 32 and phase < 54
+            blink = phase >= 54 and phase < 60 and fract(phase) < 0.5
+            upper = p.y > 2.65
+            glow = either(upper, either(walk or blink, (0.03, 0.004, 0.002), (3.4, 0.3, 0.08)), either(walk or blink, (0.55, 3, 1.5), (0.004, 0.02, 0.012)))
+        when p.y >= 3.2:
+            base = either(p.y < 5.2, 3.55, either(p.x < 4.2, 5.45, 5.55))
+            k = floor((p.y - base - 0.025) / 0.33)
+            green = phase < 26
+            amber = phase >= 26 and phase < 30
+            stop = phase >= 30
+            shine = either(k < 0.5, either(green, 1, 0.006), either(k < 1.5, either(amber, 1, 0.006), either(stop, 1, 0.006)))
+            glow = either(k < 0.5, (0.35, 4.2, 2.1), either(k < 1.5, (5, 2.1, 0.15), (5, 0.32, 0.1))) * shine
+        color = (0.02, 0.02, 0.02)
+        rough = 0.12
+    when mat == 31:
+        color = (0.075, 0.052, 0.035) * (1 + 0.6 * noise((p.x * 40, 1, p.z * 40)))
+        rough = 0.97
+    when mat == 6:
+        # Grass of a park, trodden along the paths; the paths and the round square are fine gravel.
+        px = p.x
+        pz = p.z
+        d1 = abs(px - pz) * 0.7071
+        d2 = abs(px + pz) * 0.7071
+        middle = sqrt(px * px + pz * pz) - 9
+        path = min(min(d1, d2) - 1.5, middle) + 0.12 * noise2(px * 1.3, pz * 1.3)
+        big = clouded2(wp.x * 0.09, wp.z * 0.09, 4)
+        color = lerp((0.045, 0.085, 0.018), (0.11, 0.13, 0.035), sat(big + 0.5))
+        when f < 0.08:
+            blades = noise2(px * 60, pz * 90) * 0.6 + noise2(px * 170, pz * 130) * 0.5
+            color = color * (1 + 0.55 * blades * smooth(0.08, 0.01, f))
+            rise = 0.5 * smooth(0.03, 0.006, f)
+            lean_u = noise2(px * 90, pz * 90) * rise
+            lean_y = noise2(px * 90 + 40, pz * 90) * rise
+        color = lerp(color, (0.13, 0.1, 0.06), smooth(0.7, 0.05, path) * 0.6)
+        gravel = smooth(0.03 + f, -0.03 - f, path)
+        stones = 0
+        when f < 0.03: stones = noise2(px * 110, pz * 110) * smooth(0.03, 0.005, f)
+        color = lerp(color, (0.4, 0.35, 0.28) * (1 + 0.15 * big + 0.3 * stones), gravel)
+        rough = 0.95
+    glass = mat == 1 or mat == 15 or mat == 30
     when glass:
-        glow = room(p, n0, dir, rnd, mat == 15)
+        glow = room(p, n0, dir, rnd, mat)
         color = (0.012, 0.014, 0.016)
         rough = 0.03
+        when mat == 30:
+            # Coated glass throws more light back and colors what is behind it.
+            coat = chance_of(rnd, 24)
+            tint = one_of(coat, (0.72, 0.86, 0.9), (0.6, 0.75, 0.72), (0.85, 0.72, 0.55), (0.92, 0.95, 0.94))
+            glow *= tint
+            metal = 0.22
+            color = tint * 0.55
+        when mat == 1 and f < 0.02:
+            # Old panes are not quite flat.
+            lean_u = noise2(u * 2.3 + real(rnd & 31), p.y * 2.9) * 0.006
+            lean_y = noise2(u * 2.9, p.y * 2.1 + 9) * 0.006
+        when mat == 30:
+            pane = lattice(whole(floor(u / 1.5)), whole(floor((p.y - 4.2) / 3.9)), 7)
+            lean_u = pane * 0.006
+            lean_y = lattice(whole(floor(u / 1.5)), whole(floor((p.y - 4.2) / 3.9)), 8) * 0.006
     when mat == 2:
-        color = either(chance_of(rnd, 9) < 0.5, (0.05, 0.05, 0.055), (0.6, 0.6, 0.58))
+        # Window frames: black, white or green paint, peeling.
+        color = one_of(chance_of(rnd, 9), (0.045, 0.045, 0.048), (0.6, 0.59, 0.55), (0.6, 0.59, 0.55), (0.05, 0.085, 0.065))
         rough = 0.45
+        when f < 0.01:
+            peel = smooth(0.35, 0.42, clouded((p.x * 14, p.y * 5, p.z * 14))) * smooth(0.01, 0.003, f)
+            color = lerp(color, (0.3, 0.24, 0.17), peel * 0.8)
+            rough = rough + 0.4 * peel
     when mat == 3:
-        color = (0.46, 0.44, 0.41) * (1 + 0.4 * clouded(p * 0.8) + 0.12 * (chance_of(rnd, 10) - 0.5))
+        # Concrete as it came out of its forms: boards, holes of the ties, stains.
+        color = (0.44, 0.425, 0.395) * (1 + 0.35 * clouded(p * 0.7) + 0.16 * (chance_of(rnd, 10) - 0.5))
         rough = 0.88
+        when f < 0.03:
+            pores = noise((p.x * 48, p.y * 48, p.z * 48)) * smooth(0.03, 0.006, f)
+            color = color * (1 + 0.13 * pores)
+            holes = smooth(0.62, 0.72, noise((p.x * 33 + 7, p.y * 33, p.z * 33))) * smooth(0.012, 0.004, f)
+            color = color * (1 - 0.45 * holes)
+        when not lying: color = weathered(color, u, p.y, rnd, f)
+        when lying: color = color * 0.78
     when mat == 4:
         color = (0.2, 0.19, 0.18) * (1 + 0.5 * clouded(p * 0.6))
         rough = 0.95
     when mat == 5:
-        color = (0.5, 0.51, 0.52)
-        metal = 0.7
-        rough = 0.42
+        # Zinc and aluminum outside: dull, with streaks.
+        color = (0.46, 0.47, 0.48) * (1 + 0.22 * clouded((p.x * 1.6, p.y * 0.7, p.z * 1.6)))
+        metal = 0.75
+        rough = 0.44 + 0.12 * noise((p.x * 4, p.y * 1.2, p.z * 4))
     when mat == 8:
         gx = fract(wp.x / 1.5) - 0.5
         gz = fract(wp.z / 1.5) - 0.5
@@ -263,21 +576,26 @@ to find surface(mat, ent, rnd, p, n0, dir, wp, n, f, s, co):
         n = waves(wp.x, wp.z, f)
         color = (0.008, 0.03, 0.035)
         rough = 0.06 + sat(f * 0.02) * 0.25
-    when mat == 6:
-        tube = one_of(chance_of(rnd, 12), (1, 0.08, 0.38), (0.05, 0.75, 1), (1, 0.42, 0.06), (0.45, 0.12, 1))
-        glow = tube * (0.08 + 1.7 * night)
-        color = (0.1, 0.1, 0.1)
     when mat == 13:
         color = (0.05, 0.055, 0.05)
         rough = 0.5
     when mat == 14:
         glow = (1, 0.66, 0.34) * (0.05 + 5.5 * night)
         color = (0.7, 0.7, 0.65)
-    when mat == 11: color = (0.2, 0.15, 0.1) * (1 + 0.5 * noise((p.x * 9, p.y * 14, p.z * 9)))
+    when mat == 11:
+        # Wood outside, gray from sun and rain, with its fibers.
+        fiber = noise((p.x * 7 + p.z * 7, p.y * 40, p.x * 9 - p.z * 9))
+        color = lerp((0.21, 0.14, 0.085), (0.25, 0.23, 0.2), 0.45 + 0.3 * noise((p.x * 2, p.y * 2, p.z * 2))) * (1 + 0.35 * fiber)
+        rough = 0.82
     when mat == 12:
         color = lerp((0.07, 0.14, 0.03), (0.16, 0.2, 0.05), chance_of(whole(p.x * 3) + whole(p.z * 3) * 71, 1))
         rough = 0.55
         thin = 0.6
+    when lean_u != 0 or lean_y != 0:
+        # In the plane of the surface: to the side, and up (or forward on what lies flat).
+        along = either(lying, (1, 0, 0), either(side, (0, 0, 1), (1, 0, 0)))
+        upward = either(lying, (0, 0, 1), (0, 1, 0))
+        n = turned_back(unit(n0 + along * lean_u + upward * lean_y), s, co)
     # The things of the program say themselves what they look like; their exact shape gives the normal.
     things = mat >= 32
     when things:

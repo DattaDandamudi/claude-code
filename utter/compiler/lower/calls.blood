@@ -1,6 +1,8 @@
 /// Calculations and procedures.
 namespace utter.lower
 
+/// A formula that comes to more steps than this would take seconds to compile, and far too long to work out.
+const MOST_STEPS: u64 = 1000000
 /// What holds a value in the machine.
 fn machine(t: i64) -> Vec<utter.ir.Ty> { if t == NUM { [.D] } else if t == VEC { [.D, .D, .D] } else { [.L] } }
 /// Does this calculation hand over the list or table it made, so that nobody has to copy it? It does if each of its
@@ -31,8 +33,24 @@ fn Low.call(mut me: Low, n: u64, mut cx: Cx) -> Value fails { utter.Say } {
         fail utter.say("a calculation can only use itself in rules without \"for each\"")
     }
     if cx.inlined.len() > 24 { fail utter.say("calculations are nested too deeply") }
+    if cx.b.f.vals.len() > MOST_STEPS {
+        fail utter.say("this comes to more than a million steps, because its calculations use each other so many times over")
+    }
     let args: Vec<Value> = []
     for i in 1..me.kids(n) { args.push(me.ex(me.kid(n, i), mut cx)?) }
+    // In pictures nothing changes on the way, so the same calculation of the same values gives what it gave before.
+    let marks = if me.shares && cx.is_picture() { me.marks_of(f) } else { DICE }
+    let key: Vec<u64> = []
+    if marks & DICE == 0 {
+        key.push(f)
+        for x in cx.point.v { key.push(x) }
+        if marks & STEPS != 0 { key.push(cx.now()) }
+        for a in args {
+            key.push(a.t.cast_unsigned())
+            for x in a.v { key.push(x) }
+        }
+        if cx.known.lookup(key) is .Some(v) { return v }
+    }
     let vars: Vec<Var> = []
     for i in 0..std.num.min(args.len(), names.len()) {
         let a = args[i]
@@ -50,9 +68,16 @@ fn Low.call(mut me: Low, n: u64, mut cx: Cx) -> Value fails { utter.Say } {
     me.file = old_file
     me.line = old_line
     match r {
-        .Ok(v) => v
+        .Ok(v) => {
+            if !key.is_empty() && !cx.b.nested() { cx.known.insert(move key, v) }
+            v
+        }
         .Err(e) => fail e
     }
+}
+/// Does this work out something to see, where nothing changes in between?
+fn Cx.is_picture(cx: Cx) -> bool {
+    match cx.at { .Each(_) | .Rule | .Script | .View | .Sound => false, _ => true }
 }
 fn Low.inlined(mut me: Low, kind: UnitKind, body: u64, mut cx: Cx) -> Value fails { utter.Say } {
     if kind == .Formula { me.ex(body, mut cx)? } else { me.inline_calc(body, mut cx)? }

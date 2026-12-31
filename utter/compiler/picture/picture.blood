@@ -2,7 +2,7 @@
 namespace utter.picture
 
 /// The files of formulas, in the order in which they build on each other.
-pub const FILES: [str; 7] = ["basic", "air", "light", "surfaces", "materials", "picture", "gather"]
+pub const FILES: [str; 8] = ["basic", "air", "light", "surfaces", "materials", "probes", "picture", "gather"]
 
 /// What a program says about its looks; without a value a function that does nothing takes its place.
 pub struct Looks {

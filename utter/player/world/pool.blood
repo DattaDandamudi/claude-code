@@ -1,0 +1,175 @@
+/// The pool of geometry: the finished meshes one after the other, in the rows that pictures are drawn from.
+namespace player.world
+
+@derive(Copy)
+struct Pooling { grown: Row<Grown>, world: World, points: Row<u32> }
+/// Nodes in one piece of work.
+const NODES: u64 = 8
+
+/// Gives `meshes` their levels of detail and puts them into the pool of a new world. Uses them up.
+@overflow(wrap)
+pub fn pool_of(meshes: Row<Mesh>, n: u64) -> World needs { std.Unsafe, player.Machine, Work } {
+    let grown = grow(meshes, n)
+    let w = std.ffi.MutPtr.from_raw<World>(claim_zeros(std.mem.size_of<World>())).read()
+    let geos = row<Geo>(claim(n * std.mem.size_of<Geo>()))
+    let points = row<u32>(claim(n * 4))
+    let jobs = Pile.new<u64>()
+    let clusters: u64 = 0
+    for i in 0..n {
+        let g = grown.get(i)
+        let own = g.clusters()
+        let first = if g.count > 0 && g.nt > 0 { g.levels.get(0).materials.get(0).to_u32() } else { 0 }
+        points.set(i, w.points.to_u32())
+        let around = g.ball
+        if g.leaf.at != 0 {
+            // Leaves grow beyond the finest crown
+            for k in 0..g.count {
+                let l = g.levels.get(k)
+                for c in 0..l.count { around.r = most(around.r, l.around.get(c).middle().minus(around.middle()).length() + l.around.get(c).r) }
+            }
+        }
+        geos.set(i, Geo {
+            first_node: (clusters / 16).to_u32(), nodes: ((own + 15) / 16).to_u32(), first_cluster: clusters.to_u32(),
+            clusters: own.to_u32(), triangles: g.nt.to_u32(), material: first, levels: g.count.to_u32(),
+            first_triangle: w.triangles.to_u32(), around: around,
+        })
+        for k in 0..g.count {
+            w.points += g.levels.get(k).room
+            w.triangles += g.levels.get(k).triangles
+        }
+        for k in 0..((own + 15) / 16 + NODES - 1) / NODES { jobs.push(i << 32 | k) }
+        clusters += (own + 15) & ~15
+    }
+    w.clusters = clusters
+    w.node_count = clusters / 16
+    w.vx = claim(w.points * 4)
+    w.vy = claim(w.points * 4)
+    w.vz = claim(w.points * 4)
+    w.corner_normal = claim(w.points * 4)
+    w.tri = claim(w.triangles * 3)
+    w.tri_mat = claim(w.triangles)
+    w.tri_normal = claim(w.triangles * 4)
+    w.cluster_v = claim(clusters * 4)
+    w.cluster_t = claim(clusters * 4)
+    w.cluster_points = claim(clusters * 4)
+    w.cluster_triangles = claim(clusters * 4)
+    w.nodes = claim(w.node_count * NODE_BYTES)
+    w.node_error = claim(w.node_count * 4)
+    w.node_from = claim(w.node_count * 16)
+    w.node_around = claim(w.node_count * 16)
+    w.geos = geos.at
+    w.geo_count = n
+    let work = row<Pooling>(claim(std.mem.size_of<Pooling>() + 64))
+    work.set(0, Pooling { grown: grown, world: w, points: points })
+    row<u64>(work.at + std.mem.size_of<Pooling>()).set(0, jobs.at)
+    player.parallel(Work.pool_nodes().raw(), work.at, jobs.count)
+    for i in 0..n { grown.get(i).release() }
+    grown.release()
+    points.release()
+    jobs.release()
+    work.release()
+    w
+}
+fn claim_zeros(bytes: u64) -> u64 needs { std.Unsafe, player.Machine } {
+    let at = claim(bytes)
+    player.zero_bytes(at, bytes)
+    at
+}
+/// Writes a few nodes and everything in their clusters.
+@c_fn("player_pool_nodes") @overflow(wrap)
+pub fn pool_nodes(index: i64, argument: u64) {
+    provide { std.Unsafe, player.Machine } {
+        let j = row<Pooling>(argument).get(0)
+        let job = row<u64>(player.u64_at(argument + std.mem.size_of<Pooling>())).get(index.to_u64())
+        let i = job >> 32
+        let g = j.grown.get(i)
+        let w = j.world
+        let geo = row<Geo>(w.geos).get(i)
+        let count = geo.clusters.to_u64()
+        let node = (job & 0xffff_ffff) * NODES
+        // Which level the first cluster is in, and where that begins
+        let level: u64 = 0
+        let before: u64 = 0
+        let v = j.points.get(i)
+        let t = geo.first_triangle
+        let l = g.levels.get(0)
+        for b in node..std.num.min(node + NODES, geo.nodes.to_u64()) {
+            let from: [Ball; 16] = [Ball { x: 0.0, y: 0.0, z: 0.0, r: 0.0 }; 16]
+            let around = from
+            let error: f32 = 0.0
+            for k in 0..16u64 {
+                // Places past the end repeat the last cluster, but nobody needs them
+                let c = std.num.min(b * 16 + k, count - 1)
+                while c >= before + l.count {
+                    before += l.count
+                    v += l.room.to_u32()
+                    t += l.triangles.to_u32()
+                    level += 1
+                    l = g.levels.get(level)
+                }
+                let o = c - before
+                let used = b * 16 + k < count
+                let to = geo.first_cluster.to_u64() + b * 16 + k
+                let nv = (l.firsts.get(o + 1) - l.firsts.get(o)).to_u64()
+                let nt = (l.starts.get(o + 1) - l.starts.get(o)).to_u64()
+                let v0 = (v + l.places.get(o)).to_u64()
+                let t0 = (t + l.starts.get(o)).to_u64()
+                row<u32>(w.cluster_v).set(to, v0.to_u32())
+                row<u32>(w.cluster_t).set(to, t0.to_u32())
+                row<u32>(w.cluster_points).set(to, if used { nv.to_u32() } else { 0 })
+                row<u32>(w.cluster_triangles).set(to, if used { nt.to_u32() } else { 0 })
+                let lane = w.nodes + to / 16 * NODE_BYTES + k * 4
+                player.put_f32(lane + ERROR, l.errors.get(o))
+                player.put_f32(lane + PARENT_ERROR, if used { l.parent_errors.get(o) } else { 0.0 })
+                put_ball(lane + FROM, 64, l.balls.get(o))
+                put_ball(lane + PARENT_FROM, 64, l.parent_balls.get(o))
+                put_ball(lane + AROUND, 64, l.around.get(o))
+                from[k] = l.parent_balls.get(o)
+                around[k] = l.around.get(o)
+                error = most(error, l.parent_errors.get(o))
+                if !used { continue }
+                // The places up to the next multiple of 16 repeat the last point, so that nobody has to leave them out
+                let names = l.names.from(l.firsts.get(o).to_u64())
+                let ways = l.ways.from(l.firsts.get(o).to_u64())
+                for e in 0..(nv + 15) & ~15 {
+                    let own = std.num.min(e, nv - 1)
+                    let p = g.place(names.get(own).to_u64(), level)
+                    row<u32>(w.corner_normal).set(v0 + e, g.packed.get(ways.get(own).to_u64()))
+                    row<f32>(w.vx).set(v0 + e, p.x)
+                    row<f32>(w.vy).set(v0 + e, p.y)
+                    row<f32>(w.vz).set(v0 + e, p.z)
+                }
+                player.copy_bytes(w.tri + t0 * 3, l.tri.at + l.starts.get(o).to_u64() * 3, nt * 3)
+                player.copy_bytes(w.tri_mat + t0, l.materials.at + l.starts.get(o).to_u64(), nt)
+                pack_normals(w, v0, t0, nt)
+            }
+            let n = geo.first_node.to_u64() + b
+            row<f32>(w.node_error).set(n, error)
+            put_ball(w.node_from + n * 4, w.node_count * 4, ball_around(from, 16))
+            put_ball(w.node_around + n * 4, w.node_count * 4, ball_around(around, 16))
+        }
+    }
+}
+@overflow(wrap) @inline
+fn put_ball(at: u64, step: u64, b: Ball) needs { std.Unsafe } {
+    player.put_f32(at, b.x)
+    player.put_f32(at + step, b.y)
+    player.put_f32(at + step * 2, b.z)
+    player.put_f32(at + step * 3, b.r)
+}
+/// The directions of a cluster's triangles, see `packed_normal`.
+@overflow(wrap)
+fn pack_normals(w: World, v0: u64, t0: u64, nt: u64) needs { std.Unsafe } {
+    let out = row<u32>(w.tri_normal).from(t0)
+    let tri = row<u8>(w.tri).from(t0 * 3)
+    for t in 0..nt {
+        let a = corner(w, v0 + tri.get(t * 3).to_u64())
+        let b = corner(w, v0 + tri.get(t * 3 + 1).to_u64())
+        let c = corner(w, v0 + tri.get(t * 3 + 2).to_u64())
+        out.set(t, packed_normal(b.minus(a).cross(c.minus(a)).unit()))
+    }
+}
+@overflow(wrap) @inline(always)
+fn corner(w: World, v: u64) -> Point needs { std.Unsafe } {
+    point(row<f32>(w.vx).get(v), row<f32>(w.vy).get(v), row<f32>(w.vz).get(v))
+}

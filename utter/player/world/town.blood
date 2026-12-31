@@ -1,0 +1,225 @@
+/// Where everything of a town stands: blocks of 82 meters between streets, houses side by side along the pavement with yards
+/// behind them, towers toward the middle of the town, parks, and what people have put on the pavements.
+namespace player.world
+
+/// Half of a block without its pavement.
+const LOT: f32 = 37.0
+const ROW_DEEP: f32 = 15.0
+
+/// A house that is made once: what kind, how wide, deep and high, and which sides look at a street.
+@derive(Copy)
+struct House { kind: u64, w: f32, d: f32, floors: u64, place: u64 }
+const AT_CORNER: u64 = 0
+const IN_ROW: u64 = 1
+const STANDS_FREE: u64 = 2
+
+/// The houses for a town whose highest one is `tall` meters.
+@overflow(wrap)
+fn houses_for(tall: f32) -> Pile<House> needs { std.Unsafe, player.Machine } {
+    let list = Pile.new<House>()
+    let homes = std.num.max(((tall - LOW) / HOME).to_u64() + 1, 2)
+    let offices = std.num.max(((tall - LOW) / WORK).to_u64() + 1, 2)
+    let c: [House; 8] = [
+        House { kind: WALK_UP, w: 22.0, d: 22.0, floors: 5, place: AT_CORNER },
+        House { kind: WALK_UP, w: 22.0, d: 22.0, floors: 6, place: AT_CORNER },
+        House { kind: PLASTER, w: 22.0, d: 22.0, floors: 6, place: AT_CORNER },
+        House { kind: PLASTER, w: 22.0, d: 22.0, floors: 7, place: AT_CORNER },
+        House { kind: SLAB_OFFICE, w: 22.0, d: 22.0, floors: 8, place: AT_CORNER },
+        House { kind: SLAB_OFFICE, w: 22.0, d: 22.0, floors: 10, place: AT_CORNER },
+        House { kind: LOW_SHOPS, w: 22.0, d: 22.0, floors: 2, place: AT_CORNER },
+        House { kind: WALK_UP, w: 22.0, d: 22.0, floors: 4, place: AT_CORNER },
+    ]
+    for i in 0..8u64 { list.push(c[i]) }
+    let m: [House; 14] = [
+        House { kind: WALK_UP, w: 10.0, d: ROW_DEEP, floors: 5, place: IN_ROW },
+        House { kind: WALK_UP, w: 10.0, d: ROW_DEEP, floors: 4, place: IN_ROW },
+        House { kind: PLASTER, w: 10.0, d: ROW_DEEP, floors: 6, place: IN_ROW },
+        House { kind: LOW_SHOPS, w: 10.0, d: ROW_DEEP, floors: 2, place: IN_ROW },
+        House { kind: WALK_UP, w: 15.0, d: ROW_DEEP, floors: 5, place: IN_ROW },
+        House { kind: WALK_UP, w: 15.0, d: ROW_DEEP, floors: 6, place: IN_ROW },
+        House { kind: PLASTER, w: 15.0, d: ROW_DEEP, floors: 5, place: IN_ROW },
+        House { kind: PLASTER, w: 15.0, d: ROW_DEEP, floors: 7, place: IN_ROW },
+        House { kind: SLAB_OFFICE, w: 15.0, d: ROW_DEEP, floors: 8, place: IN_ROW },
+        House { kind: LOW_SHOPS, w: 15.0, d: ROW_DEEP, floors: 1, place: IN_ROW },
+        House { kind: WALK_UP, w: 30.0, d: ROW_DEEP, floors: 6, place: IN_ROW },
+        House { kind: PLASTER, w: 30.0, d: ROW_DEEP, floors: 6, place: IN_ROW },
+        House { kind: SLAB_OFFICE, w: 30.0, d: ROW_DEEP, floors: 9, place: IN_ROW },
+        House { kind: LOW_SHOPS, w: 30.0, d: ROW_DEEP, floors: 2, place: IN_ROW },
+    ]
+    for i in 0..14u64 { list.push(m[i]) }
+    let share: [f32; 10] = [1.0, 0.78, 0.6, 0.45, 0.85, 0.55, 0.5, 0.36, 0.28, 0.0]
+    let kinds: [u64; 10] = [GLASS_TOWER, GLASS_TOWER, GLASS_TOWER, GLASS_TOWER, STONE_TOWER, STONE_TOWER, BALCONIES, BALCONIES, SLAB_OFFICE, PARKING]
+    let wide: [f32; 10] = [32.0, 30.0, 34.0, 28.0, 34.0, 30.0, 30.0, 27.0, 36.0, 36.0]
+    let deep: [f32; 10] = [32.0, 34.0, 28.0, 28.0, 34.0, 30.0, 25.0, 27.0, 20.0, 34.0]
+    for i in 0..10u64 {
+        let all = if kinds[i] == BALCONIES { homes } else { offices }
+        let floors = if kinds[i] == PARKING { 5 } else { std.num.max((all.to_f32() * share[i]).to_u64(), 5) }
+        list.push(House { kind: kinds[i], w: wide[i], d: deep[i], floors: floors, place: STANDS_FREE })
+    }
+    // Where the town stays low, no house is higher than it was told to be
+    for i in 0..list.count {
+        let h = list.get(i)
+        h.floors = std.num.min(h.floors, if h.kind == SLAB_OFFICE || h.kind == GLASS_TOWER || h.kind == STONE_TOWER { offices } else { homes })
+        list.row().set(i, h)
+    }
+    list
+}
+/// How high it is, without what stands on its roof.
+fn House.high(h: House) -> f32 {
+    LOW + (h.floors - 1).to_f32() * (if h.kind == SLAB_OFFICE || h.kind == GLASS_TOWER || h.kind == STONE_TOWER { WORK } else { HOME })
+}
+
+/// What a town is made of, as numbers of meshes.
+@derive(Copy)
+struct Town { half: f32, houses: Row<House>, count: u64, first: u64, pavement: u64, lawn: u64, lamp: u64, signals: u64, furniture: u64, trees: u64, palms: u64 }
+const TREES: u64 = 4
+const PALMS: u64 = 3
+
+/// The numbers `random` of a thing choose its colors; painted metal takes this one of its eight colors.
+fn painted(color: u32) -> u32 { (color << 1) + 0x5a10 }
+const GREEN: u32 = 0
+const RED: u32 = 1
+const BLUE: u32 = 2
+const BLACK: u32 = 3
+const YELLOW: u32 = 6
+
+/// A place in a block: from the middle, turned by quarter turns, `x` to the right of what looks at the street and `z` toward it.
+fn in_block(c: Point, side: u64, x: f32, z: f32, y: f32) -> Point {
+    let a = side.to_f32() * PI / 2.0
+    c.plus(point(cos(a) * x + sin(a) * z, y, cos(a) * z - sin(a) * x))
+}
+/// One of the houses for a place, `core` 0 at the edge of the town and 1 in its middle: there, higher ones.
+@overflow(wrap)
+fn Town.choose(t: Town, mut r: Random, place: u64, w: f32, core: f32) -> u64 needs { std.Unsafe } {
+    let best = t.count
+    let most_of: f32 = -1.0
+    for i in 0..t.count {
+        let h = t.houses.get(i)
+        if h.place != place || w > 0.0 && std.f32.abs(h.w - w) > 0.5 { continue }
+        let high = h.high()
+        let wish = if place == STANDS_FREE { 26.0 + 190.0 * core * core } else { 12.0 + 20.0 * core }
+        let far = std.f32.abs(high - wish) / (high + wish)
+        let v = r.next() - far * 1.1 - (if h.kind == PARKING { 0.35f32 } else { 0.0 })
+        if best == t.count || v > most_of {
+            most_of = v
+            best = i
+        }
+    }
+    best
+}
+@overflow(wrap)
+fn fill_town(mut things: Pile<Thing>, t: Town, mut r: Random) needs { std.Unsafe, player.Machine } {
+    let n = (t.half * 2.0 / PITCH + 0.5).to_u64()
+    let high: f32 = 0.15
+    for bz in 0..n {
+        for bx in 0..n {
+            let c = point(-t.half + (bx.to_f32() + 0.5) * PITCH, 0.0, -t.half + (bz.to_f32() + 0.5) * PITCH)
+            r.state += 91
+            let e = most(std.f32.abs(c.x), std.f32.abs(c.z)) / t.half
+            let core = clamp(1.12 - e * 1.2, 0.0, 1.0)
+            let what = r.next()
+            let park = what < 0.07
+            things.push(thing(if park { t.lawn } else { t.pavement }, c, 0.0, 1.0, mix(r.state)))
+            if park {
+                t.park(mut things, mut r, c)
+            } else if what < 0.12 + core * 0.62 {
+                // Four towers, each with a small square around it
+                for q in 0..4u64 {
+                    let h = t.houses.get(t.choose(mut r, STANDS_FREE, 0.0, core))
+                    let k = t.choose(mut r, STANDS_FREE, 0.0, core)
+                    h = t.houses.get(k)
+                    let turn = q + r.whole(0, 1).to_u64()
+                    let (w, d) = if turn & 1 == 0 { (h.w, h.d) } else { (h.d, h.w) }
+                    let sx: f32 = if q == 0 || q == 1 { 1.0 } else { -1.0 }
+                    let sz: f32 = if q == 0 || q == 3 { 1.0 } else { -1.0 }
+                    let at = c.plus(point(sx * (LOT - w / 2.0), high, sz * (LOT - d / 2.0)))
+                    things.push(thing(t.first + k, at, turn.to_f32() * PI / 2.0, 1.0, mix(r.state)))
+                }
+            } else {
+                for q in 0..4u64 {
+                    let k = t.choose(mut r, AT_CORNER, 0.0, core)
+                    things.push(thing(t.first + k, in_block(c, q, LOT - 11.0, LOT - 11.0, high), q.to_f32() * PI / 2.0, 1.0, mix(r.state)))
+                    // Between two corners stand one, two or three houses
+                    let cut = r.whole(0, 3)
+                    let parts: [f32; 3] = if cut == 0 { [30.0, 0.0, 0.0] } else if cut == 1 { [15.0, 15.0, 0.0] } else { [10.0, 10.0, 10.0] }
+                    let x: f32 = -15.0
+                    for i in 0..3u64 {
+                        if parts[i] == 0.0 { continue }
+                        let m = t.choose(mut r, IN_ROW, parts[i], core)
+                        things.push(thing(t.first + m, in_block(c, q, x + parts[i] / 2.0, LOT - ROW_DEEP / 2.0, high), q.to_f32() * PI / 2.0, 1.0, mix(r.state ^ i.to_u32())))
+                        x += parts[i]
+                    }
+                }
+                // Trees in the yard
+                for _ in 0..r.whole(2, 6) {
+                    let at = c.plus(point(r.between(-15.0, 15.0), high, r.between(-15.0, 15.0)))
+                    things.push(thing(t.trees + r.whole(0, 3).to_u64(), at, r.between(0.0, 6.0), r.between(0.7, 1.05), mix(r.state)))
+                }
+            }
+            let palms = r.next() < 0.3
+            for side in 0..4u64 { t.along_street(mut things, mut r, c, side, palms, park) }
+        }
+    }
+}
+/// What stands on the pavement of one side of a block. The curb is at 41 meters from the middle, the houses begin at 37.
+@overflow(wrap)
+fn Town.along_street(t: Town, mut things: Pile<Thing>, mut r: Random, c: Point, side: u64, palms: bool, park: bool) needs { std.Unsafe, player.Machine } {
+    let curb = LOT + PAVEMENT
+    let a = side.to_f32() * PI / 2.0
+    let high: f32 = 0.15
+    // Lamps reach over the street, signals stand at the right corner as seen from the street
+    for i in 0..3u64 { things.push(thing(t.lamp, in_block(c, side, (i.to_f32() - 1.0) * 27.0 + 5.0, curb - 0.55, high), a - PI / 2.0, 1.0, mix(r.state + i.to_u32()))) }
+    things.push(thing(t.signals, in_block(c, side, curb - 0.9, curb - 0.9, high), a, 1.0, painted(GREEN)))
+    for i in 0..6u64 {
+        let x = (i.to_f32() - 2.5) * 12.0 - 3.5
+        if r.next() < 0.12 { continue }
+        let geo = if palms { t.palms + r.whole(0, 2).to_u64() } else { t.trees + r.whole(0, 3).to_u64() }
+        things.push(thing(geo, in_block(c, side, x, curb - 1.25, high), r.whole(0, 3).to_f32() * PI / 2.0, r.between(0.8, 1.08), mix(r.state)))
+    }
+    let f = t.furniture
+    things.push(thing(f, in_block(c, side, r.between(18.0, 21.0), curb - 0.6, high), a, 1.0, painted(if side & 1 == 0 { RED } else { YELLOW })))
+    things.push(thing(f + 1, in_block(c, side, 34.5, curb - 0.7, high), a, 1.0, painted(BLACK)))
+    if r.next() < 0.5 { things.push(thing(f + 1, in_block(c, side, -29.0, curb - 0.7, high), a, 1.0, painted(BLACK))) }
+    if r.next() < 0.45 { things.push(thing(f + 2, in_block(c, side, -9.6, curb - 0.75, high), a + PI, 1.0, painted(BLACK))) }
+    if r.next() < 0.3 { things.push(thing(f + 3, in_block(c, side, 32.0, curb - 0.75, high), a, 1.0, painted(BLUE))) }
+    let meters = r.next() < 0.5
+    for i in 0..7u64 { if meters { things.push(thing(f + 4, in_block(c, side, -24.0 + i.to_f32() * 6.1, curb - 0.35, high), a, 1.0, 0)) } }
+    if side == 1 && r.next() < 0.4 { things.push(thing(f + 5, in_block(c, side, -20.0, curb - 1.5, high), a, 1.0, painted(BLUE))) }
+    if r.next() < 0.55 { things.push(thing(f + 6, in_block(c, side, r.between(9.5, 11.5), curb - 1.0, high), a + PI / 2.0, 1.0, mix(r.state))) }
+    if r.next() < 0.35 { things.push(thing(f + 7, in_block(c, side, -34.0, curb - 0.7, high), a, 1.0, 0)) }
+    if !park && r.next() < 0.4 {
+        let x = r.between(-25.0, 20.0)
+        for i in 0..3u64 { things.push(thing(f + 8, in_block(c, side, x + i.to_f32() * 2.9, LOT + 1.1, high), a + i.to_f32(), 1.0, mix(r.state + 5))) }
+    }
+    things.push(thing(f + 9, in_block(c, side, r.between(-33.0, -30.0), curb - 0.5, high), a, 1.0, painted(RED)))
+}
+/// A park: trees that stand freely, benches and lamps along two paths that cross.
+@overflow(wrap)
+fn Town.park(t: Town, mut things: Pile<Thing>, mut r: Random, c: Point) needs { std.Unsafe, player.Machine } {
+    let high: f32 = 0.15
+    let trees: u64 = 0
+    while trees < 42 {
+        let x = r.between(-34.0, 34.0)
+        let z = r.between(-34.0, 34.0)
+        trees += 1
+        // The paths and the round square in the middle stay free
+        if std.f32.abs(x - z) < 4.0 || std.f32.abs(x + z) < 4.0 || x * x + z * z < 130.0 { continue }
+        things.push(thing(t.trees + r.whole(0, 3).to_u64(), c.plus(point(x, high, z)), r.between(0.0, 6.0), r.between(0.85, 1.5), mix(r.state)))
+    }
+    for q in 0..4u64 {
+        let a = q.to_f32() * PI / 2.0 + PI / 4.0
+        for i in 0..3u64 {
+            let far = 13.0 + i.to_f32() * 9.0
+            let at = c.plus(point(sin(a) * far + cos(a) * 1.9, high, cos(a) * far - sin(a) * 1.9))
+            things.push(thing(t.furniture + 2, at, a - PI / 2.0, 1.0, painted(BLACK)))
+            if i == 1 { things.push(thing(t.furniture + 1, at.plus(point(sin(a) * 1.6, 0.0, cos(a) * 1.6)), a, 1.0, painted(BLACK))) }
+        }
+    }
+}
+/// The ground of a park: grass, with paths and a round square of fine gravel.
+@overflow(wrap)
+pub fn lawn() -> Mesh needs { std.Unsafe, player.Machine } {
+    let m = pavement_of(false)
+    m.fields(LOT, 0.15, 40, LAWN)
+    m
+}

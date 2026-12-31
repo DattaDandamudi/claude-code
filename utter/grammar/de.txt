@@ -15,6 +15,7 @@
 @same raue rauen
 @same Meter Metern
 @same es er sie
+@same zurückgelegte zurückgelegten
 @contract vom = von dem
 @contract zum = zu dem
 @contract zur = zu der
@@ -28,6 +29,23 @@ prop.position = Position
 prop.velocity = Geschwindigkeitsvektor
 prop.heading = Kurs
 prop.size = Größe
+prop.variant = Variante
+mat.plain = einfach
+ | schlicht
+mat.skin = Haut
+mat.cloth = Stoff
+mat.leather = Leder
+mat.hair = Haar
+mat.eye = Auge
+mat.paint = Lack
+ | Autolack
+mat.glass = Glas
+mat.metal = Metall
+mat.leaf = Blatt
+mat.wood = Holz
+mat.stone = Stein
+mat.rubber = Gummi
+mat.water = Wasser
 infix.join = vereint mit
 infix.cut = ausgeschnitten mit
 infix.common = geschnitten mit
@@ -93,6 +111,42 @@ metal = der Metallanteil von jedem {0} ist {1}
  | der Metallanteil (von|eines|einer) {0} ist {1}
 shine = jedes {0} leuchtet mit Farbe {1} bis {2} weit
  | (jeder|jede) {0} leuchtet mit Farbe {1} bis {2} weit
+haspart = jedes {0} hat ein Teil namens {1}
+ | ein {0} hat (ein Teil|einen Teil) namens {1}
+partshape = die Form von {0} von jedem {1} ist {2}
+ | die Form (von|) {0} (von|) (jedem|einem) {1} ist {2}
+partcolor = die Farbe von {0} von jedem {1} ist {2}
+ | die Farbe (von|) {0} (von|) (jedem|einem) {1} ist {2}
+partglow = das Glühen von {0} von jedem {1} ist {2}
+ | das Glühen (von|) {0} (von|) (jedem|einem) {1} ist {2}
+partrough = die Rauheit von {0} von jedem {1} ist {2}
+ | die Rauheit (von|) {0} (von|) (jedem|einem) {1} ist {2}
+partmetal = der Metallanteil von {0} von jedem {1} ist {2}
+ | der Metallanteil (von|) {0} (von|) (jedem|einem) {1} ist {2}
+material = das Material von jedem {0} ist {1}
+ | das Material (von|) (jedem|einem) {0} ist {1}
+partmaterial = das Material von {0} von jedem {1} ist {2}
+ | das Material (von|) {0} (von|) (jedem|einem) {1} ist {2}
+detail = das feinste Detail von jedem {0} misst {1}
+ | das feinste Detail (von|) (jedem|einem) {0} (misst|ist) {1}
+partdetail = das feinste Detail von {0} von jedem {1} misst {2}
+ | das feinste Detail (von|) {0} (von|) (jedem|einem) {1} (misst|ist) {2}
+variants = jedes {0} gibt es in {1} Varianten
+ | ein {0} gibt es in {1} Varianten
+bone = jedes {0} hat einen Knochen namens {1} von {2} bis {3}
+ | ein {0} hat einen Knochen namens {1} von {2} bis {3}
+hangs = jedes {0} hat einen Knochen namens {1} von {2} bis {3}, der an {4} hängt
+ | (jedes|ein) {0} hat einen Knochen namens {1} von {2} bis {3}, der (an|am) {4} hängt
+boneturn = {0} von jedem {1} ist um {2} gedreht
+ | {0} (von|) (jedem|einem) {1} ist um {2} gedreht
+boneshift = {0} von jedem {1} ist um {2} verschoben
+ | {0} (von|) (jedem|einem) {1} ist um {2} verschoben
+follows = {0} von jedem {1} folgt {2}
+ | {0} (von|) (jedem|einem) {1} folgt {2}
+grows = {0} von jedem {1} wächst auf seinem {2}, wo {3}, entlang {4}, {5} lang und {6} breit, mit {7} Fasern pro Quadratzentimeter
+ | {0} (von|) (jedem|einem) {1} wächst auf seinem {2}, wo {3}, (entlang|in Richtung) {4}, {5} lang und {6} breit, mit {7} Fasern pro Quadratzentimeter
+growsall = {0} von jedem {1} wächst überall auf seinem {2}, entlang {3}, {4} lang und {5} breit, mit {6} Fasern pro Quadratzentimeter
+ | {0} (von|) (jedem|einem) {1} wächst überall auf seinem {2}, (entlang|in Richtung) {3}, {4} lang und {5} breit, mit {6} Fasern pro Quadratzentimeter
 start = am Anfang, für jedes {0}: {1}
  | am Anfang, für (jeden|jede) {0}: {1}
 each = in jedem Takt, für jedes {0}: {1}
@@ -133,6 +187,11 @@ time = die Zeit
 point = der Punkt
  | (dem|den) Punkt
 normal = die Richtung der Oberfläche
+variant = die Variante
+along = der zurückgelegte Weg
+ | den zurückgelegten Weg
+strand = die Faser
+ | der Faser
 countnear = die Anzahl der {0} im Umkreis von {1}
  | die Anzahl {0} im Umkreis von {1}
 avgnear = der Mittelwert von {0} der {1} im Umkreis von {2}
@@ -140,6 +199,8 @@ nearest = {0} vom nächsten {1} im Umkreis von {2}
  | {0} (des|der) nächsten {1} im Umkreis von {2}
 distnear = der Abstand zum nächsten {0} im Umkreis von {1}
  | der Abstand zur nächsten {0} im Umkreis von {1}
+sumnear = die Summe von {0} über die {1} im Umkreis von {2}
+others = {0} (des anderen|der anderen)
 pushnear = der Schub der {0} im Umkreis von {1}
 avgall = der Mittelwert von {0} aller {1}
 sumall = die Summe von {0} aller {1}
@@ -182,11 +243,14 @@ km = {0} Kilometer
  | {0} Kilometern
 cm = {0} Zentimeter
  | {0} Zentimetern
+mm = {0} Millimeter
+ | {0} Millimetern
 sec = {0} Sekunden
  | {0} Sekunde
 minute = {0} Minuten
  | {0} Minute
 ms = {0} Millisekunden
+ | {0} Millisekunde
 deg = {0} Grad
 kmh = {0} Kilometer pro Stunde
  | {0} km/h

@@ -1,0 +1,157 @@
+/// Lamps: the street lamps of the town and what glows in the program, listed for each part of the space in front of the eye.
+namespace player.world
+
+/// The grid begins and ends here, in meters along the view; each slice is deeper than the one before by the same factor.
+const LAMPS_FROM: f32 = 1.0
+const LAMPS_TO: f32 = 450.0
+/// log2 of LAMPS_TO / LAMPS_FROM
+const LAMPS_DEEP: f32 = 8.8138
+/// The number of a lamp has to stay below this.
+const MOST_LAMPS: u64 = 65000
+/// Where the light of a street lamp hangs, from its foot.
+const LAMP_HEAD: Point = Point { x: 1.95, y: 7.95, z: 0.0 }
+
+@derive(Copy)
+struct Lamp { at: Point, range: f32, color: Point }
+
+/// Finds the lamps that can reach what the camera sees and lists them for each cell of the grid. `night` is 0 by day and
+/// 1 at night.
+@overflow(wrap)
+pub fn World.lamps(mut w: World, camera: Camera, night: f32) needs { std.Unsafe, player.Machine, Work } {
+    let own = w.memory + LAMPS_AT
+    let list = row<Pile<Lamp>>(own).get(0)
+    list.count = 0
+    if night > 0.02 {
+        for i in 0..w.still {
+            let g = row<Geo>(w.geos).get(row<u32>(w.inst_geo).get(i).to_u64())
+            if g.triangles == 0 || g.material != LAMP.to_u32() { continue }
+            let s = row<f32>(w.inst_sin).get(i)
+            let c = row<f32>(w.inst_cos).get(i)
+            // inst_rnd has lost its last bit, which never counted
+            let warm = 0.85 + 0.3 * unit(row<u32>(w.inst_rnd).get(i) << 1)
+            let foot = point(row<f32>(w.inst_at_x).get(i), row<f32>(w.inst_at_y).get(i), row<f32>(w.inst_at_z).get(i))
+            let at = foot.plus(point(LAMP_HEAD.x * c, LAMP_HEAD.y, -LAMP_HEAD.x * s))
+            add_lamp(mut list, camera, Lamp { at: at, range: 26.0, color: point(1.0, 0.62 * warm, 0.28 * warm).times(22.0 * night) })
+        }
+    }
+    let glow = row<f32>(claim(3 * 16 * 4))
+    for k in 0..player.u32_at(player.G_GAME + KIND_COUNT).to_u64() {
+        let facts = kind_facts(k)
+        let light = player.u64_at(facts + KIND_LIGHT)
+        if light == 0 { continue }
+        let range = player.f32_at(facts + KIND_LIGHT_RANGE)
+        let count = player.u64_at(facts)
+        let x = row<f32>(player.u64_at(facts + KIND_X))
+        let y = row<f32>(player.u64_at(facts + KIND_Y))
+        let z = row<f32>(player.u64_at(facts + KIND_Z))
+        let alive = row<f32>(player.u64_at(facts + KIND_ALIVE))
+        let i: u64 = 0
+        while i < count {
+            glow.fill(48, 0.0)
+            Work.light(player.u64_at(player.G_GAME + player.LIGHT), k.to_i64(), i.to_i64(), glow.at)
+            for l in 0..std.num.min(count - i, 16) {
+                if !(alive.get(i + l) > 0.0) { continue }
+                let color = point(glow.get(l), glow.get(16 + l), glow.get(32 + l)).times(8.0)
+                add_lamp(mut list, camera, Lamp { at: point(x.get(i + l), y.get(i + l), z.get(i + l)), range: range, color: color })
+            }
+            i += 16
+        }
+    }
+    glow.release()
+    row<Pile<Lamp>>(own).set(0, list)
+    w.write_lamps(list)
+    w.fill_grid(list, camera)
+}
+fn add_lamp(mut list: Pile<Lamp>, camera: Camera, l: Lamp) needs { std.Unsafe, player.Machine } {
+    // Not a number and far beyond the world: nothing to see
+    if !(l.at.dot(l.at) < 1.0e18) { return }
+    let d = l.at.minus(camera.at)
+    let z = d.dot(camera.ahead)
+    let range = l.range
+    if z < -range || z > LAMPS_TO + range || l.color.x + l.color.y + l.color.z <= 0.0 || list.count >= MOST_LAMPS { return }
+    let deep = most(z, 0.0) + range
+    if std.f32.abs(d.dot(camera.right)) > deep * camera.width.to_f32() * 0.5 / camera.focus + range * 1.4 { return }
+    if std.f32.abs(d.dot(camera.up)) > deep * camera.height.to_f32() * 0.5 / camera.focus + range * 1.4 { return }
+    let fade = clamp((LAMPS_TO - d.length()) / 120.0, 0.0, 1.0)
+    list.push(Lamp { at: l.at, range: range, color: l.color.times(fade) })
+}
+/// The lamps as rows, for the steps that make a picture.
+@overflow(wrap)
+fn World.write_lamps(mut w: World, list: Pile<Lamp>) needs { std.Unsafe, player.Machine } {
+    let n = list.count
+    let room = row<u64>(w.memory + LAMPS_AT + 64)
+    if n > room.get(0) || w.lamp_at == 0 {
+        release(w.lamp_at)
+        release(w.lamp_color)
+        release(w.lamp_range)
+        room.set(0, std.num.max(n * 2, 256))
+        w.lamp_at = claim_zeros(room.get(0) * 12)
+        w.lamp_color = claim_zeros(room.get(0) * 12)
+        w.lamp_range = claim_zeros(room.get(0) * 4)
+    }
+    w.lamps = n
+    let at = row<f32>(w.lamp_at)
+    let color = row<f32>(w.lamp_color)
+    for i in 0..n {
+        let l = list.get(i)
+        at.set(i, l.at.x)
+        at.set(n + i, l.at.y)
+        at.set(n * 2 + i, l.at.z)
+        color.set(i, l.color.x)
+        color.set(n + i, l.color.y)
+        color.set(n * 2 + i, l.color.z)
+        row<f32>(w.lamp_range).set(i, l.range)
+    }
+}
+fn slice_at(z: f32) -> f32 {
+    if z <= LAMPS_FROM { 0.0 } else { log2(z / LAMPS_FROM) * (LAMP_SLICES.to_f32() / LAMPS_DEEP) }
+}
+/// First and last cell along one side that a lamp reaches between the depths `near` and `far`.
+fn cells_of(c: f32, range: f32, near: f32, far: f32, focus: f32, half: f32, n: u64) -> (i32, i32) {
+    let lo = least((c - range) / near, (c - range) / far)
+    let hi = most((c + range) / near, (c + range) / far)
+    let a = clamp((lo * focus + half) / (2.0 * half) * n.to_f32(), 0.0, 1.0e6).to_i32()
+    let b = std.f32.floor(clamp((hi * focus + half) / (2.0 * half) * n.to_f32(), -1.0e6, 1.0e6)).to_i32()
+    (a, std.num.min(n.to_i32() - 1, b))
+}
+@overflow(wrap)
+fn World.fill_grid(mut w: World, list: Pile<Lamp>, camera: Camera) needs { std.Unsafe, player.Machine } {
+    let cells = LAMP_COLUMNS * LAMP_ROWS * LAMP_SLICES
+    if w.lamps_in == 0 {
+        w.lamps_in = claim(cells * 4)
+        w.lamp_list = claim_zeros(cells * LAMP_PLACES * 4)
+    }
+    player.zero_bytes(w.lamps_in, cells * 4)
+    let counts = row<u32>(w.lamps_in)
+    let places = row<u32>(w.lamp_list)
+    for i in 0..list.count {
+        let l = list.get(i)
+        let d = l.at.minus(camera.at)
+        let z = d.dot(camera.ahead)
+        let x = d.dot(camera.right)
+        let y = d.dot(camera.up)
+        let last = std.num.min(LAMP_SLICES.to_i32() - 1, slice_at(z + l.range).to_i32())
+        let s = slice_at(z - l.range).to_i32()
+        while s <= last {
+            let near = if s == 0 { 0.1 } else { LAMPS_FROM * pow(2.0, s.to_f32() * LAMPS_DEEP / LAMP_SLICES.to_f32()) }
+            let far = LAMPS_FROM * pow(2.0, (s + 1).to_f32() * LAMPS_DEEP / LAMP_SLICES.to_f32())
+            let (x0, x1) = cells_of(x, l.range, near, far, camera.focus, camera.width.to_f32() * 0.5, LAMP_COLUMNS)
+            let (y0, y1) = cells_of(-y, l.range, near, far, camera.focus, camera.height.to_f32() * 0.5, LAMP_ROWS)
+            let b = y0
+            while b <= y1 {
+                let a = x0
+                while a <= x1 {
+                    let cell = (s.to_u64() * LAMP_ROWS + b.to_u64()) * LAMP_COLUMNS + a.to_u64()
+                    let have = counts.get(cell)
+                    if have.to_u64() < LAMP_PLACES {
+                        places.set(cell * LAMP_PLACES + have.to_u64(), i.to_u32())
+                        counts.set(cell, have + 1)
+                    }
+                    a += 1
+                }
+                b += 1
+            }
+            s += 1
+        }
+    }
+}

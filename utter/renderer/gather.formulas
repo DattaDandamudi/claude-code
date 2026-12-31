@@ -54,6 +54,8 @@ for each pixel around:
 # ---- putting the pictures together
 given shift_x, shift_y: number
 given still: whole
+# How much what was gathered before still counts: less after the first rounds, which had nothing yet to mirror.
+given trust: number
 table usual_in, varied_in: whole
 table moved_x_in, moved_y_in: numbers
 table before_weight: numbers
@@ -109,7 +111,7 @@ for each pixel gather:
             top_one = lerp(unpacked_curve(before[b]), unpacked_curve(before[b + 1]), ux)
             low_one = lerp(unpacked_curve(before[b + full_stride]), unpacked_curve(before[b + full_stride + 1]), ux)
             old = lerp(top_one, low_one, uy)
-            weight = before_weight[b]
+            weight = before_weight[b] * trust
             when still == 0:
                 # Colors that do not occur around here now are from something that has gone.
                 kept = min(max(old, around_it - room), around_it + room)
@@ -185,8 +187,8 @@ to find film(v):
     t = sat((quick_log2(max(v, 0.0000000001)) + 12.47393) * 0.0606060606)
     r = (((((15.5 * t - 40.14) * t + 31.96) * t - 6.868) * t + 0.4298) * t + 0.1191) * t - 0.00232
     give r
-# x to the power 1.16, times 1.06, for x from 0 to 1.2
-to find fuller(x): give x * (0.4628505 + sqrt(x) * 1.0047233 + x * (0.0814466 * x - 0.4888036))
+# x to the power 1.34, times 1.075, for x from 0 to 1.2: deep shade is dark and bright walls nearly white, as in a photograph
+to find fuller(x): give x * (0.1211655 + sqrt(x) * 1.2750574 + x * (0.0297206 * x * x + -0.3519574))
 to find squared(x): give x * (x * (0.8526887 + 0.1833444 * x) - 0.03531314)
 # the curve of screens
 to find to_screen(v): give either(v <= 0.0031308, v * 12.92, 1.055 * quick_pow(v, 0.41666667) - 0.055)
@@ -209,10 +211,10 @@ for each pixel show:
         c += (opened(unpacked_curve(glow[whole(gy) * spill_stride + whole(gx)])) - c) * glow_share
     vx = (real(x) + 0.5) / real(full_wide) - 0.5
     vy = (real(y) + 0.5) / real(full_high) - 0.5
-    c = max(c * (1 - (vx * vx + vy * vy) * 0.42), 0)
+    c = max(c * (1 - (vx * vx + vy * vy) * 0.3), 0)
     v = (film(0.5448 * c.x + 0.3738 * c.y + 0.0814 * c.z), film(0.1404 * c.x + 0.7541 * c.y + 0.1054 * c.z), film(0.0888 * c.x + 0.1789 * c.y + 0.7323 * c.z))
     l = brightness(v)
-    v = max((v - l) * 1.28 + l, 0)
+    v = max((v - l) * 1.2 + l, 0)
     v = (fuller(v.x), fuller(v.y), fuller(v.z))
     v = (1.1271 * v.x - 0.1106 * v.y - 0.0165 * v.z, 1.1578 * v.y - 0.1413 * v.x - 0.0165 * v.z, 1.2519 * v.z - 0.1413 * v.x - 0.1106 * v.y)
     v = max(v, 0)

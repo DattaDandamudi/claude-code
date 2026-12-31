@@ -216,7 +216,7 @@ fn open_named(path: str) -> i64 needs { std.Unsafe, Machine } {
     let n = put_short(path)
     put_u8(SCRATCH + n, 0)
     let file = open_file(SCRATCH, true, false)
-    if file < 0 { complain("$path: ${text_at(error_message(file))}\n") }
+    if file < 0 { complain("$path: ${text_at(message(error_message(file)))}\n") }
     file
 }
 /// A text that ends with a zero byte.

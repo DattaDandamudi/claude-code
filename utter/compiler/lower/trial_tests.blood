@@ -1,0 +1,262 @@
+/// Runs compiled functions without a machine, so that tests can look at numbers: one value after the other, in a memory
+/// made of 4-byte cells.
+namespace utter.lower
+
+/// What a value holds: 16 lanes, or one number in the first.
+struct Trial {
+    funcs: Vec<utter.ir.Func>
+    module: utter.link.Module
+    memory: Map<u64, u64>
+    /// where the slots of the next function begin
+    free: u64
+}
+/// Every symbol has 16 megabytes of addresses for itself.
+fn home_of(sym: u64) -> u64 { (sym + 1) << 24 }
+/// Where the tests keep what they give to a function, and what they get.
+const GIVEN: u64 = 0x7000000000
+const TAKEN: u64 = 0x7100000000
+
+fn Trial.of(langs: Vec<utter.syntax.Lang>, text: str) -> Trial {
+    let p = read_sentences(langs, text) catch { utter.Faults { list } => { assert utter.Faults { list: move list }.show() == ""; return Trial.none() } }
+    let r = lower(p, ["t"], langs[0]) catch { Mistakes { .. } => { assert told_about(langs, p) == ""; return Trial.none() } }
+    let Lowered { funcs, module, .. } = move r
+    let t = Trial { funcs: move funcs, module: move module, memory: Map.new(), free: 0x6000000000 }
+    for s in 0..t.module.syms.len() {
+        let .Blob(b) = t.module.syms[s] else { continue }
+        let bytes = t.module.blobs[b].bytes.clone()
+        while bytes.len() % 4 != 0 { bytes.push(0) }
+        for i in 0..bytes.len() / 4 {
+            let v: u64 = 0
+            for k in 0..4u64 { v = v | bytes[i * 4 + k].to_u64() << (k * 8) }
+            t.put32(home_of(s) + i * 4, v)
+        }
+        for x in t.module.blobs[b].pointers.clone() { t.put64(home_of(s) + x.at, home_of(x.sym) + x.add.cast_unsigned()) }
+    }
+    t
+}
+fn Trial.none() -> Trial { Trial { funcs: [], module: utter.link.Module.new(), memory: Map.new(), free: 0 } }
+fn Trial.get32(t: Trial, at: u64) -> u64 { t.memory.lookup(at) ?? 0 }
+fn Trial.put32(mut t: Trial, at: u64, v: u64) { t.memory.insert(at, v & 0xffffffff) }
+fn Trial.get64(t: Trial, at: u64) -> u64 { t.get32(at) | t.get32(at + 4) << 32 }
+fn Trial.put64(mut t: Trial, at: u64, v: u64) {
+    t.put32(at, v)
+    t.put32(at + 4, v >> 32)
+}
+fn Trial.float(t: Trial, at: u64) -> f64 { single(t.get32(at)).to_f64() }
+fn single(v: u64) -> f32 { std.f32.from_bits((v & 0xffffffff).to_u32()) }
+fn bits_of(v: f32) -> u64 { std.f32.to_bits(v).to_u64() }
+/// The address in the table about the game, 0 if nobody put one there.
+fn Trial.placed(t: Trial, at: u64) -> u64 {
+    for p in t.module.patches {
+        if p.name == "g_game" && p.at == at && p.to is .Addr { sym, add } { return home_of(sym) + add.cast_unsigned() }
+    }
+    0
+}
+/// Writes a row of 16 numbers: the same everywhere but in the lanes that `more` names.
+fn Trial.row(mut t: Trial, at: u64, v: f64) { for i in 0..16u64 { t.put32(at + i * 4, bits_of(v.to_f32())) } }
+fn Trial.function(t: Trial, address: u64) -> Option<u64> {
+    for i in 0..t.funcs.len() { if home_of(t.funcs[i].sym) == address { return .Some(i) } }
+    .None
+}
+fn lane_op(op: utter.ir.Op, ty: utter.ir.Ty, x: u64, y: u64) -> u64 {
+    if ty == .F {
+        let a = single(x)
+        let b = single(y)
+        let yes: u64 = 0xffffffff
+        return match op {
+            .Add => bits_of(a + b)
+            .Sub => bits_of(a - b)
+            .Mul => bits_of(a * b)
+            .Div => bits_of(a / b)
+            .Min => bits_of(if a < b { a } else { b })
+            .Max => bits_of(if a > b { a } else { b })
+            .Lt => if a < b { yes } else { 0 }
+            .Le => if a <= b { yes } else { 0 }
+            .Eq => if a == b { yes } else { 0 }
+            .Ne => if a != b { yes } else { 0 }
+            _ => { assert false; 0 }
+        }
+    }
+    let small = ty == .I || ty == .M
+    let whole = if small { 0xffffffffu64 } else { std.u64.MAX }
+    let a = if small { utter.ir.low32(x.cast_signed()).to_i64() } else { x.cast_signed() }
+    let b = if small { utter.ir.low32(y.cast_signed()).to_i64() } else { y.cast_signed() }
+    let yes: u64 = if small { 0xffffffff } else { 1 }
+    match op {
+        .Add => std.i64.wrapping_add(a, b).cast_unsigned() & whole
+        .Sub => std.i64.wrapping_sub(a, b).cast_unsigned() & whole
+        .Mul => std.i64.wrapping_mul(a, b).cast_unsigned() & whole
+        .And => x & y
+        .Or => x | y
+        .Xor => x ^ y
+        .Shl => (x << y) & whole
+        .Shr => (x & whole) >> y
+        .Sar => (a >> y.cast_signed()).cast_unsigned() & whole
+        .Lt => if a < b { yes } else { 0 }
+        .Le => if a <= b { yes } else { 0 }
+        .Eq => if x == y { yes } else { 0 }
+        .Ne => if x != y { yes } else { 0 }
+        .Below => if x < y { yes } else { 0 }
+        _ => { assert false; 0 }
+    }
+}
+fn Trial.address(t: Trial, x: utter.ir.Val, regs: Vec<Vec<u64>>, lane: u64) -> u64 {
+    let a: u64 = if x.sym != NONE { home_of(x.sym) } else { 0 }
+    if x.a != NONE { a += regs[x.a][0] }
+    if x.b != NONE { a += regs[x.b][lane] * x.scale.to_u64() }
+    a + x.imm.cast_unsigned()
+}
+/// What the functions of the player do that these programs need. Noise is any rule that is the same each time.
+fn Trial.player(mut t: Trial, name: str, args: Vec<Vec<u64>>) {
+    match name {
+        "rt_noise" | "rt_rough" => {
+            for i in 0..16u64 {
+                let sum: f64 = 0.0
+                for r in 0..3u64 { sum += t.float(args[0][0] + r * 64 + i * 4) }
+                t.put32(args[1][0] + i * 4, bits_of((sum - std.f64.floor(sum)).to_f32()))
+            }
+        }
+        "rt_fill" => {
+            let v = std.f64.from_bits(args[2][0]).to_f32()
+            for i in 0..args[1][0] { t.put32(args[0][0] + i * 4, bits_of(v)) }
+        }
+        "rt_parallel" => for i in 0..args[1][0] { let _ = t.run(args[0][0], [[i]]) }
+        _ => assert name == ""
+    }
+}
+/// Runs the function at an address and gives its answers.
+fn Trial.run(mut t: Trial, address: u64, args: Vec<Vec<u64>>) -> Vec<Vec<u64>> {
+    let .Some(k) = t.function(address) else {
+        for s in 0..t.module.syms.len() {
+            if home_of(s) != address { continue }
+            if t.module.syms[s] is .Runtime(n) { t.player(t.module.names[n].clone(), args) }
+        }
+        return []
+    }
+    let f = t.funcs[k].clone()
+    let regs: Vec<Vec<u64>> = Vec.from_fn(f.vals.len(), { _ => [] })
+    for i in 0..args.len() { regs[f.params[i]] = args[i].clone() }
+    let slots: Vec<u64> = []
+    let before = t.free
+    for bytes in f.slots {
+        slots.push(t.free)
+        t.free += bytes
+    }
+    // These stand outside the blocks.
+    for i in 0..f.vals.len() {
+        let x = f.vals[i]
+        let v = x.imm.cast_unsigned()
+        match x.op {
+            .Const => regs[i] = Vec.filled(if x.ty.is_lanes() { 16 } else { 1 }, if x.ty.is_lanes() || x.ty == .S { v & 0xffffffff } else { v })
+            .Addr => regs[i] = [home_of(x.sym) + v]
+            .Slot => regs[i] = [slots[x.sym] + v]
+            .Iota => regs[i] = Vec.from_fn(16, { l => l + v })
+            _ => {}
+        }
+    }
+    let at: u64 = 0
+    let last: Vec<Vec<u64>> = []
+    let left: u64 = 1000000
+    while left > 0 {
+        left -= 1
+        for i in f.blocks[at].ins {
+            if f.vals[i].op == .Call {
+                let given: Vec<Vec<u64>> = []
+                for a in f.calls[f.vals[i].imm.cast_unsigned()].args { given.push(regs[a].clone()) }
+                last = t.run(home_of(f.vals[i].sym), given)
+                if last.len() > 0 { regs[i] = last[0].clone() }
+                continue
+            }
+            if f.vals[i].op == .Res {
+                regs[i] = last[f.vals[i].imm.cast_unsigned()].clone()
+                continue
+            }
+            regs[i] = t.step(f, i, regs)
+        }
+        match f.blocks[at].term {
+            .Jmp { to, args } => {
+                let next: Vec<Vec<u64>> = []
+                for a in args { next.push(regs[a].clone()) }
+                for i in 0..next.len() { regs[f.blocks[to].params[i]] = next[i].clone() }
+                at = to
+            }
+            .Br { on, yes, no } => at = if regs[on][0] != 0 { yes } else { no }
+            .Ret(args) => {
+                t.free = before
+                return [regs[a].clone() for a in args]
+            }
+            _ => break
+        }
+    }
+    // Stopped, or never ended.
+    assert false
+    []
+}
+fn Trial.step(mut t: Trial, f: utter.ir.Func, i: u64, regs: Vec<Vec<u64>>) -> Vec<u64> {
+    let x = f.vals[i]
+    let many: u64 = if x.ty.is_lanes() { 16 } else { 1 }
+    match x.op {
+        .Load | .Load32 | .LoadSplat | .Gather => {
+            let from = t.address(x, regs, 0)
+            return match x.op {
+                .Load32 => [t.get32(from)]
+                .LoadSplat => Vec.filled(16, t.get32(from))
+                .Gather => Vec.from_fn(16, { l => t.get32(t.address(x, regs, l)) })
+                _ => if many == 16 { Vec.from_fn(16, { l => t.get32(from + l * 4) }) } else if x.ty == .S { [t.get32(from)] } else { [t.get64(from)] }
+            }
+        }
+        .Store => {
+            let to = t.address(x, regs, 0)
+            let v = regs[x.c].clone()
+            let ty = f.vals[x.c].ty
+            if v.len() == 16 { for l in 0..16u64 { t.put32(to + l * 4, v[l]) } } else if ty == .S { t.put32(to, v[0]) } else { t.put64(to, v[0]) }
+            return []
+        }
+        .Sel => return Vec.from_fn(many, { l => if regs[x.a][if regs[x.a].len() == 1 { 0 } else { l }] != 0 { regs[x.b][l] } else { regs[x.c][l] } })
+        .Splat => {
+            let ty = f.vals[x.a].ty
+            let v = regs[x.a][0]
+            return Vec.filled(16, if ty == .D { bits_of(std.f64.from_bits(v).to_f32()) } else { v & 0xffffffff })
+        }
+        .Copy => return regs[x.a].clone()
+        .Shl | .Shr | .Sar => return Vec.from_fn(many, { l => lane_op(x.op, x.ty, regs[x.a][l], x.imm.cast_unsigned()) })
+        .Sqrt | .Floor | .Abs | .Neg | .Not | .Cvt => return Vec.from_fn(many, { l => one_op(x, f.vals[x.a].ty, regs[x.a][l]) })
+        _ => {}
+    }
+    let ty = f.vals[x.a].ty
+    if ty == .D { return [double_op(x.op, regs[x.a][0], regs[x.b][0])] }
+    Vec.from_fn(many, { l => lane_op(x.op, ty, regs[x.a][l], regs[x.b][l]) })
+}
+fn double_op(op: utter.ir.Op, x: u64, y: u64) -> u64 {
+    let a = std.f64.from_bits(x)
+    let b = std.f64.from_bits(y)
+    match op {
+        .Add => std.f64.to_bits(a + b)
+        .Sub => std.f64.to_bits(a - b)
+        .Mul => std.f64.to_bits(a * b)
+        .Div => std.f64.to_bits(a / b)
+        .Lt => if a < b { 1 } else { 0 }
+        .Le => if a <= b { 1 } else { 0 }
+        _ => { assert false; 0 }
+    }
+}
+fn one_op(x: utter.ir.Val, from: utter.ir.Ty, v: u64) -> u64 {
+    if x.op == .Not { return v ^ 0xffffffff }
+    if x.op == .Cvt {
+        return match (from, x.ty) {
+            (.F, .I) => if x.imm == 1 { v } else { std.f64.trunc(single(v).to_f64()).to_i64().cast_unsigned() & 0xffffffff }
+            (.I, .F) => if x.imm == 1 { v } else { bits_of(utter.ir.low32(v.cast_signed()).to_f32()) }
+            (.S, .D) => std.f64.to_bits(single(v).to_f64())
+            (.D, .S) => bits_of(std.f64.from_bits(v).to_f32())
+            (.L, .D) => std.f64.to_bits(v.cast_signed().to_f64())
+            (.D, .L) => std.f64.from_bits(v).to_i64().cast_unsigned()
+            _ => { assert false; 0 }
+        }
+    }
+    if x.ty == .F {
+        let a = single(v)
+        return bits_of(match x.op { .Sqrt => std.f32.sqrt(a), .Floor => std.f32.floor(a), .Abs => std.f32.abs(a), _ => 0.0 - a })
+    }
+    let a = std.f64.from_bits(v)
+    std.f64.to_bits(match x.op { .Sqrt => std.f64.sqrt(a), .Floor => std.f64.floor(a), .Abs => std.f64.abs(a), _ => 0.0 - a })
+}

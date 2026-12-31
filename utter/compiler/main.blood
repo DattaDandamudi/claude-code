@@ -105,7 +105,8 @@ fn Share.program(s: Share, w: Words) -> Loaded needs { std.sys.Fs } fails { Prob
     let force = s.maybe(w.source)?
     s.load_or_say(w.files, force, Map.new())?
 }
-fn Share.load_or_say(s: Share, files: Vec<str>, force: Option<u64>, texts: Map<str, str>) -> Loaded needs { std.sys.Fs } fails { Problem } {
+fn Share.load_or_say(s: Share, files: Vec<str>, force: Option<u64>, texts: Map<str, str>) -> Loaded
+    needs { std.sys.Fs } fails { Problem } {
     s.read(files, force, texts) catch { Faults { list } => fail Problem.new(Faults { list: move list }.show()) }
 }
 /// Compiles, and tells what is worth knowing.
@@ -134,7 +135,9 @@ fn Share.build(s: Share, p: Loaded, out: str, cpu: str) needs { std.sys.Fs, std.
     let middle = std.sys.Clock.now()
     let player = s.player()?
     let texts = s.formulas()?
-    let bytes = c.finish(texts, player, levels_for(cpu)) catch { Say { text, with } => fail Problem.new(Say { text: move text, with: move with }.to(l)) }
+    let bytes = c.finish(texts, player, levels_for(cpu)) catch {
+        Say { text, with } => fail Problem.new(Say { text: move text, with: move with }.to(l))
+    }
     let end = std.sys.Clock.now()
     let mb = bytes.len().to_f64() / 1e6
     let budget = ""

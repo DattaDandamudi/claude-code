@@ -1,0 +1,111 @@
+namespace utter.gpu
+
+/// A step for one pixel, and the way through its blocks.
+fn flow(text: str) -> (utter.ir.Func, Flow) fails { utter.formula.Unread, Cannot } {
+    let b = utter.formula.Book.new()
+    b.read(text)?
+    let f = utter.formula.pixel(b, "step", 0, Map.new())?
+    utter.ir.optimize(mut f)
+    split_sides(mut f)
+    let w = Flow.of(f)?
+    (move f, move w)
+}
+/// Every branch either says where its sides meet, or one of its sides leads out of the loop or to the next round.
+fn all_told(f: utter.ir.Func, w: Flow) -> bool {
+    for b in w.order {
+        let .Br { yes, no, .. } = f.blocks[b].term else { continue }
+        if w.meet[b] == NONE && !w.leaps(w.round[b], yes) && !w.leaps(w.round[b], no) { return false }
+        if w.meet[b] != NONE && !w.under(b, w.meet[b]) { return false }
+    }
+    true
+}
+
+test "the sides of a branch meet behind it" {
+    let (f, w) = flow("""
+        table out: numbers, changing
+        for each pixel step:
+            a = 1
+            when x > 4: a = out[x]
+            otherwise: a = out[x + 1]
+            out[x] = a
+        """)?
+    assert w.rounds.is_empty()
+    let told: u64 = 0
+    for b in w.order { if w.meet[b] != NONE { told += 1 } }
+    assert told == 1 && all_told(f, w)
+}
+test "loops inside each other know the one around them and where they go on" {
+    let (f, w) = flow("""
+        table out: numbers, changing
+        given many: whole
+        for each pixel step:
+            sum = 0
+            for each i from 0 to many:
+                for each k from 0 to i:
+                    when out[k] > 2: sum += out[i]
+            out[x] = sum
+        """)?
+    assert w.rounds.len() == 2
+    assert w.rounds[0].around == NONE && w.rounds[1].around == 0
+    for r in w.rounds { assert r.leave != NONE && r.leave != r.head }
+    // The inner loop is left into the outer one, the outer one out of both.
+    assert w.round[w.rounds[1].leave] == 0 && w.round[w.rounds[0].leave] == NONE
+    assert all_told(f, w)
+}
+test "a loop with a branch and a second reason to end has one way out" {
+    let (f, w) = flow("""
+        table out: numbers, changing
+        for each pixel step:
+            left = out[x]
+            go = yes
+            while go and left > 1, at most 9 times:
+                left = left / 2
+                when out[whole(left)] > 3:
+                    go = no
+                    left = 7
+            out[x] = left
+        """)?
+    assert w.rounds.len() == 1 && all_told(f, w)
+}
+test "sides of a branch belong to one branch only" {
+    let b = utter.ir.Build.new("two", 1, [.L], [])
+    let there = b.f.params[0]
+    let one = b.cl(1)
+    let is_one = b.bin(.Eq, there, one)
+    let first = b.block()
+    let end = b.block()
+    b.br(is_one, first, end)
+    b.cur = first
+    let two = b.cl(2)
+    let is_two = b.bin(.Lt, there, two)
+    b.br(is_two, end, end)
+    b.cur = end
+    b.ret([])
+    let f = b.f.clone()
+    split_sides(mut f)
+    let comes: Vec<u64> = Vec.filled(f.blocks.len(), 0)
+    for k in f.blocks { if k.term is .Br { yes, no, .. } {
+        comes[yes] += 1
+        comes[no] += 1
+    } }
+    for n in comes { assert n < 2 }
+}
+test "a loop with two entrances is refused" {
+    let b = utter.ir.Build.new("knot", 1, [.L], [])
+    let there = b.f.params[0]
+    let one = b.cl(1)
+    let on = b.bin(.Eq, there, one)
+    let left = b.block()
+    let right = b.block()
+    b.br(on, left, right)
+    b.cur = left
+    b.jmp(right, [])
+    b.cur = right
+    b.jmp(left, [])
+    let refused = false
+    let _ = Flow.of(b.f) catch { Cannot { why } => {
+        refused = why.contains("two entrances")
+        return
+    } }
+    assert refused
+}

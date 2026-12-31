@@ -1,0 +1,128 @@
+namespace utter
+
+/// An editor that talks to the server; `folder` is not on the disk.
+struct Editor {
+    v: Server
+    s: Share
+}
+const FOLDER: str = "/no such folder"
+
+fn editor() -> Editor needs { std.sys.Fs } fails { Problem } {
+    Editor { v: Server { open: Map.new(), found: Map.new() }, s: known()? }
+}
+fn doc(name: str) -> J { .Map([("uri", text_j(uri_of("$FOLDER/$name")))]) }
+/// What is shown about a file after its text has changed.
+fn Editor.change(mut e: Editor, name: str, text: str) -> Vec<J> needs { std.sys.Fs } {
+    let change: J = .Map([("text", text_j(text))])
+    let told: J = .Map([("textDocument", doc(name)), ("contentChanges", .List([move change]))])
+    let all = e.v.told(e.s, "textDocument/didChange", told)
+    diagnostics(all, name)
+}
+fn diagnostics(messages: Vec<J>, name: str) -> Vec<J> {
+    for m in messages {
+        let p = m.get("params")
+        if p.get("uri").str() == uri_of("$FOLDER/$name") && p.get("diagnostics") is .List(v) { return v.clone() }
+    }
+    [.Null]
+}
+fn Editor.ask(e: Editor, method: str, name: str, line: u64, col: u64) -> J needs { std.sys.Fs } {
+    let at: J = .Map([("line", number_j(line)), ("character", number_j(col))])
+    e.v.answer(e.s, "textDocument/$method", .Map([("textDocument", doc(name)), ("position", move at)]))
+}
+/// The words that can come next at the end of a text.
+fn Editor.next_words(mut e: Editor, text: str) -> Vec<str> needs { std.sys.Fs } {
+    let _ = e.change("a b.utter", text)
+    let lines = text.split("\n")
+    let col: u64 = 0
+    for c in utter.syntax.chars(lines[lines.len() - 1]) { col += halves(c) }
+    let out: Vec<str> = []
+    if e.ask("completion", "a b.utter", lines.len() - 1, col) is .List(v) {
+        for w in v { out.push(w.get("label").str()) }
+    }
+    out
+}
+
+test "paths in the notation of editors" {
+    assert uri_of("/a b/é.utter") == "file:///a%20b/%C3%A9.utter" && path_of("file:///a%20b/%c3%a9.utter") == "/a b/é.utter"
+    assert uri_of("a b") == "a b" && path_of("untitled:1") == "untitled:1"
+    assert path_of("file:///100%") == "/100%" && path_of("file:///%zz") == "/%zz"
+}
+test "mistakes appear with their place and go away again" {
+    provide { std.sys.Host } {
+        let e = editor()?
+        let bad = "Say \"Hello 🙂\".\nLet total be 4.\nIncrease total bye 3.\n"
+        let d = e.change("a b.utter", bad)
+        assert d.len() == 1 && d[0].get("severity").num() == 1
+        assert d[0].get("range").show() == "{\"start\":{\"line\":2,\"character\":15},\"end\":{\"line\":2,\"character\":20}}"
+        assert e.change("a b.utter", bad.replace("bye", "by")).is_empty()
+        // columns count halves of UTF-16
+        assert e.change("a b.utter", "Say \"🙂\" to total.")[0].get("range").get("start").show() == "{\"line\":0,\"character\":12}"
+        // another file does not disturb them, and closing takes them away
+        assert e.change("c.utter", "Say 5.").is_empty()
+        let all = e.v.told(e.s, "textDocument/didClose", .Map([("textDocument", doc("a b.utter"))]))
+        assert diagnostics(all, "a b.utter").is_empty()
+    }
+}
+test "a mistake in a file that is used is shown there" {
+    provide { std.sys.Host } {
+        let e = editor()?
+        assert e.change("part.utter", "To find \"the double of (x)\", use x times 2.\n").is_empty()
+        let main = "This program continues in the file \"part.utter\".\nThere is a number called speed that starts at 3.\nSay the double of speed.\n"
+        assert e.change("main.utter", main).is_empty()
+        // where names come from, also in another file
+        let here = e.ask("definition", "main.utter", 2, 22)
+        assert here.get("uri").str() == uri_of("$FOLDER/main.utter") && here.get("range").get("start").get("line").num() == 1
+        let there = e.ask("definition", "main.utter", 2, 10)
+        assert there.get("uri").str() == uri_of("$FOLDER/part.utter") && there.get("range").get("start").get("line").num() == 0
+        assert e.ask("documentSymbol", "main.utter", 0, 0) is .List(v) && v.len() == 3 && v[1].get("kind").num() == 13
+        assert e.change("part.utter", "To find \"the double of (x)\", use x tims 2.\n").len() == 1
+        let all = e.v.told(e.s, "textDocument/didSave", .Map([("textDocument", doc("main.utter"))]))
+        assert all.len() == 2 && diagnostics(all, "main.utter").is_empty() && diagnostics(all, "part.utter").len() == 1
+    }
+}
+test "what can come next" {
+    provide { std.sys.Host } {
+        let e = editor()?
+        let speed = "There is a number called speed that starts at 3.\nWhen the program starts:\n    Let total be 5.\n    "
+        assert e.next_words("${speed}Increase total ").contains("by")
+        let w = e.next_words("${speed}Increase total by s")
+        assert w.contains("speed") && !w.contains("by")
+        for x in w { assert std.text.lower(x).starts_with("s") }
+        assert e.next_words("${speed}Say t").contains("total")
+        // a capital letter where a sentence begins
+        assert e.next_words("Th").contains("There") && e.next_words("Th").contains("The")
+    }
+}
+test "what a sentence means, in the language of the program and in English" {
+    provide { std.sys.Host } {
+        let e = editor()?
+        assert e.change("es.utter", "Sea total igual a 2 más 3 por 4.\nSi total es mayor que 3:\n    Sea doble igual a total por 2.\n    Di doble.\n").is_empty()
+        let h = e.ask("hover", "es.utter", 0, 4).get("contents").get("value").str()
+        assert h.contains("2 más (3 por 4)") && h.contains("2 plus (3 times 4)")
+        let deep = e.ask("hover", "es.utter", 3, 6).get("contents").get("value").str()
+        assert deep.contains("doble") && !deep.contains("?")
+    }
+}
+test "layout is one change of the whole text" {
+    provide { std.sys.Host } {
+        let e = editor()?
+        let _ = e.change("a.utter", "when the program starts:\n  let x   be 5.\n")
+        assert e.ask("formatting", "a.utter", 0, 0) is .List(v) && v.len() == 1 &&
+            v[0].get("newText").str() == "When the program starts:\n    Let x be 5.\n"
+        let _ = e.change("a.utter", "When the program starts:\n    Let x be 5.\n")
+        assert e.ask("formatting", "a.utter", 0, 0).show() == "[]"
+    }
+}
+test "unfinished and strange texts never stop it" {
+    provide { std.sys.Host } {
+        let e = editor()?
+        for t in ["", ".", "\"", "[", "Say", "Say ", ":", "When the program starts:", "\n\n:\n  .", "a".repeat(5000), "(".repeat(300), "Say ${"(".repeat(300)}", "🙂"] {
+            let _ = e.change("a.utter", t)
+            for m in ["completion", "hover", "definition", "documentSymbol", "formatting"] {
+                let _ = e.ask(m, "a.utter", 0, t.len())
+                let _ = e.ask(m, "a.utter", 7, 0)
+            }
+        }
+        assert e.v.answer(e.s, "initialize", .Null).get("serverInfo").get("name").str() == "utter"
+    }
+}

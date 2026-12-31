@@ -67,6 +67,8 @@ pub struct Lang {
     pub list_last: Vec<Vec<Pat>>
     pub msgs: Map<str, str>
     pub props: Map<str, str>
+    /// wordings of each of `MATERIALS`
+    pub materials: Vec<Vec<Vec<Pat>>>
     /// forms of one word that are read as the same word
     pub same: Vec<Vec<Vec<u32>>>
     /// what the compiler says, by its English text
@@ -241,7 +243,7 @@ struct Raw {
 fn Lang.empty() -> Lang {
     Lang {
         code: "", name: "", spaced: true, decimal_comma: false, articles: [], apart: [], by_class: [[], [], [], [], []], infix: [],
-        and: [], or: [], seq: [], other: [], other_if: [], list_next: [], list_last: [], msgs: Map.new(), props: Map.new(), same: [],
+        and: [], or: [], seq: [], other: [], other_if: [], list_next: [], list_last: [], msgs: Map.new(), props: Map.new(), materials: Vec.from_fn(MATERIALS.len(), { _ => [] }), same: [],
         says: Map.new(), runs: [], libraries: Map.new(), known_libraries: Map.new(),
         contract: [], rewrite: [], vocabulary: Set.new(), starts: [[], [], [], [], []], between: [[], [], [], [], []], leading: [],
         asking: [], kinds: [], units: [], wide: [], headings: [], prop_low: []
@@ -359,6 +361,7 @@ fn Lang.sort_out(mut l: Lang) {
         }
     }
     l.infix = move ops
+    for m in l.materials.clone() { for p in m { l.learn(p) } }
     for i in 0..PROPS.len() { l.prop_low.push(lowered(chars(l.prop_name(i)))) }
 }
 /// "Otherwise" with ":" for lines below, and with "," for a short action behind it.
@@ -387,6 +390,9 @@ fn Lang.construct(mut l: Lang, k: str, alts: Vec<str>) fails { Broken } {
     if k.starts_with("msg.") { return l.msgs.insert(k[4..].clone(), alts[0].clone()) }
     if k.starts_with("prop.") { return l.props.insert(k[5..].clone(), alts[0].clone()) }
     if k.starts_with("infix.") { return l.operator(k[6..].clone(), alts)? }
+    if k.starts_with("mat.") {
+        for i in 0..MATERIALS.len() { if MATERIALS[i] == k[4..] { return l.materials[i] = l.compile_all(alts, "")? } }
+    }
     match k {
         "cond.and" => return l.and = l.compile_all(alts, "")?
         "cond.or" => return l.or = l.compile_all(alts, "")?
@@ -401,7 +407,9 @@ fn Lang.construct(mut l: Lang, k: str, alts: Vec<str>) fails { Broken } {
     let a = l.compile_all(alts, d.slots)?
     let blocks: Vec<Vec<Pat>> = []
     for p in mut a {
-        if slots_in(p) != d.slots.len() { fail Broken { text: "${l.code}: '$k' must use each of its ${d.slots.len()} slots once" } }
+        if slots_in(p) != d.slots.len() {
+            fail Broken { text: "${l.code}: '$k' must use each of its ${d.slots.len()} slots once" }
+        }
         let n = p.len()
         // A phrase that ends with a value stops before the next operator.
         if d.class == .Expr && n > 0 && p[n - 1] is .Slot { part, ty: 'e' } { p[n - 1] = .Slot { part, ty: 't' } }
@@ -468,6 +476,9 @@ fn Lang.complete(l: Lang, seen: Set<str>) fails { Broken } {
     for p in PROPS {
         if !seen.contains("prop.$p") { missing.push(p.clone()) }
     }
+    for m in MATERIALS {
+        if !seen.contains("mat.$m") { missing.push(m.clone()) }
+    }
     for p in PARTS {
         if !seen.contains(p) { missing.push(p.clone()) }
     }
@@ -524,7 +535,8 @@ pub fn Lang.familiar(l: Lang, cs: [u32]) -> u64 {
 fn Lang.lengthen(l: Lang, cs: [u32], mine: [bool], mut out: Vec<u32>, mut from: Vec<u64>) {
     let i = 0
     while i < cs.len() {
-        if l.contract.len() > 0 && (mine.len() == 0 || mine[i]) && (i == 0 || !is_word(cs[i - 1])) && l.contracted(cs, i) is .Some(k) {
+        let begins = l.contract.len() > 0 && (mine.len() == 0 || mine[i]) && (i == 0 || !is_word(cs[i - 1]))
+        if begins && l.contracted(cs, i) is .Some(k) {
             for c in l.contract[k].to {
                 out.push(c)
                 from.push(i)
@@ -589,7 +601,11 @@ fn changed(c: Vec<u32>, a: Vec<u32>, b: Vec<u32>) -> Vec<u32> {
         if fits {
             for j in 1..a.len() { fits = fits && lower(c[i + j]) == lower(a[j]) }
         }
-        if fits { fits = if elide { end < c.len() && BEFORE_VOWEL.contains(text_of([c[end]])) } else { end == c.len() || !is_word(c[end]) } }
+        if fits && elide {
+            fits = end < c.len() && BEFORE_VOWEL.contains(text_of([c[end]]))
+        } else if fits {
+            fits = end == c.len() || !is_word(c[end])
+        }
         if !fits {
             out.push(c[i])
             i += 1

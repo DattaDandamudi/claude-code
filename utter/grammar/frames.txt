@@ -1,0 +1,192 @@
+# What meanings make together: the free wordings that every language shares. Own work.
+#
+# "class tree = parts". The parts may stand in any order: a meaning from grammar/meanings.txt ("a|b": one of them),
+# "{0:type}" a value for "$0" in the tree ("{0:type@meaning}": found by the word next to it; "{o?}": may be missing),
+# "[a b c]" meanings that may be there and add nothing. "+0.3" is the price of a guess: such a reading is never sure
+# from 0.2 on. In trees, "@" is the kind of thing the sentence is about, "along" a movement in a direction.
+#
+# Types: e value, v position, n constant (M length, T time, A angle, Pc share, B megabytes, N whole number), h time of day,
+# col color, mat material, key, s text, c condition, S actions, P property of a thing, l name that can change, L list,
+# k kind of thing, K the same or a new one, j part of a thing, b bone, w new word, o thing, d direction, u new name in a
+# loop, nth place in an order.
+
+# The world
+sent (title $0) = {0:s} title|called [game be make want set must create]
+sent (clock $0) = {0:h} [time be game oclock want set make must exist start always]
+sent (camera $0 $1) = camera {0:v} {1:v} [look make be to from must by place position create and view in it set]
+sent (lens $0) = view|camera {0:A} [camera view be make want set must own visible look with of]
+sent (fog $0) = fog {0:M} [visible be exist to and own must want make create far with long atmost after altitude not high above less near]
+sent (water $0) = water {0:M} [altitude high be exist to must want make in up]
+sent (clouds $0) = cloud {0:Pc} [sky cover be exist must want make of with in half]
+sent (city $0 $1) = city {0:M@wide} {1:M@high} [building create want exist make to with own and atmost be must wide high altitude bigger it all]
+sent (ground 0) = ground flat [be must make want all always create]
+sent (ground $0) = ground {0:M} altitude|high [be must make in]
+sent (groundcolor $0) = ground {0:col} [color be make must want all set create own]
+sent (fit $0) = {0:B} game|program|atmost|big [atmost must be bigger greater not than big size length long less in own high to altitude multiply never]
+
+# Things
+sent (count $0 $1) = {0:N} {1:K} [create make want exist own be must all in game set]
+sent (color $0 $1) = {0:k} {1:col} [color make be must want all set own create glow]
+sent (glow $0 $1) = {0:k} {1:col} glow [light be make must color all want own in]
+sent (shine $0 $1 $2) = {0:k} {1:col} {2:M} light|glow [color to all be make up own must want far with visible in long atmost after it create]
+sent (material $0 $1) = {0:k} {1:mat} [be make must all want of create set own]
+sent (reach $0 $1) = {0:k} {1:M} atmost|limit [big large long be must than all bigger altitude to not greater never]
+sent (reach $0 $1) = {0:k} {1:M} not|never bigger|big [than be must all to greater large altitude]
+sent (shape $0 (ball $1)) = {0:k} ball {1:M} radius [be with own must make of all shape big]
+sent (shape $0 (ball (halved $1))) = {0:k} ball {1:M} diameter [be with own must make of all shape wide big]
+sent (shape $0 (box (vec $1 $2 $3))) = {0:k} {1:M@wide} {2:M@high} {3:M@long} [box be with own must make of all shape and big wide high long]
+sent (shape $0 (box (vec $1 $1 $1))) = {0:k} box {1:M} [be with own must make of all shape long wide high big]
+sent (shape $0 (cylinder $1 $2)) = {0:k} cylinder {1:M@radius} {2:M@high} [be with own must make of all shape and radius high altitude long]
+sent (prop $0 $1 $2) = {0:k} {1:w} {2:n} own|begin [all own begin start make create be must with called number and title set want it in]
+sent (prop $0 $1 $2) = {0:k} {1:w} {2:n} [all own begin start make create be must with called number and title set want it] +0.15
+
+# Parts, materials, bones and variants of models
+sent (partcolor $0 $1 $2) = {0:j} {1:k} {2:col} [color make be must want all set own create of its]
+sent (partglow $0 $1 $2) = {0:j} {1:k} {2:col} glow [light be make must color all want own in of its]
+sent (partmaterial $0 $1 $2) = {0:j} {1:k} {2:mat} [be make must all want of create set own its]
+sent (partshape $0 $1 (ball $2)) = {0:j} {1:k} ball {2:M} radius [be with own must make of all shape big its]
+sent (partshape $0 $1 (box (vec $2 $3 $4))) = {0:j} {1:k} {2:M@wide} {3:M@high} {4:M@long} [box be with own must make of all shape and big wide high long its]
+sent (haspart $0 $1) = {0:k} {1:w} partof [all own be must make with called create and of title exist want]
+sent (variants $0 $1) = {0:k} {1:N} variant [all own be must make create exist want in different of with]
+sent (detail $0 $1) = {0:k} {1:M} detail [be must all make of own]
+sent (boneturn $0 $1 $2) = {0:b} {1:k} {2:v} spin [be must all make of its by]
+sent (follows $0 $1 $2) = {0:j} {1:k} {2:b} follow [be must all make of its move with to]
+
+# Values that all share
+sent (global $0 $1) = {0:w} {1:n} variable|number [called create make be set begin start and title exist it with number own to want]
+sent (globtext $0 $1) = {0:w} {1:s} variable|word [called create make be set begin start and title exist it with own to]
+
+# Tests
+sent (check $0 (eq (countall $2) $1)) = {0:T} after {1:N} {2:k} [must be still exist own all]
+sent (check $0 $1) = {0:T} after {1:c} [must be]
+sent (always (ge $0 0)) = {0:e} not|never negative [must be always]
+sent (always (ge $0 $1)) = {0:e} not|never less|below {1:e} [must be always than fall]
+sent (always (le $0 $1)) = {0:e} not|never greater|above {1:e} [must be always than rise]
+sent (always $0) = {0:c} always|must
+
+# When things happen
+sent (start @ (set position $1)) = {0:o} {1:v} [be start all position make must set exist own begin]
+sent (start @ $0) = {0:S} start [all]
+sent (start @ (set $0 $1)) = {0:P} {1:e} start [be all set make must begin own]
+sent (start @ (set $0 $1)) = {0:P} {1:e} begin [be all set make must own] +0.1
+sent (start @ (set $0 $1)) = {0:P} {1:e} be|must|make [all set make must be] +0.3
+sent (each @ $0) = {0:S} [everytick always]
+sent (each $0 $1) = {0:k} {1:S} for|everytick|always [all everytick always for do] +0.05
+sent (tick $0) = {0:S} everytick|always
+rule (tick $0) = {0:S} +0.05
+sent (begin $0) = {0:S} start
+
+# What things do
+act vanish = {o?} vanish [all be must make set want do]
+act appear = {o?} appear [all be must make do want]
+act (seq (addps velocity (vec 0 -9.81 0)) (move (its velocity))) = {o?} fall [down to all must ground make always be do decrease below want] +0.1
+act (move (along $0 $1)) = {o?} move|rise|make|fall {0:d} {1:e} [persec with speed by be all must own its in rise to spin set do]
+act (move (along $0 $1)) = {o?} {0:d} {1:e} persec [with speed by be all must own its in to do increase rise]
+act (move $0) = {o?} move {0:v} persec [by with all must be to]
+act (move (its velocity)) = {o?} move velocity [with by its persec all must own be]
+act (set velocity (vec 0 0 0)) = {o?} stop [move still be all must make do want not spin]
+act (addps heading $0) = {o?} spin {0:A} [persec by with all must be make always its own move speed to]
+act (set position (vec 0 0 0)) = {o?} origin [position set make to its move be all must reset own backward]
+act (set position $0) = {o?} position|move|make|set {0:v} [position set make to its move be all must own]
+act (add $0 $1) = {0:P} increase {1:e} [by to be make all must set and]
+act (sub $0 $1) = {0:P} decrease {1:e} [by to be make all must set from]
+act (addps $0 $1) = {0:P} increase {1:e} persec [by to be make all must set]
+act (addps $0 (negof $1)) = {0:P} decrease {1:e} persec [by to be make all must set from own]
+act (set $0 (times (its $0) 2)) = {0:P} double [be make all must set to]
+act (set $0 (times (its $0) 0.5)) = {0:P} halve [be make all must set to by decrease in]
+act (set $0 0) = {0:P} reset [be make all must to set]
+act (set $0 $1) = {0:P} set|make|be|equal {1:e} [to be make all must set by]
+act (if (gt (its $0) $1) (set $0 $1)) = {0:P} {1:e} limit|atmost [be to all must by never greater not than high]
+
+# Values that change
+act (gadd $0 $1) = {0:l} increase {1:e} [by to be make must set and with up]
+act (gsub $0 $1) = {0:l} decrease {1:e} [by to be make must set from with]
+act (gsub $0 1) = {0:l} decrease|vanish [be make must game] +0.1
+act (gadd $0 1) = {0:l} increase [be make must] +0.15
+act (gset $0 (times $0 2)) = {0:l} double [be make must set to]
+act (gset $0 (times $0 3)) = {0:l} triple [be make must set to]
+act (gset $0 (times $0 0.5)) = {0:l} halve [be make must set to by decrease in]
+act (gset $0 0) = {0:l} reset [be make must to set #0]
+act (gset $0 $1) = {0:l} set|make|be|equal|assign {1:e} [to be make must set by]
+act (let $0 $1) = {0:w} {1:e} be|assign|variable [for be set make to number]
+act (gset $0 (sorted $0)) = {0:L} sort [in of make by]
+
+# Telling, keeping, ending
+act (say $0) = say {0:e} [screen word and be to of number]
+act (say (sorted $0)) = {0:L} sort say [and it eachone then in all screen]
+act (say (reversed $0)) = {0:L} reverse say [and it eachone then in all screen]
+act (write $0 $1) = save {0:e} {1:s} file [in to]
+act quit = quit [program game be do leave]
+act (assert $0) = check {0:c} [must be always]
+
+# Choices and repetition
+act (if $0 $1) = if|when {0:c} {1:S} [then do]
+act (ifelse $0 $1 $2) = if|when {0:c} {1:S} else {2:S} [then do]
+act (repeat $0 $1) = {0:N} times {1:S} [repeat do loop make]
+act (countup $0 $1 $2 $3) = {0:u} {1:e} {2:e} {3:S} [for all from to loop goover count between number of and do every in repeat eachone be]
+act (countdown $0 $1 $2 $3) = {0:u} {1:e} {2:e} {3:S} downto|down|reverse [for all from to loop goover count number of and do every in repeat]
+act (countup new $0 $1 $2) = {0:e} {1:e} {2:S} count|loop [for all from to of and do every in then number]
+act (countdown new $0 $1 $2) = {0:e} {1:e} {2:S} count downto|down|reverse [for all from to of and do every in then number]
+act (foreach new $0 $1) = {0:L} {1:S} goover|all|loop|for|eachone [in of and do item then all loop for from goover]
+act (foreach $0 $1 $2) = {0:u} {1:L} {2:S} goover|all|loop|for|eachone [in of and do item then all loop for from goover]
+act next = skip [round loop do]
+act stop = leave|stop|quit loop|round [of]
+
+# Lists
+act (append $0 $1) = {0:e} append {1:L} [to in last list and]
+act (remove 1 $0) = {0:L} remove first [item from of in place]
+act (remove (len $0) $0) = {0:L} remove last [item from of in place]
+act (remove $1 $0) = {0:L} remove {1:nth} [item from of in place]
+act (empty $0) = {0:L} clearlist [make be]
+
+# Conditions
+cond (gt $0 $1) = {0:e} greater {1:e} [than be of by altitude high]
+cond (lt $0 $1) = {0:e} less {1:e} [than be of by altitude high below]
+cond (ge $0 $1) = {0:e} reach|atleast {1:e} [to be than of]
+cond (le $0 $1) = {0:e} atmost {1:e} [to be than of]
+cond (eq $0 $1) = {0:e} be|equal {1:e} [to]
+cond (ne $0 $1) = {0:e} notequal {1:e} [to be than]
+cond (ne $0 $1) = {0:e} not {1:e} [to be equal]
+cond (lt $0 0) = {0:e} negative [be]
+cond (gt $0 0) = {0:e} positive [be]
+cond (eq (mod $0 2) 0) = {0:e} even [be number]
+cond (eq (mod $0 2) 1) = {0:e} odd [be number]
+cond (gt (y (its position)) $0) = {0:M} above|altitude|high|greater [it than be move ground to in up of rise with] {o?}
+cond (lt (y (its position)) $0) = {0:M} below|less [it than be move ground to altitude in down of fall with] {o?}
+cond (lt (y (its position)) 0) = {o?} below ground [be fall move than down to in of reach]
+cond (near $0 $1) = {0:k} near|less {1:M} [another than be in exist to]
+cond (key $0) = {0:key} press [key arrow be to in down up]
+cond (isempty $0) = {0:L} empty [be]
+cond (not (isempty $0)) = {0:L} empty not [be]
+cond (contains $1 $0) = {0:e} {1:L} in|contain [be exist own]
+cond (not $0) = {0:c} not +0.1
+
+# Values
+val (len $0) = {0:L} howmany|length [exist be in of item own]
+val (countall $0) = {0:k} howmany [exist be in of own all]
+val (times $0 2) = {0:e} double [of]
+val (times $0 3) = {0:e} triple [of]
+val (times $0 0.5) = {0:e} half [of]
+val (pick $0 $1) = {0:e} {1:e} random whole [number between from to and in of]
+val (random $0 $1) = {0:e} {1:e} random [number between from to and in of]
+val (power $0 2) = {0:e} square [of]
+val (sqrt $0) = {0:e} squareroot [of]
+val (floor $0) = {0:e} rounddown [of]
+val (abs $0) = {0:e} absolute [of]
+val (max $0 $1) = {0:e} {1:e} max [of and between]
+val (min $0 $1) = {0:e} {1:e} min [of and between]
+val (item 1 $0) = {0:L} first [item of in place from]
+val (last $0) = {0:L} last [item of in place from]
+val (item $1 $0) = {0:L} {1:nth} [item of in place from]
+val (sorted $0) = {0:L} sort [of in]
+val (reversed $0) = {0:L} reverse [of in]
+val (plus $0 $1) = {0:e} {1:e} plus|increase [to and]
+val (minus $0 $1) = {0:e} {1:e} minus [from and]
+val (times $0 $1) = {0:e} {1:e} multiply [with by and]
+val (over $0 $1) = {0:e} {1:e} over [by and]
+val (mod $0 $1) = {0:e} {1:e} mod [by of over]
+val (avgall $0 $1) = {0:p} {1:k} average [of all]
+val (sumall $0 $1) = {0:p} {1:k} sum [of all]
+val (maxall $0 $1) = {0:p} {1:k} highest [of all]
+val (minall $0 $1) = {0:p} {1:k} lowest [of all]
+val (vec 0 0 0) = origin

@@ -8,6 +8,22 @@ prop.position = position
 prop.velocity = velocity
 prop.heading = heading
 prop.size = size
+prop.variant = variant
+mat.plain = plain
+mat.skin = skin
+mat.cloth = cloth
+ | fabric
+mat.leather = leather
+mat.hair = hair
+mat.eye = eye
+mat.paint = paint
+mat.glass = glass
+mat.metal = metal
+mat.leaf = leaf
+mat.wood = wood
+mat.stone = stone
+mat.rubber = rubber
+mat.water = water
 infix.followed = followed by
 infix.join = joined with
 infix.cut = cut by
@@ -94,6 +110,29 @@ glow = the glow of a {0} is {1}
 rough = the roughness of a {0} is {1}
 metal = the metalness of a {0} is {1}
 shine = each {0} shines with color {1} as far as {2}
+haspart = a {0} has a part called {1}
+ | (each|every) {0} has a part called {1}
+partshape = the shape of the {0} of a {1} is {2}
+partcolor = the color of the {0} of a {1} is {2}
+ | the colour of the {0} of a {1} is {2}
+partglow = the glow of the {0} of a {1} is {2}
+partrough = the roughness of the {0} of a {1} is {2}
+partmetal = the metalness of the {0} of a {1} is {2}
+material = the material of a {0} is {1}
+partmaterial = the material of the {0} of a {1} is {2}
+detail = the finest detail of a {0} is {1}
+partdetail = the finest detail of the {0} of a {1} is {2}
+variants = a {0} comes in {1} variants
+bone = a {0} has a bone called {1} from {2} to {3}
+hangs = a {0} has a bone called {1} from {2} to {3} that hangs on the {4}
+ | a {0} has a bone called {1} from {2} to {3}, which hangs on the {4}
+boneturn = the {0} of a {1} is turned by {2}
+boneshift = the {0} of a {1} is shifted by {2}
+follows = the {0} of a {1} follows the {2}
+grows = the {0} of a {1} grows on its {2} where {3}, in the direction {4}, {5} long and {6} wide, with {7} strands to a square centimeter
+ | the {0} of a {1} grows on its {2} where {3}, along {4}, {5} long and {6} wide, with {7} strands to a square centimeter
+growsall = the {0} of a {1} grows all over its {2}, in the direction {3}, {4} long and {5} wide, with {6} strands to a square centimeter
+ | the {0} of a {1} grows all over its {2}, along {3}, {4} long and {5} wide, with {6} strands to a square centimeter
 begin = when the program starts: {0}
  | when the program starts, {0}
 start = at the start, for each {0}: {1}
@@ -184,10 +223,15 @@ pi = pi
 time = the time
 point = the point
 normal = the surface direction
+variant = the variant
+along = the way along
+strand = the strand
 countnear = the number of {0} within {1}
 avgnear = the average {0} of {1} within {2}
 nearest = the {0} of the nearest {1} within {2}
 distnear = the distance to the nearest {0} within {1}
+sumnear = the sum of {0} over the {1} within {2}
+others = the {0} of the other
 pushnear = the push from {0} within {1}
 avgall = the average {0} of all {1}
 sumall = the total {0} of all {1}
@@ -278,11 +322,18 @@ km = {0} kilometers
  | {0} kilometre
 cm = {0} centimeters
  | {0} centimetres
+ | {0} centimeter
+ | {0} centimetre
+mm = {0} millimeters
+ | {0} millimeter
+ | {0} millimetres
+ | {0} millimetre
 sec = {0} seconds
  | {0} second
 minute = {0} minutes
  | {0} minute
 ms = {0} milliseconds
+ | {0} millisecond
 deg = {0} degrees
  | {0} degree
 kmh = {0} kilometers per hour

@@ -1,0 +1,754 @@
+/// One function of the intermediate form as a function for the graphics chip. A lane stands for the one pixel.
+///
+/// Rows of lanes in memory, through which compiled functions hand each other points and colors, do not exist on the chip:
+/// each row that a function takes becomes a parameter, each row that it changes a result, and in between it is a variable.
+namespace utter.gpu
+
+/// A place in one of the function's rows: which parameter or, from OWN on, which piece of its own memory, and how far in.
+@derive(Copy, Eq)
+struct Place { of: u64, at: i64 }
+const OWN: u64 = 1000000
+
+/// What a parameter of a function is.
+@derive(Copy, Eq)
+enum Take {
+    /// the address of the row of given values; every function on the chip can reach it anyway
+    Given
+    Value
+    /// the address of rows of lanes
+    Rows
+    Unused
+}
+/// A row of lanes that a function takes, and gives back changed if `out` is set.
+@derive(Copy, Eq)
+struct Row { place: Place, ty: utter.ir.Ty, out: bool }
+/// A row while the function runs.
+@derive(Copy)
+struct Cell { row: Row, id: u32 }
+/// A way into a block: where it comes from and the values it brings.
+struct Way { from: u32, ids: Vec<u32> }
+/// The beginning of a block. Besides those of the function itself, each loop has two: where its rounds end, and where
+/// its ways out meet.
+struct Land {
+    label: u32
+    types: Vec<u32>
+    ids: Vec<u32>
+    ways: Vec<Way>
+    /// place in the order of the last block that leads here
+    last: u64
+}
+struct Piece { place: u64, land: u64, words: Vec<u32> }
+
+struct Body {
+    f: utter.ir.Func
+    w: Flow
+    ids: Vec<u32>
+    /// whole numbers that are only yes or no, and are kept as that
+    soft: Vec<bool>
+    /// Calculations that must be done exactly as written: subtracting a multiple of pi in several parts is one.
+    exact: Vec<bool>
+    lands: Vec<Land>
+    pieces: Vec<Piece>
+    cells: Vec<Cell>
+    takes: Vec<Take>
+    /// what stands before the first block
+    start: Vec<u32>
+    out: Vec<u32>
+    label: u32
+    /// addresses that the player hands over with each start, by their place there; 0 until needed
+    pushed: [u32; 3]
+}
+
+// ---- rows
+fn place_of(f: utter.ir.Func, takes: [Take], v: u64) -> Option<Place> {
+    let at: i64 = 0
+    let v = v
+    loop {
+        if v == NONE { return .None }
+        let x = f.vals[v]
+        match x.op {
+            .Slot => return .Some(Place { of: OWN + x.sym, at })
+            .Param => {
+                for i in 0..f.params.len() { if f.params[i] == v && takes[i] == .Rows { return .Some(Place { of: i, at }) } }
+                return .None
+            }
+            .Add => {
+                let y = f.vals[x.b]
+                if y.op != .Const { return .None }
+                at += y.imm
+                v = x.a
+            }
+            _ => return .None
+        }
+    }
+}
+/// Notes what the parameter that `v` begins with, if it does, is used as.
+fn note(f: utter.ir.Func, all: [Take], v: u64, as_what: Take, mut used: Vec<Take>) {
+    if place_of(f, all, v) is .Some(p) { if p.of < OWN && as_what != .Unused { used[p.of] = as_what } }
+}
+/// What the parameters of a function of the program are: addresses of rows are those it loads from, or hands on as such.
+fn takes_of(f: utter.ir.Func, sh: Shader) -> Vec<Take> {
+    let all: Vec<Take> = Vec.filled(f.params.len(), .Rows)
+    let used: Vec<Take> = Vec.filled(f.params.len(), .Unused)
+    let need: Vec<u64> = []
+    for k in f.blocks {
+        k.term.operands(mut need)
+        for v in k.ins {
+            let x = f.vals[v]
+            if x.op == .Call {
+                let args = f.calls[x.imm.cast_unsigned()].args
+                let .Some(i) = sh.by_sym.lookup(x.sym) else { continue }
+                for a in 0..args.len() { note(f, all, args[a], sh.made[i].takes[a], mut used) }
+            } else if x.is_mem() {
+                note(f, all, x.a, .Rows, mut used)
+                if x.b != NONE { need.push(x.b) }
+                if x.c != NONE { need.push(x.c) }
+            } else if x.op != .Add || place_of(f, all, v).is_none() {
+                f.operands(v, mut need)
+            }
+        }
+    }
+    for v in need { note(f, all, v, .Value, mut used) }
+    used
+}
+fn Body.touch(mut me: Body, place: Place, ty: utter.ir.Ty, out: bool) fails { Cannot } {
+    for i in 0..me.cells.len() {
+        if me.cells[i].row.place == place {
+            if out { me.cells[i].row.out = true }
+            return
+        }
+    }
+    if ty != .F && ty != .I { fail me.cannot("keeps something else than a number for each pixel in memory") }
+    me.cells.push(Cell { row: Row { place, ty, out }, id: 0 })
+}
+fn Body.cannot(me: Body, why: str) -> Cannot { Cannot { why: "\"${me.f.name}\" $why" } }
+/// Finds all rows the function uses, its own ones and those of the functions it calls.
+fn Body.find_rows(mut me: Body, sh: Shader) fails { Cannot } {
+    for b in me.w.order.clone() {
+        for v in me.f.blocks[b].ins.clone() {
+            let x = me.f.vals[v]
+            if x.op == .Call {
+                let .Some(i) = sh.by_sym.lookup(x.sym) else { continue }
+                for r in sh.made[i].rows {
+                    let a = me.f.calls[x.imm.cast_unsigned()].args[r.place.of]
+                    let .Some(p) = place_of(me.f, me.takes, a) else {
+                        fail me.cannot("hands on an address that is not known in advance")
+                    }
+                    me.touch(Place { at: p.at + r.place.at, ..p }, r.ty, r.out)?
+                }
+            } else if x.is_mem() {
+                let .Some(p) = place_of(me.f, me.takes, x.a) else { continue }
+                if x.b != NONE { fail me.cannot("chooses a row of lanes by a number") }
+                let ty = if x.op == .Store { me.f.vals[x.c].ty } else { x.ty }
+                me.touch(Place { at: p.at + x.imm, ..p }, ty, x.op == .Store)?
+            }
+        }
+    }
+}
+fn Body.cell(me: Body, place: Place) -> Cell {
+    for c in me.cells { if c.row.place == place { return c } }
+    me.cells[0]
+}
+
+// ---- values
+fn Shader.ty(mut sh: Shader, t: utter.ir.Ty) -> u32 {
+    match t {
+        // Numbers with 64 bits become ones with 32: many chips have nothing larger.
+        .F | .S | .D | .W => sh.s.real()
+        .I => sh.s.word()
+        .M => sh.s.bool()
+        _ => sh.s.long()
+    }
+}
+/// One instruction with a result.
+fn Body.op(mut me: Body, mut sh: Shader, code: u32, ty: u32, args: [u32]) -> u32 {
+    let id = sh.s.id()
+    let words: Vec<u32> = [ty, id]
+    for a in args { words.push(a) }
+    put(mut me.out, code, words)
+    id
+}
+fn Body.ext(mut me: Body, mut sh: Shader, which: u32, ty: u32, args: [u32]) -> u32 {
+    let words: Vec<u32> = [sh.s.maths, which]
+    for a in args { words.push(a) }
+    me.op(mut sh, EXT, ty, words)
+}
+/// A value as it is kept.
+fn Body.value(mut me: Body, mut sh: Shader, parts: Parts, v: u64) -> u32 fails { Cannot } {
+    let x = me.f.vals[v]
+    match x.op {
+        .Const => match x.ty {
+            .F | .S => {
+                let t = sh.s.real()
+                sh.s.constant(CONSTANT, t, [(x.imm.cast_unsigned() & 0xffffffff).to_u32()])
+            }
+            .D | .W => sh.s.real_of(x.f64().to_f32())
+            .I => sh.s.word_of((x.imm.cast_unsigned() & 0xffffffff).to_u32())
+            .M => sh.s.bool_of(x.imm != 0)
+            _ => sh.s.long_of(x.imm.cast_unsigned())
+        }
+        .Addr => {
+            let a = me.start_of(mut sh, parts, x.sym)?
+            me.further(mut sh, a, x.imm)
+        }
+        _ => {
+            if me.ids[v] == 0 { fail me.cannot("uses ${x.op}, which the graphics chip cannot do") }
+            me.ids[v]
+        }
+    }
+}
+fn Body.bool(mut me: Body, mut sh: Shader, parts: Parts, v: u64) -> u32 fails { Cannot } {
+    let x = me.f.vals[v]
+    if x.op == .Const { return sh.s.bool_of(x.imm != 0) }
+    let id = me.value(mut sh, parts, v)?
+    if me.soft[v] || x.ty == .M { return id }
+    let t = sh.s.bool()
+    let zero = if x.ty == .I { sh.s.word_of(0) } else { sh.s.long_of(0) }
+    me.op(mut sh, I_NE, t, [id, zero])
+}
+/// A value in its full type: yes and no as 1 and 0 where a whole number is asked for.
+fn Body.full(mut me: Body, mut sh: Shader, parts: Parts, v: u64) -> u32 fails { Cannot } {
+    let id = me.value(mut sh, parts, v)?
+    if !me.soft[v] || me.f.vals[v].ty == .M { return id }
+    let t = sh.s.long()
+    let one = sh.s.long_of(1)
+    let zero = sh.s.long_of(0)
+    me.op(mut sh, SELECT, t, [id, one, zero])
+}
+/// Is this only yes or no?
+fn Body.yes_no(me: Body, v: u64) -> bool {
+    let x = me.f.vals[v]
+    x.ty == .M || me.soft[v] || x.op == .Const && x.ty == .L && (x.imm == 0 || x.imm == 1)
+}
+
+// ---- memory
+/// One of the addresses that the player hands over: 0 the given values, 1 the program's memory, 2 the tables.
+fn Body.push(mut me: Body, mut sh: Shader, which: u64) -> u32 {
+    if me.pushed[which] != 0 { return me.pushed[which] }
+    let outer = std.mem.replace(mut me.out, std.mem.take(mut me.start))
+    let long = sh.s.long()
+    let t = sh.s.pointer(long, IN_PUSHED)
+    let i = sh.s.word_of(which.to_u32())
+    let p = me.op(mut sh, ACCESS, t, [sh.pushed, i])
+    let id = me.op(mut sh, LOAD, long, [p])
+    me.start = std.mem.replace(mut me.out, move outer)
+    me.pushed[which] = id
+    id
+}
+fn Body.further(mut me: Body, mut sh: Shader, a: u32, by: i64) -> u32 {
+    if by == 0 { return a }
+    let long = sh.s.long()
+    let k = sh.s.long_of(by.cast_unsigned())
+    me.op(mut sh, I_ADD, long, [a, k])
+}
+/// The address of something with a name: the program's memory, or a table of the player.
+fn Body.start_of(mut me: Body, mut sh: Shader, parts: Parts, sym: u64) -> u32 fails { Cannot } {
+    match parts.m.syms[sym] {
+        .Room(at) => {
+            let a = me.push(mut sh, 1)
+            me.further(mut sh, a, at.to_i64())
+        }
+        .Runtime(n) => {
+            for t in contract.TABLES {
+                if t.name != parts.m.names[n] { continue }
+                let a = me.push(mut sh, 2)
+                return me.further(mut sh, a, (t.at - contract.TABLES_AT).to_i64())
+            }
+            fail me.cannot("uses \"${parts.m.names[n]}\", which the graphics chip does not have")
+        }
+        _ => fail me.cannot("uses a table of constants, which the graphics chip does not have yet")
+    }
+}
+fn Body.address(mut me: Body, mut sh: Shader, parts: Parts, x: utter.ir.Val) -> u32 fails { Cannot } {
+    let long = sh.s.long()
+    let a: u32 = 0
+    if x.a != NONE { a = me.full(mut sh, parts, x.a)? }
+    if x.sym != NONE {
+        let s = me.start_of(mut sh, parts, x.sym)?
+        a = if a == 0 { s } else { me.op(mut sh, I_ADD, long, [a, s]) }
+    }
+    if a == 0 { fail me.cannot("uses a fixed address") }
+    if x.b != NONE {
+        let i = me.full(mut sh, parts, x.b)?
+        if me.f.vals[x.b].ty == .I { i = me.op(mut sh, S_CONVERT, long, [i]) }
+        if x.scale != 1 {
+            let k = sh.s.long_of(x.scale.to_u64())
+            i = me.op(mut sh, I_MUL, long, [i, k])
+        }
+        a = me.op(mut sh, I_ADD, long, [a, i])
+    }
+    me.further(mut sh, a, x.imm)
+}
+/// Reads a value of type `ty` with `wide` bytes from an address that is a multiple of that.
+fn Body.read(mut me: Body, mut sh: Shader, ty: u32, a: u32, wide: u32) -> u32 {
+    let t = sh.s.pointer(ty, IN_BUFFER)
+    let p = me.op(mut sh, U_TO_POINTER, t, [a])
+    // 2: the address is a multiple of the number that follows.
+    me.op(mut sh, LOAD, ty, [p, 2, wide])
+}
+/// The 4 bytes at an address that need not be a multiple of 4, as long as nobody wants more of them than stand together
+/// in one multiple of 4: reading single bytes is something that not every chip can do.
+fn Body.read_part(mut me: Body, mut sh: Shader, a: u32) -> u32 {
+    let long = sh.s.long()
+    let word = sh.s.word()
+    let whole = sh.s.long_of(0xfffffffffffffffc)
+    let from = me.op(mut sh, I_AND, long, [a, whole])
+    let all = me.read(mut sh, word, from, 4)
+    let low = me.op(mut sh, U_CONVERT, word, [a])
+    let three = sh.s.word_of(3)
+    let rest = me.op(mut sh, I_AND, word, [low, three])
+    let bits = me.op(mut sh, SHL, word, [rest, three])
+    me.op(mut sh, SHR, word, [all, bits])
+}
+/// A number with 64 bits from memory as one with 32, without asking the chip for the larger kind.
+fn Body.read_large(mut me: Body, mut sh: Shader, a: u32) -> u32 {
+    let long = sh.s.long()
+    let word = sh.s.word()
+    let real = sh.s.real()
+    let bool = sh.s.bool()
+    let bits = me.read(mut sh, long, a, 8)
+    let k = sh.s.long_of(0x7fffffffffffffff)
+    let size = me.op(mut sh, I_AND, long, [bits, k])
+    let half = sh.s.long_of(1 << 28)
+    let up = me.op(mut sh, I_ADD, long, [size, half])
+    let k = sh.s.word_of(29)
+    let cut = me.op(mut sh, SHR, long, [up, k])
+    let shift = sh.s.long_of(896 << 23)
+    let near = me.op(mut sh, I_SUB, long, [cut, shift])
+    let least = sh.s.long_of(897 << 52)
+    let small = me.op(mut sh, U_LT, bool, [size, least])
+    let zero = sh.s.long_of(0)
+    let near = me.op(mut sh, SELECT, long, [small, zero, near])
+    let most = sh.s.long_of(1151 << 52)
+    let fits = me.op(mut sh, U_LT, bool, [size, most])
+    let endless = sh.s.long_of(0x7f800000)
+    let near = me.op(mut sh, SELECT, long, [fits, near, endless])
+    let near = me.op(mut sh, U_CONVERT, word, [near])
+    let k = sh.s.word_of(32)
+    let sign = me.op(mut sh, SHR, long, [bits, k])
+    let sign = me.op(mut sh, U_CONVERT, word, [sign])
+    let k = sh.s.word_of(0x80000000)
+    let sign = me.op(mut sh, I_AND, word, [sign, k])
+    let all = me.op(mut sh, I_OR, word, [sign, near])
+    me.op(mut sh, SAME_BITS, real, [all])
+}
+fn Body.load(mut me: Body, mut sh: Shader, parts: Parts, x: utter.ir.Val) -> u32 fails { Cannot } {
+    let ty = sh.ty(x.ty)
+    if place_of(me.f, me.takes, x.a) is .Some(p) {
+        let c = me.cell(Place { at: p.at + x.imm, ..p })
+        return me.from_cell(mut sh, c, x.ty)
+    }
+    let a = me.address(mut sh, parts, x)?
+    let long = sh.s.long()
+    match x.op {
+        .Load32 => {
+            let word = sh.s.word()
+            let w = me.read(mut sh, word, a, 4)
+            me.op(mut sh, U_CONVERT, long, [w])
+        }
+        .Load8 => {
+            let w = me.read_part(mut sh, a)
+            let w = me.op(mut sh, U_CONVERT, long, [w])
+            let k = sh.s.long_of(255)
+            me.op(mut sh, I_AND, long, [w, k])
+        }
+        _ => match x.ty {
+            .L => me.read(mut sh, long, a, 8)
+            .D => me.read_large(mut sh, a)
+            .F | .I | .S => {
+                if x.b == NONE || x.scale % 4 == 0 { return me.read(mut sh, ty, a, 4) }
+                let w = me.read_part(mut sh, a)
+                if x.ty == .I { w } else { me.op(mut sh, SAME_BITS, ty, [w]) }
+            }
+            _ => fail me.cannot("loads ${x.ty}")
+        }
+    }
+}
+fn Body.store(mut me: Body, mut sh: Shader, parts: Parts, x: utter.ir.Val) fails { Cannot } {
+    let kind = me.f.vals[x.c].ty
+    let v = me.full(mut sh, parts, x.c)?
+    if place_of(me.f, me.takes, x.a) is .Some(p) {
+        let c = me.cell(Place { at: p.at + x.imm, ..p })
+        return me.to_cell(mut sh, c, kind, v)
+    }
+    let wide: u32 = match kind {
+        .F | .I | .S => 4
+        .L => 8
+        _ => fail me.cannot("stores $kind")
+    }
+    if x.b != NONE && x.scale % 4 != 0 { fail me.cannot("stores less than 4 bytes") }
+    let a = me.address(mut sh, parts, x)?
+    let ty = sh.ty(kind)
+    let t = sh.s.pointer(ty, IN_BUFFER)
+    let p = me.op(mut sh, U_TO_POINTER, t, [a])
+    put(mut me.out, STORE, [p, v, 2, wide])
+}
+fn Body.from_cell(mut me: Body, mut sh: Shader, c: Cell, want: utter.ir.Ty) -> u32 {
+    let ty = sh.ty(c.row.ty)
+    let v = me.op(mut sh, LOAD, ty, [c.id])
+    if want == c.row.ty { return v }
+    let ty = sh.ty(want)
+    me.op(mut sh, SAME_BITS, ty, [v])
+}
+fn Body.to_cell(mut me: Body, mut sh: Shader, c: Cell, kind: utter.ir.Ty, v: u32) {
+    let v = v
+    if kind != c.row.ty {
+        let ty = sh.ty(c.row.ty)
+        v = me.op(mut sh, SAME_BITS, ty, [v])
+    }
+    put(mut me.out, STORE, [c.id, v])
+}
+
+// ---- instructions
+fn is_real(t: utter.ir.Ty) -> bool { match t { .F | .S | .D | .W => true, _ => false } }
+fn Body.instruction(mut me: Body, mut sh: Shader, parts: Parts, v: u64) fails { Cannot } {
+    let x = me.f.vals[v]
+    // Addresses of rows are only looked at by those who use them.
+    if x.op == .Add && place_of(me.f, me.takes, v) is .Some(_) { return }
+    let id: u32 = match x.op {
+        .Store => return me.store(mut sh, parts, x)?
+        .Call => return me.call(mut sh, parts, x)?
+        .Load | .Load32 | .Load8 | .LoadSplat | .Gather => me.load(mut sh, parts, x)?
+        .Lt | .Le | .Eq | .Ne | .Below => {
+            me.soft[v] = true
+            me.compare(mut sh, parts, x)?
+        }
+        .Add | .Sub | .Mul | .Div | .Min | .Max => me.reckon(mut sh, parts, x)?
+        .And | .Or | .Xor => {
+            if me.yes_no(x.a) && me.yes_no(x.b) {
+                me.soft[v] = true
+                let a = me.bool(mut sh, parts, x.a)?
+                let b = me.bool(mut sh, parts, x.b)?
+                let t = sh.s.bool()
+                me.op(mut sh, match x.op { .And => B_AND, .Or => B_OR, _ => B_NE }, t, [a, b])
+            } else {
+                let a = me.full(mut sh, parts, x.a)?
+                let b = me.full(mut sh, parts, x.b)?
+                let t = sh.ty(x.ty)
+                me.op(mut sh, match x.op { .And => I_AND, .Or => I_OR, _ => I_XOR }, t, [a, b])
+            }
+        }
+        .Not | .Neg | .Abs | .Floor | .Sqrt => {
+            let a = me.full(mut sh, parts, x.a)?
+            let t = sh.ty(x.ty)
+            let real = is_real(x.ty)
+            match x.op {
+                .Not => me.op(mut sh, if x.ty == .M { B_NOT } else { I_NOT }, t, [a])
+                .Neg => me.op(mut sh, if real { F_NEGATE } else { S_NEGATE }, t, [a])
+                .Abs => me.ext(mut sh, if real { EXT_ABS } else { EXT_ABS_WHOLE }, t, [a])
+                .Floor => me.ext(mut sh, EXT_FLOOR, t, [a])
+                _ => me.ext(mut sh, EXT_SQRT, t, [a])
+            }
+        }
+        .Shl | .Shr | .Sar => {
+            let a = me.full(mut sh, parts, x.a)?
+            let t = sh.ty(x.ty)
+            let k = sh.s.word_of(x.imm.to_u32())
+            me.op(mut sh, match x.op { .Shl => SHL, .Shr => SHR, _ => SAR }, t, [a, k])
+        }
+        .Sel => {
+            let c = me.bool(mut sh, parts, x.a)?
+            let t = sh.ty(x.ty)
+            let a = me.full(mut sh, parts, x.b)?
+            let b = me.full(mut sh, parts, x.c)?
+            me.op(mut sh, SELECT, t, [c, a, b])
+        }
+        .Cvt | .Splat | .Lane0 | .Copy => me.convert(mut sh, parts, x)?
+        // One bit for each lane. Those who ask want to know whether it is none, or all 16.
+        .Bits => {
+            let m = me.bool(mut sh, parts, x.a)?
+            let t = sh.s.long()
+            let all = sh.s.long_of(0xffff)
+            let none = sh.s.long_of(0)
+            me.op(mut sh, SELECT, t, [m, all, none])
+        }
+        _ => fail me.cannot("uses ${x.op}, which the graphics chip cannot do")
+    }
+    me.ids[v] = id
+    if me.exact[v] || parts.strict && is_real(x.ty) { put(mut sh.s.marks, DECORATE, [id, 42]) }
+}
+fn Body.reckon(mut me: Body, mut sh: Shader, parts: Parts, x: utter.ir.Val) -> u32 fails { Cannot } {
+    let a = me.full(mut sh, parts, x.a)?
+    let b = me.full(mut sh, parts, x.b)?
+    let t = sh.ty(x.ty)
+    let real = is_real(x.ty)
+    let code: u32 = match x.op {
+        .Add => if real { F_ADD } else { I_ADD }
+        .Sub => if real { F_SUB } else { I_SUB }
+        .Mul => if real { F_MUL } else { I_MUL }
+        .Div => if real { F_DIV } else { S_DIV }
+        .Min => return me.ext(mut sh, if real { EXT_MIN } else { EXT_MIN_WHOLE }, t, [a, b])
+        _ => return me.ext(mut sh, if real { EXT_MAX } else { EXT_MAX_WHOLE }, t, [a, b])
+    }
+    me.op(mut sh, code, t, [a, b])
+}
+fn Body.compare(mut me: Body, mut sh: Shader, parts: Parts, x: utter.ir.Val) -> u32 fails { Cannot } {
+    let t = sh.s.bool()
+    if x.op == .Eq || x.op == .Ne {
+        if me.yes_no(x.a) && me.yes_no(x.b) {
+            let a = me.bool(mut sh, parts, x.a)?
+            let b = me.bool(mut sh, parts, x.b)?
+            return me.op(mut sh, if x.op == .Eq { B_EQ } else { B_NE }, t, [a, b])
+        }
+    }
+    let a = me.full(mut sh, parts, x.a)?
+    let b = me.full(mut sh, parts, x.b)?
+    let real = is_real(me.f.vals[x.a].ty)
+    let code: u32 = match x.op {
+        .Lt => if real { F_LT } else { S_LT }
+        .Le => if real { F_LE } else { S_LE }
+        .Eq => if real { F_EQ } else { I_EQ }
+        .Ne => if real { F_NE } else { I_NE }
+        _ => U_LT
+    }
+    me.op(mut sh, code, t, [a, b])
+}
+fn Body.convert(mut me: Body, mut sh: Shader, parts: Parts, x: utter.ir.Val) -> u32 fails { Cannot } {
+    let from = me.f.vals[x.a].ty
+    let a = me.full(mut sh, parts, x.a)?
+    let t = sh.ty(x.ty)
+    if from == .M && x.ty != .M {
+        if x.ty != .I { fail me.cannot("turns yes and no into ${x.ty}") }
+        let yes = sh.s.word_of(0xffffffff)
+        let no = sh.s.word_of(0)
+        return me.op(mut sh, SELECT, t, [a, yes, no])
+    }
+    if from == x.ty || is_real(from) && is_real(x.ty) { return a }
+    if x.op == .Cvt && x.imm == 1 { return me.op(mut sh, SAME_BITS, t, [a]) }
+    if is_real(from) { return me.op(mut sh, F_TO_S, t, [a]) }
+    if is_real(x.ty) { return me.op(mut sh, S_TO_F, t, [a]) }
+    if from == .I { me.op(mut sh, S_CONVERT, t, [a]) } else { me.op(mut sh, U_CONVERT, t, [a]) }
+}
+fn Body.call(mut me: Body, mut sh: Shader, parts: Parts, x: utter.ir.Val) fails { Cannot } {
+    // What only makes a message about a mistake in the program: nobody could read it here.
+    let .Some(i) = sh.by_sym.lookup(x.sym) else { return }
+    let args = me.f.calls[x.imm.cast_unsigned()].args.clone()
+    let to = sh.made[i].clone()
+    let words: Vec<u32> = [to.id]
+    for a in 0..args.len() { if to.takes[a] == .Value { words.push(me.full(mut sh, parts, args[a])?) } }
+    let cells: Vec<Cell> = []
+    for r in to.rows {
+        let .Some(p) = place_of(me.f, me.takes, args[r.place.of]) else { fail me.cannot("hands on an unknown address") }
+        let c = me.cell(Place { at: p.at + r.place.at, ..p })
+        cells.push(c)
+        words.push(me.from_cell(mut sh, c, r.ty))
+    }
+    let all = me.op(mut sh, FUNCTION_CALL, to.gives, words)
+    let n: u32 = 0
+    for k in 0..to.rows.len() {
+        let r = to.rows[k]
+        if !r.out { continue }
+        let ty = sh.ty(r.ty)
+        let v = me.op(mut sh, TAKE_PART, ty, [all, n])
+        me.to_cell(mut sh, cells[k], r.ty, v)
+        n += 1
+    }
+}
+
+// ---- blocks
+/// A way from label `from`, in a block of loop `r`, to block `t`. Gives the label to go to.
+fn Body.way(mut me: Body, r: u64, from: u32, t: u64, move ids: Vec<u32>, place: u64) -> u32 {
+    let n = me.f.blocks.len()
+    let at = if r != NONE && me.w.rounds[r].head == t {
+        n + r * 2
+    } else if r != NONE && !me.w.holds(r, me.w.round[t]) {
+        n + r * 2 + 1
+    } else {
+        t
+    }
+    me.lands[at].ways.push(Way { from, ids: move ids })
+    me.lands[at].last = std.num.max(me.lands[at].last, place)
+    me.lands[at].label
+}
+fn Shader.land(mut sh: Shader, f: utter.ir.Func, b: u64) -> Land {
+    let l = Land { label: sh.s.id(), types: [], ids: [], ways: [], last: 0 }
+    if b == NONE { return l }
+    for p in f.blocks[b].params {
+        l.types.push(sh.ty(f.vals[p].ty))
+        l.ids.push(sh.s.id())
+    }
+    l
+}
+fn Body.block(mut me: Body, mut sh: Shader, parts: Parts, b: u64) fails { Cannot } {
+    let r = me.w.round[b]
+    let place = me.w.place[b]
+    me.label = me.lands[b].label
+    if r != NONE && me.w.rounds[r].head == b {
+        // What a round begins with stands on its own, so that the first block may end with a branch of its own.
+        let n = me.f.blocks.len()
+        let inside = sh.s.id()
+        put(mut me.out, LOOP_MERGE, [me.lands[n + r * 2 + 1].label, me.lands[n + r * 2].label, 0])
+        put(mut me.out, BRANCH, [inside])
+        put(mut me.out, LABEL, [inside])
+        me.label = inside
+    }
+    for v in me.f.blocks[b].ins.clone() { me.instruction(mut sh, parts, v)? }
+    match me.f.blocks[b].term.clone() {
+        .Jmp { to, args } => {
+            let ids: Vec<u32> = []
+            for a in args { ids.push(me.full(mut sh, parts, a)?) }
+            let label = me.way(r, me.label, to, move ids, place)
+            put(mut me.out, BRANCH, [label])
+        }
+        .Br { on, yes, no } => {
+            let c = me.bool(mut sh, parts, on)?
+            let a = me.way(r, me.label, yes, [], place)
+            let b2 = me.way(r, me.label, no, [], place)
+            if me.w.meet[b] != NONE { put(mut me.out, SELECTION_MERGE, [me.lands[me.w.meet[b]].label, 0]) }
+            put(mut me.out, BRANCH_IF, [c, a, b2])
+        }
+        _ => me.back(mut sh)
+    }
+    me.pieces.push(Piece { place, land: b, words: std.mem.take(mut me.out) })
+}
+/// Returns, with all rows that may have changed.
+fn Body.back(mut me: Body, mut sh: Shader) {
+    let ids: Vec<u32> = []
+    let types: Vec<u32> = []
+    for c in me.cells.clone() {
+        if c.row.place.of >= OWN || !c.row.out { continue }
+        ids.push(me.from_cell(mut sh, c, c.row.ty))
+        types.push(sh.ty(c.row.ty))
+    }
+    if ids.is_empty() {
+        put(mut me.out, RETURN, [])
+        return
+    }
+    let t = sh.s.type_of(T_STRUCT, types)
+    let all = me.op(mut sh, PUT_TOGETHER, t, ids)
+    put(mut me.out, RETURN_VALUE, [all])
+}
+/// Marks chains such as (x - k * a) - k * b, where what is taken away in several steps must not be taken away in one.
+fn exact_ones(f: utter.ir.Func) -> Vec<bool> {
+    let out: Vec<bool> = Vec.filled(f.vals.len(), false)
+    for v in 0..f.vals.len() {
+        let x = f.vals[v]
+        if x.op != .Sub || x.ty != .F { continue }
+        let y = f.vals[x.a]
+        let m = f.vals[x.b]
+        if y.op != .Sub || m.op != .Mul { continue }
+        let n = f.vals[y.b]
+        if n.op != .Mul || m.a != n.a && m.a != n.b && m.b != n.a && m.b != n.b { continue }
+        for i in [v, x.a, x.b, y.b] { out[i] = true }
+    }
+    out
+}
+/// Writes the function `f`; the functions it calls are there already.
+fn Shader.write(mut sh: Shader, parts: Parts, move f: utter.ir.Func, move takes: Vec<Take>) -> Made fails { Cannot } {
+    if f.ret.len() > 0 { fail Cannot { why: "\"${f.name}\" gives a value back, which is not translated yet" } }
+    let f = f
+    split_sides(mut f)
+    let w = Flow.of(f)?
+    let n = f.vals.len()
+    let exact = exact_ones(f)
+    let lands: Vec<Land> = []
+    for b in 0..f.blocks.len() { lands.push(sh.land(f, b)) }
+    for r in w.rounds {
+        lands.push(sh.land(f, r.head))
+        lands.push(sh.land(f, r.leave))
+    }
+    let me = Body {
+        f: move f, w: move w, ids: Vec.filled(n, 0), soft: Vec.filled(n, false), exact: move exact, lands: move lands
+        pieces: [], cells: [], takes: move takes, start: [], out: [], label: 0, pushed: [0, 0, 0]
+    }
+    me.find_rows(sh)?
+    // The function itself, its parameters, and a variable for each row.
+    let id = sh.s.id()
+    let head: Vec<u32> = []
+    let variables: Vec<u32> = []
+    let types: Vec<u32> = []
+    for i in 0..me.f.params.len() {
+        if me.takes[i] != .Value { continue }
+        let v = me.f.params[i]
+        let t = sh.ty(me.f.vals[v].ty)
+        me.ids[v] = sh.s.id()
+        types.push(t)
+        put(mut head, PARAMETER, [t, me.ids[v]])
+    }
+    for i in 0..me.f.params.len() { if me.takes[i] == .Given { me.ids[me.f.params[i]] = me.push(mut sh, 0) } }
+    let results: Vec<u32> = []
+    let rows: Vec<Row> = []
+    for i in 0..me.cells.len() {
+        let c = me.cells[i]
+        let t = sh.ty(c.row.ty)
+        let p = sh.s.pointer(t, IN_FUNCTION)
+        let k = sh.s.id()
+        me.cells[i].id = k
+        put(mut variables, VARIABLE, [p, k, IN_FUNCTION])
+        if c.row.place.of >= OWN { continue }
+        rows.push(c.row)
+        let v = sh.s.id()
+        types.push(t)
+        put(mut head, PARAMETER, [t, v])
+        put(mut me.start, STORE, [k, v])
+        if c.row.out { results.push(t) }
+    }
+    let gives = if results.is_empty() { sh.s.nothing() } else { sh.s.type_of(T_STRUCT, results) }
+    let kind: Vec<u32> = [gives]
+    kind.append_copy(types)
+    let kind = sh.s.type_of(T_FUNCTION, kind)
+    for b in 0..me.f.blocks.len() {
+        for i in 0..me.f.blocks[b].params.len() { me.ids[me.f.blocks[b].params[i]] = me.lands[b].ids[i] }
+    }
+    let first = sh.s.id()
+    let _ = me.way(NONE, first, 0, [], 0)
+    for b in me.w.order.clone() { me.block(mut sh, parts, b)? }
+    // The ends of the rounds and the ways out of the loops, inner loops first.
+    let r = me.w.rounds.len()
+    while r > 0 {
+        r -= 1
+        let round = me.w.rounds[r]
+        let at = me.f.blocks.len() + r * 2
+        for (land, to) in [(at, round.head), (at + 1, round.leave)] {
+            let label = me.lands[land].label
+            let place = me.lands[land].last
+            if me.lands[land].ways.is_empty() {
+                put(mut me.out, UNREACHABLE, [])
+            } else if land == at {
+                me.lands[to].ways.push(Way { from: label, ids: me.lands[at].ids.clone() })
+                put(mut me.out, BRANCH, [me.lands[to].label])
+            } else {
+                let next = me.way(round.around, label, to, me.lands[land].ids.clone(), place)
+                put(mut me.out, BRANCH, [next])
+            }
+            me.pieces.push(Piece { place, land, words: std.mem.take(mut me.out) })
+        }
+    }
+    let code = std.mem.take(mut sh.s.code)
+    put(mut code, FUNCTION, [gives, id, 0, kind])
+    code.append_copy(head)
+    put(mut code, LABEL, [first])
+    code.append_copy(variables)
+    code.append_copy(me.start)
+    put(mut code, BRANCH, [me.lands[0].label])
+    me.gather(mut code)
+    put(mut code, FUNCTION_END, [])
+    sh.s.code = move code
+    // Those who call it leave out the given values, so the other parameters move up.
+    if me.takes.len() > 0 && me.takes[0] == .Given {
+        me.takes = me.takes[1..].to_vec()
+        for i in 0..rows.len() { rows[i].place.of -= 1 }
+    }
+    Made { id, gives, rows: move rows, takes: me.takes.clone() }
+}
+/// All blocks in an order in which each stands after those that every way to it passes through.
+fn Body.gather(me: Body, mut code: Vec<u32>) {
+    let n = me.w.order.len()
+    let at: Vec<Vec<u64>> = Vec.filled(n, [])
+    for i in 0..me.pieces.len() { at[me.pieces[i].place].push(i) }
+    for list in at {
+        for i in list {
+            let l = me.lands[me.pieces[i].land]
+            put(mut code, LABEL, [l.label])
+            for k in 0..l.ids.len() {
+                let words: Vec<u32> = [l.types[k], l.ids[k]]
+                for w in l.ways {
+                    words.push(w.ids[k])
+                    words.push(w.from)
+                }
+                if !l.ways.is_empty() { put(mut code, PHI, words) }
+            }
+            code.append_copy(me.pieces[i].words)
+        }
+    }
+}

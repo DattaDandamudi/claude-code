@@ -37,6 +37,8 @@ struct World {
     /// for each kind, the sentences about its look, and the place that random numbers in them count from
     looks: Vec<Vec<u64>>
     look_site: Vec<Option<u64>>
+    /// Can this kind be seen?
+    visible: Vec<bool>
     reach: Vec<f64>
     range: Vec<f64>
     checks: Vec<Check>
@@ -70,6 +72,7 @@ fn Low.new(p: view utter.Program, move t: utter.syntax.Trees, files: view Vec<st
     prop_ty[1] = .Some(VEC)
     prop_ty[2] = .Some(NUM)
     prop_ty[3] = .Some(NUM)
+    prop_ty[utter.syntax.VARIANT] = .Some(NUM)
     let kinds = p.names.count(.Kind)
     let globs = p.names.count(.Glob)
     let grids: Vec<Option<Grid>> = []
@@ -86,6 +89,7 @@ fn Low.new(p: view utter.Program, move t: utter.syntax.Trees, files: view Vec<st
         grid_at: Map.new(), grid_cols: Map.new(), grid_ids: Map.new(), units: move units, effects: [], insts: move insts
         frame: [], moves: Vec.filled(kinds, false), trouble: .None, site: 0, seed: 1, line: 0, file: 0, may_read: false
         may_write: false, called: [], words: [yes, no], ticks, empty_text, warnings: []
+        models: Models.new(kinds, p.names.count(.Func)), shares: true
     }
 }
 /// Calculations and procedures, and how many things there are.
@@ -121,6 +125,7 @@ fn Low.gather(mut me: Low) {
         again = next != me.effects
         me.effects = move next
     }
+    me.gather_models()
 }
 fn is_known(op: str) -> bool { op == "prop" || op.starts_with("glob") }
 /// Sentences that say nothing about a world to see or hear.
@@ -137,16 +142,20 @@ fn Low.run(mut me: Low) -> Lowered fails { Mistakes } {
     for k in 0..kinds {
         me.alive.push(me.m.room(me.stride(k) * 4, 64))
         let first = std.num.min(me.p.kind_props[k].len(), utter.syntax.PROPS.len())
-        for i in 0..first { let _ = me.col(k, me.p.kind_props[k][i], 0) }
+        for i in 0..first {
+            let p = me.p.kind_props[k][i]
+            if p != utter.syntax.VARIANT || me.models.kept[k] { let _ = me.col(k, p, 0) }
+        }
     }
     let w = World {
         set: Map.new(), title: "", shape: [], light: [], surface: [], looks: Vec.from_fn(kinds, { _ => [] })
-        look_site: Vec.filled(kinds, .None), reach: Vec.filled(kinds, 0.0), range: Vec.filled(kinds, 0.0), checks: []
+        look_site: Vec.filled(kinds, .None), visible: Vec.filled(kinds, false), reach: Vec.filled(kinds, 0.0), range: Vec.filled(kinds, 0.0), checks: []
         start: [], tick: [], alive: false, seen: Set.new()
     }
     let usual: [(str, f64); 5] = [("seed", 1.0), ("clock", 14.0), ("bloom", 1.0), ("exposure", 1.0), ("lens", 1.05)]
     for d in usual { w.set.insert(d.0.clone(), d.1) }
     let wrong: Vec<Mistake> = []
+    if me.models.some { me.start_variants(mut w) }
     // Shared values and properties are known everywhere, wherever they are introduced.
     for known in [true, false] {
         for i in 0..me.p.sents.len() {
@@ -166,7 +175,7 @@ fn Low.run(mut me: Low) -> Lowered fails { Mistakes } {
         }
     }
     for k in 0..kinds {
-        if w.looks[k].is_empty() { continue }
+        if w.looks[k].is_empty() || me.models.some { continue }
         me.site = w.look_site[k] ?? 0
         let sym = me.m.code()
         if (try me.looks(k, w.looks[k], sym)) is .Ok(_) { w.surface.push(Made { kind: k, sym }) }
@@ -175,6 +184,7 @@ fn Low.run(mut me: Low) -> Lowered fails { Mistakes } {
         wrong.sort_by { a, b => if a.file != b.file { rank(a.file, b.file) } else { rank(a.line, b.line) } }
         fail Mistakes { list: move wrong }
     }
+    if me.models.some { me.finish_models(mut w) }
     me.notes(mut w)
     if !w.seen.contains("camera") {
         let from = me.position(0.0, 40.0, -120.0)
@@ -260,8 +270,18 @@ fn Low.sentence(mut me: Low, op: str, n: u64, i: u64, mut w: World) fails { utte
         }
         "reach" => w.reach[me.id(first)] = me.settled(n, 1)
         "shape" => {
-            let sym = me.shape(me.kid(n, 1))?
             let kind = me.id(first)
+            if !me.p.kind_parts[kind].is_empty() {
+                fail utter.say_with(
+                    "a {} has parts, so each part needs a shape of its own: \"the shape of the … of a …\"", [.Own(me.kname(kind))])
+            }
+            let sym = me.shape(me.kid(n, 1))?
+            w.visible[kind] = true
+            if me.models.some {
+                let p = me.part_of(kind, NONE)?
+                me.models.parts[p].shape = sym
+                me.note_marks(kind, p, me.kid(n, 1))
+            }
             w.shape.retain { x => x.kind != kind }
             w.shape.push(Made { kind, sym })
         }
@@ -271,7 +291,7 @@ fn Low.sentence(mut me: Low, op: str, n: u64, i: u64, mut w: World) fails { utte
             if w.look_site[kd] is .None { w.look_site[kd] = .Some(me.site) }
             me.site = w.look_site[kd] ?? me.site
             w.looks[kd].push(n)
-            if (try me.looks(kd, w.looks[kd], 0)) is .Err(e) {
+            if (try me.looks(kd, [n], 0)) is .Err(e) {
                 w.looks[kd].truncate(w.looks[kd].len() - 1)
                 fail e
             }
@@ -312,7 +332,7 @@ fn Low.sentence(mut me: Low, op: str, n: u64, i: u64, mut w: World) fails { utte
             me.finish(move cx)
             w.checks.push(Check { time: if op == "check" { me.settled(n, 0) } else { -1.0 }, sym, sent: i })
         }
-        _ => if !utter.syntax.is_unit(op) { fail utter.say_with("internal: {}", [.Own(op.clone())]) }
+        _ => if !utter.syntax.is_unit(op) { me.model_sentence(op, n, i, mut w)? }
     }
 }
 /// A trial run, only to learn the type.
@@ -371,7 +391,7 @@ fn Low.notes(mut me: Low, mut w: World) {
         if me.count[k] == 0 {
             me.warnings.push(utter.say_with("there are no {}: no sentence says how many exist", [.Own(many.clone())]))
         }
-        let shape = made_for(w.shape, k)
+        let shape = w.visible[k]
         if !shape && !made_for(w.light, k) {
             me.warnings.push(utter.say_with("{} are invisible: they have no shape and do not shine", [.Own(move many)]))
         }
@@ -380,6 +400,7 @@ fn Low.notes(mut me: Low, mut w: World) {
             w.reach[k] = 5.0
         }
     }
+    if me.models.some { me.model_notes() }
     if w.alive && !w.seen.contains("camera") { me.warnings.push(utter.say("no camera: using a default view")) }
     for i in 0..me.units.len() {
         let .Some(u) = me.units[i] else { continue }
@@ -467,7 +488,7 @@ fn Low.tables(mut me: Low, w: World) {
         push_long(mut b, me.count[k].to_i64())
         push_float(mut b, w.reach[k])
         push_float(mut b, w.range[k])
-        push_long(mut b, if made_for(w.shape, k) { 1 } else { 0 })
+        push_long(mut b, if w.visible[k] { 1 } else { 0 })
         push_long(mut b, if made_for(w.light, k) { 1 } else { 0 })
         for sym in [me.col(k, 0, 0), me.col(k, 0, 1), me.col(k, 0, 2), me.col(k, 2, 0), me.col(k, 3, 0), me.alive[k]] {
             pointers.push(utter.link.Pointer { at: b.len(), sym, add: 0 })
@@ -475,6 +496,7 @@ fn Low.tables(mut me: Low, w: World) {
         }
         for i in 0..me.p.kind_props[k].len() {
             let p = me.p.kind_props[k][i]
+            if p == utter.syntax.VARIANT && !me.models.kept[k] { continue }
             for c in 0..parts(me.prop_ty[p] ?? NUM) {
                 memory.push(utter.link.Pointer { at: sizes.len() * 16, sym: me.col(k, p, c), add: 0 })
                 sizes.push(me.count[k] * 4)

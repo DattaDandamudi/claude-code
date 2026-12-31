@@ -1,0 +1,44 @@
+[ Dandelions gone to seed, in a light wind: one kind of thing with parts, variants, bones, and hair that grows. ]
+This game is called "Dandelions".
+The seed is 5.
+The time of day is 17:30.
+
+A dandelion is a kind of thing.
+There are 300 dandelions.
+A dandelion comes in 6 variants.
+A dandelion is at most 50 centimeters big.
+At the start, for each dandelion: its position becomes (a random number between -2 and 2, 0, a random number between -2 and 2), and its heading becomes a random number between 0 and 6.28.
+
+[ The stem is 14 to 34 centimeters high and 3 to 4 millimeters thick, a little thicker at the root. ]
+To find the height of v, use (14 plus 4 times v) centimeters.
+To find "the stem at (p) for (v)", use the larger of (the length of (the x of p, 0, the z of p) minus (2 minus the y of p) millimeters) and (the absolute value of (the y of p minus 0.5 times the height of v) minus 0.5 times the height of v).
+
+A dandelion has a part called stem.
+The shape of the stem of a dandelion is the stem at the point for the variant.
+The color of the stem of a dandelion is the blend from (0.30, 0.12, 0.07) to (0.22, 0.30, 0.08) by (the y of the point divided by the height of the variant).
+The roughness of the stem of a dandelion is 0.55.
+The material of the stem of a dandelion is leaf.
+
+[ The seeds sit on a small cushion, and each carries a parasol of hairs. ]
+A dandelion has a part called cushion.
+The shape of the cushion of a dandelion is a ball of radius 7 millimeters moved by (0, the height of the variant, 0).
+The color of the cushion of a dandelion is (0.35, 0.27, 0.16) times (0.8 plus 0.2 times the noise at (the point times 900)).
+The finest detail of the cushion of a dandelion is 0.5 millimeters.
+
+A dandelion has a part called fluff.
+The fluff of a dandelion grows on its cushion where the y of the surface direction is greater than -0.6 plus 0.3 times the strand, along the surface direction, (20 plus 3 times the strand) millimeters long and (0.08 minus 0.05 times the way along) millimeters wide, with 160 strands to a square centimeter.
+The color of the fluff of a dandelion is (0.86, 0.85, 0.80).
+The material of the fluff of a dandelion is hair.
+
+[ Two bones let the stem bend: the upper one hangs on the lower one. ]
+A dandelion has a bone called lower stem from (0, 0, 0) to (0, 0.5 times the height of the variant, 0).
+A dandelion has a bone called upper stem from (0, 0.5 times the height of the variant, 0) to (0, the height of the variant, 0) that hangs on the lower stem.
+To find the sway of n, use 4 times the sine of (1.7 times the time plus n) plus 2 times the sine of (4.1 times the time plus 2 times n).
+The lower stem of a dandelion is turned by (the sway of its number, 0, 0.5 times the sway of its number) degrees.
+The upper stem of a dandelion is turned by (the sway of its number, 0, 0) degrees.
+The cushion of a dandelion follows the upper stem.
+The fluff of a dandelion follows the upper stem.
+
+The height of the ground is 0.
+The color of the ground is the blend from (0.07, 0.13, 0.03) to (0.12, 0.17, 0.05) by (the noise at (the point times 9)).
+The camera is at (0, 0.35, -1.6) and looks at (0, 0.2, 0).

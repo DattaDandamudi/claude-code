@@ -78,7 +78,8 @@ pub fn Trees.constant(t: Trees, n: u64) -> Option<f64> {
             return .Some(-a)
         }
         let .Some(u) = unit(op) else { return .None }
-        return .Some(t.nodes[t.nodes[n].kids[0]].num * u)
+        let .Some(a) = t.constant(t.nodes[n].kids[0]) else { return .None }
+        return .Some(a * u)
     }
     if many != 2 { return .None }
     match op { "plus" | "minus" | "times" | "over" => (), _ => return .None }
@@ -109,11 +110,18 @@ fn Trees.mean(t: Trees, n: u64, mut out: str) {
     if op == "new" { return out.push("new") }
     if op == "text" { return push_escaped(mut out, t.nodes[n].text) }
     if op.ends_with("#") {
+        let i = t.id(n)
+        // The variant came later than the other properties. The numbers of meanings stay what they were before it.
+        if op == "prop#" && i >= VARIANT {
+            if i == VARIANT { return out.push("variant#") }
+            i -= 1
+        }
         out.push(op)
-        return std.text.push_u64(mut out, t.id(n))
+        return std.text.push_u64(mut out, i)
     }
     // A group that holds one group is that group.
-    if op == "seq" && t.nodes[n].kids.len() == 1 && t.nodes[t.nodes[n].kids[0]].op == "seq" { return t.mean(t.nodes[n].kids[0], mut out) }
+    let kids = t.nodes[n].kids
+    if op == "seq" && kids.len() == 1 && t.nodes[kids[0]].op == "seq" { return t.mean(kids[0], mut out) }
     out.push("(")
     out.push(op)
     if op == "and" || op == "or" {

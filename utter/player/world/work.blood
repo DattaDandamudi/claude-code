@@ -2,13 +2,24 @@
 namespace player.world
 
 pub shareable extern service Work {
+    @c_symbol("player_prepare_mesh") fn prepare_mesh() -> std.ffi.CFn<fn(i64, u64)>
+    @c_symbol("player_find_keys") fn find_keys() -> std.ffi.CFn<fn(i64, u64)>
+    @c_symbol("player_divide") fn divide() -> std.ffi.CFn<fn(i64, u64)>
+    @c_symbol("player_cut_part") fn cut_part() -> std.ffi.CFn<fn(i64, u64)>
+    @c_symbol("player_next_level") fn next_level() -> std.ffi.CFn<fn(i64, u64)>
+    @c_symbol("player_group_run") fn group_run() -> std.ffi.CFn<fn(i64, u64)>
+    @c_symbol("player_lock_points") fn lock_points() -> std.ffi.CFn<fn(i64, u64)>
     @c_symbol("player_simplify_group") fn simplify_group() -> std.ffi.CFn<fn(i64, u64)>
     @c_symbol("player_look_at_slice") fn look_at_slice() -> std.ffi.CFn<fn(i64, u64)>
     @c_symbol("player_sample_slice") fn sample_slice() -> std.ffi.CFn<fn(i64, u64)>
     @c_symbol("player_place_points") fn place_points() -> std.ffi.CFn<fn(i64, u64)>
     @c_symbol("player_height_row") fn height_row() -> std.ffi.CFn<fn(i64, u64)>
     @c_symbol("player_make_mesh") fn make_mesh() -> std.ffi.CFn<fn(i64, u64)>
-    @c_symbol("player_pool_mesh") fn pool_mesh() -> std.ffi.CFn<fn(i64, u64)>
+    @c_symbol("player_pool_nodes") fn pool_nodes() -> std.ffi.CFn<fn(i64, u64)>
+    @c_symbol("player_cull_things") fn cull_things() -> std.ffi.CFn<fn(i64, u64)>
+    @c_symbol("player_work_out_corners") fn work_out_corners() -> std.ffi.CFn<fn(i64, u64)>
+    @c_symbol("player_draw_tile") fn draw_tile() -> std.ffi.CFn<fn(i64, u64)>
+    @c_symbol("player_put_back") fn put_back() -> std.ffi.CFn<fn(i64, u64)>
     /// The distance to the surface of a kind of thing at 16 places: x, y, z with 16 numbers each, `out` takes 16.
     @indirect fn shape(at: u64, kind: i64, place: u64, out: u64)
     /// The light of 16 things of a kind from number `first` on: r, g, b with 16 numbers each.

@@ -50,7 +50,8 @@ fn has_input(v: Vec<Input>, name: str) -> bool {
     false
 }
 /// Reads files and everything they ask for. `texts` holds files that are not, or not yet, on the disk.
-pub fn Share.read(s: Share, files: Vec<str>, force: Option<u64>, texts: Map<str, str>) -> Loaded needs { std.sys.Fs } fails { Faults } {
+pub fn Share.read(s: Share, files: Vec<str>, force: Option<u64>, texts: Map<str, str>) -> Loaded
+    needs { std.sys.Fs } fails { Faults } {
     let own: Vec<Input> = []
     for f in files {
         own.push(s.input(f, force, texts) catch { Problem { text } => fail Faults.one(Fault.new(f, 1, text)) })

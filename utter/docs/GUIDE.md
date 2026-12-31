@@ -420,6 +420,14 @@ utter test fountain.utter
 
 **Looks.** A shape is a formula. It is made from `a ball of radius …`, `a box of size …` and `a cylinder of …`. Shapes are combined with `joined with`, `cut by`, `overlapped with` and `a smooth union of … and … by …`, and placed with `moved by`, `turned by`, `scaled by`, `mirrored along` and `repeated every`. The library "shapes" has more. `the point` is the place being asked about, so colors, roughness and glow can differ from place to place. Say how large a thing can be with `is at most … big`.
 
+**Models.** A kind can be made of parts: `A person has a part called jacket.` Shape, color, roughness, metalness and glow are then said for each part (`The shape of the jacket of a person is …`); what is said about the whole kind holds for parts that say nothing themselves. `The material of the jacket of a person is cloth` takes one of these words: plain, skin, cloth, leather, hair, eye, paint, glass, metal, leaf, wood, stone, rubber, water. `The finest detail of the jacket of a person is 2 millimeters` says how small the smallest fold is. Shapes are written for the model at rest: feet at height 0, looking along z.
+
+*Variants.* `A person comes in 12 variants.` In shapes, looks, bones and growth `the variant` counts from 0, so that people differ. Each thing has `its variant`, which rules may change.
+
+*Bones.* `A person has a bone called left shin from (0.1, 0.5, 0) to (0.1, 0.08, 0) that hangs on the left thigh.` Formulas move them: `The left shin of a person is turned by (…, 0, 0) degrees`, `The pelvis of a person is shifted by (0, …, 0)`. Skin follows the bones near it; `The hair of a person follows the head` ties a whole part to one bone.
+
+*Growth.* `The hair of a person grows on its skin where …, in the direction …, … centimeters long and … millimeters wide, with 120 strands to a square centimeter.` There `the point` is the place on the strand, `the surface direction` that of the skin at its root, `the way along` goes from 0 at the root to 1 at the tip, and `the strand` is a random number from 0 to 1 that belongs to the strand. `examples/models.utter` has all of this in one small plant.
+
 **Lights.** `Each firefly shines with color (1, 0.8, 0.2) as far as 6 meters.`
 
 **Input.** `the key "W" is held`. There is no window, so keys come from a recorded file (`--keys`), with lines like `0.5 + W`.

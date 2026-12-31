@@ -193,7 +193,9 @@ pub fn Source.author(s: Source) -> view Vec<u32> { s.orig }
 /// Is this character of the author's text neither in a note nor in quotes?
 pub fn Source.is_code(s: Source, i: u64) -> bool { s.marks[i] == .Code }
 /// Two positions as characters of the author's own text.
-pub fn Source.span(s: Source, a: u64, b: u64) -> (u64, u64) { (s.from[std.num.min(a, s.cs.len())], s.from[std.num.min(b, s.cs.len())]) }
+pub fn Source.span(s: Source, a: u64, b: u64) -> (u64, u64) {
+    (s.from[std.num.min(a, s.cs.len())], s.from[std.num.min(b, s.cs.len())])
+}
 pub fn Source.line(s: Source, p: u64) -> u64 {
     // the number of lines that begin at or before it
     let a: u64 = 0

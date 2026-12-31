@@ -1,0 +1,35 @@
+namespace utter
+
+fn Share.tidied(s: Share, code: str, text: str) -> str fails { Faults } {
+    let p = s.reads(code, text)?
+    let l = s.langs[utter.syntax.language(s.langs, code) ?? 0]
+    let once = tidy(text, l, p.own_words()) catch { utter.syntax.Unreadable { .. } => "unreadable" }
+    // laid out once is laid out for good, and says the same
+    let twice = tidy(once, l, p.own_words()) catch { utter.syntax.Unreadable { .. } => "unreadable" }
+    assert once == twice && s.reads(code, once)?.hash() == p.hash()
+    once
+}
+
+test "layout" {
+    provide { std.sys.Host } {
+        let s = known()?
+        assert s.tidied("en", "when the program starts:\n  let x   be 5.   [ five ]\n\n\n\n  say   \"a   b\".")? ==
+            "When the program starts:\n    Let x be 5. [ five ]\n\n    Say \"a   b\".\n"
+        // what stands in quotation marks or remarks stays, spaces at the ends of lines go
+        assert s.tidied("en", "[  a   remark ]  \nthe seed is 7.   \t\n\n")? == "[  a   remark ]\nThe seed is 7.\n"
+        // names keep their letters
+        assert s.tidied("de", "es gibt eine Zahl namens iX, anfangs 1.")? ==
+            "Es gibt eine Zahl namens iX, anfangs 1.\n"
+    }
+}
+test "examples are laid out already" {
+    provide { std.sys.Host } {
+        let s = known()?
+        for name in ["hello/en", "hello/ja", "hello/hi", "flock", "harbor"] {
+            let path = "${s.store.folder}/examples/$name.utter"
+            let p = s.reads_file(path)?
+            let text = std.sys.Fs.read_text(path)?
+            assert tidy(text, s.langs[p.lang], p.program.own_words())? == text
+        }
+    }
+}

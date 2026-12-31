@@ -1,2 +1,210 @@
+/// Draws what a camera sees: numbers of triangles and depths, or only depths for the sun.
+///
+/// What the last picture showed is drawn first, nearest things first; then everything that it hid is held against the
+/// result, and drawn if it shows after all.
 namespace player.world
-fn new_memory() -> u64 needs { std.Unsafe, player.Machine } { claim_zeros(4096) }
+
+/// The parts of the world's memory: one canvas for the eye, one for the shadow maps, and what shadows.blood keeps.
+const EYE: u64 = 0
+const SUN: u64 = 4096
+const KEPT: u64 = 8192
+const LAMPS_AT: u64 = 12288
+const MEMORY_BYTES: u64 = 16384
+
+fn new_memory() -> u64 needs { std.Unsafe, player.Machine } { claim_zeros(MEMORY_BYTES) }
+
+/// The view of the camera: depth, id, the visible clusters and their corners. `error` is how many pixels a surface may
+/// be away from its place, usually 1.
+@overflow(wrap)
+pub fn World.view(mut w: World, camera: Camera, error: f32) needs { std.Unsafe, player.Machine, Work } {
+    let stride = (camera.width.to_u64() + 15) & ~15
+    let size = stride * camera.height.to_u64() + 64
+    if w.stride != stride || w.height != camera.height.to_u64() || w.depth == 0 {
+        release(w.depth)
+        release(w.id)
+        w.depth = claim(size * 4)
+        w.id = claim(size * 4)
+    }
+    w.stride = stride
+    w.width = camera.width.to_u64()
+    w.height = camera.height.to_u64()
+    let c = row<Canvas>(w.memory + EYE).get(0)
+    c.depth = w.depth
+    c.id = w.id
+    c.stride = stride
+    c.casting = false
+    c.saved = 0
+    c.far_wanted = true
+    c.fresh = true
+    c.touched = 0
+    c.draw(w, camera, error, 0, w.things, true)
+    row<Canvas>(w.memory + EYE).set(0, c)
+    w.vis_inst = c.vis_inst.at
+    w.vis_tri = c.vis_tri.at
+    w.vis_cluster = c.vis_cluster.at
+    w.vis_corner = c.first.at
+    w.visible = c.visible
+    w.seen_x = c.seen_x
+    w.seen_y = c.seen_y
+    w.seen_z = c.seen_z
+    w.seen_corner = c.seen_corner
+    w.seen = c.seen
+    w.drawn_a = c.drawn_a.at
+    w.drawn_b = c.drawn_b.at
+    w.drawn_c = c.drawn_c.at
+}
+/// Draws things from..to. `corners`: keep the corners for later steps.
+@overflow(wrap)
+fn Canvas.draw(mut c: Canvas, w: World, camera: Camera, error: f32, from: u64, to: u64, corners: bool)
+    needs { std.Unsafe, player.Machine, Work }
+{
+    if c.world == 0 {
+        c.world = claim(std.mem.size_of<World>())
+        c.counts = row(claim(8192))
+    }
+    row<World>(c.world).set(0, w)
+    let me = claim(std.mem.size_of<Canvas>())
+    c.look_through(camera)
+    c.error = error
+    c.from = from
+    c.to = to
+    c.columns = (camera.width.to_u64() + TILE - 1) / TILE
+    c.rows = (camera.height.to_u64() + TILE - 1) / TILE
+    c.second = false
+    c.visible = 0
+    c.seen = 0
+    let pieces = (to - from + THINGS - 1) / THINGS
+    if pieces > c.lists {
+        c.now = row(longer_lists(c.now.at, c.lists, pieces))
+        c.late = row(longer_lists(c.late.at, c.lists, pieces))
+        c.lists = pieces
+    }
+    row<Canvas>(me).set(0, c)
+    c.cull(me, pieces)
+    if c.far_wanted {
+        c.far_width = camera.width.to_u64() / 8
+        c.far_height = camera.height.to_u64() / 8
+        if c.far_width * c.far_height > c.far_room {
+            release(c.far)
+            c.far_room = c.far_width * c.far_height
+            c.far = claim(c.far_room * 4)
+        }
+        c.far_camera = camera
+    }
+    let known = c.far_known
+    c.far_known = false
+    c.draw_lists(w, me, pieces, corners)
+    c.looked_twice = 0
+    if c.far_wanted {
+        if known {
+            for q in 0..pieces { c.looked_twice += c.late.get(q).count }
+        }
+        c.far_known = true
+        if c.looked_twice > 0 {
+            c.second = true
+            c.fresh = false
+            row<Canvas>(me).set(0, c)
+            c.cull(me, pieces)
+            c.draw_lists(w, me, pieces, corners)
+        }
+    }
+    release(me)
+}
+/// Things up to this number are looked at sooner than helpers wake up.
+const ALONE: u64 = 1024
+@overflow(wrap)
+fn Canvas.cull(c: Canvas, me: u64, pieces: u64) needs { std.Unsafe, player.Machine, Work } {
+    if c.to - c.from <= ALONE {
+        for q in 0..pieces { look_at_things(q, me) }
+    } else {
+        player.parallel(Work.cull_things().raw(), me, pieces)
+    }
+}
+@overflow(wrap)
+fn longer_lists(at: u64, have: u64, want: u64) -> u64 needs { std.Unsafe, player.Machine } {
+    let size = std.mem.size_of<Pile<u64>>()
+    let to = claim_zeros(want * size)
+    if at != 0 { player.copy_bytes(to, at, have * size) }
+    release(at)
+    to
+}
+/// Numbers the clusters in the lists of culling, after those that have numbers already, and draws them.
+@overflow(wrap)
+fn Canvas.draw_lists(mut c: Canvas, w: World, me: u64, pieces: u64, corners: bool) needs { std.Unsafe, player.Machine, Work } {
+    let more: u64 = 0
+    for q in 0..pieces { more += c.now.get(q).count }
+    c.drawn_from = c.visible
+    c.room_for_clusters(c.visible + more, corners)
+    let place = c.visible
+    let seen = c.seen
+    for q in 0..pieces {
+        let l = c.now.get(q)
+        for i in 0..l.count {
+            let v = l.get(i)
+            let cluster = v & 0xffff_ffff
+            c.vis_inst.set(place, (v >> 32).to_u32())
+            c.vis_cluster.set(place, cluster.to_u32())
+            c.vis_tri.set(place, row<u32>(w.cluster_t).get(cluster))
+            c.first.set(place, seen.to_u32())
+            seen += (row<u32>(w.cluster_points).get(cluster).to_u64() + 7) & ~7
+            place += 1
+        }
+    }
+    c.visible = place
+    c.room_for_corners(seen, corners)
+    c.seen = seen
+    let jobs = (more + CLUSTERS - 1) / CLUSTERS
+    if jobs > c.cut_lists {
+        c.cut = row(longer_lists(c.cut.at, c.cut_lists, jobs))
+        c.cut_lists = jobs
+    }
+    row<Canvas>(me).set(0, c)
+    player.parallel(Work.work_out_corners().raw(), me, jobs)
+    fill_tiles(mut c)
+    row<Canvas>(me).set(0, c)
+    player.parallel(Work.draw_tile().raw(), me, c.tiles.count)
+}
+@overflow(wrap)
+fn Canvas.room_for_clusters(mut c: Canvas, n: u64, corners: bool) needs { std.Unsafe, player.Machine } {
+    if n <= c.visible_room { return }
+    let room = std.num.max(n + n / 4, 1024)
+    let have = c.visible
+    c.vis_inst = row(longer(c.vis_inst.at, have, room))
+    c.vis_tri = row(longer(c.vis_tri.at, have, room))
+    c.vis_cluster = row(longer(c.vis_cluster.at, have, room))
+    c.first = row(longer(c.first.at, have, room))
+    c.box_x0 = row(longer(c.box_x0.at, have, room))
+    c.box_y0 = row(longer(c.box_y0.at, have, room))
+    c.box_x1 = row(longer(c.box_x1.at, have, room))
+    c.box_y1 = row(longer(c.box_y1.at, have, room))
+    c.nearest = row(longer(c.nearest.at, have, room))
+    c.kept_count = row(longer(c.kept_count.at, have, room))
+    let t = MOST_TRIANGLES
+    c.kept = row(longer(c.kept.at, 0, room * t))
+    c.kept_x0 = row(longer(c.kept_x0.at, 0, room * t))
+    c.kept_y0 = row(longer(c.kept_y0.at, 0, room * t))
+    c.kept_x1 = row(longer(c.kept_x1.at, 0, room * t))
+    c.kept_y1 = row(longer(c.kept_y1.at, 0, room * t))
+    if corners {
+        c.drawn_a = row(longer(c.drawn_a.at, have * t, room * t))
+        c.drawn_b = row(longer(c.drawn_b.at, have * t, room * t))
+        c.drawn_c = row(longer(c.drawn_c.at, have * t, room * t))
+    }
+    c.visible_room = room
+}
+@overflow(wrap)
+fn Canvas.room_for_corners(mut c: Canvas, n: u64, corners: bool) needs { std.Unsafe, player.Machine } {
+    if n + 256 <= c.seen_room { return }
+    let room = n + n / 4 + 4096
+    let have = c.seen
+    c.screen_x = longer(c.screen_x, have, room)
+    c.screen_y = longer(c.screen_y, have, room)
+    c.screen_z = longer(c.screen_z, have, room)
+    if corners {
+        c.seen_x = longer(c.seen_x, have, room)
+        c.seen_y = longer(c.seen_y, have, room)
+        c.seen_z = longer(c.seen_z, have, room)
+        c.seen_corner = longer(c.seen_corner, have, room)
+    }
+    c.seen_room = room
+}

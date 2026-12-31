@@ -21,10 +21,12 @@ pub struct OpDef {
 // Each construct has a name and one letter for each of its parts:
 //  n constant  e expression  t tight expression  c condition  S actions  a one or more expressions
 //  k kind (one)  K kind (many)  p property  f calculation  l something that can change  y kind of value
-//  w new word  W new word with plural  i new inputs  u new variable  s text  h clock  # bare numeral
+//  j part of a thing  b bone  m material
+//  w new word  W new word with plural  i new inputs  u new variable  s text  h clock
+//  # bare numeral, or something in parentheses
 //  V C A new phrase for a value, a condition, an action
 /// Sentences: a name and what its parts are.
-pub const SENTENCES: [[str; 2]; 51] = [
+pub const SENTENCES: [[str; 2]; 69] = [
     // The world
     ["title", "s"], ["seed", "n"], ["clock", "h"], ["city", "nn"], ["fog", "n"], ["fogdeep", "n"], ["wet", "n"], ["bloom", "n"],
     ["exposure", "n"], ["water", "n"], ["clouds", "n"], ["ground", "e"], ["groundcolor", "e"], ["fit", "n"], ["frametime", "n"],
@@ -32,6 +34,11 @@ pub const SENTENCES: [[str; 2]; 51] = [
     // Things
     ["kind", "W"], ["prop", "kwe"], ["count", "nK"], ["reach", "kn"], ["shape", "ke"], ["color", "ke"], ["glow", "ke"],
     ["rough", "ke"], ["metal", "ke"], ["shine", "ken"],
+    // Models: parts, materials, variants, bones, and what grows
+    ["haspart", "kw"], ["partshape", "jke"], ["partcolor", "jke"], ["partglow", "jke"], ["partrough", "jke"],
+    ["partmetal", "jke"], ["material", "km"], ["partmaterial", "jkm"], ["detail", "kn"], ["partdetail", "jkn"],
+    ["variants", "kn"], ["bone", "kwee"], ["hangs", "kweeb"], ["boneturn", "bke"], ["boneshift", "bke"], ["follows", "jkb"],
+    ["grows", "jkjceeen"], ["growsall", "jkjeeen"],
     // Shared values
     ["global", "we"], ["globtext", "we"], ["globpos", "we"], ["globtruth", "we"], ["globlist", "we"], ["globtable", "we"],
     // Calculations and procedures
@@ -55,21 +62,22 @@ pub const CONDITIONS: [[str; 2]; 17] = [
     ["near", "kn"], ["key", "s"], ["not", "c"],
 ]
 /// Values.
-pub const VALUES: [[str; 2]; 96] = [
+pub const VALUES: [[str; 2]; 102] = [
     ["its", "p"], ["facing", ""], ["number", ""], ["pi", ""], ["time", ""], ["point", ""], ["normal", ""], ["countnear", "Kn"],
-    ["avgnear", "pKn"], ["nearest", "pkn"], ["distnear", "kn"], ["pushnear", "Kn"], ["avgall", "pK"], ["sumall", "pK"],
+    ["avgnear", "pKn"], ["nearest", "pkn"], ["distnear", "kn"], ["pushnear", "Kn"], ["sumnear", "eKn"], ["others", "p"], ["avgall", "pK"], ["sumall", "pK"],
     ["maxall", "pK"], ["minall", "pK"], ["countall", "K"], ["countif", "Kc"], ["first", "pk"], ["propof", "pke"],
     ["groundat", "t"], ["street", "t"], ["x", "t"], ["y", "t"], ["z", "t"], ["sin", "t"], ["cos", "t"], ["exp", "t"],
     ["log", "t"], ["abs", "t"], ["sqrt", "t"], ["floor", "t"], ["frac", "t"], ["len", "t"], ["dir", "t"], ["min", "et"],
     ["max", "et"], ["dist", "et"], ["mix", "eet"], ["bitand", "et"], ["bitor", "et"], ["bitxor", "et"], ["noise", "t"],
     ["rough_noise", "t"], ["random", "et"], ["pick", "et"], ["choose", "ce0"], ["angle", "t"], ["neg", "t"], ["ball", "t"],
     ["box", "t"], ["cylinder", "tt"], ["blend", "eet"], ["call", "fa"], ["whether", "c"], ["yes", ""], ["no", ""],
+    ["variant", ""], ["along", ""], ["strand", ""],
     // Texts, lists and tables
     ["newline", ""], ["char", "et"], ["part", "eee"], ["place", "ee"], ["upper", "t"], ["lower", "t"], ["trim", "t"],
     ["replace", "eee"], ["split", "ee"], ["glue", "ee"], ["tonum", "t"], ["fixed", "ee"], ["astext", "t"], ["code", "t"],
     ["fromcode", "t"], ["list", "a"], ["nolist", "y"], ["notable", "yy"], ["item", "ee"], ["last", "t"], ["entry", "ee"],
     ["entryor", "eee"], ["keys", "t"], ["sorted", "t"], ["reversed", "t"], ["input", ""], ["file", "t"], ["args", ""],
-    ["stopwatch", ""], ["m", "#"], ["km", "#"], ["cm", "#"], ["sec", "#"], ["minute", "#"], ["ms", "#"], ["deg", "#"],
+    ["stopwatch", ""], ["m", "#"], ["km", "#"], ["cm", "#"], ["mm", "#"], ["sec", "#"], ["minute", "#"], ["ms", "#"], ["deg", "#"],
     ["kmh", "#"], ["pct", "#"], ["mb", "#"],
 ]
 /// Kinds of values, for lists that begin empty.
@@ -95,7 +103,13 @@ pub const INFIX: [Infix; 16] = [
 pub const TIGHT: u8 = 5
 /// The one value whose last part is a whole calculation; inside another calculation it stands in parentheses.
 pub const WIDE: str = "choose"
-pub const PROPS: [str; 4] = ["position", "velocity", "heading", "size"]
+pub const PROPS: [str; 5] = ["position", "velocity", "heading", "size", "variant"]
+/// The place of "variant" among them.
+pub const VARIANT: u64 = 4
+/// What a part can be made of. The player knows them by these numbers.
+pub const MATERIALS: [str; 14] = [
+    "plain", "skin", "cloth", "leather", "hair", "eye", "paint", "glass", "metal", "leaf", "wood", "stone", "rubber", "water",
+]
 pub const MSGS: [str; 7] = ["stuck", "expected", "ambiguous", "reading", "unknown_word", "yes", "no"]
 
 fn def_in(table: [[str; 2]], class: Class, name: str) -> Option<OpDef> {
@@ -128,6 +142,7 @@ pub fn unit(op: str) -> Option<f64> {
         "m" | "sec" | "mb" | "ms" => .Some(1.0)
         "km" => .Some(1000.0)
         "cm" | "pct" => .Some(0.01)
+        "mm" => .Some(0.001)
         "minute" => .Some(60.0)
         "deg" => .Some(PI / 180.0)
         "kmh" => .Some(1.0 / 3.6)
@@ -139,7 +154,7 @@ pub const PI: f64 = 3.141592653589793
 pub fn introduced(op: str) -> Option<u64> {
     match op {
         "kind" => .Some(0)
-        "prop" => .Some(1)
+        "prop" | "haspart" | "bone" | "hangs" => .Some(1)
         _ => if op.starts_with("glob") || is_unit(op) { .Some(0) } else { .None }
     }
 }

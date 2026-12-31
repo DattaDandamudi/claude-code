@@ -16,6 +16,7 @@
 @same déplacé déplacée
 @same supérieur supérieure
 @same inférieur inférieure
+@same tourné tournée
 @contract du = de le
 @contract des = de les
 @contract au = à le
@@ -27,6 +28,43 @@ prop.position = position
 prop.velocity = vecteur vitesse
 prop.heading = cap
 prop.size = taille
+prop.variant = variante
+mat.plain = simple
+ | ordinaire
+mat.skin = la peau
+ | peau
+mat.cloth = le tissu
+ | tissu
+ | du tissu
+mat.leather = le cuir
+ | cuir
+ | du cuir
+mat.hair = le poil
+ | poil
+ | les cheveux
+ | cheveux
+mat.eye = l'œil
+ | œil
+mat.paint = la peinture
+ | peinture
+mat.glass = le verre
+ | verre
+ | du verre
+mat.metal = le métal
+ | métal
+ | du métal
+mat.leaf = la feuille
+ | feuille
+mat.wood = le bois
+ | bois
+ | du bois
+mat.stone = la pierre
+ | pierre
+mat.rubber = le caoutchouc
+ | caoutchouc
+ | du caoutchouc
+mat.water = l'eau
+ | eau
 infix.join = uni à
  | unie à
 infix.cut = coupé par
@@ -99,6 +137,42 @@ rough = la rugosité de chaque {0} est {1}
 metal = le caractère métallique de chaque {0} est {1}
  | le caractère métallique (de|du|d') {0} est {1}
 shine = chaque {0} éclaire avec la couleur {1} jusqu'à {2}
+haspart = chaque {0} possède une partie appelée {1}
+ | (chaque|un) {0} a une partie appelée {1}
+partshape = la forme de {0} de chaque {1} est {2}
+ | la forme de {0} de {1} est {2}
+partcolor = la couleur de {0} de chaque {1} est {2}
+ | la couleur de {0} de {1} est {2}
+partglow = la lueur de {0} de chaque {1} est {2}
+ | la lueur de {0} de {1} est {2}
+partrough = la rugosité de {0} de chaque {1} est {2}
+ | la rugosité de {0} de {1} est {2}
+partmetal = le caractère métallique de {0} de chaque {1} est {2}
+ | le caractère métallique de {0} de {1} est {2}
+material = le matériau de chaque {0} est {1}
+ | le matériau de {0} est {1}
+partmaterial = le matériau de {0} de chaque {1} est {2}
+ | le matériau de {0} de {1} est {2}
+detail = le plus petit détail de chaque {0} mesure {1}
+ | le plus petit détail de {0} mesure {1}
+partdetail = le plus petit détail de {0} de chaque {1} mesure {2}
+ | le plus petit détail de {0} de {1} mesure {2}
+variants = chaque {0} existe en {1} variantes
+ | un {0} existe en {1} variantes
+bone = chaque {0} possède un os appelé {1} qui va de {2} à {3}
+ | (chaque|un) {0} a un os appelé {1} qui va de {2} à {3}
+hangs = chaque {0} possède un os appelé {1} qui va de {2} à {3} et pend à {4}
+ | (chaque|un) {0} a un os appelé {1} qui va de {2} à {3} et pend à {4}
+boneturn = {0} de chaque {1} est tourné de {2}
+ | {0} de {1} est tourné de {2}
+boneshift = {0} de chaque {1} est déplacé de {2}
+ | {0} de {1} est déplacé de {2}
+follows = {0} de chaque {1} suit {2}
+ | {0} de {1} suit {2}
+grows = {0} de chaque {1} pousse sur sa {2} là où {3}, suivant {4}, avec une longueur de {5} et une largeur de {6}, à raison de {7} brins par centimètre carré
+ | {0} de {1} (pousse|poussent) sur sa {2} là où {3}, (suivant|dans la direction) {4}, avec une longueur de {5} et une largeur de {6}, à raison de {7} brins par centimètre carré
+growsall = {0} de chaque {1} pousse sur toute sa {2}, suivant {3}, avec une longueur de {4} et une largeur de {5}, à raison de {6} brins par centimètre carré
+ | {0} de {1} (pousse|poussent) sur (toute|tout) sa {2}, (suivant|dans la direction) {3}, avec une longueur de {4} et une largeur de {5}, à raison de {6} brins par centimètre carré
 start = au début, pour chaque {0} : {1}
 each = à chaque instant, pour chaque {0} : {1}
 tick = à chaque instant : {0}
@@ -132,6 +206,9 @@ pi = pi
 time = le temps
 point = le point
 normal = la direction de la surface
+variant = la variante
+along = le chemin parcouru
+strand = le brin
 countnear = le nombre de {0} à moins de {1}
 avgnear = la moyenne de {0} de {1} à moins de {2}
  | la moyenne de {0} des {1} à moins de {2}
@@ -139,6 +216,8 @@ nearest = {0} de {1} le plus proche à moins de {2}
  | {0} (de|du) {1} (le|la) plus proche à moins de {2}
 distnear = la distance au plus proche de {0} à moins de {1}
  | la distance au plus proche des {0} à moins de {1}
+sumnear = la somme de {0} sur les {1} à moins de {2}
+others = {0} de l'autre
 pushnear = la poussée de {0} à moins de {1}
  | la poussée des {0} à moins de {1}
 avgall = la moyenne de {0} de tous les {1}
@@ -183,11 +262,15 @@ m = {0} mètres
 km = {0} kilomètres
  | {0} kilomètre
 cm = {0} centimètres
+ | {0} centimètre
+mm = {0} millimètres
+ | {0} millimètre
 sec = {0} secondes
  | {0} seconde
 minute = {0} minutes
  | {0} minute
 ms = {0} millisecondes
+ | {0} milliseconde
 deg = {0} degrés
  | {0} degré
 kmh = {0} kilomètres par heure

@@ -50,7 +50,7 @@ test "eight programs written by hand with natural names, one for each language, 
 test "a program goes through every language and comes back" {
     provide { std.sys.Host } {
         let s = known()?
-        for name in ["examples/flock", "tests/programs/values"] {
+        for name in ["examples/flock", "examples/models", "tests/programs/values"] {
             let p = s.reads_file("${s.store.folder}/$name.utter")?
             for l in s.langs {
                 let there = s.reads(l.code, p.program.write(l, false)?)?
@@ -62,7 +62,9 @@ test "a program goes through every language and comes back" {
 }
 test "more than one meaning is a mistake, not a guess" {
     provide { std.sys.Host } {
-        let e = known()?.meant("en", "There is a number called a that starts at 1. There is a number called b that starts at 1. There is a number called c that starts at 1. Every tick: if a is greater than 1 and it is not true that b is greater than 1 and c is greater than 1, a becomes 0.")
+        let e = known()?.meant("en", "There is a number called a that starts at 1. There is a number called b that starts at 1.
+There is a number called c that starts at 1.
+Every tick: if a is greater than 1 and it is not true that b is greater than 1 and c is greater than 1, a becomes 0.")
         assert e.contains("more than one meaning") && e.split("•").len() == 3
     }
 }

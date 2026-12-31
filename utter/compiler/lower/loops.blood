@@ -38,7 +38,8 @@ fn Low.changed(mut me: Low, n: u64, mut cx: Cx, mut out: Vec<u64>) fails { utter
         }
         if op == "vanish" || op == "appear" { put_in_order(mut out, cx.live) }
     }
-    if op == "answer" && cx.lanes() {
+    // Outside a calculation there is no answer; the sentence itself says so.
+    if op == "answer" && cx.lanes() && cx.answered != NOWHERE {
         for c in 0..3u64 { put_in_order(mut out, cx.ret_cells + c) }
         put_in_order(mut out, cx.answered)
     }

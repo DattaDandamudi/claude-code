@@ -207,13 +207,23 @@ fn Low.its(mut me: Low, p: u64, mut cx: Cx) -> Value fails { utter.Say } {
             let (c, t) = me.prop(mut cx, k, p)?
             cx.read_cells(c, t)
         }
-        .Surface(k) | .Light(k) => {
+        .Near(k, _) => {
             me.has(k, p)?
             let t = me.pty(p)?
             let v = one(t, NONE)
             for c in 0..parts(t) {
                 let s = me.col(k, p, c)
-                v.v[c] = if cx.at is .Light(_) {
+                v.v[c] = cx.b.splat(cx.b.load(.S, at(s, 0, THING).idx(cx.lo, 4)))
+            }
+            v
+        }
+        .Surface(k) | .Light(k) | .Pose(k) => {
+            me.has(k, p)?
+            let t = me.pty(p)?
+            let v = one(t, NONE)
+            for c in 0..parts(t) {
+                let s = me.col(k, p, c)
+                v.v[c] = if cx.at is .Light(_) | .Pose(_) {
                     cx.b.load(.F, at(s, 0, THING).idx(cx.first, 4))
                 } else {
                     cx.b.gather(at(s, 0, THING).idx(cx.id, 4))
@@ -357,7 +367,7 @@ fn Low.whole_kind(mut me: Low, mut cx: Cx, n: u64) -> Value fails { utter.Say } 
 /// for those that use themselves.
 fn Low.alike(me: Low, n: u64, inside: bool, mut seen: Vec<u64>) -> bool {
     match me.t.nodes[n].op {
-        "its" | "facing" | "number" | "point" | "normal" | "countnear" | "avgnear" | "nearest" | "distnear" | "pushnear"
+        "its" | "facing" | "number" | "point" | "normal" | "variant" | "along" | "strand" | "countnear" | "avgnear" | "nearest" | "distnear" | "pushnear" | "sumnear" | "others"
         | "near" | "random" | "pick" | "time" | "ball" | "box" | "cylinder" => return false
         "param#" => if !inside { return false }
         "call" => {
@@ -388,7 +398,7 @@ fn Low.uniform(mut me: Low, mut cx: Cx, n: u64) -> Value fails { utter.Say } {
         }
     }
     if t > VEC { return me.call(n, mut cx)? }
-    let each = cx.at is .Each(_)
+    let each = cx.at is .Each(_) | .Near(_, _)
     let meaning = me.t.meaning(n)
     let s = NONE
     for u in if each { cx.uniforms } else { me.frame } { if s == NONE && u.meaning == meaning { s = u.sym } }
@@ -442,11 +452,15 @@ fn Low.ex(mut me: Low, n: u64, mut cx: Cx) -> Value fails { utter.Say } {
         | "bitand" | "bitor" | "bitxor" => {
             me.calculated(op, n, mut cx)?
         }
-        "its" | "facing" | "number" | "time" | "point" | "normal" | "countnear" | "distnear" | "pushnear" | "avgnear" | "nearest"
+        "its" | "facing" | "number" | "time" | "point" | "normal" | "variant" | "along" | "strand" | "countnear" | "distnear" | "pushnear" | "sumnear" | "others" | "avgnear" | "nearest"
         | "avgall" | "sumall" | "maxall" | "minall" | "countall" | "countif" | "first" | "groundat" | "street" | "noise"
         | "rough_noise" | "propof" | "moved" | "turned" | "scaled" | "repeated" | "mirrored" | "warped" | "ball" | "box"
         | "cylinder" => me.of_the_world(op, n, mut cx)?
-        _ => me.of_data(op, n, mut cx)?
+        _ => {
+            let .Some(u) = utter.syntax.unit(op) else { return me.of_data(op, n, mut cx)? }
+            let v = me.parts_of(me.kid(n, 0), mut cx)?
+            cx.map(v, { mut cx, x => cx.mul(x, u) })
+        }
     }
 }
 fn Low.variable(mut me: Low, n: u64, mut cx: Cx) -> Value fails { utter.Say } {
@@ -644,7 +658,7 @@ fn Low.of_the_world(mut me: Low, op: str, n: u64, mut cx: Cx) -> Value fails { u
             Value { t: VEC, v: [s, z, c] }
         }
         "number" => match cx.at {
-            .Each(_) | .Surface(_) | .Light(_) => {
+            .Each(_) | .Surface(_) | .Light(_) | .Pose(_) => {
                 let unit = cx.b.ci(1)
                 let id = cx.b.bin(.Add, cx.id, unit)
                 one(NUM, cx.b.cvt(id, .F))
@@ -656,18 +670,31 @@ fn Low.of_the_world(mut me: Low, op: str, n: u64, mut cx: Cx) -> Value fails { u
             .Script => {
                 fail utter.say("the time of the game runs only in rules; use \"the clock in seconds\" to measure time here")
             }
+            .Bones => fail utter.say("a bone at rest does not move: only \"the variant\" can make a difference here")
             _ => {
                 let s = me.m.runtime(if lanes { "g_timef" } else { "g_time" })
                 one(NUM, if lanes { cx.b.load_splat(at(s, 0, FIXED)) } else { cx.b.load(.D, at(s, 0, FIXED)) })
             }
         }
         "point" => match cx.at {
-            .Shape | .Ground | .GroundColor | .Surface(_) => cx.point
+            .Shape | .Ground | .GroundColor | .Surface(_) | .Growth => cx.point
             _ => fail utter.say("\"the point\" only works in shapes, colors and the ground")
         }
         "normal" => {
             let .Some(v) = cx.normal else { fail utter.say("\"the surface direction\" only works in colors") }
             v
+        }
+        "variant" => {
+            let .Some(m) = cx.variant else {
+                fail utter.say("\"the variant\" only works in shapes, looks, bones and what grows; one thing has \"its variant\"")
+            }
+            one(NUM, cx.b.load(.F, m))
+        }
+        "along" | "strand" => {
+            let .Some(m) = if op == "along" { cx.along } else { cx.strand } else {
+                fail utter.say("\"the way along\" and \"the strand\" only work in what grows")
+            }
+            one(NUM, cx.b.load(.F, m))
         }
         "countnear" => {
             let q = me.query(mut cx, me.kid_id(n, 0), me.kid(n, 1))?
@@ -685,6 +712,8 @@ fn Low.of_the_world(mut me: Low, op: str, n: u64, mut cx: Cx) -> Value fails { u
             v
         }
         "avgnear" | "nearest" => me.of_near(n, mut cx)?
+        "sumnear" => me.sum_near(n, mut cx)?
+        "others" => me.others(me.kid_id(n, 0), mut cx)?
         "groundat" | "street" => {
             let street = op == "street"
             let p = me.vec(me.kid(n, 0), mut cx)?
@@ -709,7 +738,11 @@ fn Low.of_the_world(mut me: Low, op: str, n: u64, mut cx: Cx) -> Value fails { u
             let zero = cx.k(0.0)
             let a: Vec<u64> = []
             for i in 0..3u64 { a.push(cx.b.splat(if i < parts(p.t) { p.v[i] } else { zero })) }
+            let key: Vec<u64> = [NONE, if op == "noise" { 0 } else { 1 }, a[0], a[1], a[2]]
+            let shared = me.shares && cx.is_picture()
+            if shared && cx.known.lookup(key) is .Some(v) { return v }
             let r = Value { t: NUM, v: me.lane_call(mut cx, if op == "noise" { "rt_noise" } else { "rt_rough" }, a, 1) }
+            if shared && !cx.b.nested() { cx.known.insert(move key, r) }
             if lanes { r } else { cx.first_lane(r) }
         }
         "propof" => {
@@ -720,7 +753,9 @@ fn Low.of_the_world(mut me: Low, op: str, n: u64, mut cx: Cx) -> Value fails { u
         }
         "moved" | "turned" | "scaled" | "repeated" | "mirrored" | "warped" => me.changed_place(op, n, mut cx)?
         "ball" | "box" | "cylinder" => {
-            if cx.at != .Shape { fail utter.say("shapes can only be used in \"the shape of …\"") }
+            if !(cx.at is .Shape | .Surface(_) | .Growth) {
+                fail utter.say("solids only have a place in shapes, looks and what grows")
+            }
             one(NUM, me.solid(op, n, mut cx)?)
         }
         _ => me.uniform(mut cx, n)?
@@ -728,7 +763,7 @@ fn Low.of_the_world(mut me: Low, op: str, n: u64, mut cx: Cx) -> Value fails { u
 }
 /// What is there after something was moved, turned and so on.
 fn Low.changed_place(mut me: Low, op: str, n: u64, mut cx: Cx) -> Value fails { utter.Say } {
-    if !(cx.at is .Shape | .Ground | .GroundColor | .Surface(_)) {
+    if !(cx.at is .Shape | .Ground | .GroundColor | .Surface(_) | .Growth) {
         fail utter.say("shapes, colors and the ground can be moved, turned, scaled, repeated or mirrored; other values cannot")
     }
     let by = me.parts_of(me.kid(n, 1), mut cx)?
@@ -739,7 +774,8 @@ fn Low.changed_place(mut me: Low, op: str, n: u64, mut cx: Cx) -> Value fails { 
     cx.point = p
     let a = me.parts_of(me.kid(n, 0), mut cx)?
     cx.point = old
-    if op != "scaled" || cx.at != .Shape { return a }
+    // A distance grows with what it is measured in; a color does not.
+    if op != "scaled" || cx.at != .Shape && me.marks(me.kid(n, 0)) & SOLID == 0 { return a }
     let s = cx.map(by, { mut cx, x => cx.b.un(.Abs, x) })
     let least = s.v[0]
     if by.t != NUM {
@@ -1004,7 +1040,8 @@ fn Low.lane_item(mut me: Low, n: u64, mut cx: Cx) -> Value fails { utter.Say } {
     let a = cx.b.slot(128)
     let r = cx.b.slot(192)
     let w = me.here(mut cx)
-    let m = cx.now()
+    // Lanes behind the last thing ask for nothing.
+    let m = if cx.live == NOWHERE { cx.now() } else { cx.now_alive() }
     let yes = cx.b.ci(1)
     let no = cx.b.ci(0)
     let m = cx.b.sel(m, yes, no)

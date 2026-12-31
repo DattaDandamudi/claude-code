@@ -36,9 +36,13 @@ const PALM: u64 = 3
 const THE_GROUND: u64 = 4
 const THE_WATER: u64 = 5
 const OF_KIND: u64 = 6
+const THE_LAWN: u64 = 7
+const THE_SIGNALS: u64 = 8
+const FURNITURE_OF_STREET: u64 = 9
+const TREE: u64 = 10
 
 @derive(Copy)
-struct Making { plans: Row<Plan>, shapes: Row<Shape>, far: f32, world: World, firsts: Row<Geo> }
+struct Making { plans: Row<Plan>, houses: Row<House>, meshes: Row<Mesh>, far: f32 }
 
 @overflow(wrap)
 pub fn World.build() -> World needs { std.Unsafe, player.Machine, Work } {
@@ -47,22 +51,26 @@ pub fn World.build() -> World needs { std.Unsafe, player.Machine, Work } {
     let c = fact(CITY)
     let city = c > 0.0
     let half: f32 = 0.0
-    let buildings: u64 = 0
+    let houses = if city { houses_for(most(8.0, fact(TALL))) } else { Pile.new<House>() }
+    let town = Town { half: 0.0, houses: houses.row(), count: houses.count, first: 0, pavement: 0, lawn: 0, lamp: 0, signals: 0, furniture: 0, trees: 0, palms: 0 }
     if city {
         half = (std.num.max((c / PITCH / 2.0 + 0.5).to_u64() * 2, 2)).to_f32() * PITCH / 2.0
-        let widths: [f32; 4] = [24.0, 30.0, 36.0, 30.0]
-        let depths: [f32; 4] = [24.0, 24.0, 30.0, 36.0]
-        let tall = most(8.0, fact(TALL))
-        for i in 0..28u64 {
-            let u = (i.to_f32() + 0.5) / 28.0
-            let h = 9.0 + (tall - 9.0) * u * u * u
-            let k: u64 = if h > 55.0 { if i % 3 == 0 { 1 } else { 0 } } else if i % 5 < 2 { 1 } else if i % 5 < 4 { 2 } else { 0 }
-            plans.push(Plan { what: BUILDING, w: widths[i & 3], d: depths[i & 3], h: h, k: k, seed: r.state + i.to_u32() * 977 })
-        }
-        buildings = 28
+        town.half = half
+        for i in 0..houses.count { plans.push(plan(BUILDING, r.state + i.to_u32() * 977).number(i)) }
+        town.pavement = plans.count
         plans.push(plan(PAVEMENT_BLOCK, 0))
+        town.lawn = plans.count
+        plans.push(plan(THE_LAWN, 0))
+        town.lamp = plans.count
         plans.push(plan(STREET_LAMP, 0))
-        for i in 0..3u32 { plans.push(plan(PALM, i * 31 + 5)) }
+        town.signals = plans.count
+        plans.push(plan(THE_SIGNALS, 0))
+        town.furniture = plans.count
+        for i in 0..FURNITURE { plans.push(plan(FURNITURE_OF_STREET, 0).number(i)) }
+        town.trees = plans.count
+        for i in 0..TREES { plans.push(plan(TREE, i.to_u32() * 57 + 3)) }
+        town.palms = plans.count
+        for i in 0..PALMS { plans.push(plan(PALM, i.to_u32() * 31 + 5)) }
     }
     player.put_f32(player.CITY_HALF, half)
     let ground = plans.count
@@ -80,98 +88,61 @@ pub fn World.build() -> World needs { std.Unsafe, player.Machine, Work } {
         p.k = k
         plans.push(p)
     }
-    let w = make_meshes(plans, ground, most(half + 1500.0, 3000.0))
+    let w = make_meshes(plans, houses.row(), ground, most(half + 1500.0, 3000.0))
     w.kind_geo = kind_geo.at
     let things = Pile.new<Thing>()
     things.push(thing(ground, point(0.0, 0.0, 0.0), 0.0, 1.0, 0))
     if wet { things.push(thing(ground + 1, point(0.0, fact(WATER_AT), 0.0), 0.0, 1.0, 0)) }
-    if city { fill_town(mut things, half, buildings, mut r) }
+    if city { fill_town(mut things, town, mut r) }
     plans.release()
+    houses.release()
     place_still(mut w, things)
     things.release()
     w.refresh()
     w.memory = new_memory()
     w
 }
+fn Plan.number(p: Plan, k: u64) -> Plan { Plan { what: p.what, w: p.w, d: p.d, h: p.h, k: k, seed: p.seed } }
 fn plan(what: u64, seed: u32) -> Plan { Plan { what: what, w: 0.0, d: 0.0, h: 0.0, k: 0, seed: seed } }
 
-// ---------------------------------------------------------------- the pool of geometry
-/// Makes all meshes and puts them into one pool. The ground uses all threads inside; the others are made side by side.
+// ---------------------------------------------------------------- the meshes
+/// Makes all meshes. The ground and the shapes of the program use all threads inside; the others are made side by side.
 @overflow(wrap)
-fn make_meshes(plans: Pile<Plan>, ground: u64, far: f32) -> World needs { std.Unsafe, player.Machine, Work } {
+fn make_meshes(plans: Pile<Plan>, houses: Row<House>, ground: u64, far: f32) -> World needs { std.Unsafe, player.Machine, Work } {
     let n = plans.count
     let work = row<Making>(claim(std.mem.size_of<Making>()))
-    let shapes = row<Shape>(claim(n * std.mem.size_of<Shape>()))
-    let geos = row<Geo>(claim(n * std.mem.size_of<Geo>()))
-    let w = std.ffi.MutPtr.from_raw<World>(claim_zeros(std.mem.size_of<World>())).read()
-    work.set(0, Making { plans: plans.row(), shapes: shapes, far: far, world: w, firsts: geos })
+    let meshes = row<Mesh>(claim(n * std.mem.size_of<Mesh>()))
+    work.set(0, Making { plans: plans.row(), houses: houses, meshes: meshes, far: far })
     player.parallel(Work.make_mesh().raw(), work.at, n)
-    make_one(work.get(0), ground)
-    // Where each one goes
-    let points = row<u32>(claim(n * 4))
-    let clusters: u64 = 0
-    for i in 0..n {
-        let s = shapes.get(i)
-        points.set(i, w.points.to_u32())
-        geos.set(i, Geo {
-            first_node: (clusters / 16).to_u32(), nodes: ((s.clusters.count + 15) / 16).to_u32(),
-            first_cluster: clusters.to_u32(), clusters: s.clusters.count.to_u32(), triangles: s.triangles.to_u32(),
-            material: if s.materials.count > 0 { s.materials.get(0).to_u32() } else { 0 }, levels: s.levels.to_u32(),
-            first_triangle: w.triangles.to_u32(), around: s.ball,
-        })
-        w.points += s.vx.count
-        w.triangles += s.materials.count
-        clusters += (s.clusters.count + 15) & ~15
-    }
-    w.clusters = clusters
-    w.node_count = clusters / 16
-    w.vx = claim(w.points * 4)
-    w.vy = claim(w.points * 4)
-    w.vz = claim(w.points * 4)
-    w.tri = claim(w.triangles * 3)
-    w.tri_mat = claim(w.triangles)
-    w.tri_normal = claim(w.triangles * 4)
-    w.cluster_v = claim(clusters * 4)
-    w.cluster_t = claim(clusters * 4)
-    w.cluster_points = claim(clusters * 4)
-    w.cluster_triangles = claim(clusters * 4)
-    w.nodes = claim(w.node_count * NODE_BYTES)
-    w.node_error = claim(w.node_count * 4)
-    w.node_from = claim(w.node_count * 16)
-    w.node_around = claim(w.node_count * 16)
-    w.geos = geos.at
-    w.geo_count = n
-    // The jobs read where the points go from the last field that the mesh does not need any more
-    for i in 0..n {
-        let s = shapes.get(i)
-        s.levels = points.get(i).to_u64()
-        shapes.set(i, s)
-    }
-    points.release()
-    work.set(0, Making { plans: plans.row(), shapes: shapes, far: far, world: w, firsts: geos })
-    player.parallel(Work.pool_mesh().raw(), work.at, n)
-    shapes.release()
+    for i in ground..n { if alone(plans.get(i).what) { make_one(work.get(0), i) } }
+    let w = pool_of(meshes, n)
+    meshes.release()
     work.release()
     w
 }
-fn claim_zeros(bytes: u64) -> u64 needs { std.Unsafe, player.Machine } {
-    let at = claim(bytes)
-    player.zero_bytes(at, bytes)
-    at
-}
+fn alone(what: u64) -> bool { what == THE_GROUND || what == OF_KIND }
 @c_fn("player_make_mesh")
 pub fn make_mesh(index: i64, argument: u64) {
     provide { std.Unsafe, player.Machine, Work } {
         let w = row<Making>(argument).get(0)
-        if w.plans.get(index.to_u64()).what != THE_GROUND { make_one(w, index.to_u64()) }
+        if !alone(w.plans.get(index.to_u64()).what) { make_one(w, index.to_u64()) }
     }
 }
 fn make_one(w: Making, i: u64) needs { std.Unsafe, player.Machine, Work } {
     let p = w.plans.get(i)
     let m = if p.what == BUILDING {
-        building(p.w, p.d, p.h, p.k, p.seed)
+        let h = w.houses.get(p.k)
+        house(h.kind, h.w, h.d, h.floors, h.place == AT_CORNER, h.place == STANDS_FREE, p.seed)
     } else if p.what == PAVEMENT_BLOCK {
         pavement()
+    } else if p.what == THE_LAWN {
+        lawn()
+    } else if p.what == THE_SIGNALS {
+        signals()
+    } else if p.what == FURNITURE_OF_STREET {
+        furniture(p.k)
+    } else if p.what == TREE {
+        broad_tree(p.seed)
     } else if p.what == STREET_LAMP {
         street_lamp()
     } else if p.what == PALM {
@@ -185,137 +156,13 @@ fn make_one(w: Making, i: u64) needs { std.Unsafe, player.Machine, Work } {
     } else {
         mesh_heightfield(w.far * 3.0, 16, GROUND)
     }
-    w.shapes.set(i, build(mut m))
+    w.meshes.set(i, m)
 }
-/// Copies a finished mesh to its place in the pool.
-@c_fn("player_pool_mesh") @overflow(wrap)
-pub fn pool_mesh(index: i64, argument: u64) {
-    provide { std.Unsafe, player.Machine } {
-        let j = row<Making>(argument).get(0)
-        let w = j.world
-        let i = index.to_u64()
-        let s = j.shapes.get(i)
-        let g = j.firsts.get(i)
-        let v0 = s.levels
-        let t0 = g.first_triangle.to_u64()
-        let nt = s.materials.count
-        player.copy_bytes(w.vx + v0 * 4, s.vx.at, s.vx.count * 4)
-        player.copy_bytes(w.vy + v0 * 4, s.vy.at, s.vx.count * 4)
-        player.copy_bytes(w.vz + v0 * 4, s.vz.at, s.vx.count * 4)
-        player.copy_bytes(w.tri + t0 * 3, s.tri.at, nt * 3)
-        player.copy_bytes(w.tri_mat + t0, s.materials.at, nt)
-        let c0 = g.first_cluster.to_u64()
-        for c in 0..(s.clusters.count + 15) & ~15 {
-            // Places past the end repeat the last cluster, but nobody needs them
-            let k = s.clusters.get(std.num.min(c, s.clusters.count - 1))
-            let used = c < s.clusters.count
-            row<u32>(w.cluster_v).set(c0 + c, v0.to_u32() + k.v)
-            row<u32>(w.cluster_t).set(c0 + c, t0.to_u32() + k.t)
-            row<u32>(w.cluster_points).set(c0 + c, if used { k.points } else { 0 })
-            row<u32>(w.cluster_triangles).set(c0 + c, if used { k.triangles } else { 0 })
-            let lane = w.nodes + (c0 + c) / 16 * NODE_BYTES + (c & 15) * 4
-            player.put_f32(lane + ERROR, k.error)
-            player.put_f32(lane + PARENT_ERROR, if used { k.parent_error } else { 0.0 })
-            put_ball(lane + FROM, 64, k.ball)
-            put_ball(lane + PARENT_FROM, 64, k.parent_ball)
-            put_ball(lane + AROUND, 64, k.around)
-            if used { pack_normals(w, s, k, t0) }
-        }
-        for b in 0..g.nodes.to_u64() {
-            let none = Ball { x: 0.0, y: 0.0, z: 0.0, r: 0.0 }
-            let from: [Ball; 16] = [none; 16]
-            let around: [Ball; 16] = [none; 16]
-            let error: f32 = 0.0
-            for l in 0..16u64 {
-                let k = s.clusters.get(std.num.min(b * 16 + l, s.clusters.count - 1))
-                from[l] = k.parent_ball
-                around[l] = k.around
-                error = most(error, k.parent_error)
-            }
-            let n = g.first_node.to_u64() + b
-            row<f32>(w.node_error).set(n, error)
-            put_ball(w.node_from + n * 4, w.node_count * 4, ball_around(from, 16))
-            put_ball(w.node_around + n * 4, w.node_count * 4, ball_around(around, 16))
-        }
-        s.release()
-    }
-}
-@overflow(wrap) @inline
-fn put_ball(at: u64, step: u64, b: Ball) needs { std.Unsafe } {
-    player.put_f32(at, b.x)
-    player.put_f32(at + step, b.y)
-    player.put_f32(at + step * 2, b.z)
-    player.put_f32(at + step * 3, b.r)
-}
-@overflow(wrap)
-fn pack_normals(w: World, s: Shape, k: Cluster, t0: u64) needs { std.Unsafe } {
-    let out = row<u32>(w.tri_normal).from(t0)
-    for t in k.t.to_u64()..(k.t + k.triangles).to_u64() {
-        let a = corner(s, k, t * 3)
-        out.set(t, packed_normal(corner(s, k, t * 3 + 1).minus(a).cross(corner(s, k, t * 3 + 2).minus(a)).unit()))
-    }
-}
-@overflow(wrap) @inline
-fn corner(s: Shape, k: Cluster, i: u64) -> Point needs { std.Unsafe } {
-    let v = k.v.to_u64() + s.tri.get(i).to_u64()
-    point(s.vx.get(v), s.vy.get(v), s.vz.get(v))
-}
-
 // ---------------------------------------------------------------- things
 @derive(Copy)
 struct Thing { geo: u32, at: Point, s: f32, c: f32, scale: f32, random: u32 }
 fn thing(geo: u64, at: Point, turn: f32, scale: f32, random: u32) -> Thing {
     Thing { geo: geo.to_u32(), at: at, s: sin(turn), c: cos(turn), scale: scale, random: random }
-}
-@overflow(wrap)
-fn fill_town(mut things: Pile<Thing>, half: f32, buildings: u64, mut r: Random) needs { std.Unsafe, player.Machine } {
-    let n = (half * 2.0 / PITCH + 0.5).to_u64()
-    let l = (PITCH - STREET) / 2.0
-    let palms = buildings + 2
-    for bz in 0..n {
-        for bx in 0..n {
-            let c = point(-half + (bx.to_f32() + 0.5) * PITCH, 0.0, -half + (bz.to_f32() + 0.5) * PITCH)
-            r.state += 91
-            things.push(thing(buildings, c, 0.0, 1.0, mix(r.state)))
-            let e = most(std.f32.abs(c.x), std.f32.abs(c.z)) / half
-            let core = clamp(1.15 - e * 1.25, 0.0, 1.0)
-            let park = r.next() < 0.07
-            for q in 0..4u64 {
-                let off = l - PAVEMENT - 17.0
-                let p = c.plus(point(if q & 1 != 0 { off } else { -off }, 0.15, if q & 2 != 0 { off } else { -off }))
-                if park {
-                    for _ in 0..7u64 {
-                        let geo = palms + r.whole(0, 2).to_u64()
-                        let x = r.between(-15.0, 15.0)
-                        let z = r.between(-15.0, 15.0)
-                        let turn = r.between(0.0, 6.0)
-                        things.push(thing(geo, p.plus(point(x, 0.0, z)), turn, r.between(0.7, 1.2), 0))
-                    }
-                    continue
-                }
-                let u = clamp(r.next() * 0.55 + core * 0.55 - 0.12, 0.0, 0.999)
-                let b = (u * buildings.to_f32()).to_u64()
-                let turn = r.whole(0, 3)
-                if q < 2 && turn == 0 { turn = 2 }
-                things.push(thing(b, p, turn.to_f32() * PI / 2.0, 1.0, mix(r.state ^ 0x5bd1e995)))
-            }
-            for s in 0..4u64 {
-                for t in 0..3u64 {
-                    let a = s.to_f32() * PI / 2.0
-                    let o = (t.to_f32() - 1.0) * 27.0 + 6.0
-                    let dir = point(cos(a), 0.0, sin(a))
-                    let out = point(-dir.z, 0.0, dir.x)
-                    let high = point(0.0, 0.15, 0.0)
-                    r.state += 7
-                    things.push(thing(buildings + 1, c.plus(dir.times(o)).plus(out.times(l - 0.7)).plus(high), -a - PI / 2.0, 1.0, mix(r.state)))
-                    let geo = palms + r.whole(0, 2).to_u64()
-                    let at = c.plus(dir.times(o + 13.0)).plus(out.times(l - 1.6)).plus(high)
-                    let turn = r.between(0.0, 6.28)
-                    things.push(thing(geo, at, turn, r.between(0.75, 1.05), 0))
-                }
-            }
-        }
-    }
 }
 /// Room for `n` things in all rows; what is there already is kept.
 @overflow(wrap)

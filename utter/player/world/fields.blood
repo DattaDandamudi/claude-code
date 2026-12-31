@@ -453,6 +453,7 @@ struct Heights { half: f32, step: f32, n: u64, points: Row<Point> }
 @overflow(wrap)
 pub fn mesh_heightfield(half: f32, n: u64, material: u8) -> Mesh needs { std.Unsafe, player.Machine, Work } {
     let m = Mesh.new()
+    m.apart = half / n.to_f32() > 0.01
     m.points.reserve((n + 1) * (n + 1))
     m.points.count = (n + 1) * (n + 1)
     let work = row<Heights>(claim(std.mem.size_of<Heights>()))

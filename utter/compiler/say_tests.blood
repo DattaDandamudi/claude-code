@@ -1,0 +1,75 @@
+namespace utter
+
+fn gaps(t: str) -> (u64, u64, u64) { (t.split("{").len(), t.split("#").len(), t.split("@").len()) }
+/// The texts between quotes that follow a call such as `say(`, also on the next line.
+fn texts_after(source: str, call: str, mut out: Vec<str>) {
+    let parts = source.split(call)
+    for i in 1..parts.len() {
+        let t = parts[i].trim()
+        if !t.starts_with("\"") { continue }
+        let s: Vec<u8> = []
+        let k: u64 = 1
+        while k < t.len() && t.byte(k) != '"' {
+            if t.byte(k) == '\\' { k += 1 }
+            s.push(t.byte(k))
+            k += 1
+        }
+        out.push(std.text.from_utf8_lossy(s))
+    }
+}
+/// Every text that the compiler gives as a message, read from its source.
+fn messages_in(folder: str, mut out: Vec<str>) needs { std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    for f in std.sys.Fs.list(folder)? {
+        let path = "$folder/${f.name}"
+        if f.kind == .Dir {
+            messages_in(path, mut out)?
+        } else if path.ends_with(".blood") && !path.ends_with("_tests.blood") && !path.ends_with("/say.blood") {
+            let source = std.sys.Fs.read_text(path)?
+            for call in ["say(", "say_with(", ".Word("] { texts_after(source, call, mut out) }
+        }
+    }
+}
+
+test "every message exists in every language, with the same gaps" {
+    provide { std.sys.Host } {
+        let s = known()?
+        let text = ""
+        let codes: Vec<str> = []
+        let known: Set<str> = Set.new()
+        for line in "${s.store.text("grammar/messages.txt")?}\nend".lines() {
+            if line.starts_with("#") { continue }
+            if line.starts_with("  ") {
+                let code = line[2..4]
+                let wording = line[5..]
+                assert gaps(wording) == gaps(text)
+                codes.push(code.clone())
+                // names of sentence forms in brackets are replaced by what the grammar has
+                let l = s.langs[utter.syntax.language(s.langs, code) ?? 0]
+                assert !utter.wording(text, l).contains("[")
+                continue
+            }
+            if !text.is_empty() { assert std.text.join(codes, " ") == "es fr de pt hi ja zh" }
+            // no message stands in the table twice
+            assert known.insert(line.clone())
+            text = line.clone()
+            codes = []
+        }
+        let used: Vec<str> = []
+        messages_in("${s.store.folder}/compiler", mut used)?
+        let unknown: Vec<str> = []
+        for t in used { if !t.starts_with("internal") && !known.contains(t) { unknown.push(t.clone()) } }
+        if unknown.len() > 0 { std.sys.Stdio.eprintln("not in grammar/messages.txt:\n${std.text.join(unknown, "\n")}") }
+        assert unknown.is_empty() && used.len() > 90
+    }
+}
+test "what is filled in is translated too" {
+    provide { std.sys.Host } {
+        let s = known()?
+        let m = say_with("\"{}\" already exists", [.Own("coche")])
+        assert m.to(s.langs[0]) == "\"coche\" already exists"
+        for l in s.langs { assert m.to(l).contains("coche") && (l.code == "en" || m.to(l) != m.to(s.langs[0])) }
+        assert With.num(0.5) is .Own(t) && t == "0.5"
+        // a running program has as many messages in each language
+        for l in s.langs { assert running(l).len() == running(s.langs[0]).len() && running(l).len() > 0 }
+    }
+}

@@ -13,6 +13,7 @@ const NONE: u64 = utter.ir.NONE
 /// Why something cannot run on the graphics chip.
 pub struct Cannot { pub why: str }
 
+@derive(Copy)
 struct Round {
     /// the block every round begins with
     head: u64
@@ -71,7 +72,8 @@ fn Flow.of(f: utter.ir.Func) -> Flow fails { Cannot } {
     let n = f.blocks.len()
     let reach = f.reached()
     let w = Flow {
-        order: [], place: Vec.filled(n, NONE), above: Vec.filled(n, NONE), rounds: [], round: Vec.filled(n, NONE), meet: Vec.filled(n, NONE)
+        order: [], place: Vec.filled(n, NONE), above: Vec.filled(n, NONE), rounds: [], round: Vec.filled(n, NONE)
+        meet: Vec.filled(n, NONE)
     }
     for b in utter.ir.order(f) {
         if !reach[b] { continue }
@@ -155,15 +157,27 @@ fn Flow.find_rounds(mut w: Flow, f: utter.ir.Func, from: [Vec<u64>]) fails { Can
             f.blocks[b].term.next(mut next)
             for t in next { if !w.holds(i, w.round[t]) && !ways.contains(t) { ways.push(t) } }
         }
-        // A way that only returns belongs to the loop, as long as there is another one.
-        let open: Vec<u64> = []
-        for t in ways { if t == w.rounds[i].head || !w.ends(f, t, NONE) { open.push(t) } }
-        if open.is_empty() && !ways.is_empty() { open.push(ways[ways.len() - 1]) }
-        if open.len() > 1 { fail Cannot { why: "\"${f.name}\" has a loop that goes on at two places" } }
-        if !open.is_empty() { w.rounds[i].leave = open[0] }
+        // A way that only returns belongs to the loop, as long as there is another one: of several, the longest.
+        let leave = NONE
+        let most: u64 = 0
         for t in ways {
-            if open.contains(t) { continue }
-            for b in w.order { if w.round[b] == w.rounds[i].around && w.under(t, b) { w.round[b] = i } }
+            if w.place[t] < w.place[w.rounds[i].head] || !w.ends(f, t, NONE) {
+                if most == NONE { fail Cannot { why: "\"${f.name}\" has a loop that goes on at two places" } }
+                leave = t
+                most = NONE
+                continue
+            }
+            let long: u64 = 0
+            for b in w.order { if w.under(t, b) { long += 1 } }
+            if long > most {
+                leave = t
+                most = long
+            }
+        }
+        w.rounds[i].leave = leave
+        for t in ways {
+            if t == leave { continue }
+            for b in w.order { if w.holds(w.round[b], i) && w.round[b] != i && w.under(t, b) { w.round[b] = i } }
         }
     }
 }

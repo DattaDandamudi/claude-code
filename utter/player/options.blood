@@ -125,7 +125,7 @@ fn read_keys(path: str) -> Vec<Press> needs { std.Unsafe, Machine } {
     put_u8(SCRATCH + n, 0)
     let (at, bytes) = read_whole(SCRATCH)
     if at == 0 {
-        complain("$path: ${text_at(error_message(bytes))}\n")
+        complain("$path: ${text_at(message(error_message(bytes)))}\n")
         leave(2)
     }
     let v: Vec<u8> = []

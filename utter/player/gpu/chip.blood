@@ -1,0 +1,580 @@
+/// A graphics chip that works out the steps of a picture. No window, no screen: tables go in, tables come out.
+///
+///     let chip = open(dlopen, dlsym, false)?           or the reason why the processor has to do it
+///     let sky = chip.table(bytes)?                     memory on the chip; `sky.at` is what the steps are given
+///     let step = chip.prepare("sky_table", program)?   from compiler/gpu
+///     chip.start()?                                    a list of things to do begins
+///     chip.send(sky, 0, here, bytes)?                  from the processor's memory
+///     let row = chip.given(here, bytes)                a copy of the given values, for the steps that follow
+///     chip.run(step, Work { given: row, .. })
+///     chip.settle()                                    what follows reads what was just made
+///     chip.fetch(sky, 0, here, bytes)?                 back to the processor, there after `finish`
+///     chip.finish()?                                   does it all, and waits; `chip.times` says how long each step took
+///
+/// Steps that stand between two `settle` may run at the same time. Copies wait for steps, and steps for copies, by
+/// themselves.
+namespace player.gpu
+
+/// Why there is no chip to work with, in one sentence.
+pub struct NoChip { pub why: str }
+/// What went wrong at the chip.
+pub struct Trouble { pub why: str }
+
+/// Memory that the steps can reach at `at`. With `here`, the processor reaches it there as well.
+@derive(Copy)
+pub struct Table { pub at: u64, pub bytes: u64, pub here: u64, buffer: u64, memory: u64 }
+@derive(Copy)
+pub struct Step { pipeline: u64, number: u64 }
+/// What a step is to do. `room` and `tables` are the chip's copies of the program's memory and of the player's tables;
+/// only steps that ask the program for its looks use them.
+@derive(Copy)
+pub struct Work { pub given: u64, pub room: u64, pub tables: u64, pub wide: u64, pub high: u64, pub first_row: u64 }
+/// How long a step took on the chip.
+pub struct Time { pub name: str, pub us: f64 }
+/// A copy that waits in shared memory until everything is done.
+@derive(Copy)
+struct Fetch { from: u64, to: u64, bytes: u64 }
+
+pub struct Chip {
+    pub name: str
+    /// Vulkan's number for what it is: 1 part of the processor's package, 2 a card of its own, 3 borrowed from another
+    /// machine, 4 only a program that pretends to be one
+    pub kind: u32
+    pub times: Vec<Time>
+    f: Vec<u64>
+    paper: Paper
+    instance: u64
+    device: u64
+    queue: u64
+    family: u64
+    layout: u64
+    pool: u64
+    list: u64
+    fence: u64
+    clock: u64
+    /// nanoseconds of one tick of its clock; 0 without a clock
+    tick: f64
+    /// kinds of memory: what the chip reaches fastest, what both reach for sending and what both reach for fetching
+    local: u64
+    sending: u64
+    fetching: u64
+    out: Table
+    out_used: u64
+    back: Table
+    back_used: u64
+    rows: Table
+    rows_used: u64
+    fetches: Vec<Fetch>
+    names: Vec<str>
+    pipelines: Vec<u64>
+    tables: Vec<Table>
+    recording: bool
+    /// numbers of the steps in the list, for the clock
+    timed: Vec<u64>
+    /// steps, and copies, whose results nobody has waited for yet
+    ran: bool
+    copied: bool
+}
+
+const LIBRARY: str = "libvulkan.so.1"
+const STAGING: u64 = 32 << 20
+const ROWS: u64 = 1 << 20
+/// How many steps of a list the clock can tell apart.
+const TIMED: u64 = 128
+/// Vulkan 1.2, the first that lets steps use plain addresses without anything extra.
+const VERSION: u32 = 0x00402000
+/// Bytes handed over with each step; compiler/gpu/shader.blood says which.
+const PUSHED: u64 = 40
+/// Pixels that a step takes together, across and down.
+const GROUP: u64 = 8
+
+// Stages of work on the chip, and ways to use memory.
+const COMPUTE: u64 = 0x800
+const TRANSFER: u64 = 0x1000
+const HOST: u64 = 0x4000
+const STEP_READS: u32 = 0x20
+const STEP_WRITES: u32 = 0x40
+const COPY_READS: u32 = 0x800
+const COPY_WRITES: u32 = 0x1000
+const HOST_READS: u32 = 0x2000
+
+fn call(f: u64, args: [u64]) -> i32 needs { std.Unsafe, Calls } {
+    let a: [u64; 10] = [0; 10]
+    for i in 0..args.len() { a[i] = args[i] }
+    Calls.call(f, a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], a[8], a[9])
+}
+fn Chip.call(c: Chip, which: u64, args: [u64]) -> i32 needs { std.Unsafe, Calls } { call(c.f[which], args) }
+/// One that gives no answer worth looking at.
+fn Chip.tell(c: Chip, which: u64, args: [u64]) needs { std.Unsafe, Calls } { let _ = call(c.f[which], args) }
+/// One that can go wrong.
+fn Chip.try_call(c: Chip, which: u64, args: [u64]) needs { std.Unsafe, Calls } fails { Trouble } {
+    let r = c.call(which, args)
+    if r >= 0 { return }
+    let what = match r {
+        -1 | -2 => "it has no memory left"
+        -4 => "it was lost"
+        _ => "it answered $r"
+    }
+    fail Trouble { why: "the graphics chip failed at ${NAMES[which]}: $what" }
+}
+
+// ---- opening
+/// How good a kind of chip is; 0 for one that is never taken unless asked for.
+fn rank(kind: u32) -> u64 { match kind { 2 => 4, 1 => 3, 3 => 2, 4 => 0, _ => 1 } }
+/// The best chip of this computer. `dlopen` and `dlsym` are the addresses of these two functions of the system. With
+/// `pretenders`, programs that only pretend to be a chip are fine too: good for tests, but slower than doing without.
+pub fn open(dlopen: u64, dlsym: u64, pretenders: bool) -> Chip needs { std.Unsafe, Calls, Pages } fails { NoChip } {
+    let paper = Paper.new()
+    // 2: find everything the library needs now.
+    let library = Calls.find(dlopen, paper.text(LIBRARY), 2)
+    if library == 0 { fail NoChip { why: "this computer has no Vulkan ($LIBRARY)" } }
+    let find = Calls.find(dlsym, library, paper.text("vkGetInstanceProcAddr"))
+    if find == 0 { fail NoChip { why: "$LIBRARY of this computer is not the Vulkan library" } }
+    let f: Vec<u64> = []
+    for i in 0..EARLY { f.push(Calls.find(find, 0, paper.text(NAMES[i]))) }
+    if f[INSTANCE_VERSION] == 0 { fail NoChip { why: "the Vulkan library of this computer is older than version 1.2" } }
+    let to = paper.take(8)
+    call(f[INSTANCE_VERSION], [to])
+    if u32_at(to) < VERSION { fail NoChip { why: "the Vulkan library of this computer is older than version 1.2" } }
+
+    let about = paper.record(FOR_APPLICATION, 48)
+    put_u32(about + 44, VERSION)
+    let wish = paper.record(FOR_INSTANCE, 64)
+    put_u64(wish + 24, about)
+    let r = call(f[CREATE_INSTANCE], [wish, 0, to])
+    if r < 0 { fail NoChip { why: "Vulkan found no driver for a graphics chip on this computer" } }
+    let instance = u64_at(to)
+    paper.wipe()
+    for i in EARLY..OF_DEVICE { f.push(Calls.find(find, instance, paper.text(NAMES[i]))) }
+    let find_more = Calls.find(find, instance, paper.text("vkGetDeviceProcAddr"))
+
+    let (chosen, family, bits) = choose(f, mut paper, instance, pretenders) catch { NoChip { why } => {
+        call(f[DESTROY_INSTANCE], [instance, 0])
+        fail NoChip { why }
+    } }
+    paper.wipe()
+    let about = paper.take(824)
+    call(f[DEVICE_PROPERTIES], [chosen, about])
+    let name = text_at(about + 20, 256)
+    let kind = u32_at(about + 16)
+    let tick = if bits == 0 { 0.0 } else { std.f32.from_bits(u32_at(about + 720)).to_f64() }
+
+    // The device, with one queue and the two abilities that `choose` has made sure of.
+    let features = paper.record(FOR_FEATURES, 240)
+    put_u32(features + 176, 1)
+    let more = paper.record(FOR_FEATURES_12, 208)
+    put_u32(more + 168, 1)
+    put_u64(features + 8, more)
+    let urgent = paper.take(8)
+    put_u32(urgent, std.f32.to_bits(1.0))
+    let queue = paper.record(FOR_QUEUE, 40)
+    put_u32(queue + 20, family.to_u32())
+    put_u32(queue + 24, 1)
+    put_u64(queue + 32, urgent)
+    let wish = paper.record(FOR_DEVICE, 72)
+    put_u64(wish + 8, features)
+    put_u32(wish + 20, 1)
+    put_u64(wish + 24, queue)
+    let to = paper.take(8)
+    if call(f[CREATE_DEVICE], [chosen, wish, 0, to]) < 0 {
+        call(f[DESTROY_INSTANCE], [instance, 0])
+        fail NoChip { why: "the graphics chip \"$name\" is there but cannot be used" }
+    }
+    let device = u64_at(to)
+    paper.wipe()
+    for i in OF_DEVICE..NAMES.len() {
+        f.push(Calls.find(find_more, device, paper.text(NAMES[i])))
+        if paper.used > SHEET / 2 { paper.wipe() }
+    }
+    paper.wipe()
+    let none = Table { at: 0, bytes: 0, here: 0, buffer: 0, memory: 0 }
+    let c = Chip {
+        name, kind, times: [], f: move f, paper: move paper, instance, device, queue: 0, family, layout: 0, pool: 0, list: 0
+        fence: 0, clock: 0, tick, local: 0, sending: 0, fetching: 0, out: none, out_used: 0, back: none, back_used: 0
+        rows: none, rows_used: 0, fetches: [], names: [], pipelines: [], tables: []
+        recording: false, timed: [], ran: false, copied: false
+    }
+    c.find_memory(chosen)
+    c.set_up() catch { Trouble { why } => {
+        c.close()
+        fail NoChip { why }
+    } }
+    c
+}
+/// The best device that can do what the steps need, its family of queues, and how many bits its clock has there.
+fn choose(f: [u64], mut paper: Paper, instance: u64, pretenders: bool) -> (u64, u64, u32)
+    needs { std.Unsafe, Calls } fails { NoChip } {
+    let count = paper.take(8)
+    let list = paper.take(8 * 16)
+    put_u32(count, 16)
+    call(f[LIST_DEVICES], [instance, count, list])
+    let best = (0u64, 0u64, 0u32)
+    let best_rank: u64 = 0
+    let why = "this computer has no graphics chip that Vulkan knows"
+    for i in 0..u32_at(count).to_u64() {
+        let device = u64_at(list + i * 8)
+        let about = paper.take(824)
+        call(f[DEVICE_PROPERTIES], [device, about])
+        let name = text_at(about + 20, 256)
+        let kind = u32_at(about + 16)
+        let r = rank(kind)
+        if r == 0 {
+            if !pretenders { continue }
+            r = 1
+        }
+        if r <= best_rank { continue }
+        if u32_at(about) < VERSION {
+            why = "the driver of the graphics chip \"$name\" is older than Vulkan 1.2"
+            continue
+        }
+        let features = paper.record(FOR_FEATURES, 240)
+        let more = paper.record(FOR_FEATURES_12, 208)
+        put_u64(features + 8, more)
+        call(f[DEVICE_FEATURES], [device, features])
+        if u32_at(features + 176) == 0 || u32_at(more + 168) == 0 {
+            why = "the graphics chip \"$name\" cannot use 64-bit addresses"
+            continue
+        }
+        let families = paper.take(8)
+        let abilities = paper.take(24 * 16)
+        put_u32(families, 16)
+        call(f[QUEUE_PROPERTIES], [device, families, abilities])
+        let found = false
+        for q in 0..u32_at(families).to_u64() {
+            // 2: it computes.
+            if found || u32_at(abilities + q * 24) & 2 == 0 { continue }
+            found = true
+            best = (device, q, u32_at(abilities + q * 24 + 8))
+            best_rank = r
+        }
+        if !found { why = "the graphics chip \"$name\" can only draw, not compute" }
+    }
+    if best_rank == 0 { fail NoChip { why } }
+    best
+}
+/// Which kinds of memory to use. The first of a kind is the fastest, that is a rule of Vulkan.
+fn Chip.find_memory(mut c: Chip, device: u64) needs { std.Unsafe, Calls } {
+    let m = c.paper.take(520)
+    c.tell(MEMORY_PROPERTIES, [device, m])
+    let kinds = u32_at(m).to_u64()
+    // Of these abilities, the most of the later ones that some kind has together with the first ones.
+    // 1: the chip's own, 2: the processor sees it, 4: without extra work, 8: and reads it fast
+    c.local = pick(m, kinds, 1, 0)
+    c.sending = pick(m, kinds, 6, 1)
+    c.fetching = pick(m, kinds, 6, 8)
+    c.paper.wipe()
+}
+fn pick(m: u64, kinds: u64, must: u32, better: u32) -> u64 needs { std.Unsafe } {
+    for want in [must | better, must] {
+        for i in 0..kinds { if u32_at(m + 4 + i * 8) & want == want { return i } }
+    }
+    0
+}
+fn Chip.made(mut c: Chip, which: u64, wish: u64) -> u64 needs { std.Unsafe, Calls } fails { Trouble } {
+    let to = c.paper.take(8)
+    c.try_call(which, [c.device, wish, 0, to])?
+    u64_at(to)
+}
+fn Chip.set_up(mut c: Chip) needs { std.Unsafe, Calls } fails { Trouble } {
+    let to = c.paper.take(8)
+    c.tell(GET_QUEUE, [c.device, c.family, 0, to])
+    c.queue = u64_at(to)
+    // What is handed over with each step: for compute (0x20), from 0, 40 bytes.
+    let range = c.paper.take(12)
+    put_u32(range, 0x20)
+    put_u32(range + 8, PUSHED.to_u32())
+    let wish = c.paper.record(FOR_LAYOUT, 48)
+    put_u32(wish + 32, 1)
+    put_u64(wish + 40, range)
+    c.layout = c.made(CREATE_LAYOUT, wish)?
+    // 2: lists can be used again.
+    let wish = c.paper.record(FOR_POOL, 24)
+    put_u32(wish + 16, 2)
+    put_u32(wish + 20, c.family.to_u32())
+    c.pool = c.made(CREATE_POOL, wish)?
+    let wish = c.paper.record(FOR_LISTS, 32)
+    put_u64(wish + 16, c.pool)
+    put_u32(wish + 28, 1)
+    let to = c.paper.take(8)
+    c.try_call(CREATE_LISTS, [c.device, wish, to])?
+    c.list = u64_at(to)
+    let wish = c.paper.record(FOR_FENCE, 24)
+    c.fence = c.made(CREATE_FENCE, wish)?
+    if c.tick != 0.0 {
+        // 2: a clock.
+        let wish = c.paper.record(FOR_CLOCK, 32)
+        put_u32(wish + 20, 2)
+        put_u32(wish + 24, (TIMED * 2).to_u32())
+        c.clock = c.made(CREATE_CLOCK, wish)?
+    }
+    c.paper.wipe()
+    c.out = c.memory(STAGING, c.sending, true)?
+    c.back = c.memory(STAGING, c.fetching, true)?
+    c.rows = c.memory(ROWS, c.sending, true)?
+}
+
+// ---- memory
+fn Chip.memory(mut c: Chip, bytes: u64, kind: u64, seen: bool) -> Table needs { std.Unsafe, Calls } fails { Trouble } {
+    c.paper.wipe()
+    let wish = c.paper.record(FOR_BUFFER, 56)
+    put_u64(wish + 24, bytes)
+    // Copies from it 1, copies to it 2, the steps read and write it 0x20, by its address 0x20000.
+    put_u32(wish + 32, 0x20023)
+    let buffer = c.made(CREATE_BUFFER, wish)?
+    let needs = c.paper.take(24)
+    c.tell(BUFFER_NEEDS, [c.device, buffer, needs])
+    // 2: it will be reached by its address.
+    let flags = c.paper.record(FOR_MEMORY_FLAGS, 24)
+    put_u32(flags + 16, 2)
+    let wish = c.paper.record(FOR_MEMORY, 32)
+    put_u64(wish + 8, flags)
+    put_u64(wish + 16, u64_at(needs))
+    put_u32(wish + 24, kind.to_u32())
+    let t = Table { at: 0, bytes, here: 0, buffer, memory: 0 }
+    if u32_at(needs + 16) & (1u32 << kind.to_u32()) == 0 {
+        fail Trouble { why: "the graphics chip has no memory of the right kind" }
+    }
+    t.memory = c.made(ALLOCATE, wish) catch { Trouble { why } => {
+        c.tell(DESTROY_BUFFER, [c.device, buffer, 0])
+        fail Trouble { why }
+    } }
+    c.tables.push(t)
+    c.try_call(BIND_BUFFER, [c.device, buffer, t.memory, 0])?
+    let wish = c.paper.record(FOR_ADDRESS, 24)
+    put_u64(wish + 16, buffer)
+    t.at = Calls.find(c.f[BUFFER_ADDRESS], c.device, wish)
+    if seen {
+        let to = c.paper.take(8)
+        c.try_call(MAP, [c.device, t.memory, 0, 0xffffffffffffffff, 0, to])?
+        t.here = u64_at(to)
+    }
+    c.paper.wipe()
+    t
+}
+/// Memory of the chip. What is in it at first is not known.
+pub fn Chip.table(mut c: Chip, bytes: u64) -> Table needs { std.Unsafe, Calls } fails { Trouble } {
+    c.memory(bytes, c.local, false)?
+}
+/// Memory that the processor writes and the steps read, without copies. Do not write to it between `start` and the end
+/// of `finish` unless every step of the list may see it.
+pub fn Chip.shared(mut c: Chip, bytes: u64) -> Table needs { std.Unsafe, Calls } fails { Trouble } {
+    c.memory(bytes, c.sending, true)?
+}
+/// Gives a table back. Not while a list is open.
+pub fn Chip.release(mut c: Chip, t: Table) needs { std.Unsafe, Calls } {
+    assert !c.recording
+    for i in 0..c.tables.len() {
+        if c.tables[i].buffer != t.buffer { continue }
+        c.tables[i] = c.tables[c.tables.len() - 1]
+        c.tables.truncate(c.tables.len() - 1)
+        c.tell(DESTROY_BUFFER, [c.device, t.buffer, 0])
+        c.tell(FREE, [c.device, t.memory, 0])
+        return
+    }
+}
+
+// ---- steps
+/// Gets a step ready to run; `program` is what compiler/gpu made. Not while a list is open.
+pub fn Chip.prepare(mut c: Chip, name: str, program: [u8]) -> Step needs { std.Unsafe, Calls } fails { Trouble } {
+    assert !c.recording && program.len() <= STAGING
+    c.paper.wipe()
+    for i in 0..program.len() { std.ffi.MutPtr.from_raw<u8>(c.out.here + i).write(program[i]) }
+    let wish = c.paper.record(FOR_MODULE, 40)
+    put_u64(wish + 24, program.len())
+    put_u64(wish + 32, c.out.here)
+    let module = c.made(CREATE_MODULE, wish)?
+    let wish = c.paper.record(FOR_PIPELINE, 96)
+    put_u32(wish + 24, FOR_STAGE)
+    put_u32(wish + 44, 0x20)
+    put_u64(wish + 48, module)
+    put_u64(wish + 56, c.paper.text("main"))
+    put_u64(wish + 72, c.layout)
+    put_u32(wish + 88, 0xffffffff)
+    let to = c.paper.take(8)
+    let r = c.call(CREATE_PIPELINES, [c.device, 0, 1, wish, 0, to])
+    c.tell(DESTROY_MODULE, [c.device, module, 0])
+    if r < 0 { fail Trouble { why: "the graphics chip does not take the step \"$name\" ($r)" } }
+    c.pipelines.push(u64_at(to))
+    c.names.push(name.clone())
+    c.paper.wipe()
+    Step { pipeline: c.pipelines[c.pipelines.len() - 1], number: c.names.len() - 1 }
+}
+
+// ---- lists
+pub fn Chip.start(mut c: Chip) needs { std.Unsafe, Calls } fails { Trouble } {
+    assert !c.recording
+    c.times = []
+    c.rows_used = 0
+    c.begin()?
+}
+fn Chip.begin(mut c: Chip) needs { std.Unsafe, Calls } fails { Trouble } {
+    c.paper.wipe()
+    // 1: used once.
+    let wish = c.paper.record(FOR_LIST, 32)
+    put_u32(wish + 16, 1)
+    c.try_call(BEGIN_LIST, [c.list, wish])?
+    if c.clock != 0 { c.tell(DO_RESET_CLOCK, [c.list, c.clock, 0, TIMED * 2]) }
+    c.recording = true
+    c.out_used = 0
+    c.back_used = 0
+    c.timed = []
+    // What earlier lists wrote is done, but must still be made visible.
+    c.ran = true
+    c.copied = true
+}
+/// Everything of the stages `from` that comes before is done, and what it wrote can be seen, before the stages `to`
+/// begin with what follows.
+fn Chip.wait(mut c: Chip, from: u64, wrote: u32, to: u64, uses: u32) needs { std.Unsafe, Calls } {
+    c.paper.wipe()
+    let b = c.paper.record(FOR_BARRIER, 24)
+    put_u32(b + 16, wrote)
+    put_u32(b + 20, uses)
+    c.tell(DO_WAIT, [c.list, from, to, 0, 1, b, 0, 0, 0, 0])
+}
+/// What follows may use what the steps so far have made.
+pub fn Chip.settle(mut c: Chip) needs { std.Unsafe, Calls } {
+    if !c.ran { return }
+    c.wait(COMPUTE, STEP_WRITES, COMPUTE, STEP_READS | STEP_WRITES)
+}
+fn Chip.before_copy(mut c: Chip) needs { std.Unsafe, Calls } {
+    if !c.ran && !c.copied { return }
+    c.wait(COMPUTE | TRANSFER, STEP_WRITES | COPY_WRITES, TRANSFER, COPY_READS | COPY_WRITES)
+    c.ran = false
+}
+/// A copy of the given values for steps of this list; gives its address on the chip.
+pub fn Chip.given(mut c: Chip, from: u64, bytes: u64) -> u64 needs { std.Unsafe } {
+    let at = c.rows_used
+    assert at + bytes <= ROWS
+    copy(c.rows.here + at, from, bytes)
+    c.rows_used = (at + bytes + 255) / 256 * 256
+    c.rows.at + at
+}
+/// Copies bytes from the processor's memory into a table. `at` and `bytes` are multiples of 4.
+pub fn Chip.send(mut c: Chip, t: Table, at: u64, from: u64, bytes: u64) needs { std.Unsafe, Calls } fails { Trouble } {
+    assert c.recording && at + bytes <= t.bytes
+    if bytes > 0 { c.before_copy() }
+    let done: u64 = 0
+    while done < bytes {
+        if c.out_used == STAGING { c.pass()? }
+        let n = std.num.min(bytes - done, STAGING - c.out_used)
+        copy(c.out.here + c.out_used, from + done, n)
+        c.copy_part(c.out, c.out_used, t, at + done, n)
+        c.out_used += (n + 15) / 16 * 16
+        done += n
+    }
+}
+/// Copies bytes of a table into the processor's memory. They are there after `finish`.
+pub fn Chip.fetch(mut c: Chip, t: Table, at: u64, to: u64, bytes: u64) needs { std.Unsafe, Calls } fails { Trouble } {
+    assert c.recording && at + bytes <= t.bytes
+    if bytes > 0 { c.before_copy() }
+    let done: u64 = 0
+    while done < bytes {
+        if c.back_used == STAGING { c.pass()? }
+        let n = std.num.min(bytes - done, STAGING - c.back_used)
+        c.copy_part(t, at + done, c.back, c.back_used, n)
+        c.fetches.push(Fetch { from: c.back.here + c.back_used, to: to + done, bytes: n })
+        c.back_used += (n + 15) / 16 * 16
+        done += n
+    }
+}
+fn Chip.copy_part(mut c: Chip, from: Table, at: u64, to: Table, to_at: u64, bytes: u64) needs { std.Unsafe, Calls } {
+    c.paper.wipe()
+    let what = c.paper.take(24)
+    put_u64(what, at)
+    put_u64(what + 8, to_at)
+    put_u64(what + 16, bytes)
+    c.tell(DO_COPY, [c.list, from.buffer, to.buffer, 1, what])
+    c.copied = true
+}
+/// Fills a table with zeros.
+pub fn Chip.clear(mut c: Chip, t: Table) needs { std.Unsafe, Calls } {
+    c.before_copy()
+    c.tell(DO_FILL, [c.list, t.buffer, 0, 0xffffffffffffffff, 0])
+    c.copied = true
+}
+pub fn Chip.run(mut c: Chip, s: Step, w: Work) needs { std.Unsafe, Calls } {
+    assert c.recording
+    if c.copied {
+        c.wait(COMPUTE | TRANSFER, STEP_WRITES | COPY_WRITES, COMPUTE, STEP_READS | STEP_WRITES)
+        c.copied = false
+    }
+    let place = c.timed.len()
+    let watch = c.clock != 0 && place < TIMED
+    if watch {
+        c.timed.push(s.number)
+        c.tell(DO_CLOCK, [c.list, COMPUTE, c.clock, place * 2])
+    }
+    c.tell(DO_BIND, [c.list, 1, s.pipeline])
+    c.paper.wipe()
+    let p = c.paper.take(PUSHED)
+    put_u64(p, w.given)
+    put_u64(p + 8, w.room)
+    put_u64(p + 16, w.tables)
+    put_u32(p + 24, w.wide.to_u32())
+    put_u32(p + 28, w.high.to_u32())
+    put_u32(p + 32, w.first_row.to_u32())
+    c.tell(DO_PUSH, [c.list, c.layout, 0x20, 0, PUSHED, p])
+    c.tell(DO_RUN, [c.list, (w.wide + GROUP - 1) / GROUP, (w.high + GROUP - 1) / GROUP, 1])
+    if watch { c.tell(DO_CLOCK, [c.list, COMPUTE, c.clock, place * 2 + 1]) }
+    c.ran = true
+}
+/// Does what is in the list so far, waits for it, and goes on with an empty list.
+fn Chip.pass(mut c: Chip) needs { std.Unsafe, Calls } fails { Trouble } {
+    c.finish()?
+    c.begin()?
+}
+/// Does everything in the list, waits until it is done, and closes it.
+pub fn Chip.finish(mut c: Chip) needs { std.Unsafe, Calls } fails { Trouble } {
+    assert c.recording
+    c.recording = false
+    c.wait(COMPUTE | TRANSFER, STEP_WRITES | COPY_WRITES, HOST, HOST_READS)
+    c.try_call(END_LIST, [c.list])?
+    c.paper.wipe()
+    let one = c.paper.take(8)
+    put_u64(one, c.fence)
+    c.try_call(RESET_FENCES, [c.device, 1, one])?
+    let list = c.paper.take(8)
+    put_u64(list, c.list)
+    let wish = c.paper.record(FOR_SUBMIT, 72)
+    put_u32(wish + 40, 1)
+    put_u64(wish + 48, list)
+    c.try_call(SUBMIT, [c.queue, 1, wish, c.fence])?
+    // At most a minute. 2 means it is still not done.
+    let r = c.call(WAIT_FENCES, [c.device, 1, one, 1, 60_000_000_000])
+    if r != 0 { fail Trouble { why: "the graphics chip did not finish ($r)" } }
+    for x in c.fetches { copy(x.to, x.from, x.bytes) }
+    c.fetches = []
+    c.read_clock()?
+}
+fn Chip.read_clock(mut c: Chip) needs { std.Unsafe, Calls } fails { Trouble } {
+    let n = c.timed.len()
+    if n == 0 { return }
+    c.paper.wipe()
+    let to = c.paper.take(n * 16)
+    // 1: numbers with 64 bits, 2: wait for them.
+    c.try_call(READ_CLOCK, [c.device, c.clock, 0, n * 2, n * 16, to, 8, 3])?
+    for i in 0..n {
+        let from = u64_at(to + i * 16)
+        let end = u64_at(to + i * 16 + 8)
+        let ticks = if end > from { end - from } else { 0 }
+        c.times.push(Time { name: c.names[c.timed[i]].clone(), us: ticks.to_f64() * c.tick / 1000.0 })
+    }
+}
+/// Gives everything back.
+pub fn Chip.close(mut c: Chip) needs { std.Unsafe, Calls } {
+    c.tell(WAIT_IDLE, [c.device])
+    for p in c.pipelines { c.tell(DESTROY_PIPELINE, [c.device, p, 0]) }
+    c.pipelines = []
+    for t in c.tables {
+        c.tell(DESTROY_BUFFER, [c.device, t.buffer, 0])
+        c.tell(FREE, [c.device, t.memory, 0])
+    }
+    c.tables = []
+    // Vulkan takes "none" for each of these.
+    c.tell(DESTROY_CLOCK, [c.device, c.clock, 0])
+    c.tell(DESTROY_FENCE, [c.device, c.fence, 0])
+    c.tell(DESTROY_POOL, [c.device, c.pool, 0])
+    c.tell(DESTROY_LAYOUT, [c.device, c.layout, 0])
+    c.tell(DESTROY_DEVICE, [c.device, 0])
+    c.tell(DESTROY_INSTANCE, [c.instance, 0])
+}

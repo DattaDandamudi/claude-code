@@ -58,6 +58,8 @@ fn Dice.func(mut d: Dice, op: str, i: u64, inputs: u64, deep: u64, mut scope: Ve
 fn Dice.grow(mut d: Dice, ty: u8, deep: u64, mut scope: Vec<str>) -> u64 {
     match ty {
         '#' => {
+            // "(…) meters"
+            if deep > 0 && d.below(4) == 0 { return d.value(deep, mut scope) }
             let i = d.below(NUMBERS.len())
             d.t.num(NUMBERS[i])
         }
@@ -76,6 +78,14 @@ fn Dice.grow(mut d: Dice, ty: u8, deep: u64, mut scope: Vec<str>) -> u64 {
         'p' => {
             let i = d.below(utter.syntax.PROPS.len() + 2)
             d.t.sym("prop#", i)
+        }
+        'j' | 'b' => {
+            let i = d.below(2)
+            d.t.sym(if ty == 'j' { "part#" } else { "bone#" }, i)
+        }
+        'm' => {
+            let i = d.below(utter.syntax.MATERIALS.len())
+            d.t.sym("material#", i)
         }
         'f' => d.t.sym("func#", 0)
         'y' => {
@@ -240,7 +250,8 @@ fn Dice.unit(mut d: Dice, op: str, name: str, inputs: Vec<str>, phrase: bool, bo
     d.t.node(op, move kids)
 }
 const WORLD: str = "A car is a kind of thing. A street light is a kind of thing. Each car has a speed that starts at 1.
-Each street light has a top speed that starts at 2. There is a number called flight height that starts at 60.
+Each street light has a top speed that starts at 2. A car has a part called left door. A street light has a part called lamp.
+A car has a bone called axle from (0, 0, 0) to (1, 0, 0). A car has a bone called front wheel from (1, 0, 0) to (1, 0, 0). There is a number called flight height that starts at 60.
 There is a number called score that starts at 0."
 
 /// Puts a sentence into a program, and what it introduces among the names.
@@ -269,6 +280,14 @@ fn random_program(s: Share, mut d: Dice, round: u64) -> Program fails { Faults, 
         d.unit("action", "shake (left side) by (amount)", two, true, 'S')
     ]
     for u in units { p.put(mut d, en, u)? }
+    for x in [("haspart", "tail"), ("bone", "spring"), ("hangs", "left hinge")] {
+        let kids: Vec<u64> = [d.t.sym("kind#", round % 2), d.t.text("new", x.1)]
+        let scope: Vec<str> = []
+        if x.0 != "haspart" { for _ in 0..2u64 { kids.push(d.grow('e', 3, mut scope)) } }
+        if x.0 == "hangs" { kids.push(d.grow('b', 0, mut scope)) }
+        let n = d.t.node(x.0, move kids)
+        p.put(mut d, en, n)?
+    }
     let plain: Vec<utter.syntax.OpDef> = []
     let shared: Vec<str> = []
     for o in all_ops() {
@@ -326,3 +345,20 @@ test "any program survives Portuguese" { provide { std.sys.Host } { survives("pt
 test "any program survives Hindi" { provide { std.sys.Host } { survives("hi")? } }
 test "any program survives Japanese" { provide { std.sys.Host } { survives("ja")? } }
 test "any program survives Chinese" { provide { std.sys.Host } { survives("zh")? } }
+/// Most of these programs mean nothing, but every one gets an answer in words.
+test "any program is compiled, or its mistakes are told" {
+    provide { std.sys.Host } {
+        let s = known()?
+        let rounds = (std.num.parse_u64(std.sys.Env.var("UTTER_ROUNDS") ?? "") ?? 60) * 5
+        let d = Dice { state: 0x2545f4914f6cdd1d, t: utter.syntax.Trees.new() }
+        for round in 0..rounds {
+            let p = random_program(s, mut d, round)?
+            match try utter.lower.lower(p, ["t"], s.langs[0]) {
+                .Ok(_) => ()
+                .Err(e) => for m in e.list {
+                    if m.say.text.starts_with("internal") { assert "round $round: ${m.say.to(s.langs[0])}" == "" }
+                }
+            }
+        }
+    }
+}

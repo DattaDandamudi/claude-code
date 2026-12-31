@@ -55,8 +55,9 @@ to find mixed(h):
     give b ^ (b >> 16)
 to find share(h): give real(h >> 8) * 5.9604644775390625e-8
 to find speckle(x, y, turn):
-    v = (real(x) + turn * 5.588238) * 0.06711056 + (real(y) + turn * 5.588238) * 0.00583715
-    give fract(52.9829189 * fract(v))
+    # Neighbors differ as much as possible (Jimenez 2014), and so do the pictures one after the other: steps of the golden ratio.
+    v = real(x) * 0.06711056 + real(y) * 0.00583715
+    give fract(52.9829189 * fract(v) + turn * 0.61803399)
 to find chance_of(a, turn): give share(mixed(a + turn * 0x9e3779b1))
 
 to find angle(y, x):

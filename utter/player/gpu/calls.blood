@@ -1,0 +1,161 @@
+/// Talking to Vulkan, the library that drives graphics chips, without anything between it and Blood: its functions are
+/// found by name while the program runs, so the program also starts where there is no such library.
+///
+/// What Vulkan wants to know stands in records in memory. They are written here on a sheet of paper that is wiped for
+/// each call; the distances inside them are those of vulkan_core.h on 64-bit machines.
+namespace player.gpu
+
+pub shareable extern service Pages { fn map(hint: u64, bytes: u64, prot: i32, flags: i32, fd: i32, off: u64) -> u64 = "mmap" }
+pub shareable extern service Calls {
+    /// Any function of Vulkan. All of them take whole numbers and addresses only, at most ten; what a function does not
+    /// take it does not look at.
+    @indirect fn call(f: u64, a: u64, b: u64, c: u64, d: u64, e: u64, g: u64, h: u64, i: u64, j: u64, k: u64) -> i32
+    /// One that gives an address.
+    @indirect fn find(f: u64, a: u64, b: u64) -> u64
+}
+
+// The functions used, by their place in NAMES.
+const CREATE_INSTANCE: u64 = 0
+const INSTANCE_VERSION: u64 = 1
+/// Up to here they can be asked for without an instance.
+const EARLY: u64 = 2
+const DESTROY_INSTANCE: u64 = 2
+const LIST_DEVICES: u64 = 3
+const DEVICE_PROPERTIES: u64 = 4
+const DEVICE_FEATURES: u64 = 5
+const QUEUE_PROPERTIES: u64 = 6
+const MEMORY_PROPERTIES: u64 = 7
+const CREATE_DEVICE: u64 = 8
+/// From here on they belong to a device.
+const OF_DEVICE: u64 = 9
+const DESTROY_DEVICE: u64 = 9
+const GET_QUEUE: u64 = 10
+const CREATE_BUFFER: u64 = 11
+const DESTROY_BUFFER: u64 = 12
+const BUFFER_NEEDS: u64 = 13
+const ALLOCATE: u64 = 14
+const FREE: u64 = 15
+const BIND_BUFFER: u64 = 16
+const MAP: u64 = 17
+const BUFFER_ADDRESS: u64 = 18
+const CREATE_MODULE: u64 = 19
+const DESTROY_MODULE: u64 = 20
+const CREATE_LAYOUT: u64 = 21
+const DESTROY_LAYOUT: u64 = 22
+const CREATE_PIPELINES: u64 = 23
+const DESTROY_PIPELINE: u64 = 24
+const CREATE_POOL: u64 = 25
+const DESTROY_POOL: u64 = 26
+const CREATE_LISTS: u64 = 27
+const BEGIN_LIST: u64 = 28
+const END_LIST: u64 = 29
+const CREATE_FENCE: u64 = 30
+const DESTROY_FENCE: u64 = 31
+const RESET_FENCES: u64 = 32
+const WAIT_FENCES: u64 = 33
+const SUBMIT: u64 = 34
+const WAIT_IDLE: u64 = 35
+const CREATE_CLOCK: u64 = 36
+const DESTROY_CLOCK: u64 = 37
+const READ_CLOCK: u64 = 38
+const DO_BIND: u64 = 39
+const DO_PUSH: u64 = 40
+const DO_RUN: u64 = 41
+const DO_COPY: u64 = 42
+const DO_FILL: u64 = 43
+const DO_WAIT: u64 = 44
+const DO_RESET_CLOCK: u64 = 45
+const DO_CLOCK: u64 = 46
+const NAMES: [str; 47] = [
+    "vkCreateInstance", "vkEnumerateInstanceVersion", "vkDestroyInstance", "vkEnumeratePhysicalDevices",
+    "vkGetPhysicalDeviceProperties", "vkGetPhysicalDeviceFeatures2", "vkGetPhysicalDeviceQueueFamilyProperties",
+    "vkGetPhysicalDeviceMemoryProperties", "vkCreateDevice", "vkDestroyDevice", "vkGetDeviceQueue", "vkCreateBuffer",
+    "vkDestroyBuffer", "vkGetBufferMemoryRequirements", "vkAllocateMemory", "vkFreeMemory", "vkBindBufferMemory", "vkMapMemory",
+    "vkGetBufferDeviceAddress", "vkCreateShaderModule", "vkDestroyShaderModule", "vkCreatePipelineLayout",
+    "vkDestroyPipelineLayout", "vkCreateComputePipelines", "vkDestroyPipeline", "vkCreateCommandPool", "vkDestroyCommandPool",
+    "vkAllocateCommandBuffers", "vkBeginCommandBuffer", "vkEndCommandBuffer", "vkCreateFence", "vkDestroyFence",
+    "vkResetFences", "vkWaitForFences", "vkQueueSubmit", "vkDeviceWaitIdle", "vkCreateQueryPool", "vkDestroyQueryPool",
+    "vkGetQueryPoolResults", "vkCmdBindPipeline", "vkCmdPushConstants", "vkCmdDispatch", "vkCmdCopyBuffer", "vkCmdFillBuffer",
+    "vkCmdPipelineBarrier", "vkCmdResetQueryPool", "vkCmdWriteTimestamp",
+]
+
+// What the records are, as Vulkan numbers them.
+const FOR_APPLICATION: u32 = 0
+const FOR_INSTANCE: u32 = 1
+const FOR_QUEUE: u32 = 2
+const FOR_DEVICE: u32 = 3
+const FOR_SUBMIT: u32 = 4
+const FOR_MEMORY: u32 = 5
+const FOR_FENCE: u32 = 8
+const FOR_CLOCK: u32 = 11
+const FOR_BUFFER: u32 = 12
+const FOR_MODULE: u32 = 16
+const FOR_STAGE: u32 = 18
+const FOR_PIPELINE: u32 = 29
+const FOR_LAYOUT: u32 = 30
+const FOR_POOL: u32 = 39
+const FOR_LISTS: u32 = 40
+const FOR_LIST: u32 = 42
+const FOR_BARRIER: u32 = 46
+const FOR_FEATURES_12: u32 = 51
+const FOR_FEATURES: u32 = 1000059000
+const FOR_MEMORY_FLAGS: u32 = 1000060000
+const FOR_ADDRESS: u32 = 1000244001
+
+fn u64_at(at: u64) -> u64 needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(at).read() }
+fn put_u64(at: u64, v: u64) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u64>(at).write(v) }
+fn u32_at(at: u64) -> u32 needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u32>(at).read() }
+fn put_u32(at: u64, v: u32) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<u32>(at).write(v) }
+fn copy(to: u64, from: u64, bytes: u64) needs { std.Unsafe } {
+    let i: u64 = 0
+    while i + 32 <= bytes {
+        std.ffi.MutPtr.from_raw<[u8; 32]>(to + i).write(std.ffi.MutPtr.from_raw<[u8; 32]>(from + i).read())
+        i += 32
+    }
+    while i < bytes {
+        std.ffi.MutPtr.from_raw<u8>(to + i).write(std.ffi.MutPtr.from_raw<u8>(from + i).read())
+        i += 1
+    }
+}
+
+/// Memory for the records of one call.
+const SHEET: u64 = 0x10000
+struct Paper { at: u64, used: u64 }
+fn Paper.new() -> Paper needs { Pages } { Paper { at: Pages.map(0, SHEET, 3, 34, -1, 0), used: 0 } }
+fn Paper.wipe(mut p: Paper) needs { std.Unsafe } {
+    let i: u64 = 0
+    while i < p.used {
+        put_u64(p.at + i, 0)
+        i += 8
+    }
+    p.used = 0
+}
+/// Empty room on the sheet, all zeros.
+fn Paper.take(mut p: Paper, bytes: u64) -> u64 {
+    let at = p.at + p.used
+    p.used += (bytes + 7) / 8 * 8
+    assert p.used <= SHEET
+    at
+}
+/// A record with its kind in front.
+fn Paper.record(mut p: Paper, kind: u32, bytes: u64) -> u64 needs { std.Unsafe } {
+    let at = p.take(bytes)
+    put_u32(at, kind)
+    at
+}
+/// A text with a zero byte at its end.
+fn Paper.text(mut p: Paper, s: str) -> u64 needs { std.Unsafe } {
+    let at = p.take(s.len() + 1)
+    for i in 0..s.len() { std.ffi.MutPtr.from_raw<u8>(at + i).write(s.byte(i)) }
+    at
+}
+/// A text of at most `most` bytes from memory.
+fn text_at(at: u64, most: u64) -> str needs { std.Unsafe } {
+    let out: Vec<u8> = []
+    for i in 0..most {
+        let c = std.ffi.MutPtr.from_raw<u8>(at + i).read()
+        if c == 0 { break }
+        out.push(c)
+    }
+    std.text.from_utf8(out) catch { _ => "a graphics chip" }
+}

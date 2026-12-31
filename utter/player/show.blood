@@ -4,7 +4,7 @@ namespace player
 /// How the light gets used to a new brightness: this part of the way in each picture of a film.
 const GETS_USED: f32 = 0.06
 /// Rounds before the first picture in real time, so that it starts as clean as the others.
-const WARM_UP: u64 = 8
+const WARM_UP: u64 = 16
 
 struct Show {
     world: world.World
@@ -97,6 +97,7 @@ fn camera_now() -> ([f32; 3], [f32; 3]) needs { std.Unsafe, Machine, Steps } {
 @overflow(wrap)
 fn Show.picture(mut s: Show) needs { std.Unsafe, Machine, Steps, world.Work } {
     let t0 = now_ms()
+    if !s.live { s.painter.afresh(f64_at(G_TIME)) }
     s.painter.sky_at(f64_at(G_TIME), info_f32(HOUR), info_f32(CLOUDS))
     s.painter.number("time", f32_at(G_TIMEF))
     let sun = s.painter.sun
@@ -110,7 +111,6 @@ fn Show.picture(mut s: Show) needs { std.Unsafe, Machine, Steps, world.Work } {
     let t2 = now_ms()
     let view_ms: f64 = 0.0
     let rounds = if !s.live { s.rounds } else if s.begun { 1 } else { WARM_UP }
-    if !s.live { s.painter.afresh() }
     for r in 0..rounds {
         let e = s.painter.eye(at, to, info_f32(VIEW))
         let a = now_ms()

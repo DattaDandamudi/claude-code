@@ -932,7 +932,7 @@ fn Emit.call(mut e: Emit, name: str, got: [Got]) -> Vec<Got> fails { Unread } {
     for i in 0..got.len() {
         let g = got[i]
         if i < whole {
-            args.push(if e.one && g.kind == .I { g.a } else { e.u(g)? })
+            args.push(if e.one && g.kind == .I { e.b.cvt(g.a, .L) } else { e.u(g)? })
             continue
         }
         starts.push(rows.len())
@@ -1028,12 +1028,14 @@ pub fn pixel(book: Book, name: str, sym: u64, move outside: Map<str, Outside>) -
     e.b.ret([])
     Emit.done(move e)
 }
-/// A named formula for compiled code on the graphics chip, as a function of (given, from, to). What it takes and what it
-/// gives stand there as rows of lanes, 64 bytes each. `takes` has 3 for three numbers together and 1 for a single one.
-pub fn formula(book: Book, name: str, sym: u64, takes: [u64], move outside: Map<str, Outside>) -> utter.ir.Func fails { Unread } {
+/// A named formula for compiled code to call, as a function of (given, from, to). What it takes and what it gives stand
+/// there as rows of lanes, 64 bytes each. `takes` has 3 for three numbers together and 1 for a single one; `one` is for
+/// the graphics chip.
+pub fn formula(book: Book, name: str, sym: u64, takes: [u64], move outside: Map<str, Outside>, one: bool) -> utter.ir.Func
+    fails { Unread } {
     let r = book.by_name.get(name) catch { _ => fail Unread { line: 0, what: "there is no formula called $name" } }
     let b = utter.ir.Build.new(name, sym, [.L, .L, .L], [])
-    let e = Emit.new(move b, book.rules[r].line, move outside, true)
+    let e = Emit.new(move b, book.rules[r].line, move outside, one)
     let p = e.b.f.params.clone()
     e.take(book, p[0])
     let at: i64 = 0

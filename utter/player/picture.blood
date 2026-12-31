@@ -22,6 +22,11 @@ const SPILLS: u64 = 6
 const SUN_POWER: f32 = 20.0
 const CLOUD_TURNS: u64 = 2048
 const CLOUD_RISES: u64 = 384
+const PROBES_WIDE: u64 = 64
+const PROBE_ROWS: u64 = 640
+/// Six numbers for each place where light is gathered, once as they are and once as they become.
+const PROBES: [str; 6] = ["sky", "sky_way", "wall", "wall_way", "mark", "rounds"]
+const PROBE_BYTES: u64 = PROBES_WIDE * PROBE_ROWS * 4
 const CLOUD_PLACES: u64 = CLOUD_TURNS * (CLOUD_RISES + 1)
 
 shareable extern service Steps {
@@ -87,6 +92,9 @@ struct Painter {
     ambient: u64
     spills: [Sheet; 6]
     folded: u64
+    /// light in the open spaces of the world (renderer/probes.formulas), and the first column and row of its grid
+    probes: u64
+    probes_from: [i64; 2]
     screen: u64
     /// pictures drawn so far, and since the last fresh start
     turn: u64
@@ -208,6 +216,7 @@ fn Painter.new(wide: u64, high: u64, small_wide: u64, small_high: u64) -> Painte
         fog: blank(FOG_WIDE * FOG_HIGH * (FOG_DEEP + 1) * 12), fog_left: blank(FOG_WIDE * FOG_HIGH * (FOG_DEEP + 1) * 4),
         air: blank(256 * 65 * 12), many: blank(32 * 33 * 12), sky: blank(192 * 105 * 12), mirror: blank(384 * 97 * 12),
         clouds: [blank(CLOUD_PLACES * 16), blank(CLOUD_PLACES * 16)],
+        probes: blank(PROBE_BYTES * 12), probes_from: [1 << 40, 0],
         samples: blank(1040 * 12), ambient: blank(256), folded: blank(spills[0].stride * (spills[0].high + 1) * 4), spills,
         screen: blank(full.stride * (high + 1) * 4), full, small, turn: 0, joined_count: 0, exposure: 1.0, was_exposed: 1.0, clear: false,
         before: Eye { at: nowhere, right: nowhere, up: nowhere, ahead: nowhere, focus: 1.0, middle_x: 0.0, middle_y: 0.0, wide: 0, high: 0 },
@@ -248,6 +257,11 @@ fn Painter.fixed(p: Painter) needs { std.Unsafe, Machine } {
     p.whole("screen", p.screen)
     p.whole("folded", p.folded)
     p.whole("glow", p.folded)
+    for i in 0..6u64 {
+        let name = PROBES[i].clone()
+        p.whole("probe_$name", p.probes + i * PROBE_BYTES)
+        p.whole("to_$name", p.probes + (i + 6) * PROBE_BYTES)
+    }
     let cells = FOG_WIDE * FOG_HIGH * FOG_DEEP
     p.rows("fog_light", p.fog, cells)
     p.rows("to_fog", p.fog, cells)
@@ -315,8 +329,13 @@ fn Painter.sky_at(mut p: Painter, time: f64, hour: f32, cover: f32) needs { std.
     p.three("key_light", light)
     p.number("moon", if moon { 1.0 } else { 0.0 })
     p.sun = Sun { time: step, toward: s, key, key_light: light, mean_sky: p.sun.mean_sky, night, moon }
-    // The mean light of the sky is part of the light of the clouds, so this goes round twice.
-    p.whole_sky()
+    // The light of the sky is part of the light of the clouds, and the clouds are part of the sky.
+    if p.joined_count == 0 {
+        p.number("clouds", 0.0)
+        p.whole_sky()
+        p.number("clouds", cover)
+        p.cloudy(true)
+    }
     p.whole_sky()
 }
 /// The light of the whole sky and of the bright ground on a surface, as 9 numbers for each color.
@@ -402,7 +421,16 @@ fn Painter.cloudy(p: Painter, all: bool) needs { std.Unsafe, Machine, Steps } {
     p.run_part("cloud_soft", CLOUD_TURNS, CLOUD_RISES, 1, from - std.num.min(from, 1), std.num.min(upto + 1, CLOUD_RISES))
 }
 /// Forgets the pictures before: after a cut, or for a still picture of its own.
-fn Painter.afresh(mut p: Painter) { p.joined_count = 0 }
+/// Nothing of the pictures before stays: a picture of a moment is always the same, however one gets there. The pattern of chances
+/// still differs from moment to moment.
+fn Painter.afresh(mut p: Painter, time: f64) needs { std.Unsafe, Machine } {
+    p.joined_count = 0
+    p.turn = (std.f64.floor(time * 60.0 + 0.5).to_u64() * 37 & 1023) + 1
+    p.exposure = 1.0
+    p.was_exposed = 1.0
+    p.sun.time = -1.0
+    zero_bytes(p.probes, PROBE_BYTES * 12)
+}
 
 /// Everything after the world has been drawn into `depth` and `id` from this eye. With `still`, nothing has moved since the
 /// last round, so rounds simply add up.
@@ -421,7 +449,7 @@ fn Painter.round(mut p: Painter, e: Eye, still: bool, wish: f32) needs { std.Uns
     let t = (p.turn % 1024).to_f64()
     p.number("turn", t.to_f32())
     p.number("fog_turn", (t * 0.7548777 + 0.5 - std.f64.floor(t * 0.7548777 + 0.5)).to_f32())
-    p.cloudy(p.turn == 0 || p.joined_count == 0)
+    if p.joined_count != 0 { p.cloudy(false) }
     p.rows("to", p.mirror, 384 * 97)
     if p.turn == 0 || p.joined_count == 0 {
         p.run("mirror_table", 384, 96, 4)
@@ -433,6 +461,8 @@ fn Painter.round(mut p: Painter, e: Eye, still: bool, wish: f32) needs { std.Uns
     let first = p.joined_count == 0
     p.whole("has_before", if first { 0 } else { 1 })
     p.whole("still", if still { 1 } else { 0 })
+    // The first rounds of a still picture know no picture before them: nothing to mirror, no light that bounces.
+    p.number("trust", if still && (p.joined_count == 2 || p.joined_count == 5) { 0.08 } else { 1.0 })
     p.three("before_eye", p.before.at)
     p.three("before_right", p.before.right)
     p.three("before_up", p.before.up)
@@ -447,6 +477,7 @@ fn Painter.round(mut p: Painter, e: Eye, still: bool, wish: f32) needs { std.Uns
     p.number("before_exposure", p.was_exposed)
     p.number("exposure", p.exposure)
     p.run("fog", FOG_WIDE, FOG_HIGH, 2)
+    p.look_around(e)
     p.light()
     if first {
         // The first look tells how bright it is; the second is the picture.
@@ -461,6 +492,34 @@ fn Painter.round(mut p: Painter, e: Eye, still: bool, wish: f32) needs { std.Uns
     p.now = other
     p.turn += 1
     p.joined_count += 1
+}
+/// The light in the open: an eighth of it is worked out anew for each picture, and where the grid moves on, what is new.
+@overflow(wrap)
+fn Painter.look_around(mut p: Painter, e: Eye) needs { std.Unsafe, Machine, Steps } {
+    let from: [i64; 2] = [first_probe(e.at[0], e.ahead[0]), first_probe(e.at[2], e.ahead[2])]
+    let moved = from[0] != p.probes_from[0] || from[1] != p.probes_from[1]
+    p.probes_from = from
+    p.whole("probes_x", from[0].to_u64() & 0xffff_ffff)
+    p.whole("probes_z", from[1].to_u64() & 0xffff_ffff)
+    let all = p.joined_count < 16
+    if all || moved {
+        p.whole("only_new", if all { 0 } else { 1 })
+        p.probe_rows(0, PROBE_ROWS / 8)
+    }
+    if !all {
+        p.whole("only_new", 0)
+        let part = p.turn % 8
+        p.probe_rows(part * PROBE_ROWS / 64, (part + 1) * PROBE_ROWS / 64)
+    }
+}
+/// The grid reaches 58 meters behind the eye and 198 ahead, and moves 16 meters at a time.
+fn first_probe(at: f32, ahead: f32) -> i64 { std.f32.floor((at + ahead * 70.0) / 16.0 + 0.5).to_i64() * 4 - 32 }
+/// Groups of eight rows; the others go on seeing what was there before until all are done.
+@overflow(wrap)
+fn Painter.probe_rows(p: Painter, from: u64, to: u64) needs { std.Unsafe, Machine, Steps } {
+    p.run_part("probes", PROBES_WIDE, PROBE_ROWS, 8, from, to)
+    let first = from * 8 * PROBES_WIDE * 4
+    for i in 0..6u64 { copy_bytes(p.probes + i * PROBE_BYTES + first, p.probes + (i + 6) * PROBE_BYTES + first, (to - from) * 8 * PROBES_WIDE * 4) }
 }
 fn Painter.light(p: Painter) needs { std.Unsafe, Machine, Steps } {
     p.run("light", p.small.wide, p.small.high, 8)
@@ -498,7 +557,7 @@ fn Painter.get_used(mut p: Painter, wish: f32, share: f32) needs { std.Unsafe, M
 @overflow(wrap)
 fn Painter.finish(p: Painter, bloom: f32) needs { std.Unsafe, Machine, Steps } {
     p.whole("finished", p.joined[1 - p.now])
-    p.number("glow_share", std.f32.min(std.f32.max(0.075f32 * bloom, 0.0), 0.8))
+    p.number("glow_share", std.f32.min(std.f32.max(0.035f32 * bloom, 0.0), 0.8))
     if bloom > 0.0 {
         p.number("spill_share", 0.62)
         let from = p.small

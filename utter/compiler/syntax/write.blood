@@ -107,6 +107,9 @@ fn Writer.expr(w: Writer, t: Trees, n: u64, ty: u8, need: u8, scope: Vec<str>, m
             let text = if w.names.phrase(t.id(n), w.l.code) is .Some(p) { p.text.clone() } else { "" }
             return out.push(w.text(text))
         }
+        "part#" => return out.push(w.sym(.Part, t.id(n), false))
+        "bone#" => return out.push(w.sym(.Bone, t.id(n), false))
+        "material#" => return lits(w.l.materials[t.id(n)][0], mut out)
         "prop#" => {
             let i = t.id(n)
             return out.push(if i < PROPS.len() { w.l.prop_name(i) } else { w.sym(.Prop, i, false) })
@@ -277,6 +280,9 @@ fn Writer.slots(w: Writer, t: Trees, n: u64, d: OpDef, pat: [Pat], scope: Vec<st
                     if q > from { lits(if q == to { w.l.list_last[0] } else { w.l.list_next[0] }, mut out) }
                     let first = j == 0 && d.class == .Expr && q == from
                     let last = ty == 'a' && q == to && j + 1 == pat.len()
+                    // Units stand behind numbers, or behind anything in parentheses.
+                    let wrap = ty == '#' && t.nodes[kids[q]].op != "num" && t.nodes[kids[q]].op != "vec"
+                    open_if_needed(wrap, mut out)
                     let need: u8 = match ty {
                         't' | 'n' | 'l' => TIGHT
                         'e' | 'a' => if first || last || w.quoted { TIGHT } else { 0 }
@@ -285,6 +291,7 @@ fn Writer.slots(w: Writer, t: Trees, n: u64, d: OpDef, pat: [Pat], scope: Vec<st
                         _ => 0
                     }
                     w.expr(t, kids[q], ty, need, if unit { inner } else { scope }, mut out)
+                    close_if_needed(wrap, mut out)
                 }
             }
         }
@@ -463,6 +470,9 @@ fn Writer.example(w: Writer, p: Vec<Pat>) -> str {
                 'S' => "‹actions›"
                 'k' | 'K' | 'W' => "‹thing›"
                 'p' => "‹property›"
+                'j' => "‹part›"
+                'b' => "‹bone›"
+                'm' => "‹material›"
                 'f' => "‹calculation›"
                 'a' => "‹value, …›"
                 'l' => "‹name›"

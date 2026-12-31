@@ -117,7 +117,9 @@ fn Json.unit(mut r: Json) -> Option<u32> {
     let n: u32 = 0
     for _ in 0..4u64 {
         let c = r.next()
-        let d = if utter.syntax.is_digit(c) { c - '0' } else if (c | 32) >= 'a' && (c | 32) <= 'f' { (c | 32) - 'a' + 10 } else { return .None }
+        let small = c | 32
+        if !utter.syntax.is_digit(c) && (small < 'a' || small > 'f') { return .None }
+        let d = if utter.syntax.is_digit(c) { c - '0' } else { small - 'a' + 10 }
         n = n * 16 + d
         r.p += 1
     }

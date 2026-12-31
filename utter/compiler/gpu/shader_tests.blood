@@ -1,0 +1,178 @@
+namespace utter.gpu
+
+/// What a program for the chip consists of: the instructions in their order, each as its words.
+fn read_back(bytes: [u8]) -> Vec<Vec<u32>> {
+    let words: Vec<u32> = []
+    for i in 0..bytes.len() / 4 {
+        let w: u32 = 0
+        for k in 0..4u64 { w |= bytes[i * 4 + k].to_u32() << (k * 8).to_u32() }
+        words.push(w)
+    }
+    assert words[0] == 0x07230203 && words[1] == 0x00010500 && words[4] == 0
+    let out: Vec<Vec<u32>> = []
+    let at: u64 = 5
+    while at < words.len() {
+        let long = (words[at] >> 16).to_u64()
+        assert long > 0 && at + long <= words.len()
+        let one: Vec<u32> = [words[at] & 0xffff]
+        for i in 1..long { one.push(words[at + i]) }
+        out.push(move one)
+        at += long
+    }
+    out
+}
+fn count(all: [Vec<u32>], code: u32) -> u64 {
+    let n: u64 = 0
+    for i in all { if i[0] == code { n += 1 } }
+    n
+}
+fn parts(text: str) -> Parts fails { utter.formula.Unread } {
+    let book = utter.formula.Book.new()
+    book.read(text)?
+    Parts {
+        book: move book, m: utter.link.Module.new(), funcs: Map.new(), shape: .None, surface: .None, ground: .None
+        ground_color: .None, strict: false
+    }
+}
+fn made(text: str) -> Vec<Vec<u32>> fails { utter.formula.Unread, Cannot } { read_back(shader(parts(text)?, "step")?) }
+/// Why this step cannot run on the chip, or nothing.
+fn refusal(p: Parts) -> str {
+    let _ = shader(p, "step") catch { Cannot { why } => return why }
+    ""
+}
+
+test "each result has one number, below the limit in the first words" {
+    let bytes = shader(parts("""
+        table from, out: numbers, changing
+        given wide: whole
+        for each pixel step:
+            sum = 0
+            for each i from 0 to 3: sum += from[(y + i) * wide + x]
+            out[y * wide + x] = sum
+        """)?, "step")?
+    let limit: u32 = 0
+    for k in 0..4u64 { limit |= bytes[12 + k].to_u32() << (k * 8).to_u32() }
+    let labels: Vec<u32> = []
+    for i in read_back(bytes) {
+        if i[0] != LABEL { continue }
+        assert i[1] < limit && !labels.contains(i[1])
+        labels.push(i[1])
+    }
+    assert labels.len() > 4
+}
+test "a pixel past the edge does nothing, and everything else happens once" {
+    let all = made("""
+        table out: numbers, changing
+        for each pixel step: out[x] = real(y)
+        """)?
+    // One function for the step and one that the chip starts, with the only branch.
+    assert count(all, FUNCTION) == 2 && count(all, FUNCTION_CALL) == 1
+    assert count(all, SELECTION_MERGE) == 1 && count(all, BRANCH_IF) == 1
+    assert count(all, S_TO_F) == 1
+    // Types are not repeated.
+    assert count(all, T_FLOAT) == 1 && count(all, T_VOID) == 1
+}
+test "each loop says where it ends, and each branch where its sides meet" {
+    let all = made("""
+        table out: numbers, changing
+        for each pixel step:
+            left = out[x]
+            go = yes
+            while go and left > 1, at most 9 times:
+                left = left / 2
+                when out[whole(left)] > 3:
+                    go = no
+                    left = 7
+            out[x] = left
+        """)?
+    assert count(all, LOOP_MERGE) == 1
+    // What stands right before a branch is a merge, or one of the sides leads out of the loop.
+    let bare: u64 = 0
+    for i in 1..all.len() {
+        let before = all[i - 1][0]
+        if all[i][0] == BRANCH_IF && before != SELECTION_MERGE && before != LOOP_MERGE { bare += 1 }
+    }
+    assert count(all, BRANCH_IF) > bare && bare <= 2
+}
+test "memory is reached with an alignment, and bytes as parts of words" {
+    let all = made("""
+        table kinds: bytes
+        table out: numbers, changing
+        for each pixel step: out[x] = real(kinds[x])
+        """)?
+    let in_memory: u64 = 0
+    for i in all {
+        // Aligned, and to 4 or 8 bytes: the chip need not know single bytes.
+        if i[0] == LOAD && i.len() > 4 {
+            assert i[4] == 2 && (i[5] == 4 || i[5] == 8)
+            in_memory += 1
+        }
+        if i[0] == STORE && i.len() > 3 { assert i[3] == 2 && i[4] == 4 }
+        assert i[0] != T_INT || i[2] == 32 || i[2] == 64
+    }
+    // The addresses of both tables and the word with the byte.
+    assert in_memory == 3 && count(all, SHR) >= 1
+}
+test "no number has 64 bits, and only strict programs forbid to take calculations together" {
+    let text = """
+        table out: numbers, changing
+        for each pixel step: out[x] = out[x] * 3 + 1
+        """
+    let free = parts(text)?
+    let all = read_back(shader(free, "step")?)
+    for i in all { if i[0] == T_FLOAT { assert i[2] == 32 } }
+    let marks: u64 = 0
+    for i in all { if i[0] == DECORATE && i[2] == 42 { marks += 1 } }
+    free.strict = true
+    let strict_marks: u64 = 0
+    for i in read_back(shader(free, "step")?) { if i[0] == DECORATE && i[2] == 42 { strict_marks += 1 } }
+    assert marks == 0 && strict_marks >= 2
+}
+
+/// A program with a shape that takes a kind and three rows, and gives a row: here twice the first one, or what `call` does.
+fn with_shape(call: Option<str>, itself: bool) -> Parts fails { utter.formula.Unread } {
+    let p = parts("""
+        table out: numbers, changing
+        for each pixel step:
+            for each different k in x: out[x] = shape_of(k, (real(x), 2, 3)) + shape_of(k, (real(y), 2, 3))
+        """)?
+    let sym = p.m.code()
+    let b = utter.ir.Build.new("shape", sym, [.L, .L, .L], [])
+    let (from, to) = (b.f.params[1], b.f.params[2])
+    if call is .Some(name) {
+        let other = p.m.runtime(name)
+        let _ = b.call(other, [from, to], [], 255)
+    } else if itself {
+        let _ = b.call(sym, [b.f.params[0], from, to], [], 255)
+    } else {
+        let x = b.load(.F, utter.ir.ptr(from, 0, utter.ir.ALL))
+        let twice = b.bin(.Add, x, x)
+        b.store(utter.ir.ptr(to, 0, utter.ir.ALL), twice)
+    }
+    b.ret([])
+    p.funcs.insert(sym, b.f.clone())
+    p.shape = .Some(sym)
+    p
+}
+test "a look of the program is written once and handed values instead of rows" {
+    let all = read_back(shader(with_shape(.None, false)?, "step")?)
+    // The step, the shape and the start.
+    assert count(all, FUNCTION) == 3 && count(all, FUNCTION_CALL) == 3
+    // Where the pixel is, then the row that the shape reads and the one it changes, which it might leave as it was. Two
+    // rows that it does not look at and the kind do not come along.
+    assert count(all, PARAMETER) == 4
+}
+test "what only the processor can do is said in a sentence" {
+    assert refusal(with_shape(.Some("rt_lane_item"), false)?).contains("\"rt_lane_item\", which only the processor can do")
+    assert refusal(with_shape(.None, true)?).contains("uses itself")
+    assert refusal(parts("for each pixel other: a = x")?).contains("step")
+    let missing = with_shape(.None, false)?
+    missing.funcs = Map.new()
+    assert refusal(missing).contains("is missing")
+}
+test "a function of the player becomes one on the chip" {
+    let p = with_shape(.Some("rt_lane_pow"), false)?
+    p.book.read("to find pow(a, b): give a * b + 1")?
+    let all = read_back(shader(p, "step")?)
+    assert count(all, FUNCTION) == 4
+}

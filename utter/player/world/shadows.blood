@@ -1,0 +1,135 @@
+/// What the sun sees: four maps around the camera, each larger and coarser than the one before, and the world from above.
+///
+/// The still scenery of each map is drawn again only when the camera or the sun crosses a grid step, so a picture never
+/// depends on the pictures before it. Moving things are drawn over it. A tile that they touch is saved first, and put
+/// back before the next picture.
+namespace player.world
+
+/// One map, KEPT_BYTES apart from KEPT on in the memory of the world.
+@derive(Copy) @repr(C)
+struct Kept {
+    camera: Camera
+    known: bool
+    depth: u64
+    stride: u64
+    /// the still scenery of those tiles that were touched since it was drawn, and one byte for each tile: is it saved
+    still: u64
+    saved: u64
+    /// one byte for each tile: is something that moves in it
+    touched: u64
+    tiles: u64
+}
+const KEPT_BYTES: u64 = 512
+/// Half the width of what each map shows, in meters.
+const REACH: [f32; 4] = [28.0, 100.0, 360.0, 1300.0]
+
+/// The maps for the camera at `eye` looking `ahead`, with light that comes from the direction `key`.
+@overflow(wrap)
+pub fn World.shadows(mut w: World, eye: Point, ahead: Point, key: Point) needs { std.Unsafe, player.Machine, Work } {
+    let f = key.times(-1.0)
+    let side = if std.f32.abs(f.y) > 0.99 { point(0.0, 0.0, 1.0) } else { point(0.0, 1.0, 0.0) }
+    let r = f.cross(side).unit()
+    let u = r.cross(f)
+    if w.shade_at == 0 {
+        w.shade_at = claim_zeros(12 * 4)
+        w.shade_scale = claim_zeros(4 * 4)
+    }
+    w.shade_right = r
+    w.shade_up = u
+    w.shade_ahead = f
+    for i in 0..4u64 {
+        let reach = REACH[i]
+        let g = reach / 4.0
+        let p = eye.plus(ahead.times(reach * 0.6))
+        let at = r.times(snapped(p.dot(r), g)).plus(u.times(snapped(p.dot(u), g))).plus(f.times(snapped(p.dot(f), g)))
+        let c = from_afar(at, r, u, f, SHADE.to_u32(), SHADE.to_f32() / (2.0 * reach), 3000.0)
+        let depth = w.keep_map(i, c, 1.5)
+        if i == 0 { w.shade_0 = depth } else if i == 1 { w.shade_1 = depth } else if i == 2 { w.shade_2 = depth } else { w.shade_3 = depth }
+        row<f32>(w.shade_at).set(i, at.x)
+        row<f32>(w.shade_at).set(4 + i, at.y)
+        row<f32>(w.shade_at).set(8 + i, at.z)
+        row<f32>(w.shade_scale).set(i, c.scale)
+    }
+    let at = point(snapped(eye.x + ahead.x * 160.0, 40.0), 0.0, snapped(eye.z + ahead.z * 160.0, 40.0))
+    let c = from_afar(at, point(1.0, 0.0, 0.0), point(0.0, 0.0, 1.0), point(0.0, -1.0, 0.0), ROOFS.to_u32(), 0.8, 1000.0)
+    w.roofs = w.keep_map(4, c, 1.0)
+    w.roofs_x = at.x
+    w.roofs_z = at.z
+    w.roofs_scale = c.scale
+}
+fn snapped(v: f32, step: f32) -> f32 { std.f32.floor(v / step + 0.5) * step }
+fn from_afar(at: Point, right: Point, up: Point, ahead: Point, size: u32, scale: f32, deep: f32) -> Camera {
+    Camera {
+        at: at, right: right, up: up, ahead: ahead, focus: 0.0, middle_x: (size / 2).to_f32(), middle_y: (size / 2).to_f32(),
+        width: size, height: size, parallel: true, scale: scale, near: 0.0, deep: deep,
+    }
+}
+fn same_place(a: Camera, b: Camera) -> bool {
+    a.width == b.width && a.scale == b.scale && a.at.minus(b.at).length() == 0.0 && a.ahead.minus(b.ahead).length() == 0.0
+}
+/// Brings map i up to date and gives its address.
+@overflow(wrap)
+fn World.keep_map(w: World, i: u64, camera: Camera, error: f32) -> u64 needs { std.Unsafe, player.Machine, Work } {
+    let own = w.memory + KEPT + i * KEPT_BYTES
+    let k = row<Kept>(own).get(0)
+    let canvas = row<Canvas>(w.memory + SUN)
+    let c = canvas.get(0)
+    if k.depth == 0 {
+        k.stride = (camera.width.to_u64() + 15) & ~15
+        k.tiles = (camera.width.to_u64() + TILE - 1) / TILE * ((camera.height.to_u64() + TILE - 1) / TILE)
+        k.depth = claim(k.stride * camera.height.to_u64() * 4 + 256)
+        k.still = claim(k.stride * camera.height.to_u64() * 4 + 256)
+        k.saved = claim_zeros(k.tiles)
+        k.touched = claim_zeros(k.tiles)
+    }
+    c.depth = k.depth
+    c.id = 0
+    c.stride = k.stride
+    c.casting = true
+    c.far_wanted = false
+    c.far_known = false
+    c.still = k.still
+    c.saved = 0
+    c.touched = 0
+    if !k.known || !same_place(k.camera, camera) {
+        k.camera = camera
+        k.known = true
+        player.zero_bytes(k.saved, k.tiles)
+        player.zero_bytes(k.touched, k.tiles)
+        c.fresh = true
+        c.draw(w, camera, error, 0, w.still, false)
+    } else {
+        // The tiles that things moved through show the still scenery again
+        player.parallel(Work.put_back().raw(), own, (camera.height.to_u64() + TILE - 1) / TILE)
+    }
+    row<Kept>(own).set(0, k)
+    if w.things > w.still {
+        c.fresh = false
+        c.saved = k.saved
+        c.touched = k.touched
+        c.draw(w, camera, error, w.still, w.things, false)
+    }
+    canvas.set(0, c)
+    k.depth
+}
+/// Row `index` of the tiles of a map.
+@c_fn("player_put_back") @overflow(wrap)
+pub fn put_back(index: i64, argument: u64) {
+    provide { std.Unsafe } {
+        let k = row<Kept>(argument).get(0)
+        let columns = (k.camera.width.to_u64() + TILE - 1) / TILE
+        let y = index.to_u64()
+        for x in 0..columns {
+            if row<u8>(k.touched).get(y * columns + x) == 0 { continue }
+            row<u8>(k.touched).set(y * columns + x, 0)
+            copy_tile(k.depth, k.still, k.stride, x * TILE, y * TILE, k.camera)
+        }
+    }
+}
+@overflow(wrap)
+fn copy_tile(to: u64, from: u64, stride: u64, x: u64, y: u64, camera: Camera) needs { std.Unsafe } {
+    let bytes = (std.num.min(x + TILE, stride) - x) * 4
+    for j in y..std.num.min(y + TILE, camera.height.to_u64()) {
+        player.copy_bytes(to + (j * stride + x) * 4, from + (j * stride + x) * 4, bytes)
+    }
+}

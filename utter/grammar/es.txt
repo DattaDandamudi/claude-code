@@ -11,12 +11,33 @@
 @same cercano cercana
 @same mojadas mojada
 @same primer primera primero
+@same girado girada
+@same desplazado desplazada
 @contract del = de el
 @contract al = a el
 prop.position = posición
 prop.velocity = velocidad vectorial
 prop.heading = rumbo
 prop.size = tamaño
+prop.variant = variante
+mat.plain = simple
+mat.skin = piel
+mat.cloth = tela
+ | tejido
+mat.leather = cuero
+mat.hair = pelo
+ | cabello
+mat.eye = ojo
+mat.paint = pintura
+mat.glass = vidrio
+ | cristal
+mat.metal = metal
+mat.leaf = hoja
+mat.wood = madera
+mat.stone = piedra
+mat.rubber = goma
+ | caucho
+mat.water = agua
 infix.join = unido a
  | unida a
 infix.cut = cortado por
@@ -91,6 +112,42 @@ rough = la aspereza de cada {0} es {1}
 metal = la metalicidad de cada {0} es {1}
  | la metalicidad (de|del) {0} es {1}
 shine = cada {0} ilumina con color {1} hasta {2}
+haspart = cada {0} tiene una parte llamada {1}
+ | una {0} tiene una parte llamada {1}
+partshape = la forma de {0} de cada {1} es {2}
+ | la forma de {0} de {1} es {2}
+partcolor = el color de {0} de cada {1} es {2}
+ | el color de {0} de {1} es {2}
+partglow = el brillo de {0} de cada {1} es {2}
+ | el brillo de {0} de {1} es {2}
+partrough = la aspereza de {0} de cada {1} es {2}
+ | la aspereza de {0} de {1} es {2}
+partmetal = la metalicidad de {0} de cada {1} es {2}
+ | la metalicidad de {0} de {1} es {2}
+material = el material de cada {0} es {1}
+ | el material de {0} es {1}
+partmaterial = el material de {0} de cada {1} es {2}
+ | el material de {0} de {1} es {2}
+detail = el detalle más fino de cada {0} mide {1}
+ | el detalle más fino de {0} mide {1}
+partdetail = el detalle más fino de {0} de cada {1} mide {2}
+ | el detalle más fino de {0} de {1} mide {2}
+variants = cada {0} viene en {1} variantes
+ | una {0} viene en {1} variantes
+bone = cada {0} tiene un hueso llamado {1} que va de {2} a {3}
+ | una {0} tiene un hueso llamado {1} que va de {2} a {3}
+hangs = cada {0} tiene un hueso llamado {1} que va de {2} a {3} y cuelga de {4}
+ | una {0} tiene un hueso llamado {1} que va de {2} a {3} y cuelga de {4}
+boneturn = {0} de cada {1} está girado {2}
+ | {0} de {1} está girado {2}
+boneshift = {0} de cada {1} está desplazado {2}
+ | {0} de {1} está desplazado {2}
+follows = {0} de cada {1} sigue a {2}
+ | {0} de {1} sigue a {2}
+grows = {0} de cada {1} crece sobre su {2} donde {3}, siguiendo {4}, con {5} de largo y {6} de ancho, con {7} hebras por centímetro cuadrado
+ | {0} de {1} crece sobre su {2} donde {3}, (siguiendo|en la dirección) {4}, con {5} de largo y {6} de ancho, con {7} hebras por centímetro cuadrado
+growsall = {0} de cada {1} crece por todo su {2}, siguiendo {3}, con {4} de largo y {5} de ancho, con {6} hebras por centímetro cuadrado
+ | {0} de {1} crece por (todo|toda) su {2}, (siguiendo|en la dirección) {3}, con {4} de largo y {5} de ancho, con {6} hebras por centímetro cuadrado
 start = al comienzo, para cada {0}: {1}
 each = en cada instante, para cada {0}: {1}
 tick = en cada instante: {0}
@@ -123,11 +180,16 @@ pi = pi
 time = el tiempo
 point = el punto
 normal = la dirección de la superficie
+variant = la variante
+along = el camino recorrido
+strand = la hebra
 countnear = la cantidad de {0} a menos de {1}
 avgnear = el promedio de {0} de {1} a menos de {2}
 nearest = {0} de {1} más cercano a menos de {2}
  | {0} (de|del) {1} más (cercano|cercana) a menos de {2}
 distnear = la distancia al más cercano de {0} a menos de {1}
+sumnear = la suma de {0} sobre {1} a menos de {2}
+others = {0} (del otro|de la otra)
 pushnear = el empuje de {0} a menos de {1}
 avgall = el promedio de {0} de todos {1}
  | el promedio de {0} de todas {1}
@@ -173,11 +235,15 @@ m = {0} metros
 km = {0} kilómetros
  | {0} kilómetro
 cm = {0} centímetros
+ | {0} centímetro
+mm = {0} milímetros
+ | {0} milímetro
 sec = {0} segundos
  | {0} segundo
 minute = {0} minutos
  | {0} minuto
 ms = {0} milisegundos
+ | {0} milisegundo
 deg = {0} grados
  | {0} grado
 kmh = {0} kilómetros por hora

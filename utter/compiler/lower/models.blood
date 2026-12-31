@@ -1,0 +1,571 @@
+/// Models: the parts a thing consists of and how each looks, what grows on them, the bones that move them, and the
+/// variants a kind comes in. A program that has none of this gets nothing of it: the places in the player's table stay 0,
+/// and the player then asks for shapes and looks by the number of the kind.
+namespace utter.lower
+
+// Distances in the player's table about the game.
+const KIND_ROWS: u64 = 224
+const PART_ROWS: u64 = 232
+const BONE_ROWS: u64 = 240
+const MODEL_CALLS: u64 = 248
+/// "None" in those rows.
+const NO: u64 = 0xffffffff
+/// Bones that one kind may have.
+const MOST_BONES: u64 = 256
+
+// What the player has to know about a part.
+/// Its look uses the thing itself or the time, so it cannot be worked out once for all.
+const CHANGES: u64 = 1
+const GLOWS: u64 = 2
+const GROWS: u64 = 4
+/// Its shape or what grows there differs between variants.
+const VARIES: u64 = 8
+// Only for the compiler:
+/// It throws dice, so asking twice gives two answers.
+const DICE: u64 = 16
+/// It is the distance to a solid.
+const SOLID: u64 = 32
+/// It goes step by step or looks into lists, which depends on the lanes taking part.
+const STEPS: u64 = 64
+
+struct Part {
+    kind: u64
+    /// the number of its name; NONE for a kind that is one part
+    name: u64
+    shape: u64
+    looks: Vec<u64>
+    material: Option<u64>
+    /// in meters; 0 if nobody said
+    detail: f64
+    /// the name of the bone that it follows, and the part it grows on
+    follows: u64
+    on: u64
+    /// what grows there: the sentence, its function, and strands to a square meter
+    growth: u64
+    grown: u64
+    strands: f64
+    bits: u64
+}
+struct Bone {
+    kind: u64
+    name: u64
+    /// the name of the bone it hangs on
+    on: u64
+    /// the functions for its place at rest and its pose
+    rest: u64
+    pose: u64
+    turn: u64
+    shift: u64
+}
+/// Everything the sentences about models settle.
+struct Models {
+    /// Does the program have any?
+    some: bool
+    variants: Vec<u64>
+    /// Do the things of a kind remember their variant?
+    kept: Vec<bool>
+    parts: Vec<Part>
+    first_part: Vec<u64>
+    bones: Vec<Bone>
+    first_bone: Vec<u64>
+    /// which sentence settles what: one of the program goes before one of a library
+    said: Map<str, u64>
+    /// what is said about whole kinds, for the parts that nothing else is said about
+    material: Vec<u64>
+    detail: Vec<f64>
+    /// kinds that use "the variant"
+    asks: Vec<bool>
+    /// shared values that something changes
+    stirred: Vec<bool>
+    /// the marks of each calculation, once known
+    marks: Vec<Option<u64>>
+}
+fn Models.new(kinds: u64, funcs: u64) -> Models {
+    Models {
+        some: false, variants: Vec.filled(kinds, 1), kept: Vec.filled(kinds, false), parts: [], first_part: [], bones: []
+        first_bone: [], said: Map.new(), material: Vec.filled(kinds, 0), detail: Vec.filled(kinds, 0.0)
+        asks: Vec.filled(kinds, false), stirred: [], marks: Vec.filled(funcs, .None)
+    }
+}
+/// What a sentence about models is about: the kind, the name of the part or bone (NONE for the whole kind), and what it
+/// settles. Two sentences that agree in all three contradict each other.
+struct Topic { what: str, kind: u64, name: u64 }
+fn Low.topic(me: Low, op: str, n: u64) -> Option<Topic> {
+    match op {
+        "variants" | "material" | "detail" => .Some(Topic { what: op.clone(), kind: me.kid_id(n, 0), name: NONE })
+        "partshape" | "partcolor" | "partglow" | "partrough" | "partmetal" | "partmaterial" | "partdetail" | "boneturn"
+        | "boneshift" | "follows" | "grows" | "growsall" => {
+            let what = if op == "growsall" { "grows" } else { op }
+            .Some(Topic { what: what.clone(), kind: me.kid_id(n, 1), name: me.kid_id(n, 0) })
+        }
+        _ => .None
+    }
+}
+fn Topic.key(t: Topic) -> str { "${t.what} ${t.kind} ${t.name}" }
+
+// ---- before the sentences are compiled
+/// Finds all parts and bones and gives them their numbers.
+fn Low.gather_models(mut me: Low) {
+    let kinds = me.count.len()
+    let shaped: Vec<bool> = Vec.filled(kinds, false)
+    let hangs: Map<(u64, u64), u64> = Map.new()
+    let named = false
+    let some = false
+    for i in 0..me.p.sents.len() {
+        let s = me.p.sents[i]
+        let op = me.t.op(s.n)
+        if op == "shape" { shaped[me.kid_id(s.n, 0)] = true }
+        if op == "hangs" { hangs.insert((me.kid_id(s.n, 0), me.kid_id(s.n, 1)), me.kid_id(s.n, 4)) }
+        some = some || op == "haspart" || op == "bone" || op == "hangs"
+        named = named || within(me.t, s.n, { n => me.is(n, "prop#") && me.id(n) == utter.syntax.VARIANT })
+        some = some || named || within(me.t, s.n, { n => me.is(n, "variant") })
+        if me.topic(op, s.n) is .Some(t) {
+            some = true
+            let key = t.key()
+            if me.models.said.lookup(key) is .Some(old) { if !me.p.sents[old].lib || s.lib { continue } }
+            if op == "variants" { me.models.variants[t.kind] = std.f64.clamp(me.settled(s.n, 1), 1.0, 1000.0).to_u64() }
+            me.models.said.insert(key, i)
+        }
+    }
+    if !some { return }
+    me.models.some = true
+    for k in 0..kinds {
+        me.models.kept[k] = named || me.models.variants[k] > 1
+        me.models.first_part.push(me.models.parts.len())
+        me.models.first_bone.push(me.models.bones.len())
+        let names = me.p.kind_parts[k].clone()
+        if names.is_empty() && shaped[k] { names.push(NONE) }
+        for name in names {
+            me.models.parts.push(Part {
+                kind: k, name, shape: NONE, looks: [], material: .None, detail: 0.0, follows: NONE, on: NONE, growth: NONE
+                grown: NONE, strands: 0.0, bits: 0
+            })
+        }
+        // A bone stands behind the one it hangs on. Bones that hang on each other in a circle come last; their sentences
+        // are mistakes.
+        let left = me.p.kind_bones[k].clone()
+        while !left.is_empty() {
+            let i: u64 = 0
+            while i < left.len() {
+                let on = hangs.lookup((k, left[i])) ?? NONE
+                if !left.contains(on) { break }
+                i += 1
+            }
+            if i == left.len() { i = 0 }
+            let name = left[i]
+            left.retain { x => x != name }
+            let on = hangs.lookup((k, name)) ?? NONE
+            me.models.bones.push(Bone { kind: k, name, on, rest: NONE, pose: NONE, turn: NONE, shift: NONE })
+        }
+    }
+    let stirred: Vec<bool> = Vec.filled(me.glob_ty.len(), false)
+    for s in me.p.sents { me.stirs(s.n, mut stirred) }
+    me.models.stirred = move stirred
+}
+/// Marks the shared values that `n` changes, or hands to a procedure that could.
+fn Low.stirs(me: Low, n: u64, mut out: Vec<bool>) {
+    let mark: Vec<u64> = []
+    if target(me.t.nodes[n].op) is .Some(i) { mark.push(me.kid(n, i)) }
+    if me.is(n, "do") { for i in 1..me.kids(n) { mark.push(me.kid(n, i)) } }
+    for x in mark {
+        let r = me.root(x)
+        if me.is(r, "glob#") { out[me.id(r)] = true }
+    }
+    for k in me.t.nodes[n].kids { me.stirs(k, mut out) }
+}
+/// What `n` and the calculations it uses do that matters elsewhere.
+fn Low.marks(mut me: Low, n: u64) -> u64 {
+    let all: u64 = match me.t.nodes[n].op {
+        "variant" => VARIES
+        "its" | "facing" | "number" | "time" | "avgall" | "sumall" | "maxall" | "minall" | "countall" | "countif"
+        | "first" => CHANGES
+        "random" | "pick" => DICE | CHANGES
+        "ball" | "box" | "cylinder" => SOLID
+        "item" => STEPS
+        "glob#" => if me.id(n) < me.models.stirred.len() && me.models.stirred[me.id(n)] { CHANGES } else { 0 }
+        "call" => me.marks_of(me.kid_id(n, 0))
+        _ => 0
+    }
+    for i in 0..me.kids(n) { all = all | me.marks(me.kid(n, i)) }
+    all
+}
+fn Low.marks_of(mut me: Low, f: u64) -> u64 {
+    if me.models.marks[f] is .Some(m) { return m }
+    let .Some(u) = me.units[f] else { return 0 }
+    let body = u.body
+    let own = if u.kind == .Formula { 0 } else { STEPS }
+    // A calculation that uses itself is a mistake wherever this is asked.
+    me.models.marks[f] = .Some(0)
+    let m = me.marks(body) | own
+    me.models.marks[f] = .Some(m)
+    m
+}
+
+// ---- names
+fn Low.part_name(me: Low, i: u64) -> str { me.p.names.name(.Part, i, false) }
+fn Low.bone_name(me: Low, i: u64) -> str { me.p.names.name(.Bone, i, false) }
+/// The number of a part among all, by the numbers of its kind and its name.
+fn Low.part_of(me: Low, k: u64, name: u64) -> u64 fails { utter.Say } {
+    for i in 0..me.models.parts.len() { if me.models.parts[i].kind == k && me.models.parts[i].name == name { return i } }
+    fail utter.say_with("a {} has no {}", [.Own(me.kname(k)), .Own(me.part_name(name))])
+}
+fn Low.bone_of(me: Low, k: u64, name: u64) -> u64 fails { utter.Say } {
+    for i in 0..me.models.bones.len() { if me.models.bones[i].kind == k && me.models.bones[i].name == name { return i } }
+    fail utter.say_with("a {} has no {}", [.Own(me.kname(k)), .Own(me.bone_name(name))])
+}
+/// Does this sentence count? One of a library does not if the program says the same thing in its own way.
+fn Low.counts(me: Low, t: Topic, i: u64) -> bool fails { utter.Say } {
+    let old = me.models.said.lookup(t.key()) ?? i
+    if old == i { return true }
+    if me.p.sents[old].lib != me.p.sents[i].lib { return false }
+    fail utter.say_with("line {} says something else about the same thing", [.Own("${me.p.sents[old].line}")])
+}
+
+// ---- sentences
+fn Low.model_sentence(mut me: Low, op: str, n: u64, i: u64, mut w: World) fails { utter.Say } {
+    match op {
+        "haspart" => return
+        "bone" | "hangs" => return me.a_bone(op, n)?
+        _ => {}
+    }
+    let .Some(about) = me.topic(op, n) else { fail utter.say_with("internal: {}", [.Own(op.clone())]) }
+    let k = about.kind
+    if !me.counts(about, i)? { return }
+    match op {
+        "variants" => return
+        "material" => return me.models.material[k] = me.kid_id(n, 1)
+        "detail" => return me.models.detail[k] = me.settled(n, 1)
+        "boneturn" | "boneshift" => {
+            let b = me.bone_of(k, about.name)?
+            let by = me.kid(n, 2)
+            if op == "boneturn" {
+                me.sure_of_degrees(by)?
+                me.models.bones[b].turn = by
+                me.pose(k, by, NONE, 0)?
+            } else {
+                me.models.bones[b].shift = by
+                me.pose(k, NONE, by, 0)?
+            }
+            return
+        }
+        _ => {}
+    }
+    let p = me.part_of(k, about.name)?
+    match op {
+        "partshape" => {
+            if me.models.said.contains(Topic { what: "grows", kind: k, name: about.name }.key()) {
+                fail utter.say_with(
+                    "the {} of a {} grows, so it has no shape of its own", [.Own(me.part_name(about.name)), .Own(me.kname(k))])
+            }
+            me.models.parts[p].shape = me.shape(me.kid(n, 2))?
+            me.note_marks(k, p, me.kid(n, 2))
+            w.visible[k] = true
+        }
+        "partmaterial" => me.models.parts[p].material = .Some(me.kid_id(n, 2))
+        "partdetail" => me.models.parts[p].detail = me.settled(n, 2)
+        "follows" => {
+            let _ = me.bone_of(k, me.kid_id(n, 2))?
+            me.models.parts[p].follows = me.kid_id(n, 2)
+        }
+        "grows" | "growsall" => {
+            me.a_growth(k, p, n)?
+            w.visible[k] = true
+        }
+        _ => {
+            me.looks(k, [n], 0)?
+            me.models.parts[p].looks.push(n)
+        }
+    }
+}
+/// Remembers that the shape or the growth of a part uses the variant.
+fn Low.note_marks(mut me: Low, k: u64, p: u64, n: u64) {
+    if me.marks(n) & VARIES == 0 { return }
+    me.models.parts[p].bits = me.models.parts[p].bits | VARIES
+    me.models.asks[k] = true
+}
+fn Low.a_growth(mut me: Low, k: u64, p: u64, n: u64) fails { utter.Say } {
+    let host = me.part_of(k, me.kid_id(n, 2))?
+    let name = me.part_name(me.kid_id(n, 2))
+    if host == p { fail utter.say_with("the {} cannot grow on itself", [.Own(move name)]) }
+    if !me.models.said.contains(Topic { what: "partshape", kind: k, name: me.kid_id(n, 2) }.key()) {
+        fail utter.say_with("nothing can grow on the {} of a {}: it has no shape", [.Own(move name), .Own(me.kname(k))])
+    }
+    let sym = me.m.code()
+    me.growth(n, sym)?
+    let x = me.models.parts[p].clone()
+    x.on = host
+    x.growth = n
+    x.grown = sym
+    x.strands = me.settled(n, me.kids(n) - 1) * 10000.0
+    x.bits = x.bits | GROWS
+    me.models.parts[p] = move x
+    me.note_marks(k, p, n)
+}
+/// A number that never changes, as a length: with a unit that measures something else it is a mistake, and so is one that
+/// no strand can have.
+fn Low.strand_size(me: Low, n: u64, most: f64, unit: str) fails { utter.Say } {
+    if quantity(me.t.nodes[n].op) is .Some(q) {
+        if q != "a distance" { fail utter.say_with("{} is needed here, not {}", [.Word("a distance"), .Word(move q)]) }
+    }
+    let .Some(v) = me.t.constant(n) else { return }
+    if v > 0.0 && v <= most { return }
+    fail utter.say_with(
+        "a strand cannot be {} meters long or wide; perhaps you mean {}", [utter.With.num(v), .Word(unit.clone())])
+}
+/// Degrees that nobody called so would be taken for something else.
+fn Low.sure_of_degrees(me: Low, n: u64) fails { utter.Say } {
+    let found: Vec<str> = []
+    units(me.t, n, mut found)
+    for q in found {
+        if q == "an angle" { return }
+        if q == "a distance" { fail utter.say_with("{} is needed here, not {}", [.Word("an angle"), .Word(q.clone())]) }
+    }
+    let turns = me.t.constant(n) is .Some(v) && std.f64.abs(v) > 7.0
+    if me.is(n, "vec") {
+        for k in me.t.nodes[n].kids { if me.t.constant(k) is .Some(v) { turns = turns || std.f64.abs(v) > 7.0 } }
+    }
+    if turns { fail utter.say_with("say the unit: {}", [.Word("degrees")]) }
+}
+fn Low.a_bone(mut me: Low, op: str, n: u64) fails { utter.Say } {
+    let k = me.kid_id(n, 0)
+    let b = me.bone_of(k, me.kid_id(n, 1))?
+    let all = me.p.kind_bones[k].clone()
+    if all.len() > MOST_BONES && all[MOST_BONES] == me.kid_id(n, 1) {
+        fail utter.say_with("a {} has more than {} bones", [.Own(me.kname(k)), utter.With.num(MOST_BONES.to_f64())])
+    }
+    if op == "hangs" {
+        let up = me.bone_of(k, me.kid_id(n, 4))?
+        for _ in 0..all.len() {
+            if up == b {
+                fail utter.say_with("the {} hangs on itself, over the bones it hangs on", [.Own(me.bone_name(me.kid_id(n, 1)))])
+            }
+            let on = me.models.bones[up].on
+            if on == NONE { break }
+            up = me.bone_of(k, on)?
+        }
+    }
+    let sym = me.m.code()
+    let cx = me.context("bone", sym, [.L, .L], [], .Bones)
+    let variants = cx.b.f.params[0]
+    let to = cx.b.f.params[1]
+    cx.variant = .Some(ptr(variants, 0, FIXED))
+    for i in 0..2u64 {
+        let v = me.vec(me.kid(n, 2 + i), mut cx)?
+        cx.store3(to, V3 * i.to_i64(), v)
+    }
+    me.finish(move cx)
+    me.models.bones[b].rest = sym
+    if (me.marks(me.kid(n, 2)) | me.marks(me.kid(n, 3))) & VARIES != 0 { me.models.asks[k] = true }
+}
+/// How far a bone is turned and shifted, for 16 things; with `sym` 0 the code is thrown away.
+fn Low.pose(mut me: Low, k: u64, turn: u64, shift: u64, sym: u64) fails { utter.Say } {
+    let cx = me.context("pose", sym, [.L, .L], [], .Pose(k))
+    let thing = cx.b.f.params[0]
+    let to = cx.b.f.params[1]
+    cx.first = thing
+    let i = cx.b.iota()
+    let l = cx.b.splat(thing)
+    cx.id = cx.b.bin(.Add, i, l)
+    let zero = cx.b.cf(0.0)
+    let rest = Value { t: VEC, v: [zero, zero, zero] }
+    let t = rest
+    if turn != NONE {
+        let v = me.parts_of(turn, mut cx)?
+        let v = cx.map(v, { mut cx, x => cx.mul(x, 180.0 / utter.syntax.PI) })
+        // A single number turns around y, as everywhere.
+        t = if v.t == VEC { v } else { Value { t: VEC, v: [zero, v.v[0], zero] } }
+    }
+    cx.store3(to, 0, t)
+    let s = if shift == NONE { rest } else { me.vec(shift, mut cx)? }
+    cx.store3(to, V3, s)
+    if sym != 0 { me.finish(move cx) }
+}
+/// Everything about one strand: whether it is there, where it goes, how long and how wide it is.
+fn Low.growth(mut me: Low, n: u64, sym: u64) fails { utter.Say } {
+    let everywhere = me.is(n, "growsall")
+    let next: u64 = if everywhere { 3 } else { 4 }
+    me.strand_size(me.kid(n, next + 1), 20.0, "centimeters")?
+    me.strand_size(me.kid(n, next + 2), 0.2, "millimeters")?
+    let cx = me.context("growth", sym, [.L, .L], [], .Growth)
+    let from = cx.b.f.params[0]
+    let to = cx.b.f.params[1]
+    cx.point = cx.load3(from, 0)
+    cx.normal = .Some(cx.load3(from, V3))
+    cx.along = .Some(ptr(from, 6 * 64, FIXED))
+    cx.strand = .Some(ptr(from, 7 * 64, FIXED))
+    cx.variant = .Some(ptr(from, 8 * 64, FIXED))
+    let yes = cx.b.cf(1.0)
+    let no = cx.b.cf(0.0)
+    let there = if everywhere { yes } else { cx.b.sel(me.cond(me.kid(n, 3), mut cx)?, yes, no) }
+    let way = me.vec(me.kid(n, next), mut cx)?
+    cx.store3(to, 0, way)
+    for i in 0..2u64 {
+        let v = me.num(me.kid(n, next + 1 + i), mut cx)?
+        let v = cx.b.bin(.Max, v, no)
+        cx.b.store(ptr(to, V3 + i.to_i64() * 64, STACK), v)
+    }
+    cx.b.store(ptr(to, V3 + 128, STACK), there)
+    cx.b.store(ptr(to, V3 + 192, STACK), no)
+    me.finish(move cx)
+}
+
+// ---- after the sentences
+/// Which look a sentence is about, for a whole kind or a part.
+fn look_of(op: str) -> str {
+    match op { "partcolor" => "color", "partglow" => "glow", "partrough" => "rough", "partmetal" => "metal", _ => op.clone() }
+}
+/// The looks of all parts; what is said about the kind holds for the parts that nothing else is said about.
+fn Low.finish_looks(mut me: Low, mut w: World) {
+    let whole: Vec<u64> = Vec.filled(me.count.len(), NONE)
+    for p in 0..me.models.parts.len() {
+        let k = me.models.parts[p].kind
+        let own = me.models.parts[p].looks.clone()
+        let list: Vec<u64> = []
+        for n in w.looks[k] {
+            let same = false
+            for o in own { same = same || look_of(me.t.nodes[o].op) == me.t.nodes[n].op }
+            if !same { list.push(n) }
+        }
+        let shares = own.is_empty()
+        list.append_copy(own)
+        let bits = me.models.parts[p].bits
+        for n in list {
+            let m = me.marks(me.kid(n, me.kids(n) - 1))
+            bits = bits | m & CHANGES | if look_of(me.t.nodes[n].op) == "glow" { GLOWS } else { 0 }
+            if m & VARIES != 0 { me.models.asks[k] = true }
+        }
+        me.models.parts[p].bits = bits
+        if list.is_empty() { continue }
+        let sym = if shares { whole[k] } else { NONE }
+        if sym == NONE {
+            sym = me.m.code()
+            me.site = w.look_site[k] ?? 1000
+            if !shares { me.site += 1000000 * (p + 1) }
+            // Each sentence was compiled once already, so nothing is wrong here.
+            me.looks(k, list, sym) catch { _ => () }
+            if shares { whole[k] = sym }
+        }
+        w.surface.push(Made { kind: p, sym })
+    }
+}
+/// The functions of all parts and bones by their numbers, and the rows that describe them.
+fn Low.finish_models(mut me: Low, mut w: World) {
+    me.finish_looks(mut w)
+    w.shape = []
+    let grown: Vec<Made> = []
+    for p in 0..me.models.parts.len() {
+        let x = me.models.parts[p].clone()
+        if x.shape != NONE { w.shape.push(Made { kind: p, sym: x.shape }) }
+        if x.grown != NONE {
+            grown.push(Made { kind: p, sym: x.grown })
+            // What grows on a surface that differs, differs.
+            me.models.parts[p].bits = x.bits | me.models.parts[x.on].bits & VARIES
+        }
+    }
+    let rest: Vec<Made> = []
+    let poses: Vec<Made> = []
+    for b in 0..me.models.bones.len() {
+        let (kind, turn, shift) = (me.models.bones[b].kind, me.models.bones[b].turn, me.models.bones[b].shift)
+        rest.push(Made { kind: b, sym: me.models.bones[b].rest })
+        if turn == NONE && shift == NONE { continue }
+        let sym = me.m.code()
+        me.pose(kind, turn, shift, sym) catch { _ => () }
+        poses.push(Made { kind: b, sym })
+    }
+    let calls: Vec<u8> = Vec.filled(24, 0)
+    let to: Vec<utter.link.Pointer> = []
+    if !rest.is_empty() {
+        to.push(utter.link.Pointer { at: 0, sym: me.by_kind("bone", [.L, .L, .L], rest), add: 0 })
+        to.push(utter.link.Pointer { at: 8, sym: me.by_kind("pose", [.L, .L, .L], poses), add: 0 })
+    }
+    if !grown.is_empty() { to.push(utter.link.Pointer { at: 16, sym: me.by_kind("growth", [.L, .L, .L], grown), add: 0 }) }
+    let s = me.m.blob(move calls, 8, move to)
+    me.m.patch("g_game", MODEL_CALLS, .Addr { sym: s, add: 0 })
+    me.rows()
+}
+fn Low.rows(mut me: Low) {
+    let kinds = me.count.len()
+    let b: Vec<u8> = []
+    let to: Vec<utter.link.Pointer> = []
+    for k in 0..kinds {
+        let parts_end = if k + 1 < kinds { me.models.first_part[k + 1] } else { me.models.parts.len() }
+        let bones_end = if k + 1 < kinds { me.models.first_bone[k + 1] } else { me.models.bones.len() }
+        push_int(mut b, me.models.variants[k])
+        push_int(mut b, parts_end - me.models.first_part[k])
+        push_int(mut b, me.models.first_part[k])
+        push_int(mut b, bones_end - me.models.first_bone[k])
+        push_int(mut b, me.models.first_bone[k])
+        push_int(mut b, 0)
+        // Where the variants of its things are, one f32 for each, or 0 if all have variant 0.
+        if me.models.kept[k] { to.push(utter.link.Pointer { at: b.len(), sym: me.col(k, utter.syntax.VARIANT, 0), add: 0 }) }
+        push_long(mut b, 0)
+    }
+    let s = me.m.blob(move b, 16, move to)
+    me.m.patch("g_game", KIND_ROWS, .Addr { sym: s, add: 0 })
+
+    let b: Vec<u8> = []
+    let to: Vec<utter.link.Pointer> = []
+    push_int(mut b, me.models.parts.len())
+    while b.len() < 16 { b.push(0) }
+    for p in 0..me.models.parts.len() {
+        let x = me.models.parts[p].clone()
+        let name = if x.name == NONE { me.kname(x.kind) } else { me.part_name(x.name) }
+        to.push(utter.link.Pointer { at: b.len(), sym: me.m.constant(ended(name)), add: 0 })
+        push_long(mut b, 0)
+        push_int(mut b, x.kind)
+        push_int(mut b, x.material ?? me.models.material[x.kind])
+        push_float(mut b, if x.detail > 0.0 { x.detail } else { me.models.detail[x.kind] })
+        push_int(mut b, if x.follows == NONE { NO } else { me.bone_place(x.kind, x.follows) })
+        push_int(mut b, x.bits & (CHANGES | GLOWS | GROWS | VARIES))
+        push_int(mut b, if x.on == NONE { NO } else { x.on })
+        push_float(mut b, x.strands)
+        while b.len() % 64 != 16 { b.push(0) }
+    }
+    let s = me.m.blob(move b, 16, move to)
+    me.m.patch("g_game", PART_ROWS, .Addr { sym: s, add: 16 })
+
+    if me.models.bones.is_empty() { return }
+    let b: Vec<u8> = []
+    let to: Vec<utter.link.Pointer> = []
+    for i in 0..me.models.bones.len() {
+        let (kind, name, on) = (me.models.bones[i].kind, me.models.bones[i].name, me.models.bones[i].on)
+        to.push(utter.link.Pointer { at: b.len(), sym: me.m.constant(ended(me.bone_name(name))), add: 0 })
+        push_long(mut b, 0)
+        push_int(mut b, if on == NONE { NO } else { me.bone_place(kind, on) })
+        push_int(mut b, kind)
+    }
+    let s = me.m.blob(move b, 16, move to)
+    me.m.patch("g_game", BONE_ROWS, .Addr { sym: s, add: 0 })
+}
+/// The number of a bone within its kind.
+fn Low.bone_place(me: Low, k: u64, name: u64) -> u64 {
+    let i = me.bone_of(k, name) catch { _ => return NO }
+    i - me.models.first_bone[k]
+}
+/// What an author may have forgotten.
+fn Low.model_notes(mut me: Low) {
+    for p in 0..me.models.parts.len() {
+        let x = me.models.parts[p].clone()
+        if x.shape != NONE || x.grown != NONE || x.name == NONE { continue }
+        me.warnings.push(utter.say_with(
+            "the {} of a {} is invisible: it has no shape and does not grow", [.Own(me.part_name(x.name)), .Own(me.kname(x.kind))]))
+    }
+    for k in 0..me.count.len() {
+        if !me.models.asks[k] || me.models.variants[k] > 1 { continue }
+        me.warnings.push(utter.say_with(
+            "\"the variant\" is always 0 here: no sentence says in how many variants a {} comes", [.Own(me.kname(k))]))
+    }
+}
+/// Things get their variants in turn, before anything else starts.
+fn Low.start_variants(mut me: Low, mut w: World) {
+    for k in 0..me.count.len() {
+        if !me.models.kept[k] || me.models.variants[k] < 2 { continue }
+        let unit = me.t.num(1.0)
+        let from_0 = me.t.node("minus", [me.t.node("number", []), unit])
+        let many = me.t.num(me.models.variants[k].to_f64())
+        let v = me.t.node("mod", [from_0, many])
+        let body = me.t.node("set", [me.t.sym("prop#", utter.syntax.VARIANT), v])
+        let f = me.each(k, body, "variants") catch { _ => continue }
+        w.start.push(Step { sym: f, near: [] })
+    }
+}

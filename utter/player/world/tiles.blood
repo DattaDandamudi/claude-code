@@ -1,0 +1,509 @@
+/// Fills triangles, tile by tile.
+///
+/// Coordinates have 1/256 pixel and edges are exact whole numbers, so neighbours neither overlap nor leave gaps. A
+/// pixel belongs to the nearest triangle; of equally near ones to the one that comes last by thing, cluster and
+/// triangle (so water shows on ground of the same height), and a picture never depends on the pictures before it.
+namespace player.world
+
+pub const TILE: u64 = 64
+/// Marks a place in the list of cut triangles, in the lists of what stands in a tile.
+const IS_CUT: u32 = 0x8000_0000
+/// After so many clusters a tile looks again at how far away its farthest pixels are.
+const LOOK_AFTER: u64 = 6
+
+/// Sorts what is to be drawn by nearness and lists it for each tile.
+@overflow(wrap)
+fn fill_tiles(mut c: Canvas) needs { std.Unsafe, player.Machine } {
+    c.cuts.count = 0
+    let pieces = (c.visible - c.drawn_from + CLUSTERS - 1) / CLUSTERS
+    for q in 0..pieces {
+        let l = c.cut.get(q)
+        for i in 0..l.count { c.cuts.push(l.get(i)) }
+    }
+    c.order.count = 0
+    for place in c.drawn_from..c.visible {
+        if c.kept_count.get(place) != 0 { c.order.push(sort_key(c.nearest.get(place), place)) }
+    }
+    for i in 0..c.cuts.count {
+        let t = c.cuts.get(i)
+        c.order.push(sort_key(most(t.z[0], most(t.z[1], t.z[2])), i | IS_CUT.to_u64()))
+    }
+    let count = c.order.count
+    c.order_spare.reserve(count)
+    sort_keys(c.order.row(), c.order_spare.row(), c.counts, count, 32, 20)
+    let tiles = c.columns * c.rows
+    c.starts.reserve(tiles + 2)
+    c.starts.count = tiles + 1
+    let starts = c.starts.row()
+    starts.fill(tiles + 1, 0)
+    for i in 0..count {
+        let b = c.box_in_tiles((c.order.get(i) & 0xffff_ffff).to_u32())
+        for y in b[1]..b[3] {
+            for x in b[0]..b[2] { starts.set(y * c.columns + x, starts.get(y * c.columns + x) + 1) }
+        }
+    }
+    c.tiles.count = 0
+    let sum: u32 = 0
+    for q in 0..tiles {
+        let n = starts.get(q)
+        sum += n
+        starts.set(q, sum)
+        // The fullest tiles come first, so that no thread is left with one at the end
+        if n > 0 || c.fresh { c.tiles.push((0xffff - std.num.min(n, 0xffff)).to_u64() << 32 | q) }
+        if n > 0 && c.touched != 0 { row<u8>(c.touched).set(q, 1) }
+    }
+    starts.set(tiles, sum)
+    c.tiles_spare.reserve(tiles)
+    sort_keys(c.tiles.row(), c.tiles_spare.row(), c.counts, c.tiles.count, 32, 16)
+    c.refs.reserve(sum.to_u64())
+    c.refs.count = sum.to_u64()
+    // Backwards, so that the nearest come first and each list starts where its number ends up
+    let i = count
+    while i > 0 {
+        i -= 1
+        let r = (c.order.get(i) & 0xffff_ffff).to_u32()
+        let b = c.box_in_tiles(r)
+        for y in b[1]..b[3] {
+            for x in b[0]..b[2] {
+                let q = y * c.columns + x
+                let to = starts.get(q) - 1
+                starts.set(q, to)
+                c.refs.set(to.to_u64(), r)
+            }
+        }
+    }
+}
+/// Nearest first: depths are never below 0, so their bits have the same order.
+@overflow(wrap) @inline
+fn sort_key(z: f32, r: u64) -> u64 { ((0x7fff_ffff - z.to_bits()) >> 11).to_u64() << 32 | r }
+/// From column, row to column, row, the last ones not included.
+@overflow(wrap) @inline
+fn Canvas.box_in_tiles(c: Canvas, r: u32) -> [u64; 4] needs { std.Unsafe } {
+    if r & IS_CUT != 0 {
+        let t = c.cuts.get((r & 0x7fff_ffff).to_u64())
+        return [t.x0.to_u64() / TILE, t.y0.to_u64() / TILE, t.x1.to_u64() / TILE + 1, t.y1.to_u64() / TILE + 1]
+    }
+    let p = r.to_u64()
+    [
+        c.box_x0.get(p).to_u64() / TILE, c.box_y0.get(p).to_u64() / TILE,
+        c.box_x1.get(p).to_u64() / TILE + 1, c.box_y1.get(p).to_u64() / TILE + 1,
+    ]
+}
+
+/// What one thread needs while it draws a tile.
+@derive(Copy)
+struct Drawer {
+    depth: u64
+    id: u64
+    stride: u64
+    /// the pixels of the tile, the last ones included, and where the last window of 8 pixels may start
+    x0: i32
+    y0: i32
+    x1: i32
+    y1: i32
+    last: i32
+    /// scratch memory: numbers of eight triangles in rows of 32 bytes, and names of triangles
+    block: u64
+}
+@c_fn("player_draw_tile") @overflow(wrap)
+pub fn draw_tile(index: i64, argument: u64) {
+    provide { std.Unsafe, player.Machine } {
+        let c = row<Canvas>(argument).get(0)
+        let q = c.tiles.get(index.to_u64()) & 0xffff_ffff
+        let tx = q % c.columns * TILE
+        let ty = q / c.columns * TILE
+        let block = claim(2048)
+        let d = Drawer {
+            depth: c.depth, id: c.id, stride: c.stride, x0: tx.to_i32(), y0: ty.to_i32(),
+            x1: std.num.min(tx + TILE, c.camera.width.to_u64()).to_i32() - 1,
+            y1: std.num.min(ty + TILE, c.camera.height.to_u64()).to_i32() - 1,
+            last: std.num.min(tx + TILE, c.stride).to_i32() - 8, block: block,
+        }
+        let bytes = (std.num.min(tx + TILE, c.stride) - tx) * 4
+        if c.fresh {
+            for y in ty..d.y1.to_u64() + 1 {
+                player.zero_bytes(c.depth + (y * c.stride + tx) * 4, bytes)
+                if c.id != 0 { player.zero_bytes(c.id + (y * c.stride + tx) * 4, bytes) }
+            }
+        }
+        let from = c.starts.get(q).to_u64()
+        let to = c.starts.get(q + 1).to_u64()
+        if c.saved != 0 && to > from && row<u8>(c.saved).get(q) == 0 {
+            row<u8>(c.saved).set(q, 1)
+            copy_tile(c.still, c.depth, c.stride, tx, ty, c.camera)
+        }
+        let far: [f32; 64] = [0.0; 64]
+        let known = false
+        let since: u64 = if c.fresh { 0 } else { LOOK_AFTER }
+        for k in from..to {
+            let r = c.refs.get(k)
+            if since >= LOOK_AFTER {
+                far = far_in_tile(d)
+                known = true
+                since = 0
+            }
+            since += 1
+            if r & IS_CUT != 0 {
+                let t = c.cuts.get((r & 0x7fff_ffff).to_u64())
+                draw_large(c, d, t)
+                continue
+            }
+            let place = r.to_u64()
+            if known && behind(d, far, c.box_x0.get(place), c.box_y0.get(place), c.box_x1.get(place), c.box_y1.get(place), c.nearest.get(place)) {
+                continue
+            }
+            draw_cluster(c, d, place)
+        }
+        if c.far_wanted {
+            far = far_in_tile(d)
+            for y in 0..8u64 {
+                let v = ty / 8 + y
+                if v >= c.far_height { break }
+                for x in 0..std.num.min(8, c.far_width - std.num.min(tx / 8, c.far_width)) {
+                    row<f32>(c.far).set(v * c.far_width + tx / 8 + x, far[y * 8 + x])
+                }
+            }
+        }
+        release(block)
+    }
+}
+/// The farthest depth in each 8 by 8 pixels.
+@overflow(wrap)
+fn far_in_tile(d: Drawer) -> [f32; 64] needs { std.Unsafe } {
+    let far: [f32; 64] = [0.0; 64]
+    for y in 0..8u64 {
+        let first = d.y0.to_u64() + y * 8
+        if first + 7 > d.y1.to_u64() { break }
+        for x in 0..8u64 {
+            let left = d.x0.to_u64() + x * 8
+            if left + 7 > d.x1.to_u64() { break }
+            let at = d.depth + (first * d.stride + left) * 4
+            let m = lanes(at)
+            for j in 1..8u64 { m = std.simd.f32x8.min(m, lanes(at + j * d.stride * 4)) }
+            far[y * 8 + x] = std.simd.f32x8.reduce_min(m)
+        }
+    }
+    far
+}
+/// Whether all of a box in this tile is farther away than what the tile shows already.
+@overflow(wrap)
+fn behind(d: Drawer, far: [f32; 64], bx0: i32, by0: i32, bx1: i32, by1: i32, nearest: f32) -> bool {
+    let x0 = ((std.num.max(bx0, d.x0) - d.x0) >> 3).to_u64()
+    let y0 = ((std.num.max(by0, d.y0) - d.y0) >> 3).to_u64()
+    let x1 = ((std.num.min(bx1, d.x1) - d.x0) >> 3).to_u64()
+    let y1 = ((std.num.min(by1, d.y1) - d.y0) >> 3).to_u64()
+    for y in y0..y1 + 1 {
+        for x in x0..x1 + 1 { if !(far[y * 8 + x] > nearest) { return false } }
+    }
+    true
+}
+
+// Rows of 32 bytes in the scratch memory of a tile
+const E0: u64 = 0
+const E1: u64 = 32
+const E2: u64 = 64
+const A0: u64 = 96
+const A1: u64 = 128
+const A2: u64 = 160
+const B0: u64 = 192
+const B1: u64 = 224
+const B2: u64 = 256
+const Z0: u64 = 288
+const Z1: u64 = 320
+const Z2: u64 = 352
+const Z_MOST: u64 = 384
+const START: u64 = 416
+const TOP: u64 = 448
+const BOTTOM: u64 = 480
+const RIGHT: u64 = 512
+const NAME_AT: u64 = 544
+const LIST_AT: u64 = 1024
+
+@overflow(wrap)
+fn draw_cluster(c: Canvas, d: Drawer, place: u64) needs { std.Unsafe } {
+    let base = place * MOST_TRIANGLES
+    let kept = c.kept_count.get(place).to_u64()
+    let list = row<u32>(d.block + LIST_AT)
+    let count: u64 = 0
+    if c.box_x0.get(place) >= d.x0 && c.box_y0.get(place) >= d.y0 && c.box_x1.get(place) <= d.x1 && c.box_y1.get(place) <= d.y1 {
+        for i in 0..kept { list.set(i, i.to_u32()) }
+        count = kept
+    } else {
+        let i: u64 = 0
+        while i < kept {
+            let at = (base + i) * 4
+            let m = (whole_lanes(c.kept_x0.at + at) <= n(d.x1)) & (whole_lanes(c.kept_x1.at + at) >= n(d.x0)) &
+                (whole_lanes(c.kept_y0.at + at) <= n(d.y1)) & (whole_lanes(c.kept_y1.at + at) >= n(d.y0)) &
+                (whole_steps() < n(std.num.min(kept - i, 8).to_i32()))
+            let bits = std.simd.boolx8.bitmask(m)
+            while bits != 0 {
+                list.set(count, i.to_u32() + bits.trailing_zeros())
+                count += 1
+                bits &= bits - 1
+            }
+            i += 8
+        }
+    }
+    let o = c.first.get(place).to_u64()
+    let id = ((place + 1) << 7).to_u32()
+    let i: u64 = 0
+    while i < count {
+        let k = std.num.min(count - i, 8)
+        draw_eight(c, d, base, o, id, list.from(i), k)
+        i += 8
+    }
+}
+/// Sets up eight triangles at once, then fills them one after the other.
+@overflow(wrap)
+fn draw_eight(c: Canvas, d: Drawer, base: u64, o: u64, id: u32, list: Row<u32>, count: u64) needs { std.Unsafe } {
+    let ia: [u64; 8] = [0; 8]
+    let ib: [u64; 8] = [0; 8]
+    let ic: [u64; 8] = [0; 8]
+    let places: [u64; 8] = [0; 8]
+    let names = row<u32>(d.block + NAME_AT)
+    for l in 0..8u64 {
+        let p = base + list.get(std.num.min(l, count - 1)).to_u64()
+        let v = c.kept.get(p)
+        places[l] = p
+        names.set(l, v >> 24)
+        ia[l] = (v & 255).to_u64()
+        ib[l] = (v >> 8 & 255).to_u64()
+        ic[l] = (v >> 16 & 255).to_u64()
+    }
+    let sx = c.screen_x + o * 4
+    let sy = c.screen_y + o * 4
+    let ax = eight(sx, ia)
+    let ay = eight(sy, ia)
+    let bx = eight(sx, ib)
+    let by = eight(sy, ib)
+    let cx = eight(sx, ic)
+    let cy = eight(sy, ic)
+    let za = eight_real(c.screen_z + o * 4, ia)
+    let zb = eight_real(c.screen_z + o * 4, ib)
+    let zc = eight_real(c.screen_z + o * 4, ic)
+    let x0 = high(eight(c.kept_x0.at, places), n(d.x0))
+    let y0 = high(eight(c.kept_y0.at, places), n(d.y0))
+    let x1 = low(eight(c.kept_x1.at, places), n(d.x1))
+    let y1 = low(eight(c.kept_y1.at, places), n(d.y1))
+    // Narrow ones fit into one window of 8 pixels, which may start anywhere but must end in this tile; wide ones start at
+    // a multiple of 8
+    let start = low(x0, n(d.last))
+    start = pick_whole(x1 - start < n(8), start, x0 & n(-8))
+    let px = start * n(256) + n(128)
+    let py = y0 * n(256) + n(128)
+    let block = d.block
+    let one = n(1)
+    let none = n(0)
+    // Each edge lies opposite to a corner; pixels exactly on it belong to the triangle if it is a left or a top one
+    let ux = cx - bx
+    let uy = cy - by
+    let b0 = pick_whole((uy < none) | ((uy == none) & (ux > none)), none, one)
+    put_whole_lanes(block + E0, ux * (py - by) - uy * (px - bx) - b0)
+    put_whole_lanes(block + A0, (none - uy) * n(256))
+    put_whole_lanes(block + B0, ux * n(256))
+    let vx = ax - cx
+    let vy = ay - cy
+    let b1 = pick_whole((vy < none) | ((vy == none) & (vx > none)), none, one)
+    put_whole_lanes(block + E1, vx * (py - cy) - vy * (px - cx) - b1)
+    put_whole_lanes(block + A1, (none - vy) * n(256))
+    put_whole_lanes(block + B1, vx * n(256))
+    let wx = bx - ax
+    let wy = by - ay
+    let b2 = pick_whole((wy < none) | ((wy == none) & (wx > none)), none, one)
+    put_whole_lanes(block + E2, wx * (py - ay) - wy * (px - ax) - b2)
+    put_whole_lanes(block + A2, (none - wy) * n(256))
+    put_whole_lanes(block + B2, wx * n(256))
+    // The sums along the edges are also the weights of the corners
+    let share = f(1.0) / real(wx * (cy - ay) - (cx - ax) * wy)
+    let z1 = (zb - za) * share
+    let z2 = (zc - za) * share
+    put_lanes(block + Z0, za + real(b1) * z1 + real(b2) * z2)
+    put_lanes(block + Z1, z1)
+    put_lanes(block + Z2, z2)
+    put_lanes(block + Z_MOST, std.simd.f32x8.max(za, std.simd.f32x8.max(zb, zc)))
+    put_whole_lanes(block + START, start)
+    put_whole_lanes(block + TOP, y0)
+    put_whole_lanes(block + BOTTOM, y1)
+    put_whole_lanes(block + RIGHT, x1)
+    for l in 0..count {
+        let name = id | names.get(l) & 127
+        if names.get(l) >= 128 {
+            draw_uncut(c, d, places[l], o, name)
+        } else if c.id == 0 {
+            fill_small(c, d, l * 4, name, false, false)
+        } else if c.second {
+            fill_small(c, d, l * 4, name, true, true)
+        } else {
+            fill_small(c, d, l * 4, name, true, false)
+        }
+    }
+}
+/// `named`: also writes numbers. `again`: numbers do not follow the order of things any more, so equal depths need a look
+/// at what the numbers stand for.
+@overflow(wrap) @inline(always)
+fn fill_small(c: Canvas, d: Drawer, l: u64, name: u32, named: bool, again: bool) needs { std.Unsafe } {
+    let at = d.block + l
+    let x = player.u32_at(at + START).to_u64()
+    let y = player.u32_at(at + TOP).to_u64()
+    let lines = player.u32_at(at + BOTTOM).to_u64() + 1 - y
+    let wide = player.u32_at(at + RIGHT).to_u64() - x
+    let a0 = n(player.u32_at(at + A0).to_i32())
+    let a1 = n(player.u32_at(at + A1).to_i32())
+    let a2 = n(player.u32_at(at + A2).to_i32())
+    let e0 = n(player.u32_at(at + E0).to_i32()) + a0 * whole_steps()
+    let e1 = n(player.u32_at(at + E1).to_i32()) + a1 * whole_steps()
+    let e2 = n(player.u32_at(at + E2).to_i32()) + a2 * whole_steps()
+    let b0 = n(player.u32_at(at + B0).to_i32())
+    let b1 = n(player.u32_at(at + B1).to_i32())
+    let b2 = n(player.u32_at(at + B2).to_i32())
+    let z0 = f(player.f32_at(at + Z0))
+    let z1 = f(player.f32_at(at + Z1))
+    let z2 = f(player.f32_at(at + Z2))
+    let zm = f(player.f32_at(at + Z_MOST))
+    let to = (y * d.stride + x) * 4
+    let step = d.stride * 4
+    for _ in 0..lines {
+        let k: u64 = 0
+        let r0 = e0
+        let r1 = e1
+        let r2 = e2
+        loop {
+            let m = (r0 | r1 | r2) >= n(0)
+            if std.simd.boolx8.any(m) {
+                let z = std.simd.f32x8.min(z0 + real(r1) * z1 + real(r2) * z2, zm)
+                show(c, d, to + k * 4, m, z, name, named, again)
+            }
+            k += 8
+            if k > wide { break }
+            r0 = r0 + a0 * n(8)
+            r1 = r1 + a1 * n(8)
+            r2 = r2 + a2 * n(8)
+        }
+        e0 = e0 + b0
+        e1 = e1 + b1
+        e2 = e2 + b2
+        to += step
+    }
+}
+/// Eight pixels: keeps the nearer one of what is there and what comes.
+@overflow(wrap) @inline(always)
+fn show(c: Canvas, d: Drawer, to: u64, m: simd<bool, 8>, z: simd<f32, 8>, name: u32, named: bool, again: bool) needs { std.Unsafe } {
+    let old = lanes(d.depth + to)
+    if !named {
+        put_lanes(d.depth + to, pick(m & (z > old), z, old))
+        return
+    }
+    let ids = whole_lanes(d.id + to)
+    let mine = n(name.to_i32())
+    let same = z == old
+    let wins = m & ((z > old) | (same & (mine > ids)))
+    if again && std.simd.boolx8.any(m & same) { wins = m & ((z > old) | later(c, m & same, ids, name)) }
+    put_lanes(d.depth + to, pick(wins, z, old))
+    put_whole_lanes(d.id + to, pick_whole(wins, mine, ids))
+}
+/// Where `name` comes after what stands in `ids`, by thing, cluster and triangle.
+@overflow(wrap) @inline(never)
+fn later(c: Canvas, m: simd<bool, 8>, ids: simd<i32, 8>, name: u32) -> simd<bool, 8> needs { std.Unsafe } {
+    let mine = c.rank(name)
+    let a = std.simd.i32x8.to_array(ids)
+    let b = std.simd.boolx8.to_array(m)
+    let r: [bool; 8] = [false; 8]
+    for i in 0..8u64 {
+        if !b[i] || a[i] == 0 { continue }
+        let other = c.rank(a[i].to_u32())
+        r[i] = mine[0] > other[0] || (mine[0] == other[0] && mine[1] > other[1])
+    }
+    std.simd.boolx8.from_array(r)
+}
+@overflow(wrap)
+fn Canvas.rank(c: Canvas, id: u32) -> [u64; 2] needs { std.Unsafe } {
+    let p = (id >> 7).to_u64() - 1
+    [c.vis_inst.get(p).to_u64(), c.vis_cluster.get(p).to_u64() << 7 | (id & 127).to_u64()]
+}
+
+// ---------------------------------------------------------------- large triangles
+@overflow(wrap)
+fn draw_uncut(c: Canvas, d: Drawer, p: u64, o: u64, name: u32) needs { std.Unsafe } {
+    let v = c.kept.get(p)
+    let i0 = o + (v & 255).to_u64()
+    let i1 = o + (v >> 8 & 255).to_u64()
+    let i2 = o + (v >> 16 & 255).to_u64()
+    let x = row<i32>(c.screen_x)
+    let y = row<i32>(c.screen_y)
+    let z = row<f32>(c.screen_z)
+    let xs: [i64; 3] = [x.get(i0).to_i64(), x.get(i1).to_i64(), x.get(i2).to_i64()]
+    let ys: [i64; 3] = [y.get(i0).to_i64(), y.get(i1).to_i64(), y.get(i2).to_i64()]
+    let zs: [f32; 3] = [z.get(i0), z.get(i1), z.get(i2)]
+    let area = (xs[1] - xs[0]) * (ys[2] - ys[0]) - (xs[2] - xs[0]) * (ys[1] - ys[0])
+    if area == 0 { return }
+    if area < 0 {
+        xs = [xs[0], xs[2], xs[1]]
+        ys = [ys[0], ys[2], ys[1]]
+        zs = [zs[0], zs[2], zs[1]]
+    } else {
+        let w = row<World>(c.world).get(0)
+        if !is_thin(row<u8>(w.tri_mat).get(c.vis_tri.get(p / MOST_TRIANGLES).to_u64())) { return }
+    }
+    let t = Cut { x: xs, y: ys, z: zs, id: name, x0: c.kept_x0.get(p), y0: c.kept_y0.get(p), x1: c.kept_x1.get(p), y1: c.kept_y1.get(p) }
+    draw_large(c, d, t)
+}
+@overflow(wrap)
+fn draw_large(c: Canvas, d: Drawer, t: Cut) needs { std.Unsafe } {
+    let x0 = std.num.max(t.x0, d.x0) & ~7
+    let y0 = std.num.max(t.y0, d.y0)
+    let x1 = std.num.min(t.x1, d.x1)
+    let y1 = std.num.min(t.y1, d.y1)
+    if x0 > x1 || y0 > y1 { return }
+    let px = x0.to_i64() * 256 + 128
+    let py = y0.to_i64() * 256 + 128
+    let e: [simd<i32, 8>; 3] = [n(0); 3]
+    let along: [simd<i32, 8>; 3] = [n(0); 3]
+    let down: [simd<i32, 8>; 3] = [n(0); 3]
+    for k in 0..3u64 {
+        let a = (k + 1) % 3
+        let b = (k + 2) % 3
+        let dx = t.x[b] - t.x[a]
+        let dy = t.y[b] - t.y[a]
+        let w = dx * (py - t.y[a]) - dy * (px - t.x[a]) - (if dy < 0 || (dy == 0 && dx > 0) { 0 } else { 1 })
+        // From pixel to pixel the sums change by multiples of 256, so their last 8 bits never decide the sign. What is
+        // left changes by less than 2^29 inside a tile: beyond that only the sign matters.
+        let v = std.num.min(std.num.max(w >> 8, -0x4000_0000), 0x4000_0000).to_i32()
+        along[k] = n(-dy.to_i32())
+        down[k] = n(dx.to_i32())
+        e[k] = n(v) + along[k] * whole_steps()
+    }
+    let area = (t.x[1] - t.x[0]) * (t.y[2] - t.y[0]) - (t.x[2] - t.x[0]) * (t.y[1] - t.y[0])
+    let share = 1.0 / area.to_f64()
+    // The plane starts at a multiple of 16, so that two triangles in one plane get equal depths wherever they start
+    let left = x0 & ~15
+    let px = left.to_i64() * 256 + 128
+    let za = t.z[0].to_f64()
+    let d1 = t.z[1].to_f64() - za
+    let d2 = t.z[2].to_f64() - za
+    let w1 = ((t.x[0] - t.x[2]) * (py - t.y[2]) - (t.y[0] - t.y[2]) * (px - t.x[2])).to_f64() * share
+    let w2 = ((t.x[1] - t.x[0]) * (py - t.y[0]) - (t.y[1] - t.y[0]) * (px - t.x[0])).to_f64() * share
+    let z = (za + w1 * d1 + w2 * d2).to_f32()
+    let zx = ((-(t.y[0] - t.y[2]).to_f64() * d1 - (t.y[1] - t.y[0]).to_f64() * d2) * 256.0 * share).to_f32()
+    let zy = (((t.x[0] - t.x[2]).to_f64() * d1 + (t.x[1] - t.x[0]).to_f64() * d2) * 256.0 * share).to_f32()
+    let zm = f(most(t.z[0], most(t.z[1], t.z[2])))
+    let to = (y0.to_u64() * d.stride + x0.to_u64()) * 4
+    let windows = ((x1 - x0) / 8 + 1).to_u64()
+    for y in 0..(y1 - y0 + 1).to_u64() {
+        let r0 = e[0]
+        let r1 = e[1]
+        let r2 = e[2]
+        let line = f(z + zy * y.to_f32())
+        for k in 0..windows {
+            let m = (r0 | r1 | r2) >= n(0)
+            if std.simd.boolx8.any(m) {
+                let depth = std.simd.f32x8.min(line + f(zx) * (steps() + f((x0 - left).to_f32() + (k * 8).to_f32())), zm)
+                show(c, d, to + k * 32, m, depth, t.id, c.id != 0, c.second)
+            }
+            r0 = r0 + along[0] * n(8)
+            r1 = r1 + along[1] * n(8)
+            r2 = r2 + along[2] * n(8)
+        }
+        for k in 0..3u64 { e[k] = e[k] + down[k] }
+        to += d.stride * 4
+    }
+}

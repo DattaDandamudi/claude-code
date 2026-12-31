@@ -85,10 +85,12 @@ const EXT_ABS: u32 = 4
 const EXT_ABS_WHOLE: u32 = 5
 const EXT_FLOOR: u32 = 8
 const EXT_SQRT: u32 = 31
-const EXT_MIN: u32 = 37
 const EXT_MIN_WHOLE: u32 = 39
-const EXT_MAX: u32 = 40
 const EXT_MAX_WHOLE: u32 = 42
+/// The smaller and the larger of two numbers; if one of them is not a number, the other one. The plain ones say nothing
+/// about that case.
+const EXT_MIN: u32 = 79
+const EXT_MAX: u32 = 80
 
 // Kinds of memory.
 const IN_INPUT: u32 = 1

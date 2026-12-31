@@ -25,7 +25,8 @@ pub fn path_of(uri: str) -> str {
     let out: Vec<u8> = []
     let i: u64 = 7
     while i < uri.len() {
-        if uri.byte(i) == '%' && i + 2 < uri.len() && hex_digit(uri.byte(i + 1)) is .Some(a) && hex_digit(uri.byte(i + 2)) is .Some(b) {
+        let whole = uri.byte(i) == '%' && i + 2 < uri.len()
+        if whole && hex_digit(uri.byte(i + 1)) is .Some(a) && hex_digit(uri.byte(i + 2)) is .Some(b) {
             out.push(a * 16 + b)
             i += 3
         } else {
@@ -41,7 +42,8 @@ pub fn uri_of(path: str) -> str {
     let digits = "0123456789ABCDEF"
     for i in 0..path.len() {
         let b = path.byte(i)
-        let plain = b >= '0' && b <= '9' || (b | 32) >= 'a' && (b | 32) <= 'z' || b == '/' || b == '-' || b == '_' || b == '.' || b == '~'
+        let letter = (b | 32) >= 'a' && (b | 32) <= 'z'
+        let plain = letter || b >= '0' && b <= '9' || b == '/' || b == '-' || b == '_' || b == '.' || b == '~'
         if plain {
             std.text.push_byte(mut s, b)
         } else {
@@ -122,6 +124,8 @@ fn symbols(t: utter.syntax.Trees, n: u64, mut out: Vec<Named>) {
         "kind#" => out.push(Named { class: .Kind, idx: t.id(n) })
         "prop#" => out.push(Named { class: .Prop, idx: t.id(n) })
         "glob#" => out.push(Named { class: .Glob, idx: t.id(n) })
+        "part#" => out.push(Named { class: .Part, idx: t.id(n) })
+        "bone#" => out.push(Named { class: .Bone, idx: t.id(n) })
         "func#" => out.push(Named { class: .Func, idx: t.id(n) })
         _ => ()
     }
@@ -149,7 +153,9 @@ fn find_file(v: Vec<Found>, file: str) -> Option<u64> {
     }
     .None
 }
-fn message_j(method: str, move params: J) -> J { .Map([("jsonrpc", text_j("2.0")), ("method", text_j(method)), ("params", move params)]) }
+fn message_j(method: str, move params: J) -> J {
+    .Map([("jsonrpc", text_j("2.0")), ("method", text_j(method)), ("params", move params)])
+}
 
 fn Server.text(v: Server, path: str) -> str needs { std.sys.Fs } {
     if v.open.get_cloned(path) is .Some(t) { return t.clone() }
@@ -183,7 +189,8 @@ fn Server.show(mut v: Server, path: str, move new: Option<Vec<Found>>) -> Vec<J>
                 if !there { all.push(d.clone()) }
             }
         }
-        out.push(message_j("textDocument/publishDiagnostics", .Map([("uri", text_j(uri_of(f))), ("diagnostics", .List(move all))])))
+        let about: J = .Map([("uri", text_j(uri_of(f))), ("diagnostics", .List(move all))])
+        out.push(message_j("textDocument/publishDiagnostics", move about))
     }
     out
 }
@@ -437,7 +444,9 @@ fn Server.told(mut v: Server, s: Share, method: str, p: J) -> Vec<J> needs { std
             v.review(s, path)
         }
         "textDocument/didChange" => {
-            if p.get("contentChanges") is .List(c) && c.len() > 0 { v.open.insert(path.clone(), c[c.len() - 1].get("text").str()) }
+            if p.get("contentChanges") is .List(c) && c.len() > 0 {
+                v.open.insert(path.clone(), c[c.len() - 1].get("text").str())
+            }
             v.review(s, path)
         }
         "textDocument/didSave" => v.review(s, path)
@@ -520,7 +529,8 @@ pub fn serve(s: Share) -> u8 needs { std.sys.Fs, std.sys.Stdio } {
             } else {
                 .Map([("code", .Num(-32601.0)), ("message", text_j("no method $method"))])
             }
-            replies.push(.Map([("jsonrpc", text_j("2.0")), ("id", id.clone()), (if known { "result" } else { "error" }, move answer)]))
+            let what = if known { "result" } else { "error" }
+            replies.push(.Map([("jsonrpc", text_j("2.0")), ("id", id.clone()), (what, move answer)]))
         }
         for r in replies {
             let t = r.show()

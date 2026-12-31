@@ -13,10 +13,15 @@ namespace player.world
 @derive(Copy) @repr(C)
 pub struct World {
     // ---- geometry: all meshes one after the other
-    /// f32: the points, in the space of their mesh
+    /// f32: the corners, in the space of their mesh. A point where the surface has a hard edge is there once for each
+    /// side of the edge
     vx: u64
     vy: u64
     vz: u64
+    /// u32: the direction of the surface at the corner in the space of the mesh, see `packed_normal`. Faces that meet at
+    /// less than 40 degrees share it. Inside a triangle: the three, weighted by how near the place is to each corner.
+    /// The corners of the triangle at a pixel are seen_corner[drawn_a[id - 128]], and the same with drawn_b and drawn_c
+    corner_normal: u64
     /// u8, three for each triangle: places of its corners among the points of its cluster
     tri: u64
     /// u8: the material; ENTITY + kind for things of the program
@@ -81,10 +86,11 @@ pub struct World {
     stride: u64
     width: u64
     height: u64
-    /// u32: the thing, the first triangle in the pool, and the cluster
+    /// u32: the thing, the first triangle in the pool, the cluster, and the place of its first corner in seen_x
     vis_inst: u64
     vis_tri: u64
     vis_cluster: u64
+    vis_corner: u64
     visible: u64
     /// corners of the visible clusters, as the camera sees them. f32: meters from the eye along right, up and ahead of
     /// the camera; u32: the number of the point in vx, vy and vz. The clusters lie one after the other, each from a
@@ -95,7 +101,8 @@ pub struct World {
     seen_corner: u64
     seen: u64
     /// u32: the places in seen_x of the three corners of a triangle, at the place id - 128. Only those of triangles that
-    /// may stand in `id` are filled in.
+    /// may stand in `id` are filled in. The same numbers are vis_corner[p] + tri[(vis_tri[p] + t) * 3 ..] for p =
+    /// (id >> 7) - 1 and t = id & 127.
     drawn_a: u64
     drawn_b: u64
     drawn_c: u64

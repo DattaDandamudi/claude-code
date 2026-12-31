@@ -608,6 +608,14 @@ calculations are nested too deeply
   hi गणनाएँ बहुत गहराई तक एक दूसरे के अंदर हैं
   ja 計算の入れ子が深すぎます
   zh 计算嵌套得太深
+this comes to more than a million steps, because its calculations use each other so many times over
+  es esto suma más de un millón de pasos, porque sus cálculos se usan unos a otros demasiadas veces
+  fr cela fait plus d'un million d'étapes, car ses calculs s'utilisent les uns les autres trop de fois
+  de das ergibt mehr als eine Million Schritte, weil sich die Berechnungen gegenseitig zu oft benutzen
+  pt isto soma mais de um milhão de passos, porque os cálculos usam uns aos outros vezes demais
+  hi इसमें दस लाख से ज़्यादा क़दम बनते हैं, क्योंकि गणनाएँ एक दूसरे को बहुत बार इस्तेमाल करती हैं
+  ja 計算が互いを何度も使い合うため、百万を超える手順になります
+  zh 这会产生超过一百万个步骤，因为其中的计算彼此使用的次数太多
 this calculation never gives an answer
   es este cálculo nunca da una respuesta
   fr ce calcul ne donne jamais de réponse
@@ -744,6 +752,14 @@ the entries of a table are found by a number or a text
   hi तालिका की प्रविष्टियाँ संख्या या पाठ से मिलती हैं
   ja 表の項目は数かテキストで探します
   zh 表格的条目用数或文本查找
+"of the other" only works inside "the sum of … over …"
+  es «[others]» solo funciona dentro de «[sumnear]»
+  fr « [others] » ne fonctionne que dans « [sumnear] »
+  de „[others]“ geht nur in „[sumnear]“
+  pt "[others]" só funciona dentro de "[sumnear]"
+  hi "[others]" केवल "[sumnear]" के अंदर चलता है
+  ja 「[others]」が使えるのは「[sumnear]」の中だけです
+  zh “[others]”只能在“[sumnear]”里面使用
 looking around only works inside "for each"
   es mirar alrededor solo funciona dentro de «[each]»
   fr regarder autour ne fonctionne que dans « [each] »
@@ -800,14 +816,134 @@ shapes, colors and the ground can be moved, turned, scaled, repeated or mirrored
   hi आकार, रंग और ज़मीन को खिसकाया, घुमाया, छोटा-बड़ा, दोहराया या उलटा जा सकता है; दूसरे मानों को नहीं
   ja 移動、回転、拡大縮小、繰り返し、反転ができるのは、形、色、地面だけです
   zh 形状、颜色和地面可以移动、旋转、缩放、重复或镜像；其他值不行
-shapes can only be used in "the shape of …"
-  es las formas solo se pueden usar en «[shape]»
-  fr les formes ne s'utilisent que dans « [shape] »
-  de Formen lassen sich nur in „[shape]“ benutzen
-  pt formas só podem ser usadas em "[shape]"
-  hi आकार केवल "[shape]" में इस्तेमाल हो सकते हैं
-  ja 形を使えるのは「[shape]」の中だけです
-  zh 形状只能用在“[shape]”中
+line {} says something else about the same thing
+  es la línea {} dice otra cosa sobre lo mismo
+  fr la ligne {} dit autre chose sur le même sujet
+  de Zeile {} sagt etwas anderes über dieselbe Sache
+  pt a linha {} diz outra coisa sobre o mesmo assunto
+  hi इसी बात पर पंक्ति {} कुछ और कहती है
+  ja {}行目が同じことについて別の内容を述べています
+  zh 第{}行对同一件事有不同的说法
+the {} of a {} grows, so it has no shape of its own
+  es {} de {} crece, así que no tiene forma propia
+  fr {} de {} pousse et n'a donc pas de forme propre
+  de {} von {} wächst und hat deshalb keine eigene Form
+  pt {} de {} cresce, então não tem forma própria
+  hi {1} का {0} उगता है, इसलिए उसका अपना आकार नहीं होता
+  ja {1}の{0}は生えるものなので、自分の形はありません
+  zh {1}的{0}是长出来的，所以没有自己的形状
+the {} cannot grow on itself
+  es {} no puede crecer sobre sí mismo
+  fr {} ne peut pas pousser sur soi-même
+  de {} kann nicht auf sich selbst wachsen
+  pt {} não pode crescer sobre si mesmo
+  hi {} खुद पर नहीं उग सकता
+  ja {}は自分自身の上には生えられません
+  zh {}不能长在自己身上
+nothing can grow on the {} of a {}: it has no shape
+  es nada puede crecer sobre {} de {}: no tiene forma
+  fr rien ne peut pousser sur {} de {} : sans forme
+  de auf {} von {} kann nichts wachsen: es hat keine Form
+  pt nada pode crescer sobre {} de {}: não tem forma
+  hi {1} के {0} पर कुछ नहीं उग सकता: उसका कोई आकार नहीं है
+  ja {1}の{0}には形がないので、何も生えません
+  zh {1}的{0}上什么也长不了：它没有形状
+a strand cannot be {} meters long or wide; perhaps you mean {}
+  es una hebra no puede medir {} metros de largo o de ancho; quizá quieres decir {}
+  fr un brin ne peut pas mesurer {} mètres de long ou de large ; peut-être voulez-vous dire {}
+  de eine Faser kann nicht {} Meter lang oder breit sein; vielleicht meinst du {}
+  pt um fio não pode ter {} metros de comprimento ou de largura; talvez você queira dizer {}
+  hi कोई रेशा {} मीटर लंबा या चौड़ा नहीं हो सकता; शायद आपका मतलब {} है
+  ja 一本の長さや幅が{}メートルになることはありません。{}のことではありませんか
+  zh 一根的长或宽不可能是{}米；你也许是指{}
+centimeters
+  es centímetros
+  fr centimètres
+  de Zentimeter
+  pt centímetros
+  hi सेंटीमीटर
+  ja センチメートル
+  zh 厘米
+millimeters
+  es milímetros
+  fr millimètres
+  de Millimeter
+  pt milímetros
+  hi मिलीमीटर
+  ja ミリメートル
+  zh 毫米
+a {} has more than {} bones
+  es {} tiene más de {} huesos
+  fr {} a plus de {} os
+  de {} hat mehr als {} Knochen
+  pt {} tem mais de {} ossos
+  hi {} में {} से ज़्यादा हड्डियाँ हैं
+  ja {}の骨が{}本を超えています
+  zh {}的骨头超过{}根
+the {} hangs on itself, over the bones it hangs on
+  es {} cuelga de sí mismo a través de los huesos de los que cuelga
+  fr {} pend à soi-même, à travers les os auxquels il pend
+  de {} hängt an sich selbst, über die Knochen, an denen es hängt
+  pt {} pende de si mesmo, através dos ossos de que pende
+  hi {} उन हड्डियों से होकर, जिनसे वह जुड़ी है, खुद से ही जुड़ी है
+  ja {}は、つながっている骨をたどると自分自身につながっています
+  zh {}通过它所连着的骨头又连到了自己
+a {} has parts, so each part needs a shape of its own: "the shape of the … of a …"
+  es {} tiene partes, así que cada parte necesita su propia forma: «[partshape]»
+  fr {} a des parties, donc chaque partie a besoin de sa propre forme : « [partshape] »
+  de {} hat Teile, also braucht jedes Teil seine eigene Form: „[partshape]“
+  pt {} tem partes, então cada parte precisa da sua própria forma: "[partshape]"
+  hi {} के हिस्से हैं, इसलिए हर हिस्से का अपना आकार चाहिए: "[partshape]"
+  ja {}には部分があるので、部分ごとに形が必要です：「[partshape]」
+  zh {}由几个部分组成，所以每个部分都需要自己的形状：“[partshape]”
+the {} of a {} is invisible: it has no shape and does not grow
+  es {} de {} no se ve: no tiene forma ni crece
+  fr {} de {} reste invisible, sans forme et sans pousser
+  de {} von {} ist unsichtbar: es hat keine Form und wächst nicht
+  pt {} de {} não aparece: não tem forma nem cresce
+  hi {1} का {0} दिखाई नहीं देगा: न उसका आकार है, न वह उगता है
+  ja {1}の{0}は見えません。形がなく、生えるものでもありません
+  zh {1}的{0}是看不见的：它没有形状，也不生长
+"the variant" is always 0 here: no sentence says in how many variants a {} comes
+  es «[variant]» siempre es 0 aquí: ninguna frase dice en cuántas variantes viene {}
+  fr « [variant] » vaut toujours 0 ici : aucune phrase ne dit en combien de variantes existe {}
+  de „[variant]“ ist hier immer 0: kein Satz sagt, in wie vielen Varianten es {} gibt
+  pt "[variant]" é sempre 0 aqui: nenhuma frase diz em quantas variantes existe {}
+  hi "[variant]" यहाँ हमेशा 0 है: किसी वाक्य में नहीं लिखा कि {} के कितने रूप हैं
+  ja 「[variant]」はここでは常に0です。{}に何種類のバリエーションがあるかを述べた文がありません
+  zh “[variant]”在这里始终是0：没有句子说明{}有多少种变体
+a bone at rest does not move: only "the variant" can make a difference here
+  es un hueso en reposo no se mueve: aquí solo «[variant]» puede marcar una diferencia
+  fr un os au repos ne bouge pas : seule « [variant] » peut faire une différence ici
+  de ein Knochen in Ruhe bewegt sich nicht: nur „[variant]“ kann hier einen Unterschied machen
+  pt um osso em repouso não se move: aqui só "[variant]" pode fazer diferença
+  hi आराम की हालत में हड्डी नहीं हिलती: यहाँ केवल "[variant]" से फ़र्क पड़ सकता है
+  ja 静止している骨は動きません。ここで違いを生むのは「[variant]」だけです
+  zh 静止的骨头不会动：这里只有“[variant]”能带来差别
+"the variant" only works in shapes, looks, bones and what grows; one thing has "its variant"
+  es «[variant]» solo funciona en formas, aspectos, huesos y lo que crece; cada cosa tiene «su variante»
+  fr « [variant] » ne fonctionne que dans les formes, les aspects, les os et ce qui pousse ; chaque objet a « sa variante »
+  de „[variant]“ geht nur in Formen, beim Aussehen, bei Knochen und bei dem, was wächst; ein einzelnes Ding hat „seine Variante“
+  pt "[variant]" só funciona em formas, aparências, ossos e no que cresce; cada coisa tem "sua variante"
+  hi "[variant]" केवल आकारों, रूप-रंग, हड्डियों और उगने वाली चीज़ों में चलता है; किसी एक चीज़ के लिए "उसका रूप" लिखिए
+  ja 「[variant]」が使えるのは、形、見た目、骨、生えるものの中だけです。一つの物には「そのバリエーション」があります
+  zh “[variant]”只能用在形状、外观、骨头和生长的东西中；单个物体用“它的变体”
+"the way along" and "the strand" only work in what grows
+  es «[along]» y «[strand]» solo funcionan en lo que crece
+  fr « [along] » et « [strand] » ne fonctionnent que dans ce qui pousse
+  de „[along]“ und „[strand]“ gehen nur bei dem, was wächst
+  pt "[along]" e "[strand]" só funcionam no que cresce
+  hi "[along]" और "[strand]" केवल उगने वाली चीज़ों में चलते हैं
+  ja 「[along]」と「[strand]」が使えるのは、生えるものの中だけです
+  zh “[along]”和“[strand]”只能用在生长的东西中
+solids only have a place in shapes, looks and what grows
+  es los cuerpos solo tienen sitio en formas, aspectos y lo que crece
+  fr les solides n'ont leur place que dans les formes, les aspects et ce qui pousse
+  de Körper haben nur in Formen, beim Aussehen und bei dem, was wächst, ihren Platz
+  pt os sólidos só têm lugar em formas, aparências e no que cresce
+  hi ठोस आकृतियाँ केवल आकारों, रूप-रंग और उगने वाली चीज़ों में काम आती हैं
+  ja 立体が使えるのは、形、見た目、生えるものの中だけです
+  zh 立体只能用在形状、外观和生长的东西中
 "its direction" only works inside "for each"
   es «[facing]» solo funciona dentro de «[each]»
   fr « [facing] » ne fonctionne que dans « [each] »

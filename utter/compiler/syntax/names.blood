@@ -7,8 +7,10 @@ pub enum Sym {
     Prop
     Glob
     Func
+    Part
+    Bone
 }
-fn Sym.number(s: Sym) -> u64 { match s { .Kind => 0, .Prop => 1, .Glob => 2, .Func => 3 } }
+fn Sym.number(s: Sym) -> u64 { match s { .Kind => 0, .Prop => 1, .Glob => 2, .Func => 3, .Part => 4, .Bone => 5 } }
 pub struct Name {
     pub class: Sym
     pub idx: u64
@@ -52,7 +54,7 @@ pub fn Phrase.new(text: str, l: Lang, role: Role) -> (Phrase, Vec<str>) {
     let (pat, inputs) = phrase(text, l, role)
     (Phrase { lang: l.code.clone(), text: text.clone(), pat: move pat, skip: l.articles.clone() }, move inputs)
 }
-pub fn Names.new() -> Names { Names { v: [], funcs: [], by_word: [[], [], [], []] } }
+pub fn Names.new() -> Names { Names { v: [], funcs: [], by_word: [[], [], [], [], [], []] } }
 pub fn Names.count(n: Names, c: Sym) -> u64 {
     let many = 0
     for x in n.v {

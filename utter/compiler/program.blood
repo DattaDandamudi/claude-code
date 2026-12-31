@@ -15,6 +15,9 @@ pub struct Program {
     pub sents: Vec<Sent>
     /// the properties of each kind of thing
     pub kind_props: Vec<Vec<u64>>
+    /// the parts and bones of each kind, by the numbers of their names, in the order they are introduced
+    pub kind_parts: Vec<Vec<u64>>
+    pub kind_bones: Vec<Vec<u64>>
 }
 /// A source file with the language it is written in.
 pub struct Input {
@@ -41,7 +44,9 @@ pub struct Faults { pub list: Vec<Fault> }
 /// Something that went wrong without a place in a program.
 pub struct Problem { pub text: str }
 
-pub fn Fault.new(file: str, line: u64, text: str) -> Fault { Fault { file: file.clone(), line, text: text.clone(), span: .None, want: [] } }
+pub fn Fault.new(file: str, line: u64, text: str) -> Fault {
+    Fault { file: file.clone(), line, text: text.clone(), span: .None, want: [] }
+}
 pub fn Fault.show(f: Fault) -> str { "${f.file}:${f.line}: ${f.text}" }
 fn Faults.one(move f: Fault) -> Faults { Faults { list: [move f] } }
 pub fn Faults.show(v: Faults) -> str {
@@ -56,6 +61,13 @@ fn define(mut names: utter.syntax.Names, c: utter.syntax.Sym, move forms: Vec<st
         if names.find(c, f) is .Some(_) { fail say_with("\"{}\" already exists", [.Own(f.clone())]) }
     }
     names.add(c, move forms)
+}
+/// A name that belongs to one kind; `mine` lists those of the kind.
+fn own_name(mut names: utter.syntax.Names, c: utter.syntax.Sym, mut mine: Vec<u64>, text: str) -> u64 fails { Say } {
+    let i = names.find(c, text) ?? names.add(c, [text.clone()])
+    if mine.contains(i) { fail say_with("\"{}\" already exists", [.Own(text.clone())]) }
+    mine.push(i)
+    i
 }
 /// Of two attempts to read something, the one that got further; what both would have accepted there.
 fn further(move a: utter.syntax.Failure, move b: utter.syntax.Failure) -> utter.syntax.Failure {
@@ -103,7 +115,7 @@ fn Sheet.of(text: str, l: utter.syntax.Lang) -> Sheet fails { utter.syntax.Unrea
 pub fn Program.new() -> Program {
     let names = utter.syntax.Names.new()
     for p in utter.syntax.PROPS { let _ = names.add(.Prop, ["\0$p"]) }
-    Program { trees: utter.syntax.Trees.new(), names: move names, sents: [], kind_props: [] }
+    Program { trees: utter.syntax.Trees.new(), names: move names, sents: [], kind_props: [], kind_parts: [], kind_bones: [] }
 }
 /// Registers what a sentence introduces; gives what stands for the new word from now on. The sentence is in `t`.
 fn Program.declare(mut p: Program, mut t: utter.syntax.Trees, n: u64, l: utter.syntax.Lang) -> u64 fails { Say } {
@@ -121,6 +133,8 @@ fn Program.declare(mut p: Program, mut t: utter.syntax.Trees, n: u64, l: utter.s
         let own: Vec<u64> = []
         for k in 0..utter.syntax.PROPS.len() { own.push(k) }
         p.kind_props.push(move own)
+        p.kind_parts.push([])
+        p.kind_bones.push([])
         return t.sym("kind#", i)
     }
     if op == "prop" {
@@ -132,6 +146,15 @@ fn Program.declare(mut p: Program, mut t: utter.syntax.Trees, n: u64, l: utter.s
             fail say_with("\"{}\" already exists", [.Own(move text)])
         }
         return t.sym("prop#", i)
+    }
+    // Two kinds may both have a "door": the name is shared, but each kind has its own list.
+    if op == "haspart" {
+        let kind = t.id(t.kid(n, 0))
+        return t.sym("part#", own_name(mut p.names, .Part, mut p.kind_parts[kind], text)?)
+    }
+    if op == "bone" || op == "hangs" {
+        let kind = t.id(t.kid(n, 0))
+        return t.sym("bone#", own_name(mut p.names, .Bone, mut p.kind_bones[kind], text)?)
     }
     if !utter.syntax.is_unit(op) { return t.sym("glob#", define(mut p.names, .Glob, [move text])?) }
     let role: utter.syntax.Role = match op { "valueis" | "value" => .Value, "testis" | "test" => .Test, _ => .Action }
@@ -169,7 +192,9 @@ pub fn Program.read(mut p: Program, langs: Vec<utter.syntax.Lang>, files: Vec<In
     let found: Vec<Vec<New>> = []
     for s in sheets { found.push(Vec.filled(s.parts.len(), New.Nothing)) }
     for kinds in [true, false] {
-        for f in 0..files.len() { p.introduce(mut w, langs[files[f].lang], files[f].name, sheets[f], kinds, mut found[f], mut errs) }
+        for f in 0..files.len() {
+            p.introduce(mut w, langs[files[f].lang], files[f].name, sheets[f], kinds, mut found[f], mut errs)
+        }
     }
     for f in files {
         let .Some(table) = f.wording else { continue }
@@ -475,7 +500,9 @@ pub fn Program.hash(p: Program) -> u64 {
     h
 }
 /// Reads one sentence that was just written; gives its plain meaning.
-fn Program.read_back(p: Program, t: str, l: utter.syntax.Lang, own: utter.syntax.Phrases, mut w: utter.syntax.Work) -> str fails { Problem } {
+fn Program.read_back(
+    p: Program, t: str, l: utter.syntax.Lang, own: utter.syntax.Phrases, mut w: utter.syntax.Work,
+) -> str fails { Problem } {
     let s = Sheet.of(t, l) catch { utter.syntax.Unreadable { say, .. } => fail Problem.new(say.to(l)) }
     if s.parts.len() != 1 { fail Problem.new("this became ${s.parts.len()} sentences") }
     w.trees.nodes.clear()
@@ -489,6 +516,8 @@ fn group(op: str) -> str {
     match op {
         "kind" => "kind"
         "prop" | "count" | "reach" | "shape" | "color" | "glow" | "rough" | "metal" | "shine" | "start" => "thing"
+        "haspart" | "partshape" | "partcolor" | "partglow" | "partrough" | "partmetal" | "material" | "partmaterial" | "detail"
+        | "partdetail" | "variants" | "bone" | "hangs" | "boneturn" | "boneshift" | "follows" | "grows" | "growsall" => "thing"
         "check" | "always" | "fit" | "frametime" => "tests"
         "each" | "tick" | "begin" => "rules"
         _ => if op.starts_with("glob") || utter.syntax.is_unit(op) { "rules" } else { "world" }
@@ -515,7 +544,9 @@ pub fn Program.write(p: Program, l: utter.syntax.Lang, parens: bool) -> str fail
     }
     s
 }
-fn Program.write_one(p: Program, x: Sent, l: utter.syntax.Lang, parens: bool, own: utter.syntax.Phrases, mut w: utter.syntax.Work) -> str fails { Problem } {
+fn Program.write_one(
+    p: Program, x: Sent, l: utter.syntax.Lang, parens: bool, own: utter.syntax.Phrases, mut w: utter.syntax.Work,
+) -> str fails { Problem } {
     let want = p.trees.plain_meaning(x.n)
     for way in 0..3u64 {
         let writer = utter.syntax.Writer { l: l, names: p.names, parens: parens || way > 0, quoted: way == 2, blocks: true }

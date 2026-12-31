@@ -62,7 +62,8 @@ fn read_list(fd: std.os.Fd) -> Option<Opened> needs { std.sys.Fs } fails { std.s
     for line in std.text.from_utf8_lossy(std.sys.Fs.read_exact_at(fd, at, bytes)?).lines() {
         let words = line.split(" ")
         if words.len() != 3 { return .None }
-        list.push(Stored { at: std.num.parse_u64(words[0]) ?? 0, bytes: std.num.parse_u64(words[1]) ?? 0, name: words[2].clone() })
+        let at = std.num.parse_u64(words[0]) ?? 0
+        list.push(Stored { at, bytes: std.num.parse_u64(words[1]) ?? 0, name: words[2].clone() })
     }
     .Some(Opened { program, list: move list })
 }
@@ -83,7 +84,9 @@ fn Store.find() -> Store needs { std.sys.Fs, std.sys.Env, std.sys.Process } {
 fn Store.bytes(s: Store, name: str) -> Vec<u8> needs { std.sys.Fs } fails { Problem } {
     for x in s.list {
         if x.name != name { continue }
-        let fd = std.sys.Fs.open(s.program, .Read) catch { std.sys.IoError { .. } => fail Problem.new("this program cannot read itself") }
+        let fd = std.sys.Fs.open(s.program, .Read) catch {
+            std.sys.IoError { .. } => fail Problem.new("this program cannot read itself")
+        }
         let found = try std.sys.Fs.read_exact_at(fd, x.at, x.bytes)
         std.sys.Fs.close_quiet(move fd)
         let .Ok(bytes) = move found else { fail Problem.new("this program is damaged") }
@@ -112,7 +115,8 @@ fn Share.from(move store: Store) -> Share needs { std.sys.Fs } fails { Problem }
     teach(mut langs, store.text("grammar/messages.txt")?)
     let libraries: Vec<Library> = []
     for name in LIBRARIES {
-        libraries.push(Library { name: name.clone(), text: store.text("lib/$name.utter")?, wording: store.text("lib/$name.words")? })
+        let text = store.text("lib/$name.utter")?
+        libraries.push(Library { name: name.clone(), text: move text, wording: store.text("lib/$name.words")? })
     }
     for l in mut langs { introduce(mut l, libraries) }
     Share { langs: move langs, libraries: move libraries, store: move store }

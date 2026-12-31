@@ -100,7 +100,7 @@ fn work_out_cluster(c: Canvas, w: World, place: u64, mut cut: Pile<Cut>) needs {
     c.kept_count.set(place, 0)
     let t0 = c.vis_tri.get(place).to_u64()
     let nt = row<u32>(w.cluster_triangles).get(cluster).to_u64()
-    let thin = row<u8>(w.tri_mat).get(t0) == LEAF
+    let thin = is_thin(row<u8>(w.tri_mat).get(t0))
     if std.simd.boolx8.any(outside) {
         cut_cluster(c, w, place, t0, nt, o, thin, mut cut)
         return

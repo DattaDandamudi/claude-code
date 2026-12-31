@@ -85,7 +85,7 @@ fn Low.each(mut me: Low, kd: u64, body: u64, name: str) -> u64 fails { utter.Say
     let uniforms = std.mem.take(mut cx.uniforms)
     cx.entry = 0
     me.finish(move cx)
-    for q in queries { me.scan(q) }
+    for q in queries { uniforms.append_move(me.scan(q)?) }
     let whole = me.m.code()
     let cx = me.context(name, whole, [], [], .Rule)
     me.prepare(mut cx, uniforms)?
@@ -125,7 +125,7 @@ fn Cx.cell_of(mut cx: Cx, g: Cells, v: u64, from: u64, n: u64) -> u64 {
     cx.b.sel(inside, v, last)
 }
 /// One pass over the neighbours of 16 things collects everything a rule asked about them.
-fn Low.scan(mut me: Low, q: Query) {
+fn Low.scan(mut me: Low, q: Query) -> Vec<Uniform> fails { utter.Say } {
     let cx = me.context("look around", q.sym, [.L, .L], [], .Rule)
     let lo = cx.b.f.params[0]
     let out = cx.b.f.params[1]
@@ -262,9 +262,11 @@ fn Low.scan(mut me: Low, q: Query) {
                 let v = cx.b.sel(m, v, none)
                 now.push(cx.b.bin(.Add, old, v))
             }
+            .Fold(_, _) => now.push(old)
             _ => {}
         }
     }
+    if q.folds() { me.fold(mut cx, q, sums, m, mut now, i, j)? }
     now.push(cx.b.bin(.Add, j, sixteen))
     cx.b.jmp(col.first, move now)
     cx.b.loop_end(col.id)
@@ -288,7 +290,95 @@ fn Low.scan(mut me: Low, q: Query) {
     cx.b.jmp(lanes.first, [n])
     cx.b.loop_end(lanes.id)
     cx.b.cur = end
+    let uniforms = std.mem.take(mut cx.uniforms)
     me.finish(move cx)
+    uniforms
+}
+fn Query.folds(q: Query) -> bool {
+    for c in q.cols { if c is .Fold(_, _) { return true } }
+    false
+}
+/// Adds up what a rule works out about those of 16 things that are near, if there are any.
+fn Low.fold(mut me: Low, mut cx: Cx, q: Query, sums: Vec<u64>, m: u64, mut now: Vec<u64>, i: u64, j: u64) fails { utter.Say } {
+    let bits = cx.b.bits(m)
+    let any = cx.b.bin(.Ne, bits, cx.b.cl(0))
+    let some = cx.b.block()
+    let skip = cx.b.block()
+    let end = cx.b.block()
+    cx.b.br(any, some, skip)
+    let was: Vec<u64> = []
+    for n in 0..sums.len() { if q.cols[sums[n]] is .Fold(_, _) { was.push(now[3 + n]) } }
+    cx.b.cur = skip
+    cx.b.jmp(end, was.clone())
+    cx.b.cur = some
+    cx.b.scope()
+    let none = cx.b.cf(0.0)
+    let seen: Vec<(u64, Value)> = []
+    let out: Vec<u64> = []
+    for n in 0..sums.len() {
+        let .Fold(what, c) = q.cols[sums[n]] else { continue }
+        let v = one(NUM, NONE)
+        for x in seen { if x.0 == what { v = x.1 } }
+        if v.v[0] == NONE {
+            v = me.about_near(what, mut cx, q, m, i, j)?
+            seen.push((what, v))
+        }
+        out.push(cx.b.bin(.Add, now[3 + n], cx.b.sel(m, v.v[c], none)))
+    }
+    cx.b.jmp(end, move out)
+    cx.b.scope_end()
+    let k: u64 = 0
+    for n in 0..sums.len() {
+        if q.cols[sums[n]] is .Fold(_, _) {
+            now[3 + n] = cx.b.param(end, cx.b.ty(was[k]))
+            k += 1
+        }
+    }
+    cx.b.cur = end
+    cx.b.meet()
+}
+/// Works out a value about 16 things near the thing `i`: those of `m` from place `j` of the grid on.
+fn Low.about_near(mut me: Low, n: u64, mut cx: Cx, q: Query, m: u64, i: u64, j: u64) -> Value fails { utter.Say } {
+    let place = cx.at
+    cx.at = .Near(q.me, q.kind)
+    cx.mask = m
+    cx.lo = i
+    cx.first = j
+    let v = me.ex(n, mut cx)?
+    cx.at = place
+    cx.mask = NONE
+    v
+}
+/// "the sum of ... over the ants within 3 meters": for each one near, everything as the tick began.
+fn Low.sum_near(mut me: Low, n: u64, mut cx: Cx) -> Value fails { utter.Say } {
+    let kd = me.kid_id(n, 1)
+    let q = me.query(mut cx, kd, me.kid(n, 2))?
+    let what = me.kid(n, 0)
+    // Of what kind it is shows a trial that nobody keeps.
+    let trial = me.context("", 0, [], [], .Near(cx.queries[q].me, kd))
+    trial.lo = trial.b.cl(0)
+    trial.first = trial.lo
+    let t = me.parts_of(what, mut trial)?.t
+    let v = one(t, NONE)
+    for c in 0..parts(t) { v.v[c] = cx.found(q, .Fold(what, c)) }
+    v
+}
+/// A property of the one near that a sum is about.
+fn Low.others(mut me: Low, p: u64, mut cx: Cx) -> Value fails { utter.Say } {
+    let .Near(_, kd) = cx.at else { fail utter.say("\"of the other\" only works inside \"the sum of … over …\"") }
+    me.has(kd, p)?
+    if me.grids[kd] is .Some(g) {
+        let props = g.props.clone()
+        put_in_order(mut props, p)
+        me.grids[kd] = .Some(Grid { radius: g.radius, props: move props })
+    }
+    let t = me.pty(p)?
+    let v = one(t, NONE)
+    for c in 0..parts(t) {
+        let s = me.grid_col(kd, p, c)
+        v.v[c] = cx.b.load(.F, at(s, 0, GRID).idx(cx.first, 4))
+    }
+    v
 }
 /// The best of 16 lanes; the first of equals.
 fn Low.best_lane(mut me: Low, mut cx: Cx, q: Query, report: utter.ir.Mem, distances: u64, places: u64, more: f32) {
@@ -366,7 +456,7 @@ fn Low.sort_into_grid(mut me: Low, mut cx: Cx, k: u64) {
 fn near_kinds(t: utter.syntax.Trees, n: u64, mut out: Vec<u64>) {
     match t.nodes[n].op {
         "near" | "countnear" | "distnear" | "pushnear" => put_in_order(mut out, t.id(t.kid(n, 0)))
-        "avgnear" | "nearest" => put_in_order(mut out, t.id(t.kid(n, 1)))
+        "avgnear" | "nearest" | "sumnear" => put_in_order(mut out, t.id(t.kid(n, 1)))
         _ => {}
     }
     for k in t.nodes[n].kids { near_kinds(t, k, mut out) }

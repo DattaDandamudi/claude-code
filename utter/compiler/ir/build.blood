@@ -93,6 +93,8 @@ pub fn Build.scope_end(mut b: Build) {
     b.seen.truncate(b.seen.len() - 1)
     b.passed.truncate(b.passed.len() - 1)
 }
+/// Is this inside a loop or one of several paths, so that what is found here may be unknown later?
+pub fn Build.nested(b: Build) -> bool { b.seen.len() > 1 }
 /// Has a check that `bad` is false passed already on every way to here?
 pub fn Build.is_past(b: Build, bad: u64) -> bool {
     for s in b.passed { if s.contains(bad) { return true } }

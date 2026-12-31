@@ -1,0 +1,217 @@
+# Light in the open space between houses: a grid of places that look around in 54 directions. Each keeps how much light comes
+# from the sky and how much from sunlit walls and streets, from where, and passes it on to the next, so light bounces again
+# and again. 64 x 64 places, 4 m apart, on 10 levels that lie further apart the higher they are: 1, 3, 6, 10.5 ... 151 m.
+let PROBE_STEP = 4
+table probe_sky, probe_sky_way, probe_wall, probe_wall_way, probe_mark, probe_rounds: whole
+table to_sky, to_sky_way, to_wall, to_wall_way, to_mark, to_rounds: whole, changing
+# The first column and row that the grid covers now, counted in steps. Places keep their numbers when the grid moves on.
+given probes_x, probes_z: whole
+given only_new: whole
+
+# A direction no longer than 1 in 30 bits, with one bit that says that this place is in the open.
+to find packed_way(v):
+    x = whole((clamp(v.x, -1, 1) * 0.5 + 0.5) * 1023 + 0.5)
+    y = whole((clamp(v.y, -1, 1) * 0.5 + 0.5) * 1023 + 0.5)
+    z = whole((clamp(v.z, -1, 1) * 0.5 + 0.5) * 1023 + 0.5)
+    give x | (y << 10) | (z << 20) | (1 << 30)
+to find unpacked_way(w): give (real(w & 1023) * 0.00195503421 - 1, real((w >> 10) & 1023) * 0.00195503421 - 1, real((w >> 20) & 1023) * 0.00195503421 - 1)
+to find ground_below(x, z):
+    h = 0
+    when has_ground != 0: h = ground_height(x, z)
+    give h
+to find probe_level(h): give clamp(log2(max(h + 3, 4) * 0.25) * 1.70951129, 0, 8.999)
+
+# What the nearest place knows, for light that bounces once more.
+to find nearest_light(p, n, base):
+    cx = whole(floor(p.x / PROBE_STEP))
+    cz = whole(floor(p.z / PROBE_STEP))
+    covered = cx >= probes_x and cz >= probes_z and cx < probes_x + 64 and cz < probes_z + 64
+    i = (whole(probe_level(p.y - base) + 0.5) * 64 + (cz & 63)) * 64 + (cx & 63)
+    way = probe_sky_way[i]
+    c = opened(unpacked_curve(probe_sky[i])) * max(1 + 2 * dot(unpacked_way(way), n), 0.05)
+    c += opened(unpacked_curve(probe_wall[i])) * max(1 + 2 * dot(unpacked_way(probe_wall_way[i]), n), 0.05)
+    give either(covered and (way >> 30) != 0, c, ambient(n) * 0.35)
+# What comes from a direction: `far` is how far it goes until a wall, 0 if there is none; `free` the last free place before it.
+to find from_there(at, base, dx, dz, s, far, free):
+    c = sqrt(max(1 - s * s, 0.0001))
+    down = either(s < -0.001, (at.y - base) * c / max(-s, 0.001), 1e9)
+    floor_first = s < -0.001 and (down <= far or (far == 0 and down < 400))
+    wall = not floor_first and far > 0
+    light = (0, 0, 0)
+    sky = not floor_first and not wall
+    when sky: light = mirrored_sky((dx * c, max(s, 0.004), dz * c))
+    when not sky:
+        go = either(floor_first, down, free)
+        q = at + (dx * go, s / c * go, dz * go)
+        across = abs(dx) > abs(dz)
+        n = either(floor_first, (0, 1, 0), either(across, (either(dx > 0, -1, 1), 0, 0), (0, 0, either(dz > 0, -1, 1))))
+        # Streets are dark, houses warm and lighter.
+        gives = either(floor_first, (0.2, 0.19, 0.175), (0.36, 0.31, 0.26))
+        when has_ground != 0 and half_city <= 0: gives = (0.13, 0.14, 0.07)
+        nl = max(dot(n, key), 0)
+        lit = 0
+        when nl > 0: lit = sun_seen_once(q + n * 0.6) * nl
+        light = gives * (key_light * (lit / PI) + nearest_light(q + n * 1.5, n, base))
+    give light, sky
+
+for each pixel probes:
+    here = y * 64 + x
+    level = y >> 6
+    cx = probes_x + ((x - probes_x) & 63)
+    cz = probes_z + (((y & 63) - probes_z) & 63)
+    mark = ((cx & 0x7fff) << 16) | ((cz & 0x7fff) << 1) | 1
+    known = probe_mark[here] == mark
+    sky_out = probe_sky[here]
+    sky_way_out = probe_sky_way[here]
+    wall_out = probe_wall[here]
+    wall_way_out = probe_wall_way[here]
+    rounds = either(known, probe_rounds[here], whole(0))
+    when only_new == 0 or not known:
+        px = (real(cx) + 0.5) * PROBE_STEP
+        pz = (real(cz) + 0.5) * PROBE_STEP
+        base = ground_below(px, pz)
+        at = (px, base + 4 * exp2(real(level) * 0.5849625) - 3, pz)
+        inside = roof_height(px, pz) > at.y + 0.2
+        sky_way_out = whole(0)
+        wall_way_out = whole(0)
+        when not inside:
+            from_sky = (0, 0, 0)
+            from_walls = (0, 0, 0)
+            sky_from = (0, 0, 0)
+            walls_from = (0, 0, 0)
+            luck = share(mixed(here))
+            around_by = fract(luck + turn * 0.61803399)
+            up_by = fract(share(mixed(here + 77777)) + turn * 0.75487767)
+            for each a from 0 to 8:
+                t = (real(a) + around_by) * 0.6981317008
+                dx = cos(t)
+                dz = sin(t)
+                j = fract(up_by + real(a) * 0.61803399)
+                s1 = (j - 3) / 3.001
+                s2 = (j - 2) / 3.001
+                s3 = (j - 1) / 3.001
+                s4 = j / 3.001
+                s5 = (j + 1) / 3.001
+                s6 = (j + 2) / 3.001
+                t1 = s1 / sqrt(1 - s1 * s1)
+                t2 = s2 / sqrt(1 - s2 * s2)
+                t3 = s3 / sqrt(1 - s3 * s3)
+                t4 = s4 / sqrt(1 - s4 * s4)
+                t5 = s5 / sqrt(1 - s5 * s5)
+                t6 = s6 / sqrt(1 - s6 * s6)
+                d1 = 0
+                d2 = 0
+                d3 = 0
+                d4 = 0
+                d5 = 0
+                d6 = 0
+                f1 = 0
+                f2 = 0
+                f3 = 0
+                f4 = 0
+                f5 = 0
+                f6 = 0
+                was = 0
+                far = 1.5
+                for each i from 0 to 9:
+                    r = (roof_height(px + dx * far, pz + dz * far) - at.y) / far
+                    mid = (was + far) * 0.5
+                    free = was + (far - was) * 0.25
+                    h1 = d1 == 0 and r > t1
+                    h2 = d2 == 0 and r > t2
+                    h3 = d3 == 0 and r > t3
+                    h4 = d4 == 0 and r > t4
+                    h5 = d5 == 0 and r > t5
+                    h6 = d6 == 0 and r > t6
+                    f1 = either(h1, free, f1)
+                    f2 = either(h2, free, f2)
+                    f3 = either(h3, free, f3)
+                    f4 = either(h4, free, f4)
+                    f5 = either(h5, free, f5)
+                    f6 = either(h6, free, f6)
+                    d1 = either(h1, mid, d1)
+                    d2 = either(h2, mid, d2)
+                    d3 = either(h3, mid, d3)
+                    d4 = either(h4, mid, d4)
+                    d5 = either(h5, mid, d5)
+                    d6 = either(h6, mid, d6)
+                    was = far
+                    far *= 1.6
+                for each k from 0 to 5:
+                    s = either(k < 3, either(k == 0, s1, either(k == 1, s2, s3)), either(k == 3, s4, either(k == 4, s5, s6)))
+                    d = either(k < 3, either(k == 0, d1, either(k == 1, d2, d3)), either(k == 3, d4, either(k == 4, d5, d6)))
+                    f = either(k < 3, either(k == 0, f1, either(k == 1, f2, f3)), either(k == 3, f4, either(k == 4, f5, f6)))
+                    light_of, sky = from_there(at, base, dx, dz, s, d, f)
+                    c = sqrt(max(1 - s * s, 0))
+                    way = (dx * c, s, dz * c) * brightness(light_of)
+                    from_sky += either(sky, light_of, (0, 0, 0))
+                    sky_from += either(sky, way, (0, 0, 0))
+                    from_walls += either(sky, (0, 0, 0), light_of)
+                    walls_from += either(sky, (0, 0, 0), way)
+            from_sky = from_sky / 54
+            sky_from = sky_from / 54
+            from_walls = from_walls / 54
+            walls_from = walls_from / 54
+            when rounds != 0:
+                much = max(1 / real(rounds + 1), 0.05)
+                old = opened(unpacked_curve(probe_sky[here]))
+                sky_from = lerp(unpacked_way(probe_sky_way[here]) * brightness(old), sky_from, much)
+                from_sky = lerp(old, from_sky, much)
+                old = opened(unpacked_curve(probe_wall[here]))
+                walls_from = lerp(unpacked_way(probe_wall_way[here]) * brightness(old), walls_from, much)
+                from_walls = lerp(old, from_walls, much)
+            sky_out = packed(curved(from_sky), luck)
+            wall_out = packed(curved(from_walls), luck)
+            sky_way_out = packed_way(sky_from / max(brightness(from_sky), 1e-6))
+            wall_way_out = packed_way(walls_from / max(brightness(from_walls), 1e-6))
+            rounds = min(rounds + 1, whole(1000))
+    to_sky[here] = sky_out
+    to_sky_way[here] = sky_way_out
+    to_wall[here] = wall_out
+    to_wall_way[here] = wall_way_out
+    to_mark[here] = mark
+    to_rounds[here] = rounds
+
+# The light that arrives at a place on a surface that looks to n, between the eight places of the grid around it: from the
+# sky, from walls and streets, how much of the sky can be seen along r, what the walls send from there, and how far to trust it.
+to find light_around(p, n, r):
+    fx = p.x / PROBE_STEP - 0.5
+    fz = p.z / PROBE_STEP - 0.5
+    fy = probe_level(p.y - ground_below(p.x, p.z))
+    lx = floor(fx)
+    lz = floor(fz)
+    ly = floor(fy)
+    ix = whole(lx)
+    iz = whole(lz)
+    iy = whole(ly)
+    from_edge = min(min(fx - real(probes_x), real(probes_x) + 63 - fx), min(fz - real(probes_z), real(probes_z) + 63 - fz))
+    trusted = sat((from_edge - 1) * 0.5) * sat((160 - p.y) * 0.05)
+    fx -= lx
+    fz -= lz
+    fy -= ly
+    from_sky = (0, 0, 0)
+    from_walls = (0, 0, 0)
+    seen_walls = (0, 0, 0)
+    seen = 0
+    total = 0
+    when trusted > 0:
+        for each c from 0 to 7:
+            right_one = c == 1 or c == 3 or c == 5 or c == 7
+            further_one = c == 2 or c == 3 or c == 6 or c == 7
+            wx = either(right_one, fx, 1 - fx)
+            wz = either(further_one, fz, 1 - fz)
+            wy = either(c > 3, fy, 1 - fy)
+            i = ((iy + either(c > 3, whole(1), whole(0))) * 64 + ((iz + either(further_one, whole(1), whole(0))) & 63)) * 64 + ((ix + either(right_one, whole(1), whole(0))) & 63)
+            way = probe_sky_way[i]
+            w = wx * wy * wz * real(way >> 30)
+            v = unpacked_way(way)
+            light_of = opened(unpacked_curve(probe_sky[i])) * w
+            from_sky += light_of * max(1 + 2 * dot(v, n), 0.04)
+            seen += brightness(light_of) * max(1 + 3 * dot(v, r), 0)
+            v = unpacked_way(probe_wall_way[i])
+            light_of = opened(unpacked_curve(probe_wall[i])) * w
+            from_walls += light_of * max(1 + 2 * dot(v, n), 0.04)
+            seen_walls += light_of * max(1 + 3 * dot(v, r), 0.1)
+            total += w
+    less = 1 / max(total, 0.001)
+    give from_sky * less, from_walls * less, sat(seen * less / max(brightness(mean_sky), 0.00001) * 1.1), seen_walls * less, trusted * sat(total * 8)
