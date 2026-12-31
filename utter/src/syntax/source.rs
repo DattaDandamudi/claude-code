@@ -54,7 +54,7 @@ enum Is {
     Text,
     Close,
 }
-fn mark(cs: &[char], line: impl Fn(usize) -> usize) -> Result<Vec<Is>, String> {
+fn mark(cs: &[char], line: impl Fn(usize) -> usize) -> Result<Vec<Is>, (usize, String)> {
     let mut v = Vec::with_capacity(cs.len());
     let (mut depth, mut opened) = (0, 0);
     let mut ends: Option<&[char]> = None;
@@ -84,8 +84,8 @@ fn mark(cs: &[char], line: impl Fn(usize) -> usize) -> Result<Vec<Is>, String> {
         });
     }
     match (ends, depth) {
-        (Some(e), _) => Err(format!("line {}: this text never ends; {} is missing", line(opened), e[0])),
-        (_, 1..) => Err(format!("line {}: this comment never ends; ] is missing", line(opened))),
+        (Some(e), _) => Err((line(opened), format!("this text never ends; {} is missing", e[0]))),
+        (_, 1..) => Err((line(opened), "this comment never ends; ] is missing".into())),
         _ => Ok(v),
     }
 }
@@ -104,19 +104,20 @@ pub struct Source {
     pub low: Vec<char>,
     is: Vec<Is>,
     orig: Vec<char>,
+    marks: Vec<Is>,
     from: Vec<usize>,
     /// where each line begins
     lines: Vec<usize>,
     zh: bool,
 }
 impl Source {
-    pub fn new(s: &str, l: &Lang) -> Result<Source, String> {
+    pub fn new(s: &str, l: &Lang) -> Result<Source, (usize, String)> {
         let orig: Vec<char> = s.chars().filter(|c| *c != '\r' && *c != '\u{feff}').collect();
         let line = |i: usize| orig[..i].iter().filter(|c| **c == '\n').count() + 1;
         // Hidden direction marks can make a program read differently from what it does.
         let hidden = |c: &char| matches!(c, '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}' | '\u{200e}' | '\u{200f}');
         if let Some(p) = orig.iter().position(hidden) {
-            return Err(format!("line {}: hidden text-direction character; remove it", line(p)));
+            return Err((line(p), "hidden text-direction character; remove it".into()));
         }
         let marks = mark(&orig, line)?;
         let (mut raw, mut from) = (vec![], vec![]);
@@ -143,11 +144,22 @@ impl Source {
         let low = cs.iter().map(|c| lower(*c)).collect();
         let mut lines = vec![0];
         lines.extend(raw.iter().enumerate().filter(|x| *x.1 == '\n').map(|x| x.0 + 1));
-        Ok(Source { raw, cs, low, is, orig, from, lines, zh: l.code == "zh" })
+        Ok(Source { raw, cs, low, is, orig, marks, from, lines, zh: l.code == "zh" })
     }
     /// The author's own text between two positions, on one line.
     pub fn show(&self, a: usize, b: usize) -> String {
         self.orig[self.from[a]..self.from[b]].iter().map(|c| if *c == '\n' { ' ' } else { *c }).collect()
+    }
+    pub fn author(&self) -> &[char] {
+        &self.orig
+    }
+    /// Is this character of the author's text neither in a note nor in quotes?
+    pub fn is_code(&self, i: usize) -> bool {
+        self.marks[i] == Is::Code
+    }
+    /// Two positions as characters of the author's own text.
+    pub fn span(&self, a: usize, b: usize) -> (usize, usize) {
+        (self.from[a.min(self.cs.len())], self.from[b.min(self.cs.len())])
     }
     pub fn line(&self, p: usize) -> usize {
         self.lines.partition_point(|l| *l <= p)

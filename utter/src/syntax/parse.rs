@@ -45,6 +45,8 @@ pub struct Parser<'a> {
     blocks: RefCell<HashMap<usize, Option<N>>>,
     far: RefCell<(usize, BTreeSet<String>)>,
     deep: RefCell<Option<Failure>>,
+    /// The mistake was explained only by sentences that open with a new name, which could be about anything.
+    pub vague: Cell<bool>,
 }
 
 impl<'a> Parser<'a> {
@@ -66,6 +68,7 @@ impl<'a> Parser<'a> {
             scopes: RefCell::new(vec![scope]),
             blocks: Default::default(),
             far: RefCell::new((0, BTreeSet::new())),
+            vague: Cell::new(false),
             deep: RefCell::new(None),
         }
     }
@@ -802,60 +805,64 @@ impl<'a> Parser<'a> {
     fn statements(&self, parts: &'a [Part], mut scope: Vec<String>) -> Result<Vec<N>, Failure> {
         let mut out: Vec<N> = vec![];
         for part in parts {
-            let p = Parser::new(self.l, self.s, self.names, part, scope.clone());
-            // "Otherwise:" goes on with the "if" just before it.
-            if let Some(open) = out.last().filter(|l| open_if(l)) {
-                let start = p.ws(part.a);
-                let other = [&self.l.other, &self.l.other_if].into_iter().enumerate().flat_map(|(i, alts)| {
-                    alts.iter().flat_map(|a| p.follow(a, None, Self::way(start, 0))).map(move |w| (i == 1, w)).collect::<Vec<_>>()
-                });
-                let mut found: Vec<N> = vec![];
-                for (more, mut w) in other.filter(|x| p.ws(x.1.at) >= p.end) {
-                    w.got.sort_by_key(|x| x.0);
-                    let mut k: Vec<N> = w.got.into_iter().map(|x| x.1).collect();
-                    let n = if more {
-                        let line = self.s.line(start) as f64;
-                        Node::new("seq", vec![Rc::new(Node { op: "if", kids: k, num: line, text: String::new() })])
-                    } else {
-                        k.pop().unwrap()
-                    };
-                    if !found.iter().any(|f| meaning(f) == meaning(&n)) {
-                        found.push(n);
-                    }
-                }
-                found = sense::sensible(found);
-                match found.len() {
-                    0 if !self.l.other.iter().any(|a| p.fixed(&[a[..a.len() - 2].to_vec()], start).len() > 0) => {}
-                    0 => return Err(p.failure(start)),
-                    1 => {
-                        let n = otherwise(open, found.pop().unwrap());
-                        *out.last_mut().unwrap() = n;
-                        continue;
-                    }
-                    _ => return Err(p.ambiguous(start, &found, &scope)),
-                }
-            }
-            let start = p.ws(part.a);
+            Parser::new(self.l, self.s, self.names, part, scope.clone()).statement(&mut out, &mut scope)?;
+        }
+        Ok(out)
+    }
+    /// Reads the sentence as an action that follows those in `out`. `scope` holds the names known there, the same
+    /// that this parser was made with; the names that the action introduces are added.
+    pub fn statement(&self, out: &mut Vec<N>, scope: &mut Vec<String>) -> Result<(), Failure> {
+        let start = self.ws(self.start);
+        // "Otherwise:" goes on with the "if" just before it.
+        if let Some(open) = out.last().filter(|l| open_if(l)) {
+            let other = [&self.l.other, &self.l.other_if].into_iter().enumerate().flat_map(|(i, alts)| {
+                alts.iter().flat_map(|a| self.follow(a, None, Self::way(start, 0))).map(move |w| (i == 1, w)).collect::<Vec<_>>()
+            });
             let mut found: Vec<N> = vec![];
-            for (e, n) in p.nt(Nt::Seq, start, 0).iter() {
-                if p.ws(*e) < p.end {
-                    p.fail(p.ws(*e), String::new());
-                } else if !found.iter().any(|f| meaning(f) == meaning(n)) {
-                    found.push(n.clone());
+            for (more, mut w) in other.filter(|x| self.ws(x.1.at) >= self.end) {
+                w.got.sort_by_key(|x| x.0);
+                let mut k: Vec<N> = w.got.into_iter().map(|x| x.1).collect();
+                let n = if more {
+                    let line = self.s.line(start) as f64;
+                    Node::new("seq", vec![Rc::new(Node { op: "if", kids: k, num: line, text: String::new() })])
+                } else {
+                    k.pop().unwrap()
+                };
+                if !found.iter().any(|f| meaning(f) == meaning(&n)) {
+                    found.push(n);
                 }
             }
             found = sense::sensible(found);
             match found.len() {
-                0 => return Err(p.failure(start)),
+                0 if !self.l.other.iter().any(|a| self.fixed(&[a[..a.len() - 2].to_vec()], start).len() > 0) => {}
+                0 => return Err(self.failure(start)),
                 1 => {
-                    let n = found.pop().unwrap();
-                    scope.extend(n.kids.iter().filter(|k| k.op == "let").map(|k| k.kids[0].text.clone()));
-                    out.extend(n.kids.iter().cloned());
+                    let n = otherwise(open, found.pop().unwrap());
+                    *out.last_mut().unwrap() = n;
+                    return Ok(());
                 }
-                _ => return Err(p.ambiguous(start, &found, &scope)),
+                _ => return Err(self.ambiguous(start, &found, scope)),
             }
         }
-        Ok(out)
+        let mut found: Vec<N> = vec![];
+        for (e, n) in self.nt(Nt::Seq, start, 0).iter() {
+            if self.ws(*e) < self.end {
+                self.fail(self.ws(*e), String::new());
+            } else if !found.iter().any(|f| meaning(f) == meaning(n)) {
+                found.push(n.clone());
+            }
+        }
+        found = sense::sensible(found);
+        match found.len() {
+            0 => return Err(self.failure(start)),
+            1 => {
+                let n = found.pop().unwrap();
+                scope.extend(n.kids.iter().filter(|k| k.op == "let").map(|k| k.kids[0].text.clone()));
+                out.extend(n.kids.iter().cloned());
+            }
+            _ => return Err(self.ambiguous(start, &found, scope)),
+        }
+        Ok(())
     }
     fn failure(&self, start: usize) -> Failure {
         if let Some(f) = self.deep.borrow_mut().take() {
@@ -898,8 +905,9 @@ impl<'a> Parser<'a> {
         match v.len() {
             1 => Ok(v.pop().unwrap()),
             0 => {
-                if let Some(f) = first.filter(|f| f.0 > start) {
-                    *self.far.borrow_mut() = f;
+                match first.filter(|f| f.0 > start) {
+                    Some(f) => *self.far.borrow_mut() = f,
+                    None => self.vague.set(true),
                 }
                 Err(self.failure(start))
             }

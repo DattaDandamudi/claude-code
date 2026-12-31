@@ -66,6 +66,10 @@ impl Names {
         let n = self.v.iter().find(|n| n.class == c && n.idx == i);
         n.map_or_else(|| format!("?{i}"), |n| n.forms[(many && n.forms.len() > 1) as usize].clone())
     }
+    /// The words of a phrase, if this is one.
+    pub fn phrase_of(&self, c: Sym, i: usize, lang: &str) -> Option<String> {
+        (c == Sym::Func).then(|| self.phrase(i, lang)).flatten().map(|p| p.text.clone())
+    }
     /// The wording of a phrase in a language, or as the author wrote it.
     pub fn phrase(&self, i: usize, lang: &str) -> Option<&Phrase> {
         let Func::Phrase(_, v) = &self.funcs[i] else { return None };

@@ -870,13 +870,7 @@ fn sink(f: &mut Func) {
                 _ => b,
             };
             if !x.has_effect() {
-                operands(f, v, |a| {
-                    if placed[a as usize] {
-                        user[a as usize] = Some(MANY)
-                    } else {
-                        note(&mut user, a, to)
-                    }
-                });
+                operands(f, v, |a| if placed[a as usize] { user[a as usize] = Some(MANY) } else { note(&mut user, a, to) });
             }
             placed[v as usize] = true;
             if to == b {
@@ -1002,7 +996,8 @@ fn hoist(f: &mut Func) {
             if fixed {
                 let depth = f.blocks[before].depth;
                 let n = f.blocks.len();
-                let term = std::mem::replace(&mut f.blocks[before].term, if stop == t { Term::Br(c, t, n) } else { Term::Br(c, n, e) });
+                let term =
+                    std::mem::replace(&mut f.blocks[before].term, if stop == t { Term::Br(c, t, n) } else { Term::Br(c, n, e) });
                 f.blocks.push(Block { params: vec![], ins: vec![], term, depth });
                 like.push(like[before]);
                 comes.push(1);

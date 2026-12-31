@@ -1,7 +1,7 @@
 //! A human language: the wording of every construct, read from its grammar file.
 use super::*;
 use crate::ops::*;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pat {
@@ -41,6 +41,8 @@ pub struct Lang {
     pub same: Vec<Vec<Vec<char>>>,
     contract: Vec<(Vec<char>, Vec<char>)>,
     rewrite: Vec<(String, String)>,
+    /// all words of its sentences; single characters where words are not set apart
+    vocabulary: HashSet<Vec<char>>,
 }
 
 pub fn is_word(c: char) -> bool {
@@ -141,6 +143,7 @@ impl Lang {
             props: HashMap::new(),
             same: vec![],
             contract: vec![],
+            vocabulary: HashSet::new(),
             rewrite: vec![],
         };
         let list =
@@ -284,7 +287,35 @@ impl Lang {
         if !missing.is_empty() {
             return Err(format!("{} grammar lacks: {}", l.code, missing.join(", ")));
         }
+        let forms = l.by_class.iter().flatten().flat_map(|e| &e.reads).chain(l.infix.iter().flat_map(|i| &i.2));
+        let words = forms.flatten().filter_map(|p| if let Pat::Lit(w) = p { Some(l.units(w)) } else { None });
+        l.vocabulary = words.flatten().collect();
         Ok(l)
+    }
+    /// Its words, or its characters where words are not set apart.
+    fn units(&self, cs: &[char]) -> Vec<Vec<char>> {
+        let cs: Vec<char> = cs.iter().map(|c| lower(*c)).collect();
+        if self.spaced {
+            cs.split(|c| !is_word(*c)).filter(|w| w.len() > 1).map(|w| w.to_vec()).collect()
+        } else {
+            cs.iter().filter(|c| !c.is_ascii() && is_word(**c)).map(|c| vec![*c]).collect()
+        }
+    }
+    /// Does a text begin with a word of this language, rather than with a name?
+    pub fn opens(&self, cs: &[char], names: &HashSet<String>) -> bool {
+        let e = cs.iter().position(|c| !is_word(*c)).unwrap_or(cs.len());
+        let w: Vec<char> = cs[..e].iter().map(|c| lower(*c)).collect();
+        self.spaced && self.vocabulary.contains(&w) && !names.contains(&w.iter().collect::<String>())
+    }
+    /// How many of a hundred words of a text belong to this language.
+    pub fn familiar(&self, cs: &[char]) -> usize {
+        let (mut n, mut all) = (0, 1);
+        for w in cs.split(|c| !is_word(*c)).filter(|w| w.len() > 1 && !w[0].is_ascii_digit()).take(300) {
+            all += 1;
+            let u = self.units(w);
+            n += (!u.is_empty() && u.iter().all(|u| self.vocabulary.contains(u))) as usize;
+        }
+        n * 100 / all
     }
     /// Expands contractions in the author's words; `out` receives each new character with the index it came from.
     pub fn lengthen(&self, cs: &[char], mine: impl Fn(usize) -> bool, mut out: impl FnMut(char, usize)) {

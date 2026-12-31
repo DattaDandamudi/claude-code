@@ -203,7 +203,8 @@ impl<'a> Writer<'a> {
         }
     }
     /// Names known inside a sentence or action: its inputs, or the name of the loop.
-    fn inside(n: &Node, scope: &Scope) -> Scope {
+    /// The names known in the parts of a sentence, given those known around it.
+    pub fn inside(n: &Node, scope: &Scope) -> Scope {
         let mut s = scope.clone();
         if is_unit(n.op) {
             s = inputs(n);

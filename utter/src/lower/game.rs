@@ -452,7 +452,10 @@ impl Low<'_> {
         let (mut start, mut tick): (Vec<Step>, Vec<Step>) = (vec![], vec![]);
         let mut world = false;
         let mut seen: BTreeMap<&str, usize> = BTreeMap::new();
-        for (si, s) in p.sents.iter().enumerate() {
+        // Shared values and properties are known everywhere, wherever they are introduced.
+        let known = |s: &Sent| s.n.op == "prop" || s.n.op.starts_with("glob");
+        let (first, rest): (Vec<_>, Vec<_>) = p.sents.iter().enumerate().partition(|s| known(s.1));
+        for (si, s) in first.into_iter().chain(rest) {
             let (n, k) = (&s.n, &s.n.kids);
             self.file = s.file;
             self.line = s.line;
@@ -635,6 +638,7 @@ impl Low<'_> {
             }
         }
         if !errs.is_empty() {
+            errs.sort();
             return Err(errs);
         }
         // Omissions are the most common mistake in natural-language programs, so look for them.

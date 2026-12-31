@@ -225,3 +225,72 @@ fn running_mistakes_stop_with_a_reason() {
         assert!(e.contains(want) && e.contains(".utter:"), "{src}\nwanted: {want}\ngot: {e}");
     }
 }
+#[test]
+fn loose_actions() {
+    golden("loose", &[], 0);
+}
+/// Every program here, laid out badly and then evenly again, keeps its meaning, and once is enough.
+#[test]
+fn layout() {
+    let d = dir("layout");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    fs::copy(root.join("tests/programs/data.json"), d.join("data.json")).unwrap();
+    let mut n = 0;
+    for from in ["examples", "examples/hello", "tests/programs", "bench/general"] {
+        for f in fs::read_dir(root.join(from)).unwrap().map(|f| f.unwrap().path()) {
+            if f.extension().is_none_or(|e| e != "utter") {
+                continue;
+            }
+            let mine = d.join(format!("{}_{}", from.replace('/', "_"), f.file_name().unwrap().to_str().unwrap()));
+            let text = fs::read_to_string(&f).unwrap();
+            // Deeper lines, more empty lines and spaces after each line; long notes and texts are left as they are.
+            let bad = |l: &str| format!("{}{l}  \n", " ".repeat(l.len() - l.trim_start().len()));
+            let simple = !text.contains("\n[") && !text.contains("\\\n");
+            let bad: String = text.lines().map(|l| if simple { bad(l) } else { format!("{l}\n") }).collect();
+            fs::write(&mine, bad + "\n\n\n").unwrap();
+            let mine = mine.to_str().unwrap();
+            let hash = || say(&utter(&["check", mine]).stdout);
+            let before = hash();
+            if before.is_empty() {
+                continue; // it uses other files
+            }
+            let o = utter(&["format", mine]);
+            assert!(o.status.success(), "{mine}: {}", say(&o.stderr));
+            assert_eq!(before, hash(), "{mine}");
+            let o = utter(&["format", mine, "--check"]);
+            assert!(o.status.success() && o.stdout.is_empty(), "{mine} is still uneven");
+            let ours = utter(&["format", f.to_str().unwrap(), "--check"]);
+            assert!(ours.status.success(), "{} is not laid out evenly", f.display());
+            n += 1;
+        }
+    }
+    assert!(n >= 40, "{n}");
+}
+#[test]
+fn beginnings_in_every_language() {
+    let d = dir("new");
+    for (l, ..) in LANGS {
+        for game in [false, true] {
+            let name = format!("{}{l}", if game { "game_" } else { "program_" });
+            fs::remove_dir_all(d.join(&name)).ok();
+            let p = d.join(&name);
+            let mut a = vec!["new", p.to_str().unwrap(), "--to", l];
+            a.extend(game.then_some("--game"));
+            assert!(utter(&a).status.success());
+            assert!(!utter(&a).status.success(), "an existing folder is left alone");
+            let exe = build(&p, &name, &[]).unwrap();
+            let o = run(&d, &exe, if game { &["--test"] } else { &[] }, b"");
+            let want = if game { "0 of 1 checks failed" } else { "5 × 5 = 25" };
+            assert!(o.status.success() && say(&o.stdout).contains(want), "{name}: {}{}", say(&o.stdout), say(&o.stderr));
+        }
+    }
+}
+#[test]
+fn an_editor() {
+    if Command::new("python3").arg("--version").output().is_err() {
+        return;
+    }
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/editor.py");
+    let o = Command::new("python3").arg(script).arg(UTTER).arg(dir("editor")).output().unwrap();
+    assert!(o.status.success(), "{}{}", say(&o.stdout), say(&o.stderr));
+}

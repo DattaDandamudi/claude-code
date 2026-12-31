@@ -1,0 +1,17 @@
+[ Actions that stand on their own run in order when the program starts. ]
+Say "one".
+Let total be 5.
+To find "double (x)", use x times 2.
+There is a number called level that starts at 3.
+For each n from 1 to 3: increase total by double n.
+If total is greater than 20:
+    Say "much".
+Otherwise, if total is 17:
+    Say "seventeen".
+Otherwise:
+    Say "little".
+level becomes total plus level.
+Say level.
+There is a list called names that starts as (an empty list of texts).
+Add "a" to names. Add "b" to names.
+Say names.

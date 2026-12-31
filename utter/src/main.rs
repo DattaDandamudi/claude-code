@@ -1,19 +1,25 @@
 //! The command line: reads the sources, compiles them, and writes or runs the program.
 mod asm;
 mod cdump;
+mod files;
 #[cfg(test)]
 mod fuzz;
 mod ir;
+mod json;
 mod library;
 mod link;
 mod lower;
 mod ops;
 mod program;
+mod serve;
+mod start;
 mod syntax;
 #[cfg(test)]
 mod tests;
+mod tidy;
 mod x86;
-use program::Program;
+use files::Loaded;
+use program::*;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{exit, Command};
@@ -33,15 +39,19 @@ const GRAMMARS: &[&str] = &[
 ];
 const HELP: &str = "utter - write programs and games in plain sentences
 
+  utter new   NAME [--to LANG] [--game]                    begin a program or a game in a new folder
   utter build FILE... [-o NAME] [--cpu any|v3|v4|native]   make a program
   utter run   FILE... [-- OPTIONS]                         build, then run it
   utter test  FILE...                                      build, then run its checks and budgets
   utter check FILE...                                      read only; report mistakes
+  utter format FILE... [--check]                           lay the text out evenly; the meaning stays the same
   utter explain FILE... [--to LANG]                        read the program back, every step in parentheses
   utter translate FILE... --to LANG                        the same program in another language
   utter cpp   FILE...                                      the compiled steps, written as C++
   utter phrases --to LANG                                  every sentence form of a language
+  utter libraries [NAME] [--to LANG]                       the libraries, or the phrases of one
   utter languages                                          list languages
+  utter serve                                              answer an editor (Language Server Protocol)
 
 Options for a built program: run it with --help.";
 
@@ -49,7 +59,8 @@ fn die(m: impl AsRef<str>) -> ! {
     eprintln!("{}", m.as_ref());
     exit(1)
 }
-fn all() -> &'static [Lang] {
+/// All languages.
+pub fn all() -> &'static [Lang] {
     static ALL: OnceLock<Vec<Lang>> = OnceLock::new();
     ALL.get_or_init(|| GRAMMARS.iter().map(|g| Lang::load(g).unwrap_or_else(|e| die(format!("grammar error: {e}")))).collect())
 }
@@ -58,55 +69,12 @@ fn all() -> &'static [Lang] {
 pub fn language(code: &str) -> Option<&'static Lang> {
     all().iter().find(|l| l.code == code)
 }
-/// The language that understands the most sentences wins.
-fn detect(text: &str) -> &'static Lang {
-    all().iter().max_by_key(|l| (Program::understood(text, l), l.code == "en")).unwrap()
-}
-/// Reads the files, and everything they ask for. Returns the program, its language, and the names of all files.
-fn read(files: &[String], force: &Option<String>) -> (Program, &'static Lang, Vec<String>) {
+/// Reads the files, and everything they ask for.
+fn read(files: &[String], force: &Option<String>) -> Loaded {
     if files.is_empty() {
         die(HELP);
     }
-    let load = |f: &str, why: &str| {
-        let text = fs::read_to_string(f).unwrap_or_else(|e| die(format!("{why}{f}: {e}")));
-        let lang = force.as_ref().map_or_else(|| detect(&text), |c| pick(c));
-        program::Input { name: f.to_string(), text, lang, wording: None }
-    };
-    let mut own: Vec<program::Input> = files.iter().map(|f| load(f, "")).collect();
-    let mut libs: Vec<program::Input> = vec![];
-    let (mut i, mut j) = (0, 0);
-    while i < own.len() || j < libs.len() {
-        let f = if i < own.len() { &own[i] } else { &libs[j] };
-        let (name, asks) = (f.name.clone(), Program::uses(&f.text, f.lang));
-        if i < own.len() {
-            i += 1
-        } else {
-            j += 1
-        }
-        for (is_file, what, line) in asks {
-            if is_file {
-                let path = Path::new(&name).with_file_name(&what).to_string_lossy().to_string();
-                if !own.iter().any(|f| f.name == path) {
-                    own.push(load(&path, &format!("{name}:{line}: ")));
-                }
-                continue;
-            }
-            let Some(l) = library::find(&what) else {
-                die(format!("{name}:{line}: there is no library \"{what}\"; there are: {}", library::names().join(", ")))
-            };
-            let lang = language("en").unwrap();
-            if !libs.iter().any(|x| x.name == l.name) {
-                libs.push(program::Input { name: l.name.into(), text: l.text.into(), lang, wording: Some(l.wording) });
-            }
-        }
-    }
-    let mut p = Program::new();
-    let lang = own[0].lang;
-    libs.append(&mut own);
-    if let Err(e) = p.read(&libs, 0) {
-        die(e.join("\n\n"));
-    }
-    (p, lang, libs.into_iter().map(|f| f.name).collect())
+    files::load(files, force.as_ref().map(|c| pick(c)), &files::from_disk).unwrap_or_else(|e| die(listed(&e)))
 }
 fn pick(c: &str) -> &'static Lang {
     let known = || all().iter().map(|l| l.code.clone()).collect::<Vec<_>>().join(" ");
@@ -114,16 +82,10 @@ fn pick(c: &str) -> &'static Lang {
     all().iter().find(same).unwrap_or_else(|| die(format!("unknown language {c}; try: {}", known())))
 }
 
-/// Checks the meaning and compiles to the intermediate form.
-fn lower(p: &Program, l: &Lang, files: &[String]) -> lower::Lowered {
-    let w = Writer { l, names: &p.names, parens: false, quoted: false, blocks: false };
-    match lower::Low::new(p, files, l).run(&|i| w.sentence(&p.sents[i].n).replace('\n', " ")) {
-        Err(es) => die(es.iter().map(|(f, l, m)| format!("{}:{l}: {m}", files[*f])).collect::<Vec<_>>().join("\n\n")),
-        Ok(r) => {
-            r.warnings.iter().for_each(|w| eprintln!("note: {w}"));
-            r
-        }
-    }
+fn lower(p: &Loaded) -> lower::Lowered {
+    let r = p.lower().unwrap_or_else(|e| die(listed(&e)));
+    r.warnings.iter().for_each(|w| eprintln!("note: {w}"));
+    r
 }
 fn host() -> link::Cpu {
     let four = ["avx512f", "avx512bw", "avx512cd", "avx512dq", "avx512vl"];
@@ -135,7 +97,7 @@ fn host() -> link::Cpu {
         link::Cpu::V3
     }
 }
-fn build(p: &Program, l: &Lang, files: &[String], out: &str, cpu: &str) -> PathBuf {
+fn build(p: &Loaded, out: &str, cpu: &str) -> PathBuf {
     let cpu = match cpu {
         "any" => link::Cpu::Any,
         "v3" => link::Cpu::V3,
@@ -144,7 +106,7 @@ fn build(p: &Program, l: &Lang, files: &[String], out: &str, cpu: &str) -> PathB
         c => die(format!("unknown processor {c}; try: any v3 v4 native")),
     };
     let start = Instant::now();
-    let r = lower(p, l, files);
+    let r = lower(p);
     let middle = Instant::now();
     let b = link::executable(&r.funcs, &r.module, cpu).unwrap_or_else(|e| die(e));
     let end = Instant::now();
@@ -168,15 +130,48 @@ fn build(p: &Program, l: &Lang, files: &[String], out: &str, cpu: &str) -> PathB
     let budget = r.fit.map(|m| format!(" of the {m} MB allowed")).unwrap_or_default();
     eprintln!(
         "{out}: {} sentences ({}), meaning {:016x}, {:.0} KB{budget}, {:.1} MB of things in memory; meaning {:.1} ms, machine code {:.1} ms",
-        p.own().count(),
-        l.name,
-        p.hash(),
+        p.program.own().count(),
+        p.lang.name,
+        p.program.hash(),
         b.len() as f64 / 1024.0,
         r.module.memory() as f64 / 1048576.0,
         ms(start, middle),
         ms(middle, end)
     );
     exe
+}
+
+/// Lays out files evenly. Each result is read again; if it did not mean the same, the file would stay as it is.
+fn format(files: &[String], force: &Option<String>, only: bool) -> i32 {
+    let mut uneven = 0;
+    for f in files {
+        let meaning = |t: Option<&String>| {
+            let open = |g: &str| t.filter(|_| g == f).map_or_else(|| files::from_disk(g), |t| Ok(t.clone()));
+            files::load(&[f.clone()], force.as_ref().map(|c| pick(c)), &open).unwrap_or_else(|e| die(listed(&e)))
+        };
+        let p = meaning(None);
+        let old = files::from_disk(f).unwrap_or_else(|e| die(format!("{f}: {e}")));
+        let lang = force.as_ref().map_or_else(|| files::detect(&old), |c| pick(c));
+        let new = tidy::tidy(&old, lang, &p.program.own_words()).unwrap_or_else(|(l, m)| die(format!("{f}:{l}: {m}")));
+        if new == old {
+            continue;
+        }
+        if meaning(Some(&new)).program.hash() != p.program.hash() {
+            die(format!("{f}: laying it out would change its meaning. This is a bug in utter; the file stays as it is."));
+        }
+        uneven += 1;
+        println!("{f}");
+        if !only {
+            let part = format!("{f}.{}.new", std::process::id());
+            let put = || {
+                fs::write(&part, &new)?;
+                fs::set_permissions(&part, fs::metadata(f)?.permissions())?;
+                fs::rename(&part, f)
+            };
+            put().unwrap_or_else(|e: std::io::Error| die(format!("{f}: {e}")));
+        }
+    }
+    (only && uneven > 0) as i32
 }
 
 fn main() {
@@ -195,6 +190,8 @@ fn main() {
         Some(a.remove(i))
     };
     let (out, to, from, cpu) = (opt("-o"), opt("--to"), opt("--from"), opt("--cpu"));
+    let mut flag = |n: &str| a.iter().position(|x| x == n).map(|i| a.remove(i)).is_some();
+    let (only, game) = (cmd == "format" && flag("--check"), cmd == "new" && flag("--game"));
     if let Some(b) = a.iter().find(|x| x.starts_with('-') && x.len() > 1) {
         die(format!("unknown option {b}"));
     }
@@ -210,34 +207,42 @@ fn main() {
                     .phrasebook()
             );
         }
+        "libraries" => {
+            let l = pick(to.as_deref().unwrap_or("en"));
+            let text = a.first().map_or_else(|| Ok(library::overview(l)), |n| library::describe(n, l));
+            print!("{}", text.unwrap_or_else(|e| die(e)));
+        }
+        "new" => {
+            let Some(n) = a.first() else { die("new needs a name") };
+            println!("{}", start::start(n, pick(to.as_deref().unwrap_or("en")), game).unwrap_or_else(|e| die(e)));
+        }
+        "format" => exit(format(&a, &from, only)),
+        "serve" => serve::serve(),
         "check" => {
-            let (p, l, a) = read(&a, &from);
-            lower(&p, l, &a);
-            println!("{}: {} sentences, meaning {:016x}", l.name, p.own().count(), p.hash());
+            let p = read(&a, &from);
+            lower(&p);
+            println!("{}: {} sentences, meaning {:016x}", p.lang.name, p.program.own().count(), p.program.hash());
         }
         "explain" => {
-            let (p, l, a) = read(&a, &from);
-            lower(&p, l, &a);
-            print!("{}", p.write(to.as_ref().map_or(l, |t| pick(t)), true).unwrap_or_else(|e| die(e)));
+            let p = read(&a, &from);
+            lower(&p);
+            print!("{}", p.program.write(to.as_ref().map_or(p.lang, |t| pick(t)), true).unwrap_or_else(|e| die(e)));
         }
         "translate" => {
-            let (p, _, _) = read(&a, &from);
+            let p = read(&a, &from).program;
             let to = to.unwrap_or_else(|| die("translate needs --to LANG"));
             print!("{}", p.write(pick(&to), false).unwrap_or_else(|e| die(e)));
         }
         "cpp" => {
-            let (p, l, a) = read(&a, &from);
-            let r = lower(&p, l, &a);
+            let r = lower(&read(&a, &from));
             let name = |s: u32| r.module.runtime_name(s).map_or_else(|| format!("u{s}"), |n| n.to_string());
             print!("{}", cdump::dump(&r.funcs, &name));
         }
         "build" => {
-            let (p, l, a) = read(&a, &from);
-            build(&p, l, &a, &out, cpu.as_deref().unwrap_or("any"));
+            build(&read(&a, &from), &out, cpu.as_deref().unwrap_or("any"));
         }
         "run" | "test" => {
-            let (p, l, a) = read(&a, &from);
-            let exe = build(&p, l, &a, &out, cpu.as_deref().unwrap_or("native"));
+            let exe = build(&read(&a, &from), &out, cpu.as_deref().unwrap_or("native"));
             let mut c = Command::new(fs::canonicalize(&exe).unwrap_or(exe));
             if cmd == "test" {
                 c.arg("--test");
@@ -246,6 +251,6 @@ fn main() {
             exit(st.code().unwrap_or(1))
         }
         "help" | "--help" | "-h" => println!("{HELP}"),
-        c => die(format!("unknown command {c}\n\n{HELP}")),
+        c => die(format!("unknown command {c}; this lists all: utter help")),
     }
 }

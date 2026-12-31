@@ -220,7 +220,7 @@ fn survives(code: &str) {
 fn read(code: &str, t: &str) -> Result<Program, String> {
     let mut p = Program::new();
     let lang = crate::language(code).unwrap();
-    p.read(&[Input { name: "t".into(), text: t.into(), lang, wording: None }], 0).map_err(|e| e.join("\n"))?;
+    p.read(&[Input { name: "t".into(), text: t.into(), lang, wording: None }], 0).map_err(|e| listed(&e))?;
     Ok(p)
 }
 /// Every library phrase has a wording in every language, and so has every library's name.
@@ -235,7 +235,7 @@ fn libraries_speak_every_language() {
             files.insert(0, Input { name: other, text: o.text.into(), lang, wording: Some(o.wording) });
         }
         let mut p = Program::new();
-        p.read(&files, 0).unwrap_or_else(|e| panic!("{}", e.join("\n")));
+        p.read(&files, 0).unwrap_or_else(|e| panic!("{}", listed(&e)));
         for f in &p.names.funcs {
             let crate::syntax::Func::Phrase(_, v) = f else { panic!("{name}: only phrases can be translated") };
             for l in crate::all() {
@@ -264,7 +264,7 @@ fn hand_written_programs_agree() {
         .map(|c| {
             let f = format!("{}/examples/hello/{c}.utter", env!("CARGO_MANIFEST_DIR"));
             let t = std::fs::read_to_string(&f).unwrap();
-            let l = crate::detect(&t);
+            let l = crate::files::detect(&t);
             assert_eq!(l.code, *c, "language detection of {f}");
             let p = read(c, &t).unwrap_or_else(|e| panic!("{c}: {e}"));
             (c, p.hash())

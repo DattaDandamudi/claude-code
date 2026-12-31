@@ -1,5 +1,6 @@
 //! A whole program: sentences in order, plus the names they introduced.
 use crate::{ops::*, syntax::*};
+use std::collections::HashSet;
 use std::rc::Rc;
 
 #[derive(Clone)]
@@ -25,10 +26,46 @@ pub struct Input<'a> {
     pub wording: Option<&'a str>,
 }
 
+/// A mistake, where it is, and what would have made sense there.
+#[derive(Clone, Debug)]
+pub struct Fault {
+    pub file: String,
+    pub line: usize,
+    pub text: String,
+    /// the first and last character it is about, counted from the start of the file
+    pub span: Option<(usize, usize)>,
+    /// words that could stand at the start of `span`
+    pub want: Vec<String>,
+}
+impl Fault {
+    pub fn new(file: &str, line: usize, text: impl Into<String>) -> Fault {
+        Fault { file: file.into(), line, text: text.into(), span: None, want: vec![] }
+    }
+}
+impl std::fmt::Display for Fault {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        write!(f, "{}:{}: {}", self.file, self.line, self.text)
+    }
+}
+pub fn listed(v: &[Fault]) -> String {
+    v.iter().map(|f| f.to_string()).collect::<Vec<_>>().join("\n\n")
+}
+
 fn define(names: &mut Names, c: Sym, forms: Vec<String>) -> Result<usize, String> {
     match forms.iter().find(|f| names.find(c, f).is_some()) {
         Some(f) => Err(format!("\"{f}\" already exists")),
         None => Ok(names.add(c, forms)),
+    }
+}
+/// Of two attempts to read something, the one that got further; what both would have accepted there.
+fn further(a: Failure, b: Failure) -> Failure {
+    match (a, b) {
+        (Failure::Stuck(p, mut v), Failure::Stuck(q, w)) if p == q => {
+            v.extend(w.into_iter().filter(|x| !v.contains(x)).collect::<Vec<_>>());
+            Failure::Stuck(p, v)
+        }
+        (Failure::Stuck(p, v), Failure::Stuck(q, _)) if p > q => Failure::Stuck(p, v),
+        (_, b) => b,
     }
 }
 /// The innermost sentence at a position.
@@ -94,7 +131,8 @@ impl Program {
             _ => Node::sym("glob#", define(&mut self.names, Sym::Glob, vec![t.clone()])?),
         })
     }
-    fn local_props(&self, l: &Lang) -> Names {
+    /// The names, with those of built-in properties in this language.
+    pub fn local_props(&self, l: &Lang) -> Names {
         let mut n = self.names.clone();
         for (i, p) in PROPS.iter().enumerate() {
             n.v[i].forms = vec![n.v[i].forms[0].clone(), l.props[*p].clone()];
@@ -102,17 +140,17 @@ impl Program {
         n
     }
     /// Reads all files. First the names, so that it does not matter in which order things are explained.
-    pub fn read(&mut self, files: &[Input], first: usize) -> Result<(), Vec<String>> {
+    pub fn read(&mut self, files: &[Input], first: usize) -> Result<(), Vec<Fault>> {
         let mut errs = vec![];
         let mut srcs = vec![];
         for f in files {
             let r = Source::new(&f.text, f.lang).and_then(|s| {
-                let p = s.parts().map_err(|(at, m)| format!("line {}: {m}", s.line(at)))?;
+                let p = s.parts().map_err(|(at, m)| (s.line(at), m))?;
                 Ok((s, p))
             });
             match r {
                 Ok(x) => srcs.push(x),
-                Err(e) => errs.push(format!("{}: {e}", f.name)),
+                Err((line, m)) => errs.push(Fault::new(&f.name, line, m)),
             }
         }
         if !errs.is_empty() {
@@ -128,7 +166,7 @@ impl Program {
                         continue;
                     }
                     found[f.0][i] = Some(self.declare(&n, f.1.lang).map_err(|e| {
-                        errs.push(format!("{}:{}: {e}", f.1.name, src.line(part.a)));
+                        errs.push(Fault { span: Some(src.span(part.a, part.b)), ..Fault::new(&f.1.name, src.line(part.a), e) });
                     }));
                 }
             }
@@ -136,15 +174,41 @@ impl Program {
         for f in files {
             if let Some(w) = f.wording {
                 if let Err(e) = self.reword(w) {
-                    errs.push(format!("{}: {e}", f.name));
+                    errs.push(Fault::new(&f.name, 1, e));
                 }
             }
         }
         for (fi, (f, (src, parts))) in files.iter().zip(&srcs).enumerate() {
             let (l, name) = (f.lang, &f.name);
             let names = self.local_props(l);
+            // Actions that stand outside of any block run when the program starts, all together.
+            let (mut loose, mut scope, mut begin) = (vec![], vec![], None);
+            // After one of them fails, names may be missing in the others; they would only repeat the mistake.
+            let mut broken = false;
             for (i, part) in parts.iter().enumerate() {
-                match Parser::new(l, src, &names, part, vec![]).sentence(part.a) {
+                let p = Parser::new(l, src, &names, part, vec![]);
+                let read = p.sentence(part.a).or_else(|e| {
+                    let r = if f.wording.is_none() && !matches!(e, Failure::Ambiguous(..)) {
+                        Parser::new(l, src, &names, part, scope.clone()).statement(&mut loose, &mut scope)
+                    } else {
+                        return Err(e);
+                    };
+                    match r {
+                        Ok(()) => Ok(Node::new("loose", vec![])),
+                        Err(o) => {
+                            let action = p.vague.get() && !matches!(o, Failure::Stuck(at, _) if at <= part.a);
+                            if action && std::mem::replace(&mut broken, true) {
+                                return Ok(Node::new("skip", vec![]));
+                            }
+                            Err(if action { o } else { further(e, o) })
+                        }
+                    }
+                });
+                match read {
+                    Ok(n) if n.op == "skip" => {}
+                    Ok(n) if n.op == "loose" => {
+                        begin.get_or_insert((self.sents.len(), src.line(part.a)));
+                    }
                     Ok(n) => {
                         let mut n = n;
                         if let Some(at) = introduced(n.op) {
@@ -152,7 +216,7 @@ impl Program {
                                 Some(Ok(s)) => s.clone(),
                                 Some(Err(())) => continue,
                                 None => {
-                                    errs.push(format!("{name}:{}: {}", src.line(part.a), l.msgs["ambiguous"]));
+                                    errs.push(Fault::new(name, src.line(part.a), &l.msgs["ambiguous"][..]));
                                     continue;
                                 }
                             };
@@ -165,6 +229,10 @@ impl Program {
                     Err(e) => errs.push(self.explain(e, src, parts, l, name)),
                 }
             }
+            if let Some((at, line)) = begin {
+                let n = Node::new("begin", vec![Node::new("seq", loose)]);
+                self.sents.insert(at, Sent { n, file: first + fi, line, lib: false });
+            }
         }
         if errs.is_empty() {
             Ok(())
@@ -172,29 +240,32 @@ impl Program {
             Err(errs)
         }
     }
-    fn explain(&self, e: Failure, src: &Source, parts: &[Part], l: &Lang, name: &str) -> String {
-        let line = |at| src.line(at);
+    fn explain(&self, e: Failure, src: &Source, parts: &[Part], l: &Lang, name: &str) -> Fault {
+        let end = |at| at_part(parts, at).map_or(at, |p| p.b.max(at));
+        let fault = |at, text| Fault { span: Some(src.span(at, end(at))), ..Fault::new(name, src.line(at), text) };
         match e {
-            Failure::Say(at, m) => format!("{name}:{}: {m}", line(at)),
+            Failure::Say(at, m) => fault(at, m),
             Failure::Ambiguous(at, v) => {
                 let v: String = v.iter().map(|t| format!("\n    • {}", t.replace('\n', "\n      "))).collect();
-                format!("{name}:{}: {}\n  {}{v}", line(at), l.msgs["ambiguous"], l.msgs["reading"])
+                fault(at, format!("{}\n  {}{v}", l.msgs["ambiguous"], l.msgs["reading"]))
             }
             Failure::Stuck(at, want) => {
                 let part = at_part(parts, at).unwrap();
                 let at = at.min(part.b).max(part.a);
+                let mut want: Vec<String> = want.into_iter().filter(|w| !matches!(&w[..], "+" | "*" | "/" | "^" | "-")).collect();
                 if at <= part.a {
-                    return format!("{name}:{}: {}\n    {}", line(at), l.msgs["stuck"], src.show(part.a, part.b));
+                    let m = format!("{}\n    {}", l.msgs["stuck"], src.show(part.a, part.b));
+                    return Fault { want, ..fault(at, m) };
                 }
                 let (head, tail) = (src.show(part.a, at), src.show(at, part.b));
-                let mut m = format!("{name}:{}: {}\n    {head}⟦?⟧ {}", line(at), l.msgs["stuck"], tail.trim_start());
-                let mut w: Vec<String> = want.into_iter().filter(|w| !matches!(&w[..], "+" | "*" | "/" | "^" | "-")).collect();
-                if !w.is_empty() {
-                    let more = if w.len() > 14 { " …" } else { "" };
-                    w.truncate(14);
+                let mut m = format!("{}\n    {head}⟦?⟧ {}", l.msgs["stuck"], tail.trim_start());
+                if !want.is_empty() {
+                    let more = if want.len() > 14 { " …" } else { "" };
+                    let w = &want[..want.len().min(14)];
                     m += &format!("\n  {}\n    {}{more}", l.msgs["expected"], w.join(" · "));
                 }
-                m
+                want.sort();
+                Fault { want, ..fault(at, m) }
             }
         }
     }
@@ -226,7 +297,7 @@ impl Program {
         }
         Ok(())
     }
-    /// How many of the first sentences a language understands.
+    /// How well a language understands the first sentences.
     pub fn understood(text: &str, l: &Lang) -> usize {
         let Ok(src) = Source::new(text, l) else { return 0 };
         let Ok(parts) = src.parts() else { return 0 };
@@ -241,8 +312,14 @@ impl Program {
             }
         }
         let names = p.local_props(l);
-        let known = |p: &&Part| !matches!(Parser::new(l, &src, &names, p, vec![]).sentence(p.a), Err(Failure::Stuck(..)));
-        parts.iter().take(12).filter(known).count()
+        let (mut loose, mut scope) = (vec![], vec![]);
+        let mut known = |p: &&Part| {
+            let stuck = |r: Result<(), Failure>| matches!(r, Err(Failure::Stuck(..)));
+            !stuck(Parser::new(l, &src, &names, p, vec![]).sentence(p.a).map(|_| ()))
+                || !stuck(Parser::new(l, &src, &names, p, scope.clone()).statement(&mut loose, &mut scope))
+        };
+        // Sentences with mistakes still show their language by their words.
+        parts.iter().take(12).filter(|p| known(p)).count() * 100 + l.familiar(&src.low)
     }
     /// The libraries and files a text asks for: is it a file, its name, and the line.
     pub fn uses(text: &str, l: &Lang) -> Vec<(bool, String, usize)> {
@@ -257,6 +334,21 @@ impl Program {
     /// The author's own sentences.
     pub fn own(&self) -> impl Iterator<Item = &Sent> {
         self.sents.iter().filter(|s| !s.lib)
+    }
+    /// The words that names of the author's own begin with.
+    pub fn own_words(&self) -> HashSet<String> {
+        let mut v: Vec<String> = self.names.v.iter().flat_map(|n| n.forms.clone()).collect();
+        fn walk(n: &Node, v: &mut Vec<String>) {
+            v.extend(introduces(n).map(|s| s.to_string()));
+            n.kids.iter().for_each(|k| walk(k, v));
+        }
+        for s in self.own() {
+            walk(&s.n, &mut v);
+            if is_unit(s.n.op) {
+                v.extend(inputs(&s.n));
+            }
+        }
+        v.iter().filter_map(|t| t.split(|c| !is_word(c)).find(|w| !w.is_empty())).map(|w| w.to_lowercase()).collect()
     }
     pub fn hash(&self) -> u64 {
         let mut h = 0xcbf29ce484222325u64;
@@ -281,10 +373,12 @@ impl Program {
             meaning(&n.with(k))
         };
         let back = |t: &str| -> Result<N, String> {
-            let src = Source::new(t, l)?;
+            let src = Source::new(t, l).map_err(|e| e.1)?;
             let parts = src.parts().map_err(|e| e.1)?;
             let [part] = &parts[..] else { return Err(format!("this became {} sentences", parts.len())) };
-            Parser::new(l, &src, &names, part, vec![]).sentence(part.a).map_err(|e| self.explain(e, &src, &parts, l, "again"))
+            Parser::new(l, &src, &names, part, vec![])
+                .sentence(part.a)
+                .map_err(|e| self.explain(e, &src, &parts, l, "again").to_string())
         };
         let (mut s, mut last, mut tall) = (String::new(), "", false);
         for x in self.own() {
