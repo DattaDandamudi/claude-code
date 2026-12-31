@@ -415,7 +415,7 @@ impl<'a> Low<'a> {
     }
     /// Memory of one property of a kind, one column per part.
     fn col(&mut self, k: usize, p: usize, c: usize) -> u32 {
-        let n = (self.count[k] + 15 & !15).max(16) * 4;
+        let n = ((self.count[k] + 15) & !15).max(16) * 4;
         // The three parts of a position lie at equal distances; the runtime relies on it.
         if !self.cols.contains_key(&(k, p, 0)) {
             let parts = self.prop_ty[p].map_or(1, Self::parts);

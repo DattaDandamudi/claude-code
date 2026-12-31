@@ -189,7 +189,7 @@ pub fn executable(funcs: &[ir::Func], module: &Module, cpu: Cpu) -> Result<Vec<u
     segs.sort_by_key(|s| s.at);
     Ok(write(&segs, STUB_AT + 0x1000))
 }
-/// Compiles a function on each processor core at a time and returns the results in order.
+/// The machine code of each function, in order.
 fn compile_all(funcs: &[ir::Func], v4: bool, m: &mut Module) -> Vec<(Vec<u8>, Vec<Reloc>)> {
     funcs.iter().map(|f| x86::compile(f, v4, m)).collect()
 }

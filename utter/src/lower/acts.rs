@@ -118,7 +118,7 @@ impl Low<'_> {
         self.rt(cx, "rt_own", vec![v.v[0], t], &[Ty::L])
     }
     /// A value that will be kept with `own` or put into a list or table.
-    pub(super) fn to_keep(&mut self, n: &N, cx: &mut Cx) -> R<Val> {
+    pub(super) fn value_to_keep(&mut self, n: &N, cx: &mut Cx) -> R<Val> {
         cx.keeps = n.op == "call";
         let v = self.ex(n, cx);
         cx.keeps = false;
@@ -438,7 +438,7 @@ impl Low<'_> {
                 Self::put(cx, cx.live, x);
             }
             "let" => {
-                let v = self.to_keep(&k[1], cx)?;
+                let v = self.value_to_keep(&k[1], cx)?;
                 if lanes && is_ref(v.t) {
                     Self::texts_only_in_scripts(cx)?;
                 }
@@ -464,7 +464,7 @@ impl Low<'_> {
                         return Ok(());
                     }
                 }
-                let v = self.to_keep(&k[1], cx)?;
+                let v = self.value_to_keep(&k[1], cx)?;
                 let p = self.place_of(&k[0], cx, true)?;
                 self.change(cx, p, v, &k[1])?;
             }
@@ -610,7 +610,7 @@ impl Low<'_> {
                     );
                 }
                 Self::only_scripts(cx, "changing a list")?;
-                let v = self.to_keep(&k[0], cx)?;
+                let v = self.value_to_keep(&k[0], cx)?;
                 let (l, _) = self.list_place(&k[1], cx, v.t, &k[0])?;
                 if is_ref(v.t) || v.t == VEC {
                     let p = self.rt(cx, "rt_grow", vec![l], &[Ty::L]);
@@ -635,7 +635,7 @@ impl Low<'_> {
             }
             "insert" => {
                 Self::only_scripts(cx, "changing a list")?;
-                let (v, i) = (self.to_keep(&k[0], cx)?, self.num(&k[1], cx)?);
+                let (v, i) = (self.value_to_keep(&k[0], cx)?, self.num(&k[1], cx)?);
                 let (l, _) = self.list_place(&k[2], cx, v.t, &k[0])?;
                 let w = self.here(cx);
                 let p = self.rt(cx, "rt_insert", vec![l, i, w], &[Ty::L]);
