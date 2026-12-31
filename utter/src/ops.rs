@@ -2,9 +2,18 @@
 //! A grammar file gives each of these a wording. Nothing here knows about words.
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Class { Sent, Act, Cond, Expr }
+pub enum Class {
+    Sent,
+    Act,
+    Cond,
+    Expr,
+}
 
-pub struct OpDef { pub name: &'static str, pub class: Class, pub slots: &'static str }
+pub struct OpDef {
+    pub name: &'static str,
+    pub class: Class,
+    pub slots: &'static str,
+}
 
 use Class::*;
 macro_rules! ops { ($($c:ident $n:literal $s:literal;)*) => { pub const OPS: &[OpDef] = &[$(OpDef { name: $n, class: $c, slots: $s }),*]; } }
@@ -39,15 +48,44 @@ ops! {
 
 /// Binary operators: name and binding strength (higher binds tighter). All associate to the left.
 pub const INFIX: &[(&str, u8)] = &[
-    ("join", 0), ("cut", 0), ("common", 0), ("plus", 1), ("minus", 1), ("times", 2), ("over", 2), ("mod", 2), ("power", 3), ("moved", 4),
+    ("join", 0),
+    ("cut", 0),
+    ("common", 0),
+    ("plus", 1),
+    ("minus", 1),
+    ("times", 2),
+    ("over", 2),
+    ("mod", 2),
+    ("power", 3),
+    ("moved", 4),
 ];
 pub const TIGHT: u8 = 5;
 pub const PROPS: &[&str] = &["position", "velocity", "heading", "size"];
 pub const MSGS: &[&str] = &["stuck", "expected", "ambiguous", "reading", "unknown_word"];
 
-pub fn def(name: &str) -> Option<&'static OpDef> { OPS.iter().find(|o| o.name == name) }
-pub fn infix_level(op: &str) -> Option<u8> { INFIX.iter().find(|o| o.0 == op).map(|o| o.1) }
+pub fn def(name: &str) -> Option<&'static OpDef> {
+    OPS.iter().find(|o| o.name == name)
+}
+pub fn infix_level(op: &str) -> Option<u8> {
+    INFIX.iter().find(|o| o.0 == op).map(|o| o.1)
+}
 /// Value of one unit in the units the machine uses (metres, seconds, radians).
 pub fn unit(op: &str) -> Option<f64> {
-    Some(match op { "m" | "sec" | "mb" | "ms" => 1.0, "km" => 1000.0, "cm" => 0.01, "minute" => 60.0, "deg" => std::f64::consts::PI / 180.0, "kmh" => 1.0 / 3.6, "pct" => 0.01, _ => return None })
+    Some(match op {
+        "m" | "sec" | "mb" | "ms" => 1.0,
+        "km" => 1000.0,
+        "cm" => 0.01,
+        "minute" => 60.0,
+        "deg" => std::f64::consts::PI / 180.0,
+        "kmh" => 1.0 / 3.6,
+        "pct" => 0.01,
+        _ => return None,
+    })
+}
+
+/// Constructs that exist for 0 to 6 inputs, such as "call2": the common name and the number of inputs.
+pub fn family(op: &'static str) -> Option<(&'static str, usize)> {
+    let (a, n) = op.split_at(op.len() - 1);
+    let n = n.parse().ok()?;
+    matches!(a, "call" | "func" | "calc" | "proc" | "do").then_some((a, n))
 }
