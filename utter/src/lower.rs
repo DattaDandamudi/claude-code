@@ -171,6 +171,8 @@ struct Cx {
     inst: Option<Key>,
     /// the end of memory for temporary values when the current statement began
     mark: V,
+    /// the same when the whole calculation began
+    start: V,
     /// did this statement make temporary values, and did any since the loop began?
     temps: bool,
     made: bool,
@@ -489,6 +491,7 @@ impl<'a> Low<'a> {
             inlined: vec![],
             inst: None,
             mark,
+            start: mark,
             temps: false,
             made: false,
         }
@@ -533,6 +536,10 @@ impl<'a> Low<'a> {
             | "rt_say" | "rt_look" | "rt_sum" | "rt_most" | "rt_count" | "rt_average" | "rt_sin" | "rt_cos" | "rt_exp"
             | "rt_log" | "rt_pow" | "rt_atan2" | "rt_clock" | "rt_more_input" | "rt_write_file" | "rt_parse" | "rt_code" => 0,
             "rt_random" => mem::ARENA,
+            "rt_temp" => {
+                cx.temps = true;
+                mem::ARENA | mem::ITEM
+            }
             "rt_noise" | "rt_rough" | "rt_lane_pow" | "rt_lane_atan2" | "rt_ground" | "rt_street" | "rt_lane_item" => mem::STACK,
             "rt_own" | "rt_empty_own" => mem::ARENA,
             "rt_append" => mem::STACK | mem::GLOB | mem::ITEM | mem::HEAD | mem::ARENA,

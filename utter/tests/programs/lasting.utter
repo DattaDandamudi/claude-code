@@ -1,0 +1,49 @@
+[ Mistakes the comparison with Python found once. ]
+There is a list called shared that starts as (a list of 1, 2, 3).
+There is a text called word that starts as "ab".
+To find "wrapped (n)":
+    Let inner be (a list of 7, n).
+    The answer is (a list of inner).
+To find "same (items)":
+    Let one be 1.
+    For each x in (a list of one, one): say x.
+    The answer is items.
+To find "heard (n)":
+    Say n.
+    The answer is n.
+To find "early (n)":
+    For each x in (a list of (a list of n), (a list of 2)):
+        If the length of ("abc" followed by (n as text)) is greater than 2, the answer is the last item of x.
+    The answer is 0.
+To find "halves (k)":
+    Let l be ((the whole part of k) modulo 7).
+    If (((a list of (the last item of (a list of (l, l, l))), ((k, l, k) minus (l, k, k))) in reverse) contains (1, 2, 3)):
+        Increase l by ((k minus k) plus l).
+    The answer is l.
+To "refill (items)":
+    For each x in items:
+        shared becomes (a list of x, 0).
+        Say shared.
+When the program starts:
+    [ A list that refers to a local list is an answer. ]
+    Let unused be ((wrapped 3) in reverse).
+    Say unused.
+    [ The last choice reaches to the end. ]
+    Say (either, when 1 is 2, 1 or else 2 plus 10).
+    [ The rounds are for the items there were at the start. ]
+    For each x in shared: insert (x times 10) at place 1 of shared.
+    Say shared.
+    [ A list given to a procedure may be the shared one. ]
+    refill shared.
+    [ Parts are worked out in the order they are written. ]
+    Say (the place of (heard 1) in (a list of (heard 2), (heard 1))).
+    Say (item (heard 1) of (a list of (heard 5), 6)).
+    [ A calculation leaves the lists of its caller alone. ]
+    Let names be (the items of (same (a list of word, word, "c")) joined by "-").
+    names becomes ((the items of (same (a list of word, names)) joined by "+") followed by names).
+    Say names.
+    [ An answer from within a loop gives back all its memory. ]
+    Let sum be 0.
+    200000 times: increase sum by (early 5).
+    Say sum.
+    Say (halves 5).

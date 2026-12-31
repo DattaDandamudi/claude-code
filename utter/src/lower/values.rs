@@ -124,9 +124,8 @@ impl Low<'_> {
         Val { t, v }
     }
     /// A table key as the runtime takes it: the bits of a number, or the address of a text.
-    pub(super) fn key(&mut self, cx: &mut Cx, n: &N, table: T) -> R<V> {
+    pub(super) fn key(&mut self, cx: &mut Cx, v: Val, n: &N, table: T) -> R<V> {
         let want = table >> 4 & 15;
-        let v = self.ex(n, cx)?;
         if v.t != want {
             return e(format!(
                 "the entries of this table are found by {}, not by {}{}",
@@ -774,8 +773,8 @@ impl Low<'_> {
             }
             "place" => {
                 Self::texts_only_in_scripts(cx)?;
-                let v = self.ex(&k[1], cx)?;
-                one(NUM, self.place_in(cx, &k[0], v, &k[1])?)
+                let (x, v) = (self.ex(&k[0], cx)?, self.ex(&k[1], cx)?);
+                one(NUM, self.place_in(cx, x, v, &k[0], &k[1])?)
             }
             "glue" => {
                 let (l, by) = (self.list(&k[0], cx)?, self.text(&k[1], cx)?);
@@ -809,8 +808,7 @@ impl Low<'_> {
                 one(t, self.empty(cx, t, false))
             }
             "item" if lanes => {
-                let l = self.list(&k[1], cx)?;
-                let i = self.num(&k[0], cx)?;
+                let (i, l) = (self.num(&k[0], cx)?, self.list(&k[1], cx)?);
                 if l.t >> 4 > VEC {
                     Self::texts_only_in_scripts(cx)?;
                 }
@@ -825,14 +823,13 @@ impl Low<'_> {
                 Val { t: l.t >> 4, v }
             }
             "item" => {
-                let l = self.ex(&k[1], cx)?;
+                let (i, l) = (self.num(&k[0], cx)?, self.ex(&k[1], cx)?);
                 if l.t == TEXT {
                     return e(format!("a text has characters, not items: say \"character … of\"{}", self.quote(cx, n)));
                 }
                 if l.t & 15 != LIST {
                     return e(format!("a list is needed here, but this is {}{}", type_name(l.t), self.quote(cx, &k[1])));
                 }
-                let i = self.num(&k[0], cx)?;
                 let m = self.item(cx, l, i);
                 Self::load_item(cx, m, l.t >> 4)
             }
@@ -844,15 +841,15 @@ impl Low<'_> {
             }
             "entry" => {
                 Self::texts_only_in_scripts(cx)?;
-                let t = self.table(&k[1], cx)?;
-                let (key, no, w) = (self.key(cx, &k[0], t.t)?, cx.b.cl(0), self.here(cx));
+                let (key, t) = (self.ex(&k[0], cx)?, self.table(&k[1], cx)?);
+                let (key, no, w) = (self.key(cx, key, &k[0], t.t)?, cx.b.cl(0), self.here(cx));
                 let p = self.rt(cx, "rt_entry", vec![t.v[0], key, no, w], &[Ty::L]);
                 Self::load_item(cx, ptr(p, 0, mem::ITEM), t.t >> 8)
             }
             "entryor" => {
                 Self::texts_only_in_scripts(cx)?;
-                let t = self.table(&k[1], cx)?;
-                let key = self.key(cx, &k[0], t.t)?;
+                let (key, t) = (self.ex(&k[0], cx)?, self.table(&k[1], cx)?);
+                let key = self.key(cx, key, &k[0], t.t)?;
                 let p = self.rt(cx, "rt_look", vec![t.v[0], key], &[Ty::L]);
                 let (yes, no) = (cx.b.block(), cx.b.block());
                 cx.b.br(p, yes, no);
@@ -928,8 +925,7 @@ impl Low<'_> {
         Ok(())
     }
     /// Where a text or an item stands, from 1; 0 if it is not there.
-    pub(super) fn place_in(&mut self, cx: &mut Cx, what: &N, v: Val, whole: &N) -> R<V> {
-        let x = self.ex(what, cx)?;
+    pub(super) fn place_in(&mut self, cx: &mut Cx, x: Val, v: Val, what: &N, whole: &N) -> R<V> {
         if v.t == TEXT {
             if x.t != TEXT {
                 return e(format!("only a text can be looked for in a text{}", self.quote(cx, what)));
@@ -1282,14 +1278,14 @@ impl Low<'_> {
             }
             "contains" => {
                 Self::texts_only_in_scripts(cx)?;
-                let v = self.ex(&k[0], cx)?;
-                let (p, z) = (self.place_in(cx, &k[1], v, &k[0])?, cx.b.cd(0.0));
+                let (v, x) = (self.ex(&k[0], cx)?, self.ex(&k[1], cx)?);
+                let (p, z) = (self.place_in(cx, x, v, &k[1], &k[0])?, cx.b.cd(0.0));
                 cx.b.bin(Op::Ne, p, z)
             }
             "hasentry" => {
                 Self::texts_only_in_scripts(cx)?;
-                let t = self.table(&k[0], cx)?;
-                let key = self.key(cx, &k[1], t.t)?;
+                let (t, key) = (self.table(&k[0], cx)?, self.ex(&k[1], cx)?);
+                let key = self.key(cx, key, &k[1], t.t)?;
                 let (p, z) = (self.rt(cx, "rt_look", vec![t.v[0], key], &[Ty::L]), cx.b.cl(0));
                 cx.b.bin(Op::Ne, p, z)
             }

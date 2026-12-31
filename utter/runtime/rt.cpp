@@ -265,7 +265,7 @@ Text* rt_trim(const Text* t) {
   return text_of(t->d + a, b - a);
 }
 Text* rt_replace(const Text* t, const Text* a, const Text* b) {
-  if (!a->bytes) return (Text*)rt_temp(t, T_TEXT);
+  if (!a->bytes) return text_of(t->d, t->bytes);
   i64 n = 0;
   for (i64 i = 0; (i = find_bytes(t, a, i)) >= 0; i += a->bytes) n++;
   Text* r = text_room(t->bytes + n * (b->bytes - a->bytes));
@@ -427,7 +427,30 @@ static void* copy(const void* v, Type t, i64 owned) {
   return n;
 }
 void* rt_own(const void* v, Type t) { return copy(v, t, 1); }
-void* rt_temp(const void* v, Type t) { return temporary(v) ? (void*)v : copy(v, t, 0); }
+static void* lasting(void* v, Type t, const u8* mark, i64 answer) {
+  bool here = temporary(v) && (const u8*)v >= mark;
+  if (!here && (temporary(v) ? answer || t == T_TEXT : t == T_TEXT && !((Text*)v)->cap)) return v;
+  if (!here) return copy(v, t, 0);
+  if ((t & 15) == T_LIST) {
+    List* l = (List*)v;
+    if (is_ref(l->item))
+      for (i64 i = 0; i < l->len; i++) ((void**)l->data)[i] = lasting(((void**)l->data)[i], l->item, mark, answer);
+  }
+  if ((t & 15) == T_TABLE) {
+    Table* m = (Table*)v;
+    for (i64 i = 0; i < m->used; i++) {
+      Entry& e = m->data[i];
+      if (!e.hash) continue;
+      if (key_type(m) == T_TEXT) e.key = (i64)lasting((void*)e.key, T_TEXT, mark, answer);
+      if (is_ref(value_type(m))) *(void**)e.value = lasting(*(void**)e.value, value_type(m), mark, answer);
+    }
+  }
+  return v;
+}
+/// A list made in temporary memory may still refer to variables. This gives the same value without such references,
+/// so that it outlasts them. Memory from `mark` on belongs to the calculation that asks and may be changed. What is
+/// older belongs to whoever called it: that is copied, except in an answer, which goes back there.
+void* rt_temp(const void* v, Type t, const void* mark, i64 answer) { return lasting((void*)v, t, (const u8*)mark, answer); }
 static void free_items(void* v, Type t) {
   if ((t & 15) == T_LIST) {
     List* l = (List*)v;

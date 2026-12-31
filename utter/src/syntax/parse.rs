@@ -481,7 +481,7 @@ impl<'a> Parser<'a> {
     }
     fn class(&self, c: Class, p: usize, sc: usize) -> Vec<(usize, N)> {
         let mut out = vec![];
-        for en in &self.l.by_class[c as usize] {
+        for en in self.l.by_class[c as usize].iter().filter(|en| en.op != WIDE) {
             for a in
                 en.reads.iter().filter(|a| !(c == Class::Expr && leads(a) || c == Class::Type && matches!(a[0], Pat::Slot(..))))
             {
@@ -644,6 +644,16 @@ impl<'a> Parser<'a> {
                 }
             }
             i += 1;
+        }
+        if l == 0 {
+            // "either, when …, a or else b" reaches as far as it can: "b plus 1" is all part of the last choice.
+            for en in self.l.by_class[Class::Expr as usize].iter().filter(|en| en.op == WIDE) {
+                for w in en.reads.iter().flat_map(|a| self.follow(a, None, Self::way(p, sc))) {
+                    if let Some(n) = self.build(en.op, w.got, p) {
+                        push(&mut out, w.at, n);
+                    }
+                }
+            }
         }
         out
     }

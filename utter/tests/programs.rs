@@ -102,6 +102,28 @@ fn files_input_and_words() {
 #[test]
 fn temporary_lists() {
     golden("temporaries", &[], 0);
+    golden("lasting", &[], 0);
+}
+/// Random programs written twice, in Utter and in Python, print the same. `UTTER_COMPARE=5000` tries more.
+#[test]
+fn random_programs_agree_with_python() {
+    if Command::new("python3").arg("--version").output().is_err() {
+        return eprintln!("skipped: there is no python3 here");
+    }
+    let n: usize = std::env::var("UTTER_COMPARE").ok().and_then(|n| n.parse().ok()).unwrap_or(160);
+    let script = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/compare.py");
+    std::thread::scope(|s| {
+        for part in 0..4 {
+            let script = &script;
+            s.spawn(move || {
+                let d = dir(&format!("compare{part}"));
+                let range = [n * part / 4, n * (part + 1) / 4].map(|x| x.to_string());
+                let o = Command::new("python3").arg(script).arg(env!("CARGO_BIN_EXE_utter")).arg(&d).args(range).output();
+                let o = o.unwrap();
+                assert!(o.status.success(), "{}{}", say(&o.stdout), say(&o.stderr));
+            });
+        }
+    });
 }
 /// The expected results come from Python: math, statistics, numpy, datetime, hashlib, zlib, base64, csv and json.
 #[test]

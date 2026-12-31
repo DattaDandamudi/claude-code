@@ -877,6 +877,27 @@ fn sweep(f: &mut Func) {
     }
 }
 
+/// All blocks, each after those that every way to it passes through. Blocks are not stored in that order.
+fn order(f: &Func) -> Vec<usize> {
+    let mut seen = vec![false; f.blocks.len()];
+    let mut out = vec![];
+    let mut todo = vec![(0, false)];
+    while let Some((b, left)) = todo.pop() {
+        if left {
+            out.push(b);
+        } else if !std::mem::replace(&mut seen[b], true) {
+            todo.push((b, true));
+            match &f.blocks[b].term {
+                Term::Jmp(t, _) => todo.push((*t, false)),
+                Term::Br(_, t, e) => todo.extend([(*t, false), (*e, false)]),
+                _ => {}
+            }
+        }
+    }
+    out.reverse();
+    out.extend((0..f.blocks.len()).filter(|b| !seen[*b]));
+    out
+}
 /// Splits every lane value into two halves, for processors whose registers hold 8 numbers.
 /// A value that is the same in every lane is kept once.
 pub fn halve(f: &Func) -> Func {
@@ -898,7 +919,9 @@ pub fn halve(f: &Func) -> Func {
         }
     }
     o.params = f.params.iter().map(|p| map[*p as usize][0]).collect();
-    for k in &f.blocks {
+    o.blocks = f.blocks.iter().map(|k| Block { params: vec![], ins: vec![], term: Term::None, depth: k.depth }).collect();
+    for b in order(f) {
+        let k = &f.blocks[b];
         let params = k
             .params
             .iter()
@@ -956,7 +979,7 @@ pub fn halve(f: &Func) -> Func {
                 _ => [put(&mut o.vals, half(0)); 2],
             };
         }
-        o.blocks.push(Block { params, ins, term: Term::None, depth: k.depth });
+        (o.blocks[b].params, o.blocks[b].ins) = (params, ins);
     }
     // Values passed to a block may be defined after it in the text, so jumps come last.
     for (b, k) in f.blocks.iter().enumerate() {

@@ -19,7 +19,7 @@ const NUMS: &[f64] = &[0.0, 1.0, 2.0, 0.5, 14.0, 0.02, 1200.0, 1200300.0, 3.25, 
 /// names known at this place.
 fn grow(d: &mut Dice, ty: char, deep: usize, scope: &mut Vec<String>) -> N {
     let class = |d: &mut Dice, c: Class, deep: usize, scope: &mut Vec<String>| -> N {
-        let nested = |s: char| matches!(s, 'e' | 't' | 'c' | 'S' | 'a');
+        let nested = |s: char| matches!(s, 'e' | '0' | 't' | 'c' | 'S' | 'a');
         let o: Vec<_> = OPS.iter().filter(|o| o.class == c && (deep > 0 || !o.slots.chars().any(nested))).collect();
         let o = o[d.below(o.len())];
         node(d, o, deep, scope)

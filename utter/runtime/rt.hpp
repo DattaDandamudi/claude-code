@@ -39,7 +39,7 @@ extern u8* g_stack_low;  // recursion must stay above this address
 extern u64 g_random;
 
 void* rt_own(const void* v, Type t);   // a lasting copy
-void* rt_temp(const void* v, Type t);  // the same value, safe from changes to variables until the statement ends
+void* rt_temp(const void* v, Type t, const void* mark, i64 answer);  // the same value, safe from changes to variables until the statement ends
 void rt_free(void* v, Type t);
 void* rt_empty(Type t, i64 owned);
 void rt_assign(void** slot, const void* v, Type t);

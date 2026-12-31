@@ -57,7 +57,7 @@ ops! {
     Expr "x" "t"; Expr "y" "t"; Expr "z" "t"; Expr "sin" "t"; Expr "cos" "t"; Expr "exp" "t"; Expr "log" "t"; Expr "abs" "t"; Expr "sqrt" "t";
     Expr "floor" "t"; Expr "frac" "t"; Expr "len" "t"; Expr "dir" "t"; Expr "min" "et"; Expr "max" "et"; Expr "dist" "et"; Expr "mix" "eet";
     Expr "bitand" "et"; Expr "bitor" "et"; Expr "bitxor" "et";
-    Expr "noise" "t"; Expr "rough_noise" "t"; Expr "random" "et"; Expr "pick" "et"; Expr "choose" "cet"; Expr "angle" "t"; Expr "neg" "t";
+    Expr "noise" "t"; Expr "rough_noise" "t"; Expr "random" "et"; Expr "pick" "et"; Expr "choose" "ce0"; Expr "angle" "t"; Expr "neg" "t";
     Expr "ball" "t"; Expr "box" "t"; Expr "cylinder" "tt"; Expr "blend" "eet"; Expr "call" "fa";
     Expr "whether" "c"; Expr "yes" ""; Expr "no" "";
     // Texts, lists and tables
@@ -91,6 +91,8 @@ pub const INFIX: &[(&str, u8)] = &[
     ("warped", 4),
 ];
 pub const TIGHT: u8 = 5;
+/// The one value whose last part is a whole calculation; inside another calculation it stands in parentheses.
+pub const WIDE: &str = "choose";
 pub const PROPS: &[&str] = &["position", "velocity", "heading", "size"];
 pub const MSGS: &[&str] = &["stuck", "expected", "ambiguous", "reading", "unknown_word", "yes", "no"];
 

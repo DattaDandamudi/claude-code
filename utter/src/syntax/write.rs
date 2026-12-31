@@ -120,7 +120,7 @@ impl<'a> Writer<'a> {
                 let lv = infix_level(op).unwrap();
                 let inner = if self.parens { 'q' } else { 'e' };
                 self.wrapped(lv < need || (self.parens && ty == 'q'), out, |out| {
-                    self.expr(&n.kids[0], inner, lv, scope, out);
+                    self.expr(&n.kids[0], inner, if n.kids[0].op == WIDE { TIGHT } else { lv }, scope, out);
                     for x in &self.l.infix.iter().find(|x| x.0 == op).unwrap().2[0] {
                         match x {
                             Pat::Lit(w) => out.push(w.iter().collect()),
@@ -137,7 +137,7 @@ impl<'a> Writer<'a> {
                     && !n.kids.is_empty()
                     && n.op != "its"
                     && matches!(c, Some(Class::Expr | Class::Cond) | None);
-                self.wrapped(w, out, |out| self.pattern(n, scope, out));
+                self.wrapped(w || need > 0 && n.op == WIDE, out, |out| self.pattern(n, scope, out));
             }
         }
     }
@@ -245,7 +245,7 @@ impl<'a> Writer<'a> {
                     't' | 'n' | 'l' => TIGHT,
                     'e' | 'a' if first && q == 0 || end => TIGHT,
                     'c' if self.parens => 2,
-                    'e' | 'a' if self.quoted => TIGHT,
+                    'e' | 'a' | '0' if self.quoted => TIGHT,
                     _ => 0,
                 };
                 self.expr(p, ty, need, scope, out);

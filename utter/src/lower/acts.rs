@@ -142,6 +142,14 @@ impl Low<'_> {
         let s = self.arena();
         cx.b.store(at(s, 0, mem::ARENA), cx.mark);
     }
+    /// The same for everything since the calculation began.
+    fn wind_all(&mut self, cx: &mut Cx) {
+        if cx.temps || cx.made || cx.mark != cx.start {
+            let mark = std::mem::replace(&mut cx.mark, cx.start);
+            self.wind(cx);
+            cx.mark = mark;
+        }
+    }
     /// Statements in order, with the names they introduce known until the end.
     pub(super) fn act(&mut self, n: &N, cx: &mut Cx) -> R<()> {
         let one_;
@@ -230,13 +238,14 @@ impl Low<'_> {
             }
             "entry" => {
                 Self::only_scripts(cx, "changing a table")?;
+                let key = self.ex(&k[0], cx)?;
                 let Place::Box(p, t) = self.place_of(&k[1], cx, make)? else {
                     return e(format!("a table is needed here{}", self.quote(cx, n)));
                 };
                 if t & 15 != TABLE {
                     return e(format!("a table is needed here, but this is {}{}", type_name(t), self.quote(cx, &k[1])));
                 }
-                let (key, m, w) = (self.key(cx, &k[0], t)?, cx.b.cl(make as i64), self.here(cx));
+                let (key, m, w) = (self.key(cx, key, &k[0], t)?, cx.b.cl(make as i64), self.here(cx));
                 let p = self.rt(cx, "rt_entry", vec![p, key, m, w], &[Ty::L]);
                 by_type(cx, ptr(p, 0, mem::ITEM), t >> 8)
             }
@@ -536,13 +545,12 @@ impl Low<'_> {
                 let mut r = v.v[..Self::parts(v.t)].to_vec();
                 if is_ref(v.t) {
                     let t = cx.b.cl(v.t);
-                    r = vec![self.rt(cx, "rt_temp", vec![r[0], t], &[Ty::L])];
+                    let yes = cx.b.cl(1);
+                    r = vec![self.rt(cx, "rt_temp", vec![r[0], t, cx.start, yes], &[Ty::L])];
                     self.free_from(cx, 0);
                 } else {
                     self.free_from(cx, 0);
-                    if cx.temps || cx.made {
-                        self.wind(cx);
-                    }
+                    self.wind_all(cx);
                 }
                 cx.temps = false;
                 cx.b.ret(r);
@@ -552,6 +560,7 @@ impl Low<'_> {
                     return e("a calculation ends with \"the answer is …\"");
                 }
                 self.free_from(cx, 0);
+                self.wind_all(cx);
                 cx.b.ret(vec![]);
             }
             "say" => {
@@ -618,13 +627,14 @@ impl Low<'_> {
             }
             "drop" => {
                 Self::only_scripts(cx, "changing a table")?;
+                let key = self.ex(&k[0], cx)?;
                 let Place::Box(l, t) = self.place_of(&k[1], cx, false)? else {
                     return e(format!("a table is needed here{}", self.quote(cx, &k[1])));
                 };
                 if t & 15 != TABLE {
                     return e("a list has items, not entries: say \"remove item …\"");
                 }
-                let key = self.key(cx, &k[0], t)?;
+                let key = self.key(cx, key, &k[0], t)?;
                 self.rt(cx, "rt_drop", vec![l, key], &[]);
             }
             "empty" => {
@@ -746,6 +756,7 @@ impl Low<'_> {
         let mut step = 1;
         let mut by = NONE;
         let mut list = one(NUM, NONE);
+        let mut safe = false;
         let mark = cx.mark;
         match n.op {
             "repeat" => {
@@ -783,18 +794,23 @@ impl Low<'_> {
                 if list.t == TEXT {
                     let none = cx.b.addr(self.empty_text, 0);
                     list = one(list_of(TEXT), self.rt(cx, "rt_split", vec![list.v[0], none], &[Ty::L]));
+                    safe = true;
                 } else if list.t & 15 == TABLE {
                     list = one(list_of(list.t >> 4 & 15), self.rt(cx, "rt_keys", vec![list.v[0]], &[Ty::L]));
+                    safe = true;
                 } else if list.t & 15 != LIST {
                     return e(format!(
                         "a list, a table or a text is needed here, but this is {}{}",
                         type_name(list.t),
                         self.quote(cx, &k[1])
                     ));
-                } else if matches!(k[1].op, "item" | "last" | "entry" | "entryor") && self.risky(body, cx) {
-                    // The list belongs to another one, which the body might change.
-                    let t = cx.b.cl(list.t);
-                    list.v[0] = self.rt(cx, "rt_temp", vec![list.v[0], t], &[Ty::L]);
+                } else if self.touches(body, &k[1], cx)
+                    || matches!(k[1].op, "item" | "last" | "entry" | "entryor") && self.risky(body, cx)
+                {
+                    // The rounds are for the items there are now, whatever the body does to the list.
+                    let (t, no) = (cx.b.cl(list.t), cx.b.cl(0));
+                    list.v[0] = self.rt(cx, "rt_temp", vec![list.v[0], t, cx.mark, no], &[Ty::L]);
+                    safe = true;
                 }
                 if cx.temps {
                     // The list itself is temporary: what the body throws away must lie behind it.
@@ -851,9 +867,9 @@ impl Low<'_> {
                 if !is_ref(it) {
                     self.declare(cx, v, &k[0].text);
                 } else {
-                    if self.risky(body, cx) {
-                        let t = cx.b.cl(it);
-                        v.v[0] = self.rt(cx, "rt_temp", vec![v.v[0], t], &[Ty::L]);
+                    if !safe && self.risky(body, cx) {
+                        let (t, no) = (cx.b.cl(it), cx.b.cl(0));
+                        v.v[0] = self.rt(cx, "rt_temp", vec![v.v[0], t, cx.mark, no], &[Ty::L]);
                         let s = self.arena();
                         cx.mark = cx.b.load(Ty::L, at(s, 0, mem::ARENA));
                         cx.temps = false;
@@ -934,6 +950,27 @@ impl Low<'_> {
             cx.b.call_end(f, vec![v, w]);
         });
         l
+    }
+    /// Could running this change one of the names in `what`? What a procedure was given may be a shared list,
+    /// or the same list twice, under another name.
+    fn touches(&self, n: &N, what: &N, cx: &Cx) -> bool {
+        let given = |x: &N| {
+            x.op == "glob#" || x.op == "param#" && cx.vars.get(x.id()).copied().flatten().is_some_and(|v| v.input && is_ref(v.t))
+        };
+        let shared = within(what, &mut |y| given(y));
+        let names = |x: &N| {
+            let x = root(x);
+            shared && given(x) || matches!(x.op, "param#" | "glob#") && within(what, &mut |y| y.op == x.op && y.id() == x.id())
+        };
+        within(n, &mut |x| match target(x.op) {
+            Some(i) => names(&x.kids[i]),
+            None => {
+                x.op == "do" && {
+                    let f = &self.effects[x.kids[0].id()];
+                    f.shared && shared || f.inputs.iter().zip(&x.kids[1..]).any(|(changed, x)| *changed && names(x))
+                }
+            }
+        })
     }
     /// Could running this free or move the item of a list that a loop is looking at?
     fn risky(&self, n: &N, cx: &Cx) -> bool {
