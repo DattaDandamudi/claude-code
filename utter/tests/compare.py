@@ -1,6 +1,10 @@
 """Random programs, each written twice: in Utter and in Python. Both must print the same.
 
-usage: compare.py UTTER FOLDER FIRST LAST     (seeds; one program with many statements per seed)
+usage: compare.py UTTER FOLDER FIRST LAST [loops]     (seeds; one program with many statements per seed)
+
+With "loops", the programs are all about loops that work on the items of lists of numbers. The compiler does several
+rounds of those at once, which nobody must be able to notice: not from the results, not when two names are the same
+list, and not from the place where an item is missing.
 """
 import os, random, re, resource, subprocess, sys
 
@@ -412,6 +416,127 @@ class Make:
         return "\n".join(self.u) + "\n", HELP + "\n".join(self.p) + "\n"
 
 
+LOOPS = """
+def div(a, b):
+    if b: return a / b
+    return float("nan") if a == 0 or a != a else math.copysign(float("inf"), a) * math.copysign(1.0, b)
+def root(x): return math.sqrt(x) if x >= 0 else float("nan")
+def low(a, b): return a if a < b else b
+def high(a, b): return a if a > b else b
+def cut(x): return float(math.floor(x)) if x and math.isfinite(x) else x
+def at(l, i):
+    if 1 <= i <= len(l): return int(i) - 1
+    sys.stdout.flush()
+    sys.stderr.write(f"there is no item {num(i)}; " + (f"the items are numbered 1 to {len(l)}" if l else "the list is empty"))
+    sys.exit(1)
+"""
+
+
+class Loops:
+    def __init__(self, seed):
+        self.r = random.Random(seed)
+
+    def value(self, deep, lists, own):
+        """A number, and which items of which lists it needs: (list, how far from the counter) or (list, None, item)."""
+        r = self.r
+        if deep == 0 or r.random() < 0.25:
+            k = r.randrange(9)
+            if k < 5:
+                return self.item(lists)
+            if k == 5:
+                return "i", "i", []
+            if k == 6 and own:
+                x = r.choice(own)
+                return x, x, []
+            if k == 7:
+                x = r.choice(lists)
+                return f"(item far of {x})", f"{x}[at({x}, far)]", [(x, None)]
+            c = r.choice([0.5, 3, 0.1, 2, 1000])
+            return r.choice([("s", "s", []), (str(c), str(float(c)), [])])
+        a = self.value(deep - 1, lists, own)
+        k = r.randrange(12)
+        if k < 5:
+            b = self.value(deep - 1, lists, own)
+            w, o = [("plus", "{} + {}"), ("minus", "{} - {}"), ("times", "{} * {}"), ("divided by", "div({}, {})"), ("plus", "{} + {}")][k]
+            return f"({a[0]} {w} {b[0]})", "(" + o.format(a[1], b[1]) + ")", a[2] + b[2]
+        if k < 8:
+            b = self.value(deep - 1, lists, own)
+            w, o = r.choice([("smaller", "low"), ("larger", "high")])
+            return f"(the {w} of {a[0]} and {b[0]})", f"{o}({a[1]}, {b[1]})", a[2] + b[2]
+        w, o = [("the absolute value of {}", "abs({})"), ("minus {}", "-{}"), ("the square root of (the absolute value of {})", "root(abs({}))"), ("the whole part of {}", "cut({})")][k - 8]
+        return f"({w.format(a[0])})", f"({o.format(a[1])})", a[2]
+
+    def item(self, lists):
+        r = self.r
+        x, d = r.choice(lists), r.choice([0, 0, 0, 0, 1, -1, 2, -3, 7, -9])
+        i = "i" if d == 0 else f"(i plus {d})" if d > 0 else f"(i minus {-d})"
+        return f"(item {i} of {x})", f"{x}[at({x}, i + {d})]", [(x, d)]
+
+    def program(self):
+        r = self.r
+        u, p, works = [], [], []
+        for w in range(6):
+            lists = ["xs", "ys", "zs"]
+            u.append(f'To "work{"abcdef"[w]} (xs) and (ys) and (zs) by (s) and (far) from (first) to (last)":')
+            p.append(f"def work{w}(xs, ys, zs, s, far, first, last):")
+            u.append("    For each i from first to last:")
+            p.append("    for i in map(float, range(int(first), int(last) + 1)):")
+            own, needs = [], []
+            for k in range(r.randrange(1, 4)):
+                a = self.value(r.randrange(4), lists, own)
+                needs += a[2]
+                if r.random() < 0.25:
+                    x = "t" + "abc"[k]
+                    u.append(f"        Let {x} be {a[0]}.")
+                    p.append(f"        {x} = {a[1]}")
+                    own.append(x)
+                    continue
+                t = self.item(lists)
+                needs += t[2]
+                grows = r.random() < 0.4
+                u.append(f"        {t[0][1:-1]} {'increases by' if grows else 'becomes'} {a[0]}.")
+                p.append(f"        v = {a[1]}")
+                p.append(f"        {t[1]} {'+=' if grows else '='} v")
+            works.append(needs)
+        u.append("When the program starts:")
+        p.append("import sys")
+        size = {}
+        def fresh(x):
+            n = r.choice([0, 1, 5, 8, 9, 16, 17, 18, 25, 33, 40, 64, 70])
+            size[x] = n
+            a, b = r.choice([1, 3, 0.25, 7]), r.choice([0, 0.1, -20])
+            u.append(f"    {x} becomes (an empty list of numbers).")
+            u.append(f"    For each k from 1 to {n}: add (k times {a} plus {b}) modulo 13 to {x}.")
+            p.append(f"{x} = [(float(k) * {float(a)} + {float(b)}) % 13.0 for k in range(1, {n} + 1)]")
+        for x in "abc":
+            u.append(f"    Let {x} be an empty list of numbers.")
+            fresh(x)
+        for turn in range(24):
+            w = r.randrange(6)
+            if r.random() < 0.4:
+                fresh(r.choice("abc"))
+            given = dict(zip(["xs", "ys", "zs"], r.choice(["abc", "abc", "bca", "aab", "aba", "baa", "aaa"])))
+            low, high, far = r.choice([1, 1, 2, 5, 12]), r.choice([8, 17, 30, 64, 70]), r.choice([1, 2, 4, 8, 20])
+            if turn < 23:
+                # Only items that are there; the last call may ask for others.
+                fits = True
+                for x, d in works[w]:
+                    n = size[given[x]]
+                    if d is None:
+                        fits &= far <= n
+                    else:
+                        low, high = max(low, 1 - d), min(high, n - d)
+                if not fits:
+                    continue
+            s = r.choice([2, -1, 0.3, 0])
+            u.append(f'    Work{"abcdef"[w]} {given["xs"]} and {given["ys"]} and {given["zs"]} by {s} and {far} from {low} to {high}.')
+            p.append(f'work{w}({given["xs"]}, {given["ys"]}, {given["zs"]}, {float(s)}, {far}, {low}, {high})')
+            for x in "abc":
+                u.append(f"    Say {x}.")
+                p.append(f"say({x})")
+        return "\n".join(u) + "\n", HELP + LOOPS + "\n".join(p) + "\n"
+
+
 def run(command, out):
     """Runs a program with its output in a file; None if it takes or writes too much."""
     small = lambda: resource.setrlimit(resource.RLIMIT_FSIZE, (1 << 22, 1 << 22))
@@ -433,9 +558,10 @@ def same(t):
 
 def main():
     utter, folder, first, last = sys.argv[1], sys.argv[2], int(sys.argv[3]), int(sys.argv[4])
+    kind = Loops if "loops" in sys.argv[5:] else Make
     bad = skipped = 0
     for seed in range(first, last):
-        u, p = Make(seed).program()
+        u, p = kind(seed).program()
         base = f"{folder}/r{seed}"
         open(base + ".utter", "w").write(u)
         open(base + ".py", "w").write(p)
@@ -443,7 +569,7 @@ def main():
         if not want:
             skipped += 1
             continue
-        if want[0]:
+        if want[0] and not want[2].startswith("there is no item"):
             print(f"seed {seed}: the Python side fails: {want[2][-300:]}")
             bad += 1
             continue
@@ -453,7 +579,7 @@ def main():
             bad += 1
             continue
         got = run([base], base + ".got") or (-1, "", "it runs or writes too long")
-        if same(got[1]) != same(want[1]) or got[0]:
+        if same(got[1]) != same(want[1]) or got[0] != want[0] or want[2] not in got[2]:
             g, w = got[1].split("\n"), want[1].split("\n")
             i = next((i for i, (a, b) in enumerate(zip(g, w)) if a != b), min(len(g), len(w)))
             print(f"seed {seed}: line {i + 1} differs (exit {got[0]}) {got[2][:300]}\n  got    {' '.join(g[i:i + 1])[:200]}\n  wanted {' '.join(w[i:i + 1])[:200]}")

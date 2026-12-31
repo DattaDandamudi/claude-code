@@ -7,8 +7,10 @@ use std::collections::HashMap;
 
 mod inline;
 mod split;
+mod widen;
 pub use inline::inline;
 pub use split::split;
+pub use widen::widen;
 
 pub type V = u32;
 pub type B = usize;
@@ -20,6 +22,8 @@ pub enum Ty {
     F,
     I,
     M,
+    /// as many f64 as a register holds: 8, or 4 without AVX-512. Only `widen` makes these.
+    W,
     /// f64, f32, i64 (also addresses and yes/no as 1/0)
     D,
     S,
@@ -1019,23 +1023,26 @@ fn hoist(f: &mut Func) {
         f.loops[i].before = before;
     }
     if f.blocks.len() > old {
-        // Put the new blocks where they belong and number all blocks again.
-        let mut order: Vec<B> = (0..f.blocks.len()).collect();
-        order.sort_by_key(|b| (like[*b], *b));
-        let mut at = vec![0; order.len()];
-        order.iter().enumerate().for_each(|(i, b)| at[*b] = i);
-        let mut blocks: Vec<Option<Block>> = std::mem::take(&mut f.blocks).into_iter().map(Some).collect();
-        f.blocks = order.iter().map(|b| blocks[*b].take().unwrap()).collect();
-        for k in &mut f.blocks {
-            match &mut k.term {
-                Term::Jmp(t, _) => *t = at[*t],
-                Term::Br(_, t, e) => (*t, *e) = (at[*t], at[*e]),
-                _ => {}
-            }
+        renumber(f, |b| (like[b], b));
+    }
+}
+/// Puts the blocks into the order of `key`; those with the same one stay in the order they had.
+fn renumber(f: &mut Func, key: impl Fn(B) -> (B, usize)) {
+    let mut order: Vec<B> = (0..f.blocks.len()).collect();
+    order.sort_by_key(|b| key(*b));
+    let mut at = vec![0; order.len()];
+    order.iter().enumerate().for_each(|(i, b)| at[*b] = i);
+    let mut blocks: Vec<Option<Block>> = std::mem::take(&mut f.blocks).into_iter().map(Some).collect();
+    f.blocks = order.iter().map(|b| blocks[*b].take().unwrap()).collect();
+    for k in &mut f.blocks {
+        match &mut k.term {
+            Term::Jmp(t, _) => *t = at[*t],
+            Term::Br(_, t, e) => (*t, *e) = (at[*t], at[*e]),
+            _ => {}
         }
-        for l in &mut f.loops {
-            *l = Loop { before: at[l.before], first: at[l.first], last: at[l.last], ..*l };
-        }
+    }
+    for l in &mut f.loops {
+        *l = Loop { before: at[l.before], first: at[l.first], last: at[l.last], ..*l };
     }
 }
 /// Removes unreachable blocks' contents and values that nothing needs.

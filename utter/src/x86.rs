@@ -107,6 +107,7 @@ fn swaps(op: Op) -> bool {
 
 pub fn compile(f: &Func, v4: bool, m: &mut Module) -> (Vec<u8>, Vec<Reloc>) {
     let mut f = if v4 { f.clone() } else { halve(f) };
+    widen(&mut f, if v4 { 8 } else { 4 });
     schedule(&mut f);
     split(&mut f);
     let n = f.vals.len();
@@ -260,7 +261,9 @@ impl Gen<'_> {
                             .iter()
                             .any(|a| *a != NONE && self.folded[*a as usize] && self.f.vals[*a as usize].kind & hits != 0)
                     });
-                } else if x.op == Op::Load && matches!(x.ty, Ty::F | Ty::I | Ty::D | Ty::S | Ty::L) || x.op == Op::LoadSplat {
+                } else if x.op == Op::Load && matches!(x.ty, Ty::F | Ty::I | Ty::W | Ty::D | Ty::S | Ty::L)
+                    || x.op == Op::LoadSplat
+                {
                     if uses[*v as usize] == 1 {
                         near.push(*v);
                     }
@@ -484,7 +487,7 @@ impl Gen<'_> {
                 }
             } else {
                 let kind = match t {
-                    Ty::F | Ty::I | Ty::M if c == Class::X => {
+                    Ty::F | Ty::I | Ty::W | Ty::M if c == Class::X => {
                         if self.v4 {
                             1
                         } else {
@@ -552,6 +555,11 @@ impl Gen<'_> {
     fn vector_const(&mut self, x: &Val) -> Rm {
         let four = (x.imm as u32).to_le_bytes();
         match x.ty {
+            Ty::W => {
+                assert!(x.op == Op::Iota);
+                let b: Vec<u8> = (0..if self.v4 { 8 } else { 4 }).flat_map(|i| (i as f64).to_le_bytes()).collect();
+                Rm::M(self.pool(&b))
+            }
             _ if x.op == Op::Iota => {
                 let b: Vec<u8> = (0..if self.v4 { 16 } else { 8 }).flat_map(|i| (x.imm as i32 + i).to_le_bytes()).collect();
                 Rm::M(self.pool(&b))
@@ -1084,7 +1092,7 @@ impl Gen<'_> {
         let x = self.val(v);
         let (x0, x1) = (self.x0(), self.x1());
         let w = self.width(x.ty);
-        let lanes = matches!(x.ty, Ty::F | Ty::I);
+        let lanes = matches!(x.ty, Ty::F | Ty::I | Ty::W);
         let e4 = |pp: u8, map: u8, op: u8| enc(pp, map, op, false, 4);
         match x.op {
             Op::Param | Op::Const | Op::Iota | Op::Addr | Op::Slot | Op::Res => {}
@@ -1205,6 +1213,7 @@ impl Gen<'_> {
                         _ => 0x57,
                     };
                     match x.ty {
+                        Ty::W => enc8(1, 1, op),
                         Ty::D => enc8(3, 1, op),
                         Ty::S => e4(2, 1, op),
                         _ => e4(0, 1, op),
@@ -1234,6 +1243,7 @@ impl Gen<'_> {
                 let d = self.out(v);
                 let a = self.vec(x.a[0], x0);
                 let e = match x.ty {
+                    Ty::W => enc8(1, 1, 0x51),
                     Ty::D => enc8(3, 1, 0x51),
                     Ty::S => e4(2, 1, 0x51),
                     _ => e4(0, 1, 0x51),
@@ -1245,6 +1255,7 @@ impl Gen<'_> {
                 let d = self.out(v);
                 let a = self.vec(x.a[0], x0);
                 let e = match x.ty {
+                    Ty::W => Enc { evex_w: true, ..enc(1, 3, 0x09, false, 8) },
                     Ty::D => Enc { evex_w: true, ..enc(1, 3, 0x0b, false, 8) },
                     Ty::S => e4(1, 3, 0x0a),
                     _ => e4(1, 3, 0x08),
@@ -1257,7 +1268,15 @@ impl Gen<'_> {
                 let d = self.out(v);
                 let a = self.vec(x.a[0], x0);
                 let abs = x.op == Op::Abs;
-                if x.ty == Ty::D {
+                if x.ty == Ty::W {
+                    let k: u64 = if abs { u64::MAX >> 1 } else { 1 << 63 };
+                    let k = if self.v4 {
+                        Rm::Each(self.pool(&k.to_le_bytes()))
+                    } else {
+                        Rm::M(self.pool(&k.to_le_bytes().repeat(4)))
+                    };
+                    self.a.vec(enc8(1, 1, if abs { 0x54 } else { 0x57 }), w, d, a, k);
+                } else if x.ty == Ty::D {
                     let k = if abs { u64::MAX >> 1 } else { 1 << 63 };
                     let k = Rm::M(self.pool(&k.to_le_bytes().repeat(2)));
                     self.a.vec(enc8(1, 1, if abs { 0x54 } else { 0x57 }), Width::X, d, a, k);
@@ -1305,7 +1324,10 @@ impl Gen<'_> {
             Op::Splat => {
                 let d = self.out(v);
                 let wide = self.width(Ty::F);
-                if x.ty == Ty::F {
+                if x.ty == Ty::W {
+                    let r = self.vec_rm(x.a[0]);
+                    self.a.vec(Enc { single: true, ..enc8(1, 2, 0x19) }, wide, d, 0, r);
+                } else if x.ty == Ty::F {
                     let r = self.vec_rm(x.a[0]);
                     self.a.vec(SPREAD, wide, d, 0, r);
                 } else {

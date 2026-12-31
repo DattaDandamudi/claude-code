@@ -36,6 +36,8 @@ Your sentences are compiled for each kind of value they are used with. Two kinds
 
 The optimizer works on single-assignment form with block parameters. It folds constants, shares repeated work, moves work out of loops, delays work until the path that needs it, copies small calculations into their callers, unfolds small recursive ones once, and keeps numbers in registers until the first call they must outlast. **Every rewrite is exact:** none may change a single bit of a result.
 
+**Loops over lists.** A loop that does the same with every item of some lists of numbers works on 8 items at once, or 4 with AVX2 only. The loop as written stays behind the wide one. The program looks at the lengths and addresses first and takes the wide loop only if nobody could notice a difference; the last items, short lists, missing items and overlaps go through the plain one. Sums stay one at a time, because adding in another order rounds differently.
+
 A calculation that makes a list hands it over instead of copying it. Temporary texts and lists lie in one region that is given back after each statement, so there is no garbage collector and no pause.
 
 `utter cpp` prints the steps as C++. That form is only for checking: tests compile it with clang and compare the results with Utter's own code, bit by bit.
@@ -67,9 +69,8 @@ A picture depends only on the program, the time and the settings. That makes ima
 
 1. **Graphics cards.** The rules are already free of side effects for each thing. The processor must stay the authority for the state of a game, because division and square root on graphics cards are not exact across vendors.
 2. **Native speakers** for every grammar.
-3. **Ordinary loops on eight numbers at once**, where the matrix program is 2.7 times slower than C++.
-4. **Reuse of samples between frames.** The largest quality gain per millisecond, at the cost of pictures depending on earlier ones, so it should stay optional.
-5. **Bounced light and shadowed lamps.**
-6. **Characters.** Skeletons and animation. This is where rules stop being enough and recorded data, and so size, comes in.
-7. **Rigid bodies**, then **networking**, which exact determinism makes much easier: send inputs, not states.
-8. **ARM and other systems.**
+3. **Reuse of samples between frames.** The largest quality gain per millisecond, at the cost of pictures depending on earlier ones, so it should stay optional.
+4. **Bounced light and shadowed lamps.**
+5. **Characters.** Skeletons and animation. This is where rules stop being enough and recorded data, and so size, comes in.
+6. **Rigid bodies**, then **networking**, which exact determinism makes much easier: send inputs, not states.
+7. **ARM and other systems.**

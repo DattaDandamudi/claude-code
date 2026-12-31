@@ -68,14 +68,14 @@ Measured on a 2.3 GHz Xeon with 4 cores. Nothing is "faster than anything", and 
 
 | Program | Utter | C++ | Go | JavaScript | Python |
 |---|---|---|---|---|---|
-| nbody: planets | 0.10 s | 0.07 s | 0.09 s | 0.79 s | 6.72 s |
-| mandel: fractal | 0.10 s | 0.09 s | 0.09 s | 0.12 s | 3.12 s |
-| matrix: 500×500 product | 0.08 s | 0.03 s | 0.08 s | 0.21 s | 4.52 s |
-| sieve: primes to 20 million | 0.53 s | 0.52 s | 0.48 s | 0.62 s | 2.19 s |
-| calls: Fibonacci of 40 | 0.28 s | 0.40 s | 0.39 s | 0.79 s | 8.47 s |
-| words: counting in a table | 1.51 s | 1.83 s | 1.49 s | 1.49 s | 2.37 s |
+| nbody: planets | 0.10 s | 0.07 s | 0.09 s | 0.79 s | 6.69 s |
+| mandel: fractal | 0.10 s | 0.09 s | 0.09 s | 0.12 s | 2.98 s |
+| matrix: 500×500 product | 0.04 s | 0.03 s | 0.08 s | 0.21 s | 4.54 s |
+| sieve: primes to 20 million | 0.52 s | 0.53 s | 0.49 s | 0.61 s | 2.42 s |
+| calls: Fibonacci of 40 | 0.28 s | 0.40 s | 0.39 s | 0.79 s | 8.71 s |
+| words: counting in a table | 1.03 s | 1.57 s | 1.56 s | 1.47 s | 2.34 s |
 
-`sieve` and `words` depend on memory and vary a lot between runs (`words` in Utter: 0.86 to 1.51 s), so treat their differences as a tie. In `matrix`, C++ works on eight numbers at once and Utter's ordinary loops do not.
+`words` varies a lot between runs (0.86 to 1.51 s in Utter, 0.79 to 1.83 s in C++), and `sieve` depends on memory too, so treat both as ties. Utter checks every item number; the C++ here does not.
 
 **Rules for many things at once**, against plain C++ with the same algorithm and threads. Each thing looks at about 21 neighbours (`bench/run.sh`).
 
@@ -106,7 +106,7 @@ That is 9 to 19 pictures a second: **not real time.** Real time at this quality 
 `cargo test --release` takes about a minute on 4 cores and covers:
 
 - Random sentences written and read back in every language with the meaning unchanged.
-- Random programs against the same programs in Python.
+- Random programs against the same programs in Python, and random loops over lists, including missing items and one list under two names.
 - Compiled code against clang on random code, and every instruction form against a disassembler.
 - Every library program, translated into all 8 languages, printing the same results.
 - Every program and every output in the guide and the library reference.

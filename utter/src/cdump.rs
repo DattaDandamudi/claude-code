@@ -15,6 +15,7 @@ static inline F gather(L b,I i,L s){F r;for(int k=0;k<16;k++)r[k]=ld<S>(b+(L)i[k
 ";
 fn ty(t: Ty) -> &'static str {
     match t {
+        Ty::W => unreachable!("only made on the way to machine code"),
         Ty::F => "F",
         Ty::I => "I",
         Ty::M => "M",

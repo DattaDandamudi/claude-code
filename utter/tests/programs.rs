@@ -117,10 +117,12 @@ fn random_programs_agree_with_python() {
             let script = &script;
             s.spawn(move || {
                 let d = dir(&format!("compare{part}"));
-                let range = [n * part / 4, n * (part + 1) / 4].map(|x| x.to_string());
-                let o = Command::new("python3").arg(script).arg(env!("CARGO_BIN_EXE_utter")).arg(&d).args(range).output();
-                let o = o.unwrap();
-                assert!(o.status.success(), "{}{}", say(&o.stdout), say(&o.stderr));
+                for (n, kind) in [(n, ""), (2 * n, "loops")] {
+                    let range = [n * part / 4, n * (part + 1) / 4].map(|x| x.to_string());
+                    let mut c = Command::new("python3");
+                    let o = c.arg(script).arg(env!("CARGO_BIN_EXE_utter")).arg(&d).args(range).arg(kind).output().unwrap();
+                    assert!(o.status.success(), "{}{}", say(&o.stdout), say(&o.stderr));
+                }
             });
         }
     });
