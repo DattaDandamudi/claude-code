@@ -1,12 +1,30 @@
-[ A flock with no scenery. It exercises the rules, not the renderer. ]
+[ A flock at dawn. Each bird sees only its neighbours; the shape of the flock is nowhere in the text. ]
 This game is called "Flock".
 The seed is 7.
+The time of day is 6:40.
+There is fog with a visibility of 2500 meters.
+The clouds cover 35 percent of the sky.
+There is water at height 0.
 
 A bird is a kind of thing.
 There are 4000 birds.
-Each bird has a speed that starts at a random number between 8 and 14.
-A bird is at most 1 meter big.
-The shape of a bird is a smooth union of a ball of radius 0.25 and a box of size (1.6, 0.05, 0.4) by 0.2.
-The color of a bird is (0.9, 0.9, 0.95).
+At the start, for each bird: its position becomes (a random number between -90 and 90, a random number between 30 and 90, a random number between -90 and 90), and its velocity becomes (a random number between -9 and 9, 0, a random number between -9 and 9).
 
 There is a number called flight height that starts at 60.
+To find the pace of v, use the direction of v times (the smaller of 16 and the larger of 9 and the length of v).
+
+[ Keep apart, fly the same way, stay together. ]
+Every tick, for each bird: its velocity becomes its velocity plus (the push from birds within 5 meters) times 0.5, and if there is another bird within 5 meters, its velocity becomes the blend from its velocity to the average velocity of birds within 5 meters by 0.06, and its velocity increases by (the average position of birds within 5 meters minus its position) times 0.012.
+[ Come home, and circle there. ]
+Every tick, for each bird: its velocity increases by ((0, flight height, 0) minus its position) times 0.0015, and its velocity increases by (the z of its position, 0, minus the x of its position) times 0.0008, and its velocity becomes the pace of its velocity.
+Every tick, for each bird: its heading becomes the angle of its velocity.
+Every tick: flight height becomes 60 plus 18 times the sine of (the time times 0.4).
+
+A bird is at most 1.2 meters big.
+The shape of a bird is a smooth union of (a ball of radius 0.14) and (a box of size (1.7, 0.03, 0.34) moved by (0, 0.35 times the absolute value of the x of the point, 0.1)) by 0.2.
+The color of a bird is (0.05, 0.05, 0.06).
+
+The camera is at (30, 14, -170) and looks at (0, 52, 0).
+The camera sees 60 degrees.
+It must always be true that the number of all birds is at least 4000.
+After 10 seconds, it must be true that the length of the average position of all birds is less than 120.

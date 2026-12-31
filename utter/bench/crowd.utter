@@ -1,0 +1,8 @@
+[ Speed test: COUNT things that each look at everyone within 5 meters, every tick. bench/run.sh fills in COUNT and HALF. ]
+This game is called "Crowd".
+The seed is 5.
+A walker is a kind of thing.
+There are COUNT walkers.
+At the start, for each walker: its position becomes (a random number between -HALF and HALF, a random number between 0 and 10, a random number between -HALF and HALF), and its velocity becomes (a random number between -2 and 2, 0, a random number between -2 and 2).
+Every tick, for each walker: its velocity increases by (the push from walkers within 5 meters) times 0.01, and its velocity becomes the blend from its velocity to the average velocity of walkers within 5 meters by 0.05, and its velocity increases by (the average position of walkers within 5 meters minus its position) times 0.002.
+After 0.5 seconds, it must be true that the number of all walkers is at least COUNT.

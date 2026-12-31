@@ -79,5 +79,10 @@ fn cpp(t: &str) -> Result<(String, Vec<String>), String> { let p = read("en", t)
     bad("The seed is purple.", "⟦?⟧ purple"); bad("Every tick, for each car: its position becomes 4.", "three parts"); bad("Every tick, for each car: its fuel becomes 4.", "expected");
     bad("There is a number called score that starts at 0. Every tick, for each car: score becomes 4.", "only one could win"); bad("A car is a kind of thing.", "already exists"); bad("Every tick: score increases by 1.", "expected");
 }
+#[test] fn numbers_must_make_sense() {
+    for (t, w) in [("There are 2.5 cars.", "whole number"), ("There are minus 5 cars.", "outside"), ("There are 4,000,000,000 cars.", "outside"), ("After 5 meters, it must be true that 1 is less than 2.", "a time is needed here, not a distance"), ("The camera sees 68.", "degrees"), ("The camera sees 200 degrees.", "1 to 170"), ("The streets are 70 wet.", "0 to 100 percent"), ("The streets are 70 percent wet.", ""), ("There is fog with a visibility of (5 divided by 0).", "⟦?⟧"),
+        ("Every tick, for each car: if there is another car within 3 seconds, it disappears.", "a distance is needed"), ("The camera sees 1.2 kilometers.", "an angle is needed")] {
+        let r = cpp(&format!("A car is a kind of thing. {t}")); if w.is_empty() { assert!(r.is_ok()); } else { let e = r.err().unwrap_or_else(|| panic!("accepted: {t}")); assert!(e.contains(w), "{t}\n{e}"); } }
+}
 #[test] fn recursion_is_impossible() { assert!(read("en", "To find the loop of x, use the loop of x.").is_err()); }
 #[test] fn omissions_are_pointed_out() { let w = cpp("A car is a kind of thing. The shape of a car is a ball of radius 1.").unwrap().1.join("\n"); assert!(w.contains("car") && w.contains("camera"), "{w}"); }

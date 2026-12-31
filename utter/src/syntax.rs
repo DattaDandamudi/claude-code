@@ -166,7 +166,7 @@ pub enum Sym { Kind, Prop, Glob, Func }
 #[derive(Clone, Debug)]
 pub struct Name { pub class: Sym, pub idx: usize, pub forms: Vec<String> }
 #[derive(Clone, Default)]
-pub struct Names { pub v: Vec<Name> }
+pub struct Names { pub v: Vec<Name>, /** inputs each calculation takes */ pub arity: Vec<usize> }
 impl Names {
     pub fn count(&self, c: Sym) -> usize { self.v.iter().filter(|n| n.class == c).count() }
     pub fn add(&mut self, c: Sym, forms: Vec<String>) -> usize { let idx = self.count(c); self.v.push(Name { class: c, idx, forms }); idx }
@@ -273,9 +273,10 @@ impl<'a> Parser<'a> {
         }
         st.into_iter().map(|(e, b, _)| (e, b)).collect()
     }
+    fn arity_ok(&self, op: &str, b: &Bind) -> bool { match op { "call1" | "call2" => self.names.arity[b[0].1.id()] == if op == "call1" { 1 } else { 2 }, _ => true } }
     fn class(&self, c: Class, p: usize, sc: usize) -> Vec<(usize, N)> {
         let mut out = vec![];
-        for en in &self.l.by_class[c as usize] { for a in &en.alts { if c == Class::Expr && leads(a) { continue; } for (e, mut b) in self.seq_pat(a, p, sc) { b.sort_by_key(|x| x.0); push(&mut out, e, Node::new(en.op, b.into_iter().map(|x| x.1).collect())); } } }
+        for en in &self.l.by_class[c as usize] { for a in &en.alts { if c == Class::Expr && leads(a) { continue; } for (e, mut b) in self.seq_pat(a, p, sc) { b.sort_by_key(|x| x.0); if !self.arity_ok(en.op, &b) { continue; } push(&mut out, e, Node::new(en.op, b.into_iter().map(|x| x.1).collect())); } } }
         out
     }
     fn nt(&self, nt: Nt, p: usize, sc: usize) -> Hits {
@@ -300,7 +301,7 @@ impl<'a> Parser<'a> {
                 // Phrases that name the operand first ("Xの長さ"): grow what is already understood.
                 let mut i = 0;
                 while i < out.len() { let (e, a) = out[i].clone(); for en in &self.l.by_class[Class::Expr as usize] { for pat in en.alts.iter().filter(|p| leads(p)) { let Pat::Slot(s0, ty) = pat[0] else { continue }; if ty == 'n' && constant(&a).is_none() { continue; }
-                    for (e2, mut b) in self.seq_pat(&pat[1..], e, sc) { b.push((s0, a.clone())); b.sort_by_key(|x| x.0); push(&mut out, e2, Node::new(en.op, b.into_iter().map(|x| x.1).collect())); } } } i += 1; }
+                    for (e2, mut b) in self.seq_pat(&pat[1..], e, sc) { b.push((s0, a.clone())); b.sort_by_key(|x| x.0); if !self.arity_ok(en.op, &b) { continue; } push(&mut out, e2, Node::new(en.op, b.into_iter().map(|x| x.1).collect())); } } } i += 1; }
             }
             Nt::E(l) => {
                 out = self.nt(Nt::E(l + 1), p, sc).to_vec(); let mut i = 0;

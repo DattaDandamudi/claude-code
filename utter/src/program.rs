@@ -4,13 +4,13 @@ use crate::{ops::*, syntax::*};
 #[derive(Clone)]
 pub struct Sent { pub n: N, pub file: usize, pub line: usize }
 #[derive(Clone)]
-pub struct Program { pub names: Names, pub sents: Vec<Sent>, pub kind_props: Vec<Vec<usize>>, pub func_arity: Vec<usize> }
+pub struct Program { pub names: Names, pub sents: Vec<Sent>, pub kind_props: Vec<Vec<usize>> }
 
 fn define(names: &mut Names, c: Sym, forms: Vec<String>) -> Result<usize, String> {
     for f in &forms { if names.find(c, f).is_some() { return Err(format!("\"{f}\" already exists")); } } Ok(names.add(c, forms))
 }
 impl Program {
-    pub fn new() -> Self { let mut names = Names::default(); for p in PROPS { names.add(Sym::Prop, vec![format!("\u{0}{p}")]); } Program { names, sents: vec![], kind_props: vec![], func_arity: vec![] } }
+    pub fn new() -> Self { let mut names = Names::default(); for p in PROPS { names.add(Sym::Prop, vec![format!("\u{0}{p}")]); } Program { names, sents: vec![], kind_props: vec![] } }
     /// Registers what a sentence introduces and replaces the new word by its number.
     pub fn declare(&mut self, n: N, l: &Lang) -> Result<N, String> {
         let swap = |i: usize, s: N| { let mut k = n.kids.clone(); k[i] = s; Node::new(n.op, k) };
@@ -20,7 +20,7 @@ impl Program {
             "prop" => { let t = &n.kids[1].text; let i = match self.names.find(Sym::Prop, t) { Some(i) => i, None => self.names.add(Sym::Prop, vec![t.clone()]) }; let k = n.kids[0].id();
                 if self.kind_props[k].contains(&i) && i >= PROPS.len() { return Err(format!("\"{t}\" already exists")); } if !self.kind_props[k].contains(&i) { self.kind_props[k].push(i); } swap(1, Node::sym("prop#", i)) }
             "global" => { let i = define(&mut self.names, Sym::Glob, vec![n.kids[0].text.clone()])?; swap(0, Node::sym("glob#", i)) }
-            "func1" | "func2" => { let i = define(&mut self.names, Sym::Func, vec![n.kids[0].text.clone()])?; self.func_arity.push(if n.op == "func1" { 1 } else { 2 }); swap(0, Node::sym("func#", i)) }
+            "func1" | "func2" => { let i = define(&mut self.names, Sym::Func, vec![n.kids[0].text.clone()])?; self.names.arity.push(if n.op == "func1" { 1 } else { 2 }); swap(0, Node::sym("func#", i)) }
             _ => n,
         })
     }

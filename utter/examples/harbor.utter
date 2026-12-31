@@ -9,21 +9,31 @@ The streets are 70 percent wet.
 The clouds cover 45 percent of the sky.
 The bloom is 1.
 
+To find the agreement of a and b, use (the x of a times the x of b) plus (the z of a times the z of b).
+To find the offset of a and b, use (the x of a times the z of b) minus (the z of a times the x of b).
+To find the wheel of p, use the larger of (the length of (0, the y of p, the z of p)) minus 0.34 and (the absolute value of the x of p) minus 0.11.
+
 A car is a kind of thing.
 There are 600 cars.
 Each car has a speed that starts at a random number between 9 and 16.
 Each car has a top speed that starts at its speed.
+Each car has a gap that starts at (0, 0, 0).
 Each car has a paint that starts at (a random number between 0.02 and 0.7, a random number between 0.02 and 0.3, a random number between 0.02 and 0.5).
 At the start, for each car: its heading becomes the whole part of a random number between 0 and 4 times pi divided by 2, and its position becomes (a random number between -600 and 600, 0, a random number between -600 and 600), and its position becomes the nearest street to its position.
-Every tick, for each car: its speed becomes the blend from its speed to its top speed by 0.02, and if there is another car within 14 meters, its speed increases by minus 0.03, and it moves by its direction times its speed per second.
+
+[ Look at the closest car. If it is ahead in the same lane, brake; then find the old pace again. ]
+Every tick, for each car: its gap becomes the position of the nearest car within 14 meters minus its position.
+Every tick, for each car: its speed becomes the blend from its speed to its top speed by 0.02, and if the agreement of its gap and its direction is greater than 0.5 and the absolute value of the offset of its gap and its direction is less than 2, its speed becomes its speed times 0.94.
+Every tick, for each car: it moves by its direction times its speed per second.
 Every tick, for each car: its position becomes (its position plus (600, 0, 600)) modulo 1200 minus (600, 0, 600).
 
-A car is at most 3 meters big.
-The shape of a car is a smooth union of (a box of size (1.75, 0.55, 4.3) moved by (0, 0.62, 0)) and (a box of size (1.4, 0.5, 2.1) moved by (0, 1.1, -0.25)) by 0.22 joined with (a cylinder of radius 0.33 and height 0.2 moved by (0, -100, 0)).
-The color of a car is its paint.
-The roughness of a car is 0.25.
+A car is at most 5 meters big.
+The shape of a car is ((a smooth union of (a box of size (1.72, 0.42, 4.2) moved by (0, 0.6, 0)) and (a box of size (1.3, 0.42, 1.9) moved by (0, 1.08, -0.3)) by 0.3) minus 0.06) joined with the wheel of ((the absolute value of the point) minus (0.8, 0.34, 1.32)).
+The color of a car is either, when the y of the point is less than 0.33 or the wheel of ((the absolute value of the point) minus (0.8, 0.34, 1.32)) is less than 0.02, (0.02, 0.02, 0.022) or else (either, when the y of the point is between 0.98 and 1.27, (0.01, 0.012, 0.015) or else its paint).
+The roughness of a car is either, when the y of the point is greater than 0.98, 0.06 or else 0.28.
+The glow of a car is either, when the y of the point is between 0.56 and 0.74 and the absolute value of the x of the point is between 0.45 and 0.8, (either, when the z of the point is greater than 2.05, (9, 8, 6.4) or else (either, when the z of the point is less than -2.05, (5, 0.12, 0.05) or else (0, 0, 0))) or else (0, 0, 0).
 
 The camera is at (4, 2.2, -260) and looks at (0, 14, 0).
 The camera sees 68 degrees.
 The game must fit in 100 megabytes.
-After 5 seconds, it must be true that the average speed of all cars is at least 4.
+After 20 seconds, it must be true that the average speed of all cars is at least 6.

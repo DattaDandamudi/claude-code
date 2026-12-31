@@ -24,9 +24,10 @@ template <class A, class B> static void integrate(A& pos, B& vel, int n) { paral
 struct Column { const float* from; float* to; };
 struct Grid {
   float x0 = 0, z0 = 0, inv = 1; int nx = 1, nz = 1; Vec<int> start, cell;
-  UT_INLINE int clampi(int v, int n) { return v < 0 ? 0 : v >= n ? n - 1 : v; }
-  int cx(float x) const { return clampi((int)((x - x0) * inv), nx); }
-  int cz(float z) const { return clampi((int)((z - z0) * inv), nz); }
+  // Written so that "not a number" lands in cell 0 on every processor.
+  static int at(float v, int n) { return !(v > 0) ? 0 : v >= (float)n ? n - 1 : (int)v; }
+  int cx(float x) const { return at((x - x0) * inv, nx); }
+  int cz(float z) const { return at((z - z0) * inv, nz); }
   void build(float size, int n, const float* x, const float* z, const float* alive, int* id, const Column* cols, int nc) {
     float lx = 1e30f, hx = -1e30f, lz = 1e30f, hz = -1e30f; for (int i = 0; i < n; i++) if (alive[i] > 0) { lx = mn(lx, x[i]); hx = mx(hx, x[i]); lz = mn(lz, z[i]); hz = mx(hz, z[i]); }
     if (hx < lx) lx = hx = lz = hz = 0; const float LIM = 1e6f; lx = fclamp(lx, -LIM, LIM); hx = fclamp(hx, -LIM, LIM); lz = fclamp(lz, -LIM, LIM); hz = fclamp(hz, -LIM, LIM);

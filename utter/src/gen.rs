@@ -21,6 +21,21 @@ type R<T> = Result<T, String>;
 fn e<T>(s: impl Into<String>) -> R<T> { Err(s.into()) }
 fn f(v: f64) -> String { let s = format!("{:?}", v as f32); if s.contains('e') || s.contains('.') { format!("{s}f") } else { format!("{s}.0f") } }
 
+/// What each settled number may be: sentence, slot, kind of quantity, least, most, whole numbers only.
+const LIMITS: &[(&str, usize, &str, f64, f64, bool)] = &[("seed", 0, "number", 0.0, 4294967295.0, true), ("city", 0, "distance", 200.0, 8000.0, false), ("city", 1, "distance", 8.0, 900.0, false), ("fog", 0, "distance", 1.0, 1e6, false), ("fogdeep", 0, "distance", 1.0, 1e5, false),
+    ("wet", 0, "share", 0.0, 1.0, false), ("clouds", 0, "share", 0.0, 1.0, false), ("bloom", 0, "number", 0.0, 10.0, false), ("exposure", 0, "number", 0.01, 100.0, false), ("water", 0, "distance", -1e4, 1e4, false), ("fit", 0, "file size", 0.0, 1e6, false), ("frametime", 0, "short time", 0.0, 1e6, false), ("lens", 0, "angle", 0.01745, 2.9671, false),
+    ("count", 0, "number", 0.0, 1e7, true), ("reach", 1, "distance", 0.001, 1e4, false), ("shine", 2, "distance", 0.01, 1000.0, false), ("check", 0, "time", 0.0, 86400.0, false), ("near", 1, "distance", 0.001, 1e4, false), ("countnear", 1, "distance", 0.001, 1e4, false), ("avgnear", 2, "distance", 0.001, 1e4, false), ("nearest", 2, "distance", 0.001, 1e4, false), ("distnear", 1, "distance", 0.001, 1e4, false), ("pushnear", 1, "distance", 0.001, 1e4, false)];
+fn quantity(op: &str) -> Option<&'static str> { Some(match op { "m" | "km" | "cm" => "distance", "sec" | "minute" => "time", "ms" => "short time", "deg" => "angle", "kmh" => "speed", "pct" => "share", "mb" => "file size", _ => return None }) }
+fn limits(n: &N) -> R<()> {
+    fn units(n: &N, out: &mut Vec<&'static str>) { if let Some(q) = quantity(n.op) { out.push(q); } else { for k in &n.kids { units(k, out); } } }
+    for (_, i, want, lo, hi, whole) in LIMITS.iter().filter(|l| l.0 == n.op) {
+        let k = &n.kids[*i]; let mut u = vec![]; units(k, &mut u); let v = constant(k).ok_or("this number cannot be worked out: it divides by zero")?; let must = matches!(*want, "angle" | "file size" | "short time");
+        if let Some(b) = u.iter().find(|b| *b != want) { let a = |w: &str| if w.starts_with("a") { "an" } else { "a" }; return e(format!("{} {want} is needed here, not {} {b}", a(want), a(b))); } if u.is_empty() && must { return e(format!("say the unit: {}", match *want { "angle" => "degrees", "file size" => "megabytes", _ => "milliseconds" })); }
+        if *whole && v.fract() != 0.0 { return e(format!("a whole number is needed here, not {v}")); }
+        if !(v >= *lo && v <= *hi) { let s = if *want == "angle" { 180.0 / std::f64::consts::PI } else if *want == "share" { 100.0 } else { 1.0 }; let p = if *want == "share" { " percent" } else { "" }; return e(format!("{}{p} is outside what works here: {} to {}{p}", (v * s * 1000.0).round() / 1000.0, (lo * s * 100.0).round() / 100.0, (hi * s).round())); }
+    } for k in &n.kids { limits(k)?; } Ok(())
+}
+
 impl<'a> Gen<'a> {
     pub fn new(p: &'a Program) -> Self {
         let np = p.names.count(Sym::Prop); let mut prop_ty = vec![None; np]; prop_ty[0] = Some(Ty::Vec); prop_ty[1] = Some(Ty::Vec); prop_ty[2] = Some(Ty::Num); prop_ty[3] = Some(Ty::Num);
@@ -95,7 +110,7 @@ impl<'a> Gen<'a> {
             "random" => { self.site += 1; let s = self.site; let (a, b) = (self.num(&k[0], cx)?, self.num(&k[1], cx)?); let who = match cx.at { At::Each(_) => "id, g_ticks", At::Surface(_) => "s.ent, 0", At::Light(_) => "iota() + i, 0", At::World => "I(0), g_ticks", _ => "I(0), 0" }; (format!("lerp({a}, {b}, rnd({s}u, {who}))"), Num) }
             "param#" => { let (c, t) = cx.params[n.id()].clone(); (c, t) }
             "glob#" => { let g = n.id(); if g >= self.glob_ty.len() { return e("this number is used before it is introduced"); } (format!("F(g_globals[{g}])"), Num) }
-            "call1" | "call2" => { let fi = k[0].id(); let ar = n.kids.len() - 1; if self.p.func_arity[fi] != ar { return e(format!("\"{}\" needs {} input(s)", self.p.names.name(Sym::Func, fi, false), self.p.func_arity[fi])); }
+            "call1" | "call2" => { let fi = k[0].id(); 
                 if fi >= self.funcs.len() { return e("this calculation is used before it is introduced"); } if cx.depth > 24 { return e("calculations are nested too deeply"); }
                 let mut ps = vec![]; let mut pre = String::new(); for a in &k[1..] { let (c, t) = self.ex(a, cx)?; self.tmp += 1; let v = format!("a{}", self.tmp); let _ = write!(pre, "{} {v} = {c}; ", if t == Vec { "V3" } else { "vf" }); ps.push((v, t)); }
                 let body = self.funcs[fi].1.clone(); let old = std::mem::replace(&mut cx.params, ps); cx.depth += 1; let r = self.ex(&body, cx); cx.depth -= 1; cx.params = old; let (c, t) = r?; (format!("({{ {pre}{c}; }})"), t) }
@@ -162,10 +177,11 @@ impl<'a> Gen<'a> {
         let mut c: BTreeMap<&str, String> = [("title", "\"\"".to_string()), ("seed", "1".into()), ("clock", "14.0f".into()), ("bloom", "1.0f".into()), ("exposure", "1.0f".into()), ("lens", f(1.05)), ("city", "0, 0".into())].into_iter().collect(); for k in ["fog", "fogdeep", "wet", "clouds", "fit", "frametime"] { c.insert(k, "0.0f".into()); }
         let (mut fns, mut start, mut tick, mut surf, mut light, mut shape, mut checks, mut world) = (String::new(), String::new(), String::new(), vec![String::new(); nk], vec![String::new(); nk], vec![None; nk], vec![], String::new());
         let (mut ground, mut gcol, mut sound, mut cam, mut water) = (None, None, None, None, None); let mut reach = vec![0.0f64; nk]; let mut range = vec![0.0f64; nk]; let mut nr = 0;
-        for s in &p.sents { if s.n.op == "count" { let k = s.n.kids[1].id(); self.count[k] += constant(&s.n.kids[0]).unwrap().max(0.0) as usize; } }
+        for s in &p.sents { if s.n.op == "count" { let k = s.n.kids[1].id(); self.count[k] += constant(&s.n.kids[0]).unwrap_or(0.0).clamp(0.0, 1e7) as usize; } }
         let mut rules: Vec<(usize, String)> = vec![];
         for (si, s) in p.sents.iter().enumerate() {
             let n = &s.n; let k = &n.kids; let mut one = |me: &mut Self| -> R<()> {
+                limits(n)?;
                 match n.op {
                     "title" => { c.insert("title", format!("\"{}\"", k[0].text.replace('\\', "\\\\").replace('\n', " "))); } "seed" => { c.insert("seed", format!("{}u", constant(&k[0]).unwrap() as u32)); } "clock" => { c.insert("clock", f(k[0].num)); }
                     "city" => { c.insert("city", format!("{}, {}", f(constant(&k[0]).unwrap()), f(constant(&k[1]).unwrap()))); }

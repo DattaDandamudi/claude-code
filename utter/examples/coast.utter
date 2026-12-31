@@ -1,0 +1,25 @@
+[ Land and sea from one formula. No height map, no texture, no model file. ]
+This game is called "Coast".
+The seed is 21.
+The time of day is 7:20.
+There is fog with a visibility of 6000 meters.
+The fog is 45 meters deep.
+The clouds cover 40 percent of the sky.
+
+To find the ridge of p, use 1 minus the absolute value of (the rough noise at p).
+To find the coast of p, use (the x of p plus 90 times the noise at (p divided by 260)) divided by 420.
+
+There is water at height 0.
+The height of the ground is ((the larger of -1 and the smaller of 1 and the coast of the point) times 26) plus ((the larger of 0 and the coast of the point) times 85 times (the ridge of (the point divided by 520)) to the power of 3) plus (5 times the rough noise at (the point divided by 60)) plus 4.
+The color of the ground is either, when the ground height at the point is less than 3, (0.42, 0.34, 0.22) or else (the blend from (0.07, 0.12, 0.035) to (0.17, 0.15, 0.12) by the smaller of 1 and ((the larger of 0 and the ground height at the point minus 40) divided by 90)).
+
+A lighthouse is a kind of thing.
+There is 1 lighthouse.
+At the start, for each lighthouse: its position becomes (60, the ground height at (60, 0, 160), 160).
+A lighthouse is at most 32 meters big.
+The shape of a lighthouse is (a cylinder of radius (3.2 minus 0.055 times the y of the point) and height 24 moved by (0, 12, 0)) joined with (a cylinder of radius 3 and height 0.5 moved by (0, 24, 0)) joined with (a cylinder of radius 1.5 and height 3 moved by (0, 25.6, 0)) joined with (a ball of radius 1.9 moved by (0, 27.2, 0)).
+The color of a lighthouse is either, when (the y of the point) modulo 8 is less than 4, (0.62, 0.05, 0.04) or else (0.8, 0.78, 0.74).
+The glow of a lighthouse is either, when the y of the point is between 24.6 and 26.6, (14, 11, 6) or else (0, 0, 0).
+
+The camera is at (-60, 14, -40) and looks at (70, 16, 200).
+The camera sees 62 degrees.
