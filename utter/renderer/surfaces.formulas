@@ -51,6 +51,10 @@ to find room(p, n, dir, rnd, shop):
     give either(curtain, cloth, seen) * 0.92
 
 # The road, with its markings, cracks and puddles.
+# A row of numbers between 0 and 1 for a cell, always the same for the same cell.
+to find cell_chance(a, b, k): give share(mixed(whole(a) * 0x9e3779b1 ^ whole(b) * 0x85ebca77 ^ (k * 0xc2b2ae3d)))
+# An asphalt street as it is after some years: wheel tracks, repairs with sealed edges, cracks filled with tar, oil where
+# cars wait, iron covers, a gutter of concrete, and paint that has worn thin where wheels cross it.
 to find road(x, z, rx, rz, f):
     ax = abs(rx)
     az = abs(rz)
@@ -60,38 +64,103 @@ to find road(x, z, rx, rz, f):
     along = either(ns, z, x)
     ao = abs(off)
     to_end = either(ns, az, ax) - 9
-    n = clouded2(x * 0.22, z * 0.22, 4)
-    grain = 0
-    when f < 0.08: grain = noise2(x * 23, z * 23) * smooth(0.08, 0.01, f)
-    track = exp(-abs(ao - 2.7) * 1.6) * 0.15 + exp(-abs(ao - 5.2) * 1.6) * 0.15
-    c = (0.052, 0.052, 0.056) * (1 + n * 0.7 + grain * 0.5 - track)
+    big = clouded2(x * 0.22, z * 0.22, 4)
+    fine = 0
+    when f < 0.08: fine = noise2(x * 23, z * 23) * smooth(0.08, 0.01, f)
+    # Lanes are 4.1 m wide; wheels run 0.8 m to both sides of their middle and polish the stones.
+    lane = either(ao < 4.4, 2.35, 6.4)
+    from_middle = ao - lane
+    wheel = abs(abs(from_middle) - 0.8)
+    track = either(crossing, 0.3, exp(-wheel * wheel * 7))
+    c = (0.058, 0.057, 0.058) * (1 + big * 0.55 + fine * 0.5)
+    c = c * (1 + track * 0.16)
+    rough = 0.86 - track * 0.09
+    # Oil drips where cars stand and wait.
+    waiting = either(crossing, 0, exp(-max(to_end - 4, 0) * 0.07))
+    drips = exp(-from_middle * from_middle * 5) * (0.12 + 0.4 * waiting) * (0.7 + 0.6 * noise2(x * 0.9 + 11, z * 0.9))
+    c = c * (1 - drips)
+    tar = 0
+    when f < 0.6 and not crossing:
+        # Repairs: a trench or a square that was opened and filled again.
+        piece = floor(along / 13)
+        which = either(off > 0, 3, 7) + either(ao < 4.4, 0, 20)
+        when cell_chance(piece, which + floor(either(ns, x, z) * 0.01 + 0.5) * 50, 1) < 0.3:
+            long = 1.2 + 7 * cell_chance(piece, which, 2) * cell_chance(piece, which, 3)
+            broad = 0.5 + 1.3 * cell_chance(piece, which, 4)
+            at = (piece + 0.5) * 13 + 2 * (cell_chance(piece, which, 5) - 0.5)
+            side = lane + (cell_chance(piece, which, 6) - 0.5) * 1.2
+            edge = max(abs(along - at) - long * 0.5, abs(ao - side) - broad * 0.5) + 0.02 * noise2(x * 3, z * 3)
+            inside = smooth(f * 0.5 + 0.01, -f * 0.5 - 0.01, edge)
+            newer = 0.72 + 0.5 * cell_chance(piece, which, 7)
+            c = lerp(c, (0.05, 0.05, 0.052) * newer * (1 + fine * 0.7), inside)
+            rough = lerp(rough, 0.9, inside)
+            tar = line(edge, 0.03, f) * 0.9
+        # Cracks that were filled: one along the middle of the lanes, others across, wandering.
+        wander = noise2(along * 0.35, off * 0.2 + 31) * 0.16 + noise2(along * 1.9, 5) * 0.03
+        tar = max(tar, line(ao - 4.55 - wander, 0.022, f) * smooth(-0.1, 0.25, noise2(along * 0.06, 77)))
+        part = floor(along / 9)
+        across = along - (part + 0.5) * 9 - 5 * (cell_chance(part, 11, 8) - 0.5) - noise2(off * 0.6, part * 7.3) * 0.5 - noise2(off * 3, part) * 0.05
+        tar = max(tar, line(across, 0.018, f) * either(cell_chance(part, 12, 9) < 0.6, 1, 0))
+    when f < 0.05:
+        # Fine open cracks, in a net where the road is tired.
+        tired = smooth(0.05, 0.3, clouded2(x * 0.11 + 50, z * 0.11, 2))
+        net = min(abs(noise2(x * 1.9, z * 1.9)), abs(noise2(x * 1.9 + 40, z * 1.9 + 9)))
+        c = c * (1 - line(net, 0.006, f * 1.6 + 0.004) * tired * 0.65 * smooth(0.05, 0.012, f))
+    c = lerp(c, (0.018, 0.018, 0.019), tar)
+    rough = lerp(rough, 0.5, tar)
     # Single stones, from close by.
     when f < 0.02:
-        px = x * 90
-        pz = z * 90
+        px = x * 105
+        pz = z * 105
         stone = lattice(whole(floor(px)), 5, whole(floor(pz)))
-        c = c * (1 + stone * 0.55 * smooth(0.02, 0.004, f))
-    when f < 0.1:
-        crack = line(noise2(x * 0.55 + n * 2, z * 0.55), 0.012, f * 0.4 + 0.006) * 0.45 * smooth(0.1, 0.02, f)
-        c = c * (1 - crack)
-    worn = sat(0.86 + 0.6 * clouded2(x * 1.7, z * 1.7, 3))
+        ox = fract(px) - 0.5
+        oz = fract(pz) - 0.5
+        round = sat(1.25 - (ox * ox + oz * oz) * 5)
+        c = c * (1 + ((stone * 0.6 + 0.12) * round - 0.18) * smooth(0.02, 0.004, f) * (1 - tar))
+    # Paint wears off first where wheels roll and where stones stand out.
+    worn = sat(0.93 + 0.6 * clouded2(x * 1.7, z * 1.7, 3) - track * 0.45 + fine * 0.3)
     yellow = either(crossing or to_end < 4.6, 0, line(ao - 0.2, 0.055, f))
     dash = either(crossing or to_end < 9, 0, line(ao - 4.4, 0.06, f) * smooth(-0.02, 0.02 + f * 0.5, sin(along * 0.69813170) - 0.1))
     on_lane = not crossing and ao < 8.5
     zebra = either(on_lane and to_end > 0.9 and to_end < 3.7, smooth(-f, f, abs(fract(off * 0.8) - 0.5) * 1.25 - 0.3), 0)
     right_side = either(ns, -off, off) * either(either(ns, rz, rx) > 0, 1, -1) > 0
     stop_line = either(on_lane and to_end > 4.4 and to_end < 4.85 and right_side, 1, 0)
-    c = lerp(c, (0.58, 0.4, 0.06), yellow * worn)
-    c = lerp(c, (0.62, 0.62, 0.6), max(dash, max(zebra, stop_line)) * worn)
-    rough = 0.82
+    white = max(dash, max(zebra, stop_line)) * worn * (1 - tar * 0.7)
+    c = lerp(c, (0.5, 0.33, 0.045), yellow * worn * (1 - tar * 0.7))
+    c = lerp(c, (0.55, 0.55, 0.52), white)
+    rough = lerp(rough, 0.6, max(yellow, white))
     n2 = (0, 1, 0)
+    when not crossing:
+        # The gutter: concrete in pieces of 3 m, with sand and leaves' dust along the curb.
+        gutter = smooth(8.52 - f, 8.52 + f, ao)
+        joint = line(fract(along / 3) - 0.5, 0.004, f / 3)
+        poured = (0.3, 0.29, 0.27) * (0.85 + 0.35 * clouded2(x * 1.3, z * 1.3, 3)) * (1 - joint * 0.6)
+        c = lerp(c, poured, gutter * 0.9)
+        sand = smooth(8.1, 9, ao + 0.35 * noise2(x * 0.8, z * 0.8)) * 0.4
+        c = lerp(c, (0.17, 0.145, 0.115), sand)
+        # Iron covers.
+        when f < 0.25:
+            place = floor(along / 37)
+            mx = ao - either(cell_chance(place, 21, 1) < 0.5, 2.35, 6.4)
+            mz = along - (place + 0.2 + 0.6 * cell_chance(place, 22, 1)) * 37
+            far = sqrt(mx * mx + mz * mz)
+            when far < 0.6 and off > 0:
+                ring = line(far - 0.36, 0.014, f)
+                iron = smooth(0.36 + f, 0.36 - f, far)
+                knobs = smooth(0.1, 0.4, sin(mx * 95) * sin(mz * 95)) * smooth(0.02, 0.004, f)
+                c = lerp(c, (0.075, 0.068, 0.062) * (0.8 + 0.7 * knobs), iron)
+                c = c * (1 - ring * 0.7) * (1 - 0.35 * line(far - 0.46, 0.09, f))
+                rough = lerp(rough, 0.48 - 0.12 * knobs, iron)
     when wet > 0:
         puddle = smooth(0.28 - 0.62 * wet, 0.42 - 0.62 * wet, clouded2(x * 0.13 + 3, z * 0.13, 4) + ao * 0.022 - 0.05)
         c = c * (1 - 0.5 * wet)
         # Between the puddles a film of water over the stones: they show only from close by, further away it is rougher.
-        rough = lerp(0.82 - 0.36 * wet, 0.045, puddle * puddle)
+        rough = lerp(rough - 0.38 * wet, 0.045, puddle * puddle)
         stones = (1 - puddle) * 0.35 * smooth(0.02, 0.004, f)
         when stones > 0: n2 = unit((noise2(x * 70, z * 70) * stones, 1, noise2(x * 70 + 40, z * 70) * stones))
+    when wet <= 0 and f < 0.012:
+        rise = 0.45 * smooth(0.012, 0.003, f)
+        n2 = unit((noise2(x * 90, z * 90) * rise, 1, noise2(x * 90 + 40, z * 90) * rise))
     give c, rough, n2
 to find open_ground(p, n, f):
     k = 0
@@ -156,6 +225,14 @@ to find surface(mat, ent, rnd, p, n0, dir, wp, n, f, s, co):
             c = lerp(c, lerp(c * (1 + v), (0.5, 0.47, 0.43), mortar), smooth(0.05, 0.012, f))
         color = c * (1 + clouded((u * 0.35, p.y * 0.1, share(mixed(rnd + 77 * 0x9e3779b1)) * 50)) * 0.35)
         rough = 0.85
+        when f < 0.3:
+            # Rain leaves streaks, the street splashes the lowest part, and dust stays on what lies flat.
+            streak = noise2(u * 3.1 + rnd * 0.01, p.y * 0.22) * 0.5 + noise2(u * 11, p.y * 0.35 + 9) * 0.35
+            color = color * (1 - 0.3 * smooth(0.05, 0.55, streak) * smooth(0.3, 0.05, f))
+            splash = smooth(0.9, 0.1, p.y + 0.35 * noise2(u * 1.7, 3))
+            color = lerp(color, color * (0.55, 0.5, 0.45), splash * 0.75)
+            plaster = noise((u * 17, p.y * 17, 3)) * smooth(0.05, 0.008, f)
+            color = color * (1 + 0.1 * plaster)
     glass = mat == 1 or mat == 15
     when glass:
         glow = room(p, n0, dir, rnd, mat == 15)
