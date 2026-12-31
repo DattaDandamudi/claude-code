@@ -694,6 +694,8 @@ impl Low<'_> {
                 self.place_function(at_, sym);
             }
         }
+        let calculations: Vec<u32> = self.insts.values().map(|i| i.sym).collect();
+        crate::ir::inline(&mut self.funcs, &calculations);
         Ok(Lowered { funcs: self.funcs, module: self.m, warnings: self.warnings, fit: set.get("fit").copied() })
     }
     /// The look of one kind; with `sym` 0 the code is thrown away.

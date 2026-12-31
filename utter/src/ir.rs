@@ -5,6 +5,11 @@
 //! floating-point rule is used that could change a single bit of a result.
 use std::collections::HashMap;
 
+mod inline;
+mod split;
+pub use inline::inline;
+pub use split::split;
+
 pub type V = u32;
 pub type B = usize;
 pub const NONE: u32 = u32::MAX;
@@ -80,6 +85,8 @@ pub enum Op {
     Res,
     /// the stack pointer
     Sp,
+    /// the same value in a second place
+    Copy,
 }
 /// What a memory access can touch. Accesses with no kind in common never overlap.
 pub mod mem {
@@ -797,6 +804,7 @@ pub fn optimize(f: &mut Func) {
     hoist(f);
     sweep(f);
     sink(f);
+    sweep(f);
 }
 /// Moves work that only a failure message needs to where the message is made.
 fn sink(f: &mut Func) {

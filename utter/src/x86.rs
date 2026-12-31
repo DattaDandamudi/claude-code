@@ -108,6 +108,7 @@ fn swaps(op: Op) -> bool {
 pub fn compile(f: &Func, v4: bool, m: &mut Module) -> (Vec<u8>, Vec<Reloc>) {
     let mut f = if v4 { f.clone() } else { halve(f) };
     schedule(&mut f);
+    split(&mut f);
     let n = f.vals.len();
     let mut reach = vec![false; f.blocks.len()];
     let mut todo = vec![0];
@@ -1087,6 +1088,11 @@ impl Gen<'_> {
         let e4 = |pp: u8, map: u8, op: u8| enc(pp, map, op, false, 4);
         match x.op {
             Op::Param | Op::Const | Op::Iota | Op::Addr | Op::Slot | Op::Res => {}
+            Op::Copy => {
+                if let Src::At(to) = self.src(v) {
+                    self.moves(vec![(to, x.ty, self.src(x.a[0]))]);
+                }
+            }
             Op::Sp => {
                 let d = self.out(v);
                 self.a.mov(d, RSP);

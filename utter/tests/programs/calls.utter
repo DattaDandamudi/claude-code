@@ -1,0 +1,56 @@
+[ Small calculations are copied into what calls them, and those that use themselves are unfolded once. ]
+There is a number called moves that starts at 0.
+There is a list called path that starts as (an empty list of numbers).
+To find "fib (n)":
+    If n is less than 2, the answer is n.
+    The answer is (fib (n minus 1)) plus (fib (n minus 2)).
+To find "deep (m) and (n)":
+    If m is 0, the answer is n plus 1.
+    If n is 0, the answer is deep (m minus 1) and 1.
+    The answer is deep (m minus 1) and (deep m and (n minus 1)).
+To find "common part of (a) and (b)":
+    If b is 0, the answer is a.
+    The answer is the common part of b and (a modulo b).
+To find "even (n)":
+    If n is 0, the answer is 1.
+    The answer is odd (n minus 1).
+To find "odd (n)":
+    If n is 0, the answer is 0.
+    The answer is even (n minus 1).
+To find "row (n)":
+    If n is 0, the answer is "".
+    The answer is (row (n minus 1)) followed by n as text followed by " ".
+To find "sum from (i) of (xs)":
+    If i is greater than the length of xs, the answer is 0.
+    The answer is item i of xs plus (sum from (i plus 1) of xs).
+To find "first above (limit) in (xs)":
+    For each x in xs:
+        If x is greater than limit, the answer is x.
+    The answer is minus 1.
+To find "turned (p) by (n)":
+    If n is 0, the answer is p.
+    Let q be turned p by (n minus 1).
+    The answer is (minus the y of q, the x of q, the z of q plus 1).
+To "move (n) from (a) to (b) by (c)":
+    If n is greater than 0:
+        Move (n minus 1) from a to c by b.
+        Increase moves by 1.
+        If moves is less than 6, add (a times 10 plus b) to path.
+        Move (n minus 1) from c to b by a.
+When the program starts:
+    Say (fib 20).
+    Say (deep 2 and 9).
+    Say (common part of 462 and 1071).
+    Say (even 31) followed by (odd 31) as text.
+    Say (row 9).
+    Let xs be a list of 4, 8, 15, 16, 23 and 42.
+    Say (sum from 1 of xs).
+    Let found be 0.
+    For each k from 1 to 50 in steps of 7:
+        If k is 22, go on with the next round.
+        Increase found by first above k in xs.
+    Say found.
+    Say (turned (1, 2, 3) by 5).
+    Move 10 from 1 to 3 by 2.
+    Say moves.
+    Say path.

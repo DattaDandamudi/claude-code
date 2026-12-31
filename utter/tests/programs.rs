@@ -266,6 +266,10 @@ fn mistakes_speak_every_language() {
     }
 }
 #[test]
+fn small_calculations() {
+    golden("calls", &[], 0);
+}
+#[test]
 fn loose_actions() {
     golden("loose", &[], 0);
 }
