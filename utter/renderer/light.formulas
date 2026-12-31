@@ -6,11 +6,11 @@
 given eye, right, up, ahead: three
 given focus, middle_x, middle_y: number
 given wide, high, stride: whole
-given turn: number
+given turn, fog_turn: number
 given time: number
 table id: whole
 table depth: numbers
-table light: threes, changing
+table light: whole, changing
 table vis_inst, vis_tri: whole
 table inst_at: threes
 table inst_sin, inst_cos, inst_scale: numbers
@@ -151,32 +151,32 @@ to find fifth(x):
     s = x * x
     give s * s * x
 
-# ---- fog, kept in a box of 160 x 90 x 64 cells in front of the eye
+# ---- fog, kept in a box of 96 x 54 x 56 cells in front of the eye
 table fog_light: threes
 table fog_left: numbers
 to find fogged(c, sx, sy, z):
-    u = clamp(sx * (160 / real(wide)) - 0.5, 0, 158.999)
-    v = clamp(sy * (90 / real(high)) - 0.5, 0, 88.999)
-    w = clamp(log2(max(z, 0.5) * 2) * 5.18455 - 1, 0, 62.999)
+    u = clamp(sx * (96 / real(wide)) - 0.5, 0, 94.999)
+    v = clamp(sy * (54 / real(high)) - 0.5, 0, 52.999)
+    w = clamp(log2(max(z, 0.5) * 2) * 4.53648 - 1, 0, 54.999)
     fu = floor(u)
     fv = floor(v)
     fw = floor(w)
-    i = (whole(fw) * 90 + whole(fv)) * 160 + whole(fu)
+    i = (whole(fw) * 54 + whole(fv)) * 96 + whole(fu)
     u -= fu
     v -= fv
     w -= fw
     a, ta = fog_cell(i, u, v)
-    b, tb = fog_cell(i + 14400, u, v)
+    b, tb = fog_cell(i + 5184, u, v)
     give c * lerp(ta, tb, w) + lerp(a, b, w)
 to find fog_cell(i, u, v):
-    a = lerp(lerp(fog_light[i], fog_light[i + 1], u), lerp(fog_light[i + 160], fog_light[i + 161], u), v)
-    give a, lerp(lerp(fog_left[i], fog_left[i + 1], u), lerp(fog_left[i + 160], fog_left[i + 161], u), v)
+    a = lerp(lerp(fog_light[i], fog_light[i + 1], u), lerp(fog_light[i + 96], fog_light[i + 97], u), v)
+    give a, lerp(lerp(fog_left[i], fog_left[i + 1], u), lerp(fog_left[i + 96], fog_left[i + 97], u), v)
 table to_fog: threes, changing
 table to_left: numbers, changing
 given fog_thick, fog_deep, fog_uneven: number
 for each pixel fog:
-    sx = (real(x) + 0.5) * (real(wide) / 160)
-    sy = (real(y) + 0.5) * (real(high) / 90)
+    sx = (real(x) + 0.5) * (real(wide) / 96)
+    sy = (real(y) + 0.5) * (real(high) / 54)
     d = ray(sx, sy)
     long = length(d)
     nu = dot(d, key) / long
@@ -184,9 +184,9 @@ for each pixel fog:
     sum = (0, 0, 0)
     left = 1
     near = 0
-    for each k from 0 to 63:
-        far = 0.5 * exp2(real(k + 1) * 0.19287952)
-        at = near + (far - near) * fract(turn + real(y * 7 + k * 3) * 0.618034)
+    for each k from 0 to 55:
+        far = 0.5 * exp2(real(k + 1) * 0.22043374)
+        at = near + (far - near) * fract(fog_turn + real(y * 7 + k * 3) * 0.618034)
         p = eye + d * at
         thick = fog_thick * exp(-max(p.y, 0) / fog_deep)
         when fog_uneven > 0 and at < 400:
@@ -206,6 +206,6 @@ for each pixel fog:
         sum += s * (left * either(od < 0.01, od * (1 - od * 0.5 + od * od * 0.16666667), 1 - through))
         left *= through
         near = far
-        cell = (k * 90 + y) * 160 + x
+        cell = (k * 54 + y) * 96 + x
         to_fog[cell] = sum
         to_left[cell] = left

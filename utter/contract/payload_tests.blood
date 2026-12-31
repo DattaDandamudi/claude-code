@@ -1,0 +1,42 @@
+namespace contract
+
+fn sample() -> Vec<u8> {
+    let file: Vec<u8> = []
+    file.push_bytes(b"the player")
+    let p = Piece { at: 0x08000000, from: 4096, bytes: 12, memory: 12, flags: MAY_READ | MAY_RUN, levels: 1 }
+    let q = Piece { at: ROOM_AT, from: 0, bytes: 0, memory: 1 << 30, flags: MAY_READ | MAY_WRITE, levels: 3 }
+    file.resize_u8(16, 0)
+    p.write(mut file)
+    q.write(mut file)
+    let t = Trailer { pieces: 16, count: 2, file: 16 + 2 * PIECE_BYTES + TRAILER_BYTES, levels: 3 }
+    t.write(mut file)
+    file
+}
+test "a payload is read as it was written" {
+    let file = sample()
+    let .Some(p) = read_payload(file) else { assert false; return }
+    assert p.trailer.levels == 3 && p.pieces.len() == 2
+    assert p.pieces[0].at == 0x08000000 && p.pieces[0].from == 4096 && p.pieces[0].flags == 5 && p.pieces[0].levels == 1
+    assert p.pieces[1].memory == 1 << 30 && p.pieces[1].bytes == 0
+}
+test "a player without a program, a file cut short and one with something behind it have no payload" {
+    assert read_payload(b"the player") is .None
+    let file = sample()
+    assert read_payload(file[0..file.len() - 1]) is .None
+    assert read_payload(file[0..60]) is .None
+    file.push(0)
+    assert read_payload(file) is .None
+}
+test "a table that claims more pieces than there is room for is refused" {
+    let file = sample()
+    let n = file.len()
+    file.put_u64_le(n - 32, 0x1fffffffffffffff)
+    assert read_payload(file) is .None
+}
+test "the shared tables do not overlap" {
+    for i in 0..TABLES.len() {
+        let end = TABLES[i].at + TABLES[i].bytes
+        assert end <= TABLES_AT + TABLES_BYTES
+        if i > 0 { assert TABLES[i].at >= TABLES[i - 1].at + TABLES[i - 1].bytes }
+    }
+}

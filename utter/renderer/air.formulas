@@ -136,15 +136,52 @@ to find clear_sky(d):
     el = angle(d.y, sqrt(d.x * d.x + d.z * d.z)) * 0.63661977236
     v = sqrt(abs(el))
     v = either(d.y < 0, -v, v) * 0.5 + 0.5
-    px = clamp(clamp(az, 0.0026041667, 0.9973958333) * 192 - 0.5, 0, 190.999)
+    px = fract(az - 0.0026041667) * 192
     py = clamp(v * 104 - 0.5, 0, 102.999)
-    fx = floor(px)
+    fx = min(floor(px), 191)
     fy = floor(py)
-    i = whole(fy) * 192 + whole(fx)
+    i = whole(fy) * 192
+    a = i + whole(fx)
+    b = i + either(fx > 190.5, whole(0), whole(fx) + 1)
     px -= fx
     py -= fy
-    c = lerp(lerp(sky_is[i], sky_is[i + 1], px), lerp(sky_is[i + 192], sky_is[i + 193], px), py)
+    c = lerp(lerp(sky_is[a], sky_is[b], px), lerp(sky_is[a + 192], sky_is[b + 192], px), py)
     give c + (0.0016, 0.0021, 0.0042) * night
+# The upper half of the sky with its clouds, for everything that mirrors it: 384 x 96.
+table mirror_is: threes
+for each pixel mirror_table:
+    v = (real(y) + 0.5) / 96
+    el = v * v * 1.5707963
+    az = (real(x) + 0.5) / 192 * PI
+    ce = cos(el)
+    d = (sin(az) * ce, sin(el), cos(az) * ce)
+    here = y * 384 + x
+    to[here] = with_clouds(clear_sky(d), d)
+to find mirrored_sky(d):
+    az = fract(angle(d.x, d.z) * 0.15915494309)
+    v = sqrt(angle(d.y, sqrt(d.x * d.x + d.z * d.z)) * 0.63661977236)
+    px = fract(az - 0.0013020833) * 384
+    py = clamp(v * 96 - 0.5, 0, 94.999)
+    fx = min(floor(px), 383)
+    fy = floor(py)
+    i = whole(fy) * 384
+    a = i + whole(fx)
+    b = i + either(fx > 382.5, whole(0), whole(fx) + 1)
+    px -= fx
+    py -= fy
+    give lerp(lerp(mirror_is[a], mirror_is[b], px), lerp(mirror_is[a + 384], mirror_is[b + 384], px), py)
+
+# Light from 1024 directions of the upper half, evenly spread, for the light of the whole sky on a surface: 64 x 16.
+for each pixel sky_samples:
+    k = real(y * 64 + x) + 0.5
+    h = 1 - k / 512
+    r = sqrt(max(1 - h * h, 0))
+    a = k * 2.39996323
+    d = (r * cos(a), h, r * sin(a))
+    to[y * 64 + x] = either(h > 0, with_clouds(clear_sky(d), d), (0, 0, 0))
+# How much of the sun's light arrives at the ground now: 16 times the same.
+for each pixel sun_now:
+    to[x] = sunlight(6360.06, sun.y)
 
 to find cloud(x, z, cover):
     wx = x + sky_clock * 0.004

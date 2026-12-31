@@ -4,13 +4,7 @@ given has_before: whole
 given before_eye, before_right, before_up, before_ahead: three
 given before_focus: number
 given full_wide, full_high, full_stride: whole
-
-# Colors of a finished picture in 32 bits: brightness on a curve, 11 + 11 + 10 bits.
-to find packed(c):
-    r = whole(sqrt(min(max(c.x, 0), 60000) * 0.0000166667) * 2047 + 0.5)
-    g = whole(sqrt(min(max(c.y, 0), 60000) * 0.0000166667) * 2047 + 0.5)
-    b = whole(sqrt(min(max(c.z, 0), 60000) * 0.0000166667) * 1023 + 0.5)
-    give r | (g << 11) | (b << 22)
+given exposure, before_exposure: number
 
 to find mirrored(rel, n, r, z, rough, chance, sx, sy):
     # Follows the mirrored ray over the depths of this picture and takes the light from the picture before.
@@ -59,7 +53,7 @@ to find mirrored(rel, n, r, z, rough, chance, sx, sy):
         bv = real(full_high) * 0.5 - before_focus * dot(at, before_up) / max(bz, 0.05)
         there = bz > 0.05 and bu > 0 and bv > 0 and bu < real(full_wide) and bv < real(full_high)
         when there:
-            c = unpacked_light(before[whole(bv) * full_stride + whole(bu)])
+            c = opened(unpacked_curve(before[whole(bv) * full_stride + whole(bu)])) / before_exposure
             edge = min(min(hu, real(wide) - hu) / (real(wide) * 0.06), min(hv, real(high) - hv) / (real(high) * 0.06))
             share_of = sat(edge) * smooth(0.42, 0.25, rough)
     give c, share_of
@@ -93,7 +87,13 @@ for each pixel light:
         p = turned(wp - inst_at[i], s, c) / scale
         flat = turned_back(n0, s, c)
         foot = z / focus / max(abs(dot(dir, flat)), 0.18)
-        color, rough, metal, glow, thin, n = surface(tri_mat[tri], inst_ent[i], rnd, p, n0, dir0, wp, flat, foot)
+        when has_ground != 0:
+            when tri_mat[tri] == 10:
+                e = max(0.4, foot)
+                slope_x = ground_height(wp.x + e, wp.z) - ground_height(wp.x - e, wp.z)
+                slope_z = ground_height(wp.x, wp.z + e) - ground_height(wp.x, wp.z - e)
+                flat = unit((-slope_x, 2 * e, -slope_z))
+        color, rough, metal, glow, thin, n = surface(tri_mat[tri], inst_ent[i], rnd, p, n0, dir0, wp, flat, foot, s, c)
         view = -dir
         chance = speckle(x, y, turn)
         nv = max(dot(n, view), 0.02)
@@ -162,15 +162,10 @@ for each pixel light:
                 rn = unit(n + (ca * rr, abs(sa) * rr * 0.3, sa * rr))
             r = rn * (2 * dot(rn, view)) - view
             up_only = unit((r.x, max(r.y, 0.005), r.z))
-            sky_part = lerp(with_clouds(clear_sky(up_only), up_only), mean_sky, sat(r2 * 1.4 - 0.25)) * sat(see * 1.5 + 0.02)
+            sky_part = lerp(mirrored_sky(up_only), mean_sky, sat(r2 * 1.4 - 0.25)) * sat(see * 1.5 + 0.02)
             when has_before != 0 and r2 < 0.42:
                 there, part = mirrored(rel + flat * (z * 0.002 + 0.01), rn, r, z, r2, chance, sx, sy)
                 sky_part = lerp(sky_part, min(there, 40), part)
             out += ks * sky_part
     when not hit: out = seen_sky(dir)
-    light[here] = max(fogged(out, sx, sy, z), 0)
-to find unpacked_light(v):
-    r = real(v & 2047) * 0.000488519785
-    g = real((v >> 11) & 2047) * 0.000488519785
-    b = real(v >> 22) * 0.000977517106
-    give (r * r, g * g, b * b) * 60000
+    light[here] = packed(curved(max(fogged(out, sx, sy, z), 0) * exposure), 0.5)

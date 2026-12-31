@@ -1,0 +1,209 @@
+# From several small pictures to one large one, and from light to the colors of a screen.
+
+# ---- around each small pixel: the usual colors there, and where its surface was in the picture before
+table small: whole
+table usual, varied: whole, changing
+table moved_x, moved_y: numbers, changing
+table was_at: threes
+table was_sin, was_cos, was_scale: numbers
+for each pixel around:
+    here = y * stride + x
+    last_x = wide - 1
+    px = whole(x)
+    lines_up = max(y - 1, 0) * stride
+    lines_down = min(y + 1, high - 1) * stride
+    sum = (0, 0, 0)
+    squares = (0, 0, 0)
+    near = depth[here]
+    near_at = whole(here)
+    for each j from 0 to 2:
+        row = either(j == 0, lines_up, either(j == 1, y * stride, lines_down))
+        for each i from 0 to 2:
+            at = row + max(min(px + (i - 1), last_x), 0)
+            c = unpacked_curve(small[at])
+            sum += c
+            squares += c * c
+            when i != 1 or j != 1:
+                z = depth[at]
+                when z > near:
+                    near = z
+                    near_at = at
+    mean = sum / 9
+    usual[here] = packed(mean, 0.5)
+    varied[here] = packed(min(sqrt(max(squares / 9 - mean * mean, 0)) * 1.25 + 0.002, 1), 0.5)
+    # Where the nearest surface here stood in the picture before.
+    nx = real(x) + 0.5
+    ny = real(y) + 0.5
+    z = 1 / max(near, 0.000001)
+    p = eye + ray(nx, ny) * z
+    seen = id[near_at]
+    when seen != 0:
+        i = vis_inst[(seen >> 7) - 1]
+        a = inst_at[i]
+        b = was_at[i]
+        s = inst_sin[i]
+        ws = was_sin[i]
+        moves = a.x != b.x or a.y != b.y or a.z != b.z or s != ws or inst_cos[i] != was_cos[i]
+        when moves: p = turned_back(turned(p - a, s, inst_cos[i]) * (was_scale[i] / inst_scale[i]), ws, was_cos[i]) + b
+    q = p - before_eye
+    d = max(dot(q, before_ahead), 0.05)
+    grown = real(full_wide) / real(wide)
+    moved_x[here] = real(full_wide) * 0.5 + before_focus * dot(q, before_right) / d - (nx + shift_x) * grown
+    moved_y[here] = real(full_high) * 0.5 - before_focus * dot(q, before_up) / d - (ny + shift_y) * grown
+
+# ---- putting the pictures together
+given shift_x, shift_y: number
+given still: whole
+table usual_in, varied_in: whole
+table moved_x_in, moved_y_in: numbers
+table before_weight: numbers
+table full: whole, changing
+table full_weight: numbers, changing
+for each pixel gather:
+    here = y * full_stride + x
+    grown = real(full_wide) / real(wide)
+    sx = (real(x) + 0.5) / grown
+    sy = (real(y) + 0.5) / grown
+    ix = clamp(floor(sx - shift_x), 0, real(wide) - 1)
+    iy = clamp(floor(sy - shift_y), 0, real(high) - 1)
+    at = whole(iy) * stride + whole(ix)
+    dx = ix + 0.5 + shift_x - sx
+    dy = iy + 0.5 + shift_y - sy
+    now = unpacked_curve(small[at])
+    # How well this sample fits the large pixel.
+    fits = exp(-(dx * dx + dy * dy) * 1.1 * grown * grown) + 0.02
+    total = fits
+    around_it = unpacked_curve(usual_in[at])
+    out = lerp(now, around_it, 0.6)
+    when has_before != 0:
+        bx = real(x) + 0.5 + moved_x_in[at]
+        by = real(y) + 0.5 + moved_y_in[at]
+        when still != 0:
+            bx = real(x) + 0.5
+            by = real(y) + 0.5
+        there = bx > 0 and by > 0 and bx < real(full_wide) and by < real(full_high)
+        when there:
+            ux = clamp(bx - 0.5, 0, real(full_wide) - 1.01)
+            uy = clamp(by - 0.5, 0, real(full_high) - 1.01)
+            fx = floor(ux)
+            fy = floor(uy)
+            b = whole(fy) * full_stride + whole(fx)
+            ux -= fx
+            uy -= fy
+            top_one = lerp(unpacked_curve(before[b]), unpacked_curve(before[b + 1]), ux)
+            low_one = lerp(unpacked_curve(before[b + full_stride]), unpacked_curve(before[b + full_stride + 1]), ux)
+            old = lerp(top_one, low_one, uy)
+            weight = before_weight[b]
+            when still == 0:
+                # Colors that do not occur around here now are from something that has gone.
+                room = unpacked_curve(varied_in[at])
+                kept = min(max(old, around_it - room), around_it + room)
+                off = abs(kept - old)
+                weight = weight * (1 - sat((off.x + off.y + off.z) * 2))
+                weight = min(weight, 12)
+                old = kept
+            total = weight + fits
+            out = lerp(old, lerp(now, around_it, 0.6 * sat(1 - weight * 0.5)), fits / total)
+    full[here] = packed(out, speckle(x, y, turn))
+    full_weight[here] = total
+
+# ---- how bright the picture is, for the eye to get used to
+table bright: numbers, changing
+for each pixel measure:
+    row = either(y * 8 + 4 < high, y * 8 + 4, high - 1)
+    c = opened(unpacked_curve(small[row * stride + x]))
+    bright[y * stride + x] = log2(clamp(brightness(c) / exposure, 0.0001, 30))
+
+# ---- light that spills over around bright places
+table wider: threes
+table spill: threes, changing
+given spill_wide, spill_high, spill_stride, wider_wide, wider_high, wider_stride: whole
+given spill_share: number
+given first_spill: whole
+to find wider_at(px, py):
+    x = max(min(px, wider_wide - 1), 0)
+    y = max(min(py, wider_high - 1), 0)
+    c = (0, 0, 0)
+    when first_spill != 0: c = opened(unpacked_curve(small[y * wider_stride + x]))
+    otherwise: c = wider[y * wider_stride + x]
+    give c
+# Half the size, from a soft patch around each pixel.
+for each pixel shrink:
+    px = whole(x) * 2
+    py = y * 2
+    c = (0, 0, 0)
+    total = 0
+    for each j from 0 to 3:
+        for each i from 0 to 3:
+            w = (1 + min(i, 3 - i) * 2) * (1 + min(j, 3 - j) * 2) / 64
+            v = wider_at(px + (i - 1), py + (j - 1))
+            when first_spill != 0: w = w / (1 + brightness(v))
+            c += v * w
+            total += w
+    spill[y * spill_stride + x] = c / total
+# Adds the next smaller one, softly.
+table narrower: threes
+for each pixel grow:
+    sx = clamp((real(x) + 0.5) * 0.5 - 0.5, 0, real(wider_wide) - 1.001)
+    sy = clamp((real(y) + 0.5) * 0.5 - 0.5, 0, real(wider_high) - 1.001)
+    fx = floor(sx)
+    fy = floor(sy)
+    i = whole(fy) * wider_stride + whole(fx)
+    sx = eased_in(sx - fx)
+    sy = eased_in(sy - fy)
+    c = lerp(lerp(narrower[i], narrower[i + 1], sx), lerp(narrower[i + wider_stride], narrower[i + wider_stride + 1], sx), sy)
+    here = y * spill_stride + x
+    spill[here] = spill[here] + (c - spill[here]) * spill_share
+# The finished spill in 32 bits a pixel.
+table folded: whole, changing
+for each pixel fold:
+    here = y * spill_stride + x
+    folded[here] = packed(curved(spill[here]), 0.5)
+to find eased_in(t): give t * t * (3 - 2 * t)
+
+# ---- to the screen: a film-like curve (after AgX by Troy Sobotka), sharpened a little, in 8 bits
+table finished: whole
+table screen: whole, changing
+table glow: whole
+given glow_share, sharp: number
+to find film(v):
+    t = sat((quick_log2(max(v, 0.0000000001)) + 12.47393) * 0.0606060606)
+    r = (((((15.5 * t - 40.14) * t + 31.96) * t - 6.868) * t + 0.4298) * t + 0.1191) * t - 0.00232
+    give r
+# x to the power 1.16, times 1.06, for x from 0 to 1.2
+to find fuller(x): give x * (0.4628505 + sqrt(x) * 1.0047233 + x * (0.0814466 * x - 0.4888036))
+to find squared(x): give x * (x * (0.8526887 + 0.1833444 * x) - 0.03531314)
+# the curve of screens
+to find to_screen(v): give either(v <= 0.0031308, v * 12.92, 1.055 * quick_pow(v, 0.41666667) - 0.055)
+for each pixel show:
+    here = y * full_stride + x
+    c = unpacked_curve(finished[here])
+    n = unpacked_curve(finished[max(y - 1, 0) * full_stride + x])
+    s = unpacked_curve(finished[min(y + 1, full_high - 1) * full_stride + x])
+    w = unpacked_curve(finished[here - 1])
+    e = unpacked_curve(finished[here + 1])
+    least = min(min(n, s), min(w, e))
+    most = max(max(n, s), max(w, e))
+    c = min(max(c + (c - (n + s + w + e) * 0.25) * sharp, min(least, c)), max(most, c))
+    c = opened(min(c, 0.9999))
+    when glow_share > 0:
+        grown = real(spill_wide) / real(full_wide)
+        jitter = speckle(x, y, 3) - 0.5
+        gx = clamp((real(x) + 0.5) * grown + jitter, 0, real(spill_wide) - 1)
+        gy = clamp((real(y) + 0.5) * grown + fract(jitter * 7.7) - 0.5, 0, real(spill_high) - 1)
+        c += (opened(unpacked_curve(glow[whole(gy) * spill_stride + whole(gx)])) - c) * glow_share
+    vx = (real(x) + 0.5) / real(full_wide) - 0.5
+    vy = (real(y) + 0.5) / real(full_high) - 0.5
+    c = max(c * (1 - (vx * vx + vy * vy) * 0.42), 0)
+    v = (film(0.5448 * c.x + 0.3738 * c.y + 0.0814 * c.z), film(0.1404 * c.x + 0.7541 * c.y + 0.1054 * c.z), film(0.0888 * c.x + 0.1789 * c.y + 0.7323 * c.z))
+    l = brightness(v)
+    v = max((v - l) * 1.28 + l, 0)
+    v = (fuller(v.x), fuller(v.y), fuller(v.z))
+    v = (1.1271 * v.x - 0.1106 * v.y - 0.0165 * v.z, 1.1578 * v.y - 0.1413 * v.x - 0.0165 * v.z, 1.2519 * v.z - 0.1413 * v.x - 0.1106 * v.y)
+    v = max(v, 0)
+    v = max((squared(v.x), squared(v.y), squared(v.z)), 0)
+    r = to_screen(sat(1.6605 * v.x - 0.5876 * v.y - 0.0728 * v.z))
+    g = to_screen(sat(1.1329 * v.y - 0.1246 * v.x - 0.0083 * v.z))
+    b = to_screen(sat(1.1187 * v.z - 0.0182 * v.x - 0.1006 * v.y))
+    d = speckle(x, y, 11)
+    screen[here] = whole(r * 255 + d) | (whole(g * 255 + d) << 8) | (whole(b * 255 + d) << 16)

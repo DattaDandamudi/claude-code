@@ -1,0 +1,94 @@
+/// A finished program is one file: the player, then the pieces of the program (the payload), then a trailer.
+///
+///   player | zeros up to a page | pieces | the table of pieces | trailer
+///
+/// The player finds its own file, reads the trailer at the very end and puts every piece at its address.
+/// Nothing has to be moved or filled in: the compiler has already worked out every address.
+namespace contract
+
+pub const PAGE: u64 = 4096
+/// What may be done with the memory of a piece, as mmap wants it.
+pub const MAY_READ: u32 = 1
+pub const MAY_WRITE: u32 = 2
+pub const MAY_RUN: u32 = 4
+/// The bytes go into memory that is there already, the tables. All other pieces are mapped straight from the file.
+pub const COPIED: u32 = 8
+/// A processor level: 0 is AVX2, 1 is AVX-512. `Piece.levels` and `Trailer.levels` have one bit for each.
+pub const LEVELS: u64 = 2
+
+@derive(Eq, Copy, Show)
+pub struct Piece {
+    /// where it stands in memory, and the place of its bytes in the file; both start a page unless it is copied
+    pub at: u64
+    pub from: u64
+    /// bytes in the file, and in memory; the rest is zeros. Only a piece without any bytes is longer in memory.
+    pub bytes: u64
+    pub memory: u64
+    pub flags: u32
+    pub levels: u32
+}
+pub const PIECE_BYTES: u64 = 40
+
+@derive(Eq, Copy, Show)
+pub struct Trailer {
+    /// place of the table of pieces in the file, and how many there are
+    pub pieces: u64
+    pub count: u64
+    /// bytes of the whole file
+    pub file: u64
+    /// the processors that this program has code for
+    pub levels: u64
+}
+pub const TRAILER_BYTES: u64 = 40
+/// The last 8 bytes of every finished program: "utter", a zero and the version of this layout.
+const MARK: u64 = 0x0001_0072_6574_7475
+
+pub fn Piece.write(p: Piece, mut out: Vec<u8>) {
+    out.push_u64_le(p.at)
+    out.push_u64_le(p.from)
+    out.push_u64_le(p.bytes)
+    out.push_u64_le(p.memory)
+    out.push_u32_le(p.flags)
+    out.push_u32_le(p.levels)
+}
+pub fn Piece.read(b: [u8; 40]) -> Piece {
+    let last = std.bytes.load_u64_le(b, 32)
+    Piece {
+        at: std.bytes.load_u64_le(b, 0),
+        from: std.bytes.load_u64_le(b, 8),
+        bytes: std.bytes.load_u64_le(b, 16),
+        memory: std.bytes.load_u64_le(b, 24),
+        flags: (last & 0xffff_ffff).to_u32(),
+        levels: (last >> 32).to_u32(),
+    }
+}
+pub fn Trailer.write(t: Trailer, mut out: Vec<u8>) {
+    for x in [t.pieces, t.count, t.file, t.levels, MARK] { out.push_u64_le(x) }
+}
+/// Nothing if this is not the end of a finished program of `file` bytes: the player alone, or a file cut short.
+pub fn Trailer.read(b: [u8; 40], file: u64) -> Option<Trailer> {
+    let t = Trailer {
+        pieces: std.bytes.load_u64_le(b, 0),
+        count: std.bytes.load_u64_le(b, 8),
+        file: std.bytes.load_u64_le(b, 16),
+        levels: std.bytes.load_u64_le(b, 24),
+    }
+    let whole = std.bytes.load_u64_le(b, 32) == MARK && t.file == file && t.count <= file / PIECE_BYTES &&
+        t.pieces <= file && t.pieces + t.count * PIECE_BYTES + TRAILER_BYTES == file
+    if whole { .Some(t) } else { .None }
+}
+pub struct Payload { pub trailer: Trailer, pub pieces: Vec<Piece> }
+
+/// The payload of a finished program that is in memory as a whole.
+pub fn read_payload(file: [u8]) -> Option<Payload> {
+    if file.len() < TRAILER_BYTES { return .None }
+    let .Some(trailer) = Trailer.read(forty(file, file.len() - TRAILER_BYTES), file.len()) else { return .None }
+    let pieces: Vec<Piece> = []
+    for i in 0..trailer.count { pieces.push(Piece.read(forty(file, trailer.pieces + i * PIECE_BYTES))) }
+    .Some(Payload { trailer, pieces: move pieces })
+}
+fn forty(b: [u8], at: u64) -> [u8; 40] {
+    let out: [u8; 40] = [0; 40]
+    for i in 0..40u64 { out[i] = b[at + i] }
+    out
+}

@@ -36,6 +36,16 @@ to find log2(x):
     t = (m - 1) / (m + 1)
     s = t * t
     give real(e) + t * (2.88539008177793 + s * (0.961796693925976 + s * (0.577078016355585 + s * (0.412198583111132 + s * 0.4))))
+# The same to about 4 digits, in a third of the time: for colors.
+to find quick_log2(x):
+    b = bits_of(x)
+    m = from_bits((b & 0x7fffff) | 0x3f800000)
+    give real(b >> 23) - 127 + (m - 1) * (((-0.0829655476 * m + 0.570993466) * m - 1.57097367) * m + 2.52161112)
+to find quick_exp2(x):
+    f = floor(x)
+    r = x - f
+    give (((0.079144966 * r + 0.224998183) * r + 0.695856851) * r + 1) * from_bits((whole(f) + 127) << 23)
+to find quick_pow(a, b): give quick_exp2(b * quick_log2(max(a, 1e-30)))
 to find pow(a, b): give either(a <= 0, 0, exp2(b * log2(a)))
 
 # Chance: the same numbers for the same place, on every machine.
@@ -104,3 +114,18 @@ to find clouded2(x, z, times):
         z = z * 1.6 - x * 1.2 + 3.3
         x = t
     give s
+
+# Light of any brightness on a curve from 0 to 1, and in 32 bits: 11 + 11 + 10. Pictures are put together on this curve,
+# so that a few very bright samples do not flicker.
+to find curved(c): give curve((c.x, c.y, c.z) / ((c.x, c.y, c.z) + 1))
+to find curve(t): give (sqrt(t.x), sqrt(t.y), sqrt(t.z))
+to find opened(v):
+    t = v * v
+    give t / max(1 - t, 0.0005)
+to find packed(v, rest):
+    r = whole(v.x * 2047 + rest)
+    g = whole(v.y * 2047 + rest)
+    b = whole(v.z * 1023 + rest)
+    give r | (g << 11) | (b << 22)
+to find unpacked_curve(v):
+    give (real(v & 2047) * 0.000488519785, real((v >> 11) & 2047) * 0.000488519785, real(v >> 22) * 0.000977517106)

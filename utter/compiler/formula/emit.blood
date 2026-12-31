@@ -35,8 +35,10 @@ struct Var {
     level: u64
     mask: u64
 }
-/// A compiled function the formulas may call: it gets addresses of lanes and writes its results there.
-pub struct Outside { pub sym: u64, pub first: Vec<u64>, pub takes: u64, pub gives: u64 }
+/// A compiled function the formulas may call. It gets `whole` whole numbers as they are, then addresses of lanes: one for
+/// each value it takes and gives, or, if `together`, only that of the first with the others right behind it. Its results
+/// start at the lane row `from` (what it takes counts first), so some of what it takes may be changed in place.
+pub struct Outside { pub sym: u64, pub whole: u64, pub together: bool, pub from: u64, pub gives: Vec<u64> }
 pub struct Emit {
     pub b: utter.ir.Build
     envs: Vec<Map<str, Var>>
@@ -149,6 +151,15 @@ fn Emit.set(mut e: Emit, name: str, g: Got) fails { Unread } {
     e.envs[top].insert(name.clone(), Var { got: next, ..was })
 }
 /// Names that the steps change and that were there before.
+/// Steps inside a condition or a loop. Names that get their first value there are gone afterwards, since not every
+/// pixel has one.
+fn Emit.inside(mut e: Emit, book: Book, steps: [Step]) fails { Unread } {
+    let top = e.envs.len() - 1
+    let fresh: Vec<str> = []
+    for s in steps { if s.what == .Set { for n in s.names { if !e.envs[top].contains(n) { fresh.push(n.clone()) } } } }
+    e.steps(book, steps)?
+    for n in fresh { let _ = e.envs[top].remove(n) }
+}
 fn Emit.changed(e: Emit, steps: [Step], mut out: Vec<str>) {
     let top = e.envs.len() - 1
     for s in steps {
@@ -237,8 +248,15 @@ fn Emit.steps(mut e: Emit, book: Book, steps: [Step]) fails { Unread } {
             }
             .Just => { let _ = e.many(book, s.values[0])? }
             .When => e.when(book, s)?
-            .For => e.each(book, s)?
-            .Different => e.different(book, s)?
+            // The name that counts is gone after the rounds.
+            .For => {
+                e.each(book, s)?
+                e.forget(s.names[0])
+            }
+            .Different => {
+                e.different(book, s)?
+                e.forget(s.names[0])
+            }
             .While => e.rounds(book, s)?
         }
     }
@@ -260,7 +278,7 @@ fn Emit.when(mut e: Emit, book: Book, s: Step) fails { Unread } {
     if on.kind != .M {
         // The same for all pixels: one side runs.
         let c = e.u(on)?
-        if e.b.whole(c) is .Some(k) { return e.steps(book, if k != 0 { s.body } else { s.other })? }
+        if e.b.whole(c) is .Some(k) { return e.inside(book, if k != 0 { s.body } else { s.other })? }
         return e.split(book, s, c)?
     }
     let m = on.a
@@ -286,7 +304,7 @@ fn Emit.under(mut e: Emit, book: Book, steps: [Step], mask: u64) fails { Unread 
     e.level += 1
     e.b.cur = go
     e.b.scope()
-    e.steps(book, steps)?
+    e.inside(book, steps)?
     let new = e.row(names)?
     e.b.scope_end()
     e.level -= 1
@@ -304,14 +322,14 @@ fn Emit.split(mut e: Emit, book: Book, s: Step, c: u64) fails { Unread } {
     e.level += 1
     e.b.cur = yes
     e.b.scope()
-    e.steps(book, s.body)?
+    e.inside(book, s.body)?
     let new = e.row(names)?
     let end = e.b.cur
     e.b.scope_end()
     e.unrow(names, old)
     e.b.cur = no
     e.b.scope()
-    e.steps(book, s.other)?
+    e.inside(book, s.other)?
     let other = e.row(names)?
     e.b.scope_end()
     e.level -= 1
@@ -384,7 +402,7 @@ fn Emit.each(mut e: Emit, book: Book, s: Step) fails { Unread } {
         let k = from.num
         while k <= to.num {
             e.rename(name, Got.known(k))
-            e.steps(book, s.body)?
+            e.inside(book, s.body)?
             k += 1.0
         }
         return
@@ -395,7 +413,7 @@ fn Emit.each(mut e: Emit, book: Book, s: Step) fails { Unread } {
     e.changed(s.body, mut names)
     let r = e.open(names, first, last)?
     e.rename(name, Got.of(.U, r.at))
-    e.steps(book, s.body)?
+    e.inside(book, s.body)?
     e.close(names, move r, last, 1)?
 }
 /// The steps once for each value that occurs, with the value the same for all pixels that take part.
@@ -403,7 +421,7 @@ fn Emit.different(mut e: Emit, book: Book, s: Step) fails { Unread } {
     let v = e.expr(book, s.values[0])?
     if v.kind == .U || v.kind == .Num {
         e.rename(s.names[0], v)
-        return e.steps(book, s.body)?
+        return e.inside(book, s.body)?
     }
     let all = e.i(v)?
     let outer = e.mask
@@ -436,7 +454,7 @@ fn Emit.different(mut e: Emit, book: Book, s: Step) fails { Unread } {
     e.mask = if outer == utter.ir.NONE { is } else { e.b.bin(.And, outer, is) }
     e.level += 1
     e.rename(s.names[0], Got.of(.U, one))
-    e.steps(book, s.body)?
+    e.inside(book, s.body)?
     let new = e.row(names)?
     let end = e.b.cur
     e.b.scope_end()
@@ -444,6 +462,10 @@ fn Emit.different(mut e: Emit, book: Book, s: Step) fails { Unread } {
     e.mask = outer
     e.join(names, end, move new, skip, move old)
     e.close(names, move r, last, 1)?
+}
+fn Emit.forget(mut e: Emit, name: str) {
+    let top = e.envs.len() - 1
+    let _ = e.envs[top].remove(name)
 }
 /// Gives a name a value whatever it was before.
 fn Emit.rename(mut e: Emit, name: str, g: Got) {
@@ -474,7 +496,7 @@ fn Emit.rounds(mut e: Emit, book: Book, s: Step) fails { Unread } {
     let r = e.open(names, from, last)?
     let now = e.envs[top].get(hidden) catch { _ => fail e.wrong("internal: a mask is gone") }
     e.mask = now.got.a
-    e.steps(book, s.body)?
+    e.inside(book, s.body)?
     let again = e.expr(book, s.values[0])?
     let left = e.b.bin(.And, e.mask, again.a)
     e.mask = outer
@@ -861,35 +883,50 @@ fn Emit.basic(mut e: Emit, name: str, got: [Got]) -> Got fails { Unread } {
         _ => fail e.wrong("there is no formula called $name")
     }
 }
-/// Calls compiled code: whole numbers first as they are, then the addresses of what it takes and of what it gives.
 fn Emit.call(mut e: Emit, name: str, got: [Got]) -> Vec<Got> fails { Unread } {
     let o = e.outside.get_view(name) ?? fail e.wrong("internal: $name")
-    let sym = o.sym
-    let gives = o.gives
-    let first = o.first.len()
+    let Outside { sym, whole, together, from, .. } = o
+    let gives = o.gives.clone()
     let args: Vec<u64> = []
-    let flat: Vec<u64> = []
+    let rows: Vec<u64> = []
+    let starts: Vec<u64> = []
     for i in 0..got.len() {
-        if i < first {
-            args.push(e.u(got[i])?)
-        } else if got[i].kind == .V {
-            flat.push(got[i].a)
-            flat.push(got[i].b)
-            flat.push(got[i].c)
-        } else if got[i].kind == .I || got[i].kind == .R || got[i].kind == .U {
-            flat.push(e.i(got[i])?)
-        } else {
-            flat.push(e.f(got[i])?)
+        let g = got[i]
+        if i < whole {
+            args.push(e.u(g)?)
+            continue
+        }
+        starts.push(rows.len())
+        match g.kind {
+            .V => {
+                rows.push(g.a)
+                rows.push(g.b)
+                rows.push(g.c)
+            }
+            .I | .R | .U => rows.push(e.i(g)?)
+            _ => rows.push(e.f(g)?)
         }
     }
-    let to = e.b.slot((flat.len() + gives) * 64)
-    for i in 0..flat.len() { e.b.store(utter.ir.ptr(to, (i * 64).to_i64(), utter.ir.STACK), flat[i]) }
-    args.push(to)
-    args.push(e.b.bin(.Add, to, e.b.cl((flat.len() * 64).to_i64())))
+    let at = from
+    for g in gives {
+        if at >= rows.len() { starts.push(at) }
+        at += g
+    }
+    let to = e.b.slot(std.num.max(at, rows.len()) * 64)
+    for i in 0..rows.len() { e.b.store(utter.ir.ptr(to, (i * 64).to_i64(), utter.ir.STACK), rows[i]) }
+    if together { starts.truncate(1) }
+    for s in starts {
+        let off = e.b.cl((s * 64).to_i64())
+        args.push(e.b.bin(.Add, to, off))
+    }
     let _ = e.b.call(sym, move args, [], utter.ir.STACK)
     let out: Vec<Got> = []
-    for i in 0..gives {
-        out.push(Got.of(.F, e.b.load(.F, utter.ir.ptr(to, ((flat.len() + i) * 64).to_i64(), utter.ir.STACK))))
+    at = from
+    for g in gives {
+        let row: Vec<u64> = []
+        for i in 0..g { row.push(e.b.load(.F, utter.ir.ptr(to, ((at + i) * 64).to_i64(), utter.ir.STACK))) }
+        out.push(if g == 3 { Got.three(row[0], row[1], row[2]) } else { Got.of(.F, row[0]) })
+        at += g
     }
     out
 }

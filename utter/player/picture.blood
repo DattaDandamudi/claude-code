@@ -1,0 +1,499 @@
+/// Pictures. The steps themselves are formulas (renderer/*.formulas) that the compiler builds into every program;
+/// here is their order, what they are given, and what stays from one picture to the next.
+///
+/// Two ways to make pictures share all of this. For pictures of high quality every pixel is the average of several
+/// complete samples of one still moment. For pictures in real time each picture is drawn with fewer pixels, the eye
+/// shifted by a part of a pixel, and joined with what the pictures before it saw at the same places.
+namespace player
+
+const G_PICTURE: u64 = 0x05000340
+const PLACES_BYTES: u64 = 4096
+/// What the pieces of a step need to know; one step runs at a time.
+const STEP_CODE: u64 = 0x05001900
+const STEP_GIVEN: u64 = 0x05001908
+const STEP_WIDE: u64 = 0x05001910
+const STEP_HIGH: u64 = 0x05001918
+const STEP_ROWS: u64 = 0x05001920
+
+const FOG_WIDE: u64 = 96
+const FOG_HIGH: u64 = 54
+const FOG_DEEP: u64 = 56
+const SPILLS: u64 = 6
+const SUN_POWER: f32 = 20.0
+
+shareable extern service Steps {
+    @c_symbol("player_step_piece") fn piece() -> std.ffi.CFn<fn(i64, u64) -> u64>
+    @indirect fn run(at: u64, given: u64, x0: u64, x1: u64, y0: u64, y1: u64)
+}
+/// Some rows of a step, on any thread.
+@c_fn("player_step_piece") @overflow(wrap)
+pub fn step_piece(i: i64, argument: u64) -> u64 {
+    provide { std.Unsafe, Steps } {
+        let rows = u64_at(STEP_ROWS)
+        let from = i.to_u64() * rows
+        Steps.run(u64_at(STEP_CODE), u64_at(STEP_GIVEN), 0, u64_at(STEP_WIDE), from, std.num.min(from + rows, u64_at(STEP_HIGH)))
+    }
+    0
+}
+
+/// Where the picture is taken from. `ahead`, `right` and `up` are unit directions; `focus` is the distance to the picture in
+/// pixels, and the middle of the picture may be shifted.
+@derive(Copy)
+pub struct Eye {
+    pub at: [f32; 3]
+    pub right: [f32; 3]
+    pub up: [f32; 3]
+    pub ahead: [f32; 3]
+    pub focus: f32
+    pub middle_x: f32
+    pub middle_y: f32
+    pub wide: u64
+    pub high: u64
+}
+/// One picture of numbers and its size; rows are a multiple of 16 numbers long.
+@derive(Copy)
+struct Sheet { at: u64, wide: u64, high: u64, stride: u64 }
+
+struct Painter {
+    given: u64
+    places: Map<str, u64>
+    steps: Map<str, u64>
+    /// the finished picture
+    full: Sheet
+    /// what is drawn each time
+    small: Sheet
+    /// the pictures put together so far, and how many samples each pixel has; this one's and the last one's take turns
+    joined: [u64; 2]
+    weights: [u64; 2]
+    now: u64
+    usual: u64
+    varied: u64
+    moved_x: u64
+    moved_y: u64
+    bright: u64
+    fog: u64
+    fog_left: u64
+    air: u64
+    many: u64
+    sky: u64
+    mirror: u64
+    samples: u64
+    ambient: u64
+    spills: [Sheet; 6]
+    folded: u64
+    screen: u64
+    /// pictures drawn so far, and since the last fresh start
+    turn: u64
+    joined_count: u64
+    exposure: f32
+    before: Eye
+    sun: Sun
+}
+/// The light of the sky at a moment.
+@derive(Copy)
+struct Sun {
+    /// the time it was worked out for, below 0 at the start
+    time: f64
+    toward: [f32; 3]
+    key: [f32; 3]
+    key_light: [f32; 3]
+    mean_sky: [f32; 3]
+    night: f32
+    moon: bool
+}
+
+@overflow(wrap)
+fn Painter.whole(p: Painter, name: str, v: u64) needs { std.Unsafe, Machine } {
+    let place = p.places.lookup_str(name) ?? {
+        complain_inside(name)
+        0
+    }
+    put_u64(p.given + place * 8, v)
+}
+fn Painter.number(p: Painter, name: str, v: f32) needs { std.Unsafe, Machine } { p.whole(name, v.to_bits().to_u64()) }
+fn Painter.three(p: Painter, name: str, v: [f32; 3]) needs { std.Unsafe, Machine } {
+    let first = p.places.lookup_str("${name}_x") ?? {
+        complain_inside(name)
+        0
+    }
+    for i in 0..3u64 { put_u64(p.given + (first + i) * 8, v[i].to_bits().to_u64()) }
+}
+/// Three rows of `n` numbers behind each other.
+fn Painter.rows(p: Painter, name: str, at: u64, n: u64) needs { std.Unsafe, Machine } {
+    let first = p.places.lookup_str("${name}_x") ?? {
+        complain_inside(name)
+        0
+    }
+    for i in 0..3u64 { put_u64(p.given + (first + i) * 8, at + i * n * 4) }
+}
+/// The formulas and this file do not fit together.
+fn complain_inside(name: str) needs { std.Unsafe, Machine } {
+    let s = "utter: the picture steps do not know \"$name\"\n"
+    let n = put_bytes(SCRATCH, std.bytes.of_str(s))
+    system(WRITE, 2, SCRATCH, n, 0)
+    let _ = system(EXIT, 3, 0, 0, 0)
+}
+/// Runs a step on all threads, `rows` rows at a time.
+@overflow(wrap)
+fn Painter.run(p: Painter, name: str, wide: u64, high: u64, rows: u64) needs { std.Unsafe, Machine, Steps } {
+    put_u64(STEP_CODE, p.steps.lookup_str(name) ?? 0)
+    put_u64(STEP_GIVEN, p.given)
+    put_u64(STEP_WIDE, wide)
+    put_u64(STEP_HIGH, high)
+    put_u64(STEP_ROWS, rows)
+    parallel(Steps.piece().raw(), 0, (high + rows - 1) / rows)
+}
+fn round_up(n: u64) -> u64 { (n + 15) / 16 * 16 }
+fn Sheet.new(wide: u64, high: u64, numbers: u64) -> Sheet needs { std.Unsafe, Machine } {
+    let stride = round_up(wide)
+    // A row more on each side: steps may look one pixel past the edge.
+    Sheet { at: large_block((stride * numbers * (high + 2) + 32) * 4) + (stride * numbers + 16) * 4, wide, high, stride }
+}
+fn blank(bytes: u64) -> u64 needs { std.Unsafe, Machine } {
+    let at = large_block(bytes)
+    zero_bytes(at, bytes)
+    at
+}
+
+/// Everything for pictures of a size. `share` is the part of the width and height that is drawn each time.
+@overflow(wrap)
+fn Painter.new(wide: u64, high: u64, small_wide: u64, small_high: u64) -> Painter needs { std.Unsafe, Machine } {
+    let table = u64_at(G_PICTURE)
+    let steps: Map<str, u64> = Map.new()
+    let count = contract.STEPS.len()
+    for i in 0..count { steps.insert(contract.STEPS[i].clone(), u64_at(table + i * 8)) }
+    let places: Map<str, u64> = Map.new()
+    let name: Vec<u8> = []
+    let place: u64 = 0
+    for i in 0..u64_at(table + count * 8) {
+        let c = u8_at(table + (count + 1) * 8 + i)
+        if c == 10 {
+            places.insert(std.text.from_utf8_lossy(name), place)
+            name.clear()
+            place += 1
+        } else {
+            name.push(c)
+        }
+    }
+    let full = Sheet.new(wide, high, 1)
+    let small = Sheet.new(small_wide, small_high, 1)
+    let n = small.stride * (small.high + 1) * 4
+    let spills: [Sheet; 6] = [small; 6]
+    let w = small_wide
+    let h = small_high
+    for i in 0..SPILLS {
+        w = std.num.max(w / 2, 2)
+        h = std.num.max(h / 2, 2)
+        spills[i] = Sheet.new(w, h, 3)
+    }
+    let nowhere: [f32; 3] = [0.0; 3]
+    let p = Painter {
+        given: blank(PLACES_BYTES), places: move places, steps: move steps,
+        joined: [full.at, Sheet.new(wide, high, 1).at], weights: [Sheet.new(wide, high, 1).at, Sheet.new(wide, high, 1).at], now: 0,
+        usual: blank(n), varied: blank(n), moved_x: blank(n), moved_y: blank(n), bright: blank(n),
+        fog: blank(FOG_WIDE * FOG_HIGH * (FOG_DEEP + 1) * 12), fog_left: blank(FOG_WIDE * FOG_HIGH * (FOG_DEEP + 1) * 4),
+        air: blank(256 * 65 * 12), many: blank(32 * 33 * 12), sky: blank(192 * 105 * 12), mirror: blank(384 * 97 * 12),
+        samples: blank(1040 * 12), ambient: blank(256), folded: blank(spills[0].stride * (spills[0].high + 1) * 4), spills,
+        screen: blank(full.stride * (high + 1) * 4), full, small, turn: 0, joined_count: 0, exposure: 1.0,
+        before: Eye { at: nowhere, right: nowhere, up: nowhere, ahead: nowhere, focus: 1.0, middle_x: 0.0, middle_y: 0.0, wide: 0, high: 0 },
+        sun: Sun { time: -1.0, toward: nowhere, key: nowhere, key_light: nowhere, mean_sky: nowhere, night: 0.0, moon: false }
+    }
+    p.fixed()
+    p
+}
+/// What never changes.
+fn Painter.fixed(p: Painter) needs { std.Unsafe, Machine } {
+    p.rows("air_is", p.air, 256 * 65)
+    p.rows("many_is", p.many, 32 * 33)
+    p.rows("sky_is", p.sky, 192 * 105)
+    p.rows("mirror_is", p.mirror, 384 * 97)
+    p.rows("ambient_light", p.ambient, 9)
+    p.number("sun_power", SUN_POWER)
+    p.whole("wide", p.small.wide)
+    p.whole("high", p.small.high)
+    p.whole("stride", p.small.stride)
+    p.whole("full_wide", p.full.wide)
+    p.whole("full_high", p.full.high)
+    p.whole("full_stride", p.full.stride)
+    p.whole("light", p.small.at)
+    p.whole("small", p.small.at)
+    p.whole("usual", p.usual)
+    p.whole("usual_in", p.usual)
+    p.whole("varied", p.varied)
+    p.whole("varied_in", p.varied)
+    p.whole("moved_x", p.moved_x)
+    p.whole("moved_x_in", p.moved_x)
+    p.whole("moved_y", p.moved_y)
+    p.whole("moved_y_in", p.moved_y)
+    p.whole("bright", p.bright)
+    p.whole("screen", p.screen)
+    p.whole("folded", p.folded)
+    p.whole("glow", p.folded)
+    let cells = FOG_WIDE * FOG_HIGH * FOG_DEEP
+    p.rows("fog_light", p.fog, cells)
+    p.rows("to_fog", p.fog, cells)
+    p.whole("fog_left", p.fog_left)
+    p.whole("to_left", p.fog_left)
+    p.number("sharp", 0.3)
+}
+
+// ---------------------------------------------------------------- the sun and the sky
+const TURN: f64 = 6.283185307179586
+
+fn unit_of(x: f64, y: f64, z: f64) -> [f32; 3] {
+    let l = std.f64.sqrt(x * x + y * y + z * z)
+    if l < 1.0e-12 { return [0.0, 0.0, 1.0] }
+    [(x / l).to_f32(), (y / l).to_f32(), (z / l).to_f32()]
+}
+fn held_in(x: f64, low: f64, high: f64) -> f64 { std.f64.min(std.f64.max(x, low), high) }
+fn sine(x: f64) -> f64 { circular(x, 0) }
+fn cosine(x: f64) -> f64 { circular(x, 1) }
+
+/// The sun moves in steps of 10 seconds; the clouds drift all the time.
+fn Painter.sky_at(mut p: Painter, time: f64, hour: f32, cover: f32) needs { std.Unsafe, Machine, Steps } {
+    p.number("clouds", cover)
+    let step = std.f64.floor(time / 10.0) * 10.0
+    p.number("sky_clock", time.to_f32())
+    if step == p.sun.time { return }
+    let h = hour.to_f64() + step / 3600.0
+    h -= 24.0 * std.f64.floor(h / 24.0)
+    let t = (h - 6.0) / 14.0
+    let high: f64 = 0.0
+    let around: f64 = 0.0
+    if t >= 0.0 && t <= 1.0 {
+        high = sine(t * TURN * 0.5) * 1.05 - 0.015
+        around = (t - 0.5) * TURN * 0.5
+    } else {
+        let n = if t > 1.0 { (h - 20.0) / 10.0 } else { (h + 4.0) / 10.0 }
+        high = -sine(n * TURN * 0.5) * 0.7 - 0.015
+        around = TURN * 0.25 + n * TURN * 0.5
+    }
+    let s = unit_of(sine(around) * cosine(high), sine(high), cosine(around) * cosine(high))
+    let y = s[1].to_f64()
+    let night = held_in((0.09 - y) / 0.17, 0.0, 1.0).to_f32()
+    p.three("sun", s)
+    p.number("night", night)
+    p.rows("to", p.air, 256 * 65)
+    p.run("air_table", 256, 64, 4)
+    p.rows("to", p.many, 32 * 33)
+    p.run("many_table", 32, 32, 2)
+    p.rows("to", p.sky, 192 * 105)
+    p.run("sky_table", 192, 104, 4)
+    let moon = y < -0.035
+    let key = s
+    let light: [f32; 3] = [0.0; 3]
+    if moon {
+        key = unit_of(-0.45, 0.62, 0.5)
+        let much = held_in((-0.035 - y) / 0.1, 0.0, 1.0).to_f32()
+        light = [0.022f32 * much, 0.028f32 * much, 0.042f32 * much]
+    } else {
+        if key[1] < 0.02 { key = unit_of(s[0].to_f64(), 0.02, s[2].to_f64()) }
+        p.rows("to", p.samples, 1024)
+        p.run("sun_now", 16, 1, 1)
+        for i in 0..3u64 { light[i] = f32_at(p.samples + i * 4096) * SUN_POWER }
+    }
+    p.three("key", key)
+    p.three("key_light", light)
+    p.number("moon", if moon { 1.0 } else { 0.0 })
+    p.sun = Sun { time: step, toward: s, key, key_light: light, mean_sky: p.sun.mean_sky, night, moon }
+    // The mean light of the sky is part of the light of the clouds, so this goes round twice.
+    p.whole_sky()
+    p.whole_sky()
+}
+/// The light of the whole sky and of the bright ground on a surface, as 9 numbers for each color.
+fn Painter.whole_sky(mut p: Painter) needs { std.Unsafe, Machine, Steps } {
+    p.three("mean_sky", p.sun.mean_sky)
+    p.rows("to", p.samples, 1024)
+    p.run("sky_samples", 64, 16, 1)
+    let mean: [f64; 3] = [0.0; 3]
+    for c in 0..3u64 {
+        for i in 0..512u64 { mean[c] += f32_at(p.samples + (c * 1024 + i) * 4).to_f64() }
+        mean[c] /= 512.0
+    }
+    let ground: [f64; 3] = [0.16, 0.155, 0.15]
+    let height = std.f64.max(p.sun.key[1].to_f64(), 0.0)
+    let sums: [f64; 27] = [0.0; 27]
+    for i in 0..1024u64 {
+        let k = i.to_f64() + 0.5
+        let y = 1.0 - k / 512.0
+        let r = std.f64.sqrt(1.0 - y * y)
+        let a = k * 2.39996323
+        let x = r * cosine(a)
+        let z = r * sine(a)
+        let of: [f64; 9] = [0.282095, 0.488603 * y, 0.488603 * z, 0.488603 * x, 1.092548 * x * y, 1.092548 * y * z,
+            0.315392 * (3.0 * z * z - 1.0), 1.092548 * x * z, 0.546274 * (x * x - y * y)]
+        for c in 0..3u64 {
+            let light = if i < 512 {
+                f32_at(p.samples + (c * 1024 + i) * 4).to_f64()
+            } else {
+                (mean[c] * TURN * 0.5 + p.sun.key_light[c].to_f64() * height) * ground[c] / (TURN * 0.5)
+            }
+            for j in 0..9u64 { sums[c * 9 + j] += light * of[j] }
+        }
+    }
+    for c in 0..3u64 {
+        p.sun.mean_sky[c] = mean[c].to_f32()
+        for j in 0..9u64 {
+            let spread: f64 = if j == 0 { 1.0 } else if j < 4 { 0.6666666667 } else { 0.25 }
+            put_f32(p.ambient + (c * 9 + j) * 4, (sums[c * 9 + j] * 4.0 * (TURN * 0.5) / 1024.0 * spread).to_f32())
+        }
+    }
+    p.three("mean_sky", p.sun.mean_sky)
+}
+
+// ---------------------------------------------------------------- one round
+/// The part of a pixel by which the eye is shifted in each round: evenly spread, never the same.
+fn shift_of(turn: u64, base: u64) -> f32 {
+    let f = 1.0 / base.to_f64()
+    let v: f64 = 0.0
+    let k = turn
+    while k > 0 {
+        v += f * (k % base).to_f64()
+        k /= base
+        f /= base.to_f64()
+    }
+    (v - 0.5).to_f32()
+}
+/// The eye for the next round, looking at the smaller picture.
+fn Painter.eye(p: Painter, at: [f32; 3], to: [f32; 3], view: f32) -> Eye {
+    let ahead = unit_of((to[0] - at[0]).to_f64(), (to[1] - at[1]).to_f64(), (to[2] - at[2]).to_f64())
+    let (x, y, z) = (ahead[0].to_f64(), ahead[1].to_f64(), ahead[2].to_f64())
+    // ahead x (0, 1, 0), or x (0, 0, 1) when looking straight up or down
+    let right = if std.f64.abs(y) > 0.999 { unit_of(y, -x, 0.0) } else { unit_of(-z, 0.0, x) }
+    let (a, b, c) = (right[0].to_f64(), right[1].to_f64(), right[2].to_f64())
+    let up: [f32; 3] = [(b * z - c * y).to_f32(), (c * x - a * z).to_f32(), (a * y - b * x).to_f32()]
+    let half = view.to_f64() * 0.5
+    let turn = p.turn % 1024 + 1
+    Eye {
+        at, right, up, ahead, focus: (p.small.wide.to_f64() * 0.5 * cosine(half) / sine(half)).to_f32(),
+        middle_x: p.small.wide.to_f32() * 0.5 + shift_of(turn, 2), middle_y: p.small.high.to_f32() * 0.5 + shift_of(turn, 3),
+        wide: p.small.wide, high: p.small.high
+    }
+}
+/// Forgets the pictures before: after a cut, or for a still picture of its own.
+fn Painter.afresh(mut p: Painter) { p.joined_count = 0 }
+
+/// Everything after the world has been drawn into `depth` and `id` from this eye. With `still`, nothing has moved since the
+/// last round, so rounds simply add up.
+@overflow(wrap)
+fn Painter.round(mut p: Painter, e: Eye, still: bool, wish: f32) needs { std.Unsafe, Machine, Steps } {
+    p.three("eye", e.at)
+    p.three("right", e.right)
+    p.three("up", e.up)
+    p.three("ahead", e.ahead)
+    p.number("focus", e.focus)
+    p.number("middle_x", e.middle_x)
+    p.number("middle_y", e.middle_y)
+    p.number("shift_x", p.small.wide.to_f32() * 0.5 - e.middle_x)
+    p.number("shift_y", p.small.high.to_f32() * 0.5 - e.middle_y)
+    // The pattern of chances wanders with each round; after 1024 rounds it starts again.
+    let t = (p.turn % 1024).to_f64()
+    p.number("turn", t.to_f32())
+    p.number("fog_turn", (t * 0.7548777 + 0.5 - std.f64.floor(t * 0.7548777 + 0.5)).to_f32())
+    p.rows("to", p.mirror, 384 * 97)
+    if p.turn == 0 || p.joined_count == 0 {
+        p.run("mirror_table", 384, 96, 4)
+    } else {
+        // Clouds drift slowly, so an eighth of the mirrored sky is made new each time.
+        let part = p.turn % 8
+        p.run_rows("mirror_table", 384, part * 12, part * 12 + 12)
+    }
+    let first = p.joined_count == 0
+    p.whole("has_before", if first { 0 } else { 1 })
+    p.whole("still", if still { 1 } else { 0 })
+    p.three("before_eye", p.before.at)
+    p.three("before_right", p.before.right)
+    p.three("before_up", p.before.up)
+    p.three("before_ahead", p.before.ahead)
+    p.number("before_focus", p.before.focus * p.full.wide.to_f32() / p.small.wide.to_f32())
+    let other = 1 - p.now
+    p.whole("before", p.joined[other])
+    p.whole("before_weight", p.weights[other])
+    p.whole("full", p.joined[p.now])
+    p.whole("full_weight", p.weights[p.now])
+    p.whole("finished", p.joined[p.now])
+    p.number("before_exposure", p.exposure)
+    p.number("exposure", p.exposure)
+    p.run("fog", FOG_WIDE, FOG_HIGH, 2)
+    p.run("light", p.small.wide, p.small.high, 8)
+    if first {
+        // The first look tells how bright it is; the second is the picture.
+        p.exposure = p.right_exposure(wish)
+        p.number("exposure", p.exposure)
+        p.number("before_exposure", p.exposure)
+        p.run("light", p.small.wide, p.small.high, 8)
+    }
+    p.run("around", p.small.wide, p.small.high, 8)
+    p.run("gather", p.full.wide, p.full.high, 8)
+    p.before = e
+    p.now = other
+    p.turn += 1
+    p.joined_count += 1
+}
+/// Some rows of a step on this thread.
+fn Painter.run_rows(p: Painter, name: str, wide: u64, from: u64, to: u64) needs { std.Unsafe, Steps } {
+    Steps.run(p.steps.lookup_str(name) ?? 0, p.given, 0, wide, from, to)
+}
+/// How strongly to expose what the last `light` made.
+@overflow(wrap)
+fn Painter.right_exposure(p: Painter, wish: f32) -> f32 needs { std.Unsafe, Machine, Steps } {
+    let rows = std.num.max(p.small.high / 8, 1)
+    p.run("measure", p.small.wide, rows, 16)
+    let sum: f64 = 0.0
+    for y in 0..rows {
+        // eight sums side by side
+        let line = all8(0.0)
+        let x: u64 = 0
+        while x + 8 <= p.small.wide {
+            line = line + lanes_at(p.bright + (y * p.small.stride + x) * 4)
+            x += 8
+        }
+        sum += std.simd.f32x8.reduce_add(line).to_f64()
+    }
+    let average = sum / (rows * (p.small.wide / 8 * 8)).to_f64()
+    (0.21 * exp_parts(average * -0.82 * 0.6931471805599453, 0.0)).to_f32() * wish
+}
+/// The eye gets used to a new brightness: `share` of the way in this picture.
+fn Painter.get_used(mut p: Painter, wish: f32, share: f32) needs { std.Unsafe, Machine, Steps } {
+    let right = p.right_exposure(wish)
+    p.exposure += (right - p.exposure) * share
+}
+/// The colors for a screen in `p.screen`, 4 bytes a pixel.
+@overflow(wrap)
+fn Painter.finish(p: Painter, bloom: f32) needs { std.Unsafe, Machine, Steps } {
+    p.whole("finished", p.joined[1 - p.now])
+    p.number("glow_share", std.f32.min(std.f32.max(0.075f32 * bloom, 0.0), 0.8))
+    if bloom > 0.0 {
+        p.number("spill_share", 0.62)
+        let from = p.small
+        for i in 0..SPILLS {
+            let to = p.spills[i]
+            p.whole("first_spill", if i == 0 { 1 } else { 0 })
+            p.wider(from)
+            if i > 0 { p.rows("wider", from.at, from.stride * from.high) }
+            p.spill(to)
+            p.run("shrink", to.wide, to.high, 8)
+            from = to
+        }
+        for j in 1..SPILLS {
+            let i = SPILLS - j
+            p.wider(p.spills[i])
+            p.rows("narrower", p.spills[i].at, p.spills[i].stride * p.spills[i].high)
+            p.spill(p.spills[i - 1])
+            p.run("grow", p.spills[i - 1].wide, p.spills[i - 1].high, 8)
+        }
+        p.run("fold", p.spills[0].wide, p.spills[0].high, 16)
+    }
+    p.run("show", p.full.wide, p.full.high, 8)
+}
+fn Painter.wider(p: Painter, s: Sheet) needs { std.Unsafe, Machine } {
+    p.whole("wider_wide", s.wide)
+    p.whole("wider_high", s.high)
+    p.whole("wider_stride", s.stride)
+}
+fn Painter.spill(p: Painter, s: Sheet) needs { std.Unsafe, Machine } {
+    p.whole("spill_wide", s.wide)
+    p.whole("spill_high", s.high)
+    p.whole("spill_stride", s.stride)
+    p.rows("spill", s.at, s.stride * s.high)
+}

@@ -82,9 +82,10 @@ to find road(x, z, rx, rz, f):
     when wet > 0:
         puddle = smooth(0.28 - 0.62 * wet, 0.42 - 0.62 * wet, clouded2(x * 0.13 + 3, z * 0.13, 4) + ao * 0.022 - 0.05)
         c = c * (1 - 0.5 * wet)
-        rough = lerp(0.82 - 0.42 * wet, 0.045, puddle)
-        ripple = (1 - puddle) * 0.05 * smooth(0.3, 0.05, f)
-        when ripple > 0: n2 = unit((noise2(x * 9, z * 9) * ripple, 1, noise2(x * 9 + 40, z * 9) * ripple))
+        # Between the puddles a film of water over the stones: they show only from close by, further away it is rougher.
+        rough = lerp(0.82 - 0.36 * wet, 0.045, puddle * puddle)
+        stones = (1 - puddle) * 0.35 * smooth(0.02, 0.004, f)
+        when stones > 0: n2 = unit((noise2(x * 70, z * 70) * stones, 1, noise2(x * 70 + 40, z * 70) * stones))
     give c, rough, n2
 to find open_ground(p, n, f):
     k = 0
@@ -97,6 +98,11 @@ to find open_ground(p, n, f):
     when has_water != 0:
         c = lerp((0.42, 0.35, 0.24) * (1 + k * 0.25), c, smooth(water_height + 1.2, water_height + 3.5, p.y + big * 2))
     give c
+# The height of the ground; around a town it is flat.
+to find ground_height(x, z):
+    h = ground_shape((x, 0, z))
+    when half_city > 0: h *= smooth(half_city + 30, half_city + 260, max(abs(x), abs(z)))
+    give h
 to find waves(x, z, f):
     dx = 0
     dz = 0
@@ -114,7 +120,7 @@ to find waves(x, z, f):
     give unit((-dx, 1, -dz))
 
 # mat: what the triangle is made of. p, n0, dir: place, normal and view in the thing's own space. f: meters per pixel.
-to find surface(mat, ent, rnd, p, n0, dir, wp, n, f):
+to find surface(mat, ent, rnd, p, n0, dir, wp, n, f, s, co):
     color = (0.5, 0.5, 0.5)
     rough = 0.9
     metal = 0
@@ -189,4 +195,21 @@ to find surface(mat, ent, rnd, p, n0, dir, wp, n, f):
         color = lerp((0.07, 0.14, 0.03), (0.16, 0.2, 0.05), chance_of(whole(p.x * 3) + whole(p.z * 3) * 71, 1))
         rough = 0.55
         thin = 0.6
+    # The things of the program say themselves what they look like; their exact shape gives the normal.
+    things = mat >= 32
+    when things:
+        e = max(f, 0.004)
+        for each different m in mat:
+            k = m - 32
+            a = shape_of(k, p + (e, -e, -e))
+            b = shape_of(k, p + (-e, -e, e))
+            c = shape_of(k, p + (-e, e, -e))
+            d = shape_of(k, p + (e, e, e))
+            turn_to = unit((a - b - c + d, c + d - a - b, b + d - a - c))
+            turn_to = either(dot(turn_to, n0) > 0.1, turn_to, n0)
+            color, rough, metal, glow = look_of(k, p, wp, turn_to, ent, (0.6, 0.6, 0.6), 0.6, 0, (0, 0, 0))
+            n = turned_back(turn_to, s, co)
+        rough = clamp(rough, 0.02, 1)
+        metal = sat(metal)
+        glow *= 2.1
     give color, rough, metal, glow, thin, n
