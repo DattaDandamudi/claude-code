@@ -1,0 +1,21 @@
+This program uses the library "dates".
+To "show (label) and (value)": say label followed by ": " followed by value.
+When the program starts:
+    Let leap years be an empty list of numbers.
+    For each year in (a list of 1900, 1999, 2000, 2024, 2025 and 2100):
+        If year is a leap year, add year to leap years.
+    Show "leap years" and leap years.
+    Show "days" and a list of (the number of days in month 2 of 2024), (the number of days in month 2 of 2025) and (the number of days in month 12 of 2025).
+    Show "numbers" and a list of (the day number of (1970, 1, 1)), (the day number of (2000, 2, 29)), (the day number of (1600, 12, 31)) and (the day number of (9999, 12, 31)).
+    Show "dates" and a list of (the date of day 0), (the date of day 11016), (the date of day -134775) and (the date of day 2932896).
+    Show "later" and the date 100 days after (2024, 12, 1).
+    Show "between" and the days from (2024, 1, 1) to (2025, 1, 1).
+    Show "weekdays" and a list of (the weekday of (1970, 1, 1)), (the weekday of (2026, 12, 31)) and (the weekday of (1969, 12, 28)).
+    Show "written" and (45, 3, 7) written as a date.
+    Show "read" and the date in "2026-12-31".
+    Show "clock" and 86399.9 written as a time.
+    Let wrong be 0.
+    For each number from -200000 to 200000 in steps of 37:
+        If the day number of (the date of day number) is not number, increase wrong by 1.
+    Show "wrong" and wrong.
+    If the x of today is at least 2025, say "today".

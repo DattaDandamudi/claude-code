@@ -1,0 +1,39 @@
+This program uses the library "grids".
+To "show (map)":
+    For each line in map: say line.
+When the program starts:
+    Let map be a list of "S.#....", "..#.##.", ".##..#.", "......G" and "####.##".
+    Let start be item 1 of the places of "S" on map.
+    Let goal be item 1 of the places of "G" on map.
+    Say start.
+    Say goal.
+    If (2, 2, 0) is free on map, say "free".
+    If (3, 1, 0) is free on map or (0, 1, 0) is free on map or (1, 9, 0) is free on map, say "wrong".
+    Let way be the shortest way from start to goal on map.
+    Say the length of way.
+    Show map with "o" at way.
+    Let closed be map with "#" at (a list of (1, 2, 0), (2, 1, 0)).
+    Say the length of (the shortest way from start to goal on closed).
+    Let maze be a maze of 21 by 11.
+    [ In a maze without rings there is one wall gap less than there are rooms. ]
+    Let open be the length of (the places of "." on maze).
+    Say open.
+    Let missed be 0.
+    For each place in the places of "." on maze:
+        If the shortest way from (2, 2, 0) to place on maze is empty, increase missed by 1.
+    Say missed.
+    Let cave be a cave of 40 by 20 with walls on 0.45.
+    Let walls be the length of (the places of "#" on cave).
+    If walls is between 200 and 700, say "cave".
+    Let roads be an empty table from texts to tables from texts to numbers.
+    Join "A" and "B" with 7 in roads.
+    Join "A" and "C" with 3 in roads.
+    Join "C" and "B" with 1 in roads.
+    Join "B" and "D" with 2 in roads.
+    Join "C" and "D" with 8 in roads.
+    Join "X" and "Y" with 1 in roads.
+    Say the cheapest way from "A" to "D" along roads.
+    Say the cheapest way from "A" to "X" along roads.
+To "join (one) and (other) with (cost) in (roads)":
+    If it is not true that roads has an entry for one, the entry for one in roads becomes an empty table from texts to numbers.
+    The entry for other in (the entry for one in roads) becomes cost.

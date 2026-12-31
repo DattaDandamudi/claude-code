@@ -1,0 +1,104 @@
+library dates
+  es fechas
+  fr dates
+  de Datum
+  pt datas
+  hi तिथियाँ
+  ja 日付
+  zh 日期
+(year) is a leap year
+  es (year) es bisiesto
+  fr (year) est bissextile
+  de (year) ein Schaltjahr ist
+  pt (year) é bissexto
+  hi (year) लीप वर्ष है
+  ja (year)がうるう年である
+  zh (year)是闰年
+the number of days in month (month) of (year)
+  es el número de días del mes (month) de (year)
+  fr le nombre de jours du mois (month) de (year)
+  de die Anzahl der Tage im Monat (month) von (year)
+  pt o número de dias do mês (month) de (year)
+  hi (year) के महीने (month) के दिनों की संख्या
+  ja (year)年(month)月の日数
+  zh (year)年(month)月的天数
+the day number of (date)
+  es el número de día de (date)
+  fr le numéro de jour de (date)
+  de die Tagesnummer von (date)
+  pt o número do dia de (date)
+  hi (date) की दिन संख्या
+  ja (date)の通し日数
+  zh (date)的日序号
+the date of day (number)
+  es la fecha del día (number)
+  fr la date du jour (number)
+  de das Datum von Tag (number)
+  pt a data do dia (number)
+  hi दिन (number) की तिथि
+  ja 通し日数(number)の日付
+  zh 日序号(number)的日期
+the date (count) days after (date)
+  es la fecha (count) días después de (date)
+  fr la date (count) jours après (date)
+  de das Datum (count) Tage nach (date)
+  pt a data (count) dias depois de (date)
+  hi (date) के (count) दिन बाद की तिथि
+  ja (date)の(count)日後の日付
+  zh (date)之后(count)天的日期
+the days from (first) to (second)
+  es los días de (first) a (second)
+  fr les jours de (first) à (second)
+  de die Tage von (first) bis (second)
+  pt os dias de (first) a (second)
+  hi (first) से (second) तक के दिन
+  ja (first)から(second)までの日数
+  zh 从(first)到(second)的天数
+the weekday of (date)
+  es el día de la semana de (date)
+  fr le jour de la semaine de (date)
+  de der Wochentag von (date)
+  pt o dia da semana de (date)
+  hi (date) का वार
+  ja (date)の曜日
+  zh (date)是星期几
+today
+  es hoy
+  fr aujourd'hui
+  de heute
+  pt hoje
+  hi आज
+  ja 今日の日付
+  zh 今天的日期
+(number) with (count) digits
+  es (number) con (count) cifras
+  fr (number) avec (count) chiffres
+  de (number) mit (count) Ziffern
+  pt (number) com (count) algarismos
+  hi (number) (count) अंकों में
+  ja (count)桁にそろえた(number)
+  zh (number)写满(count)位数字
+(date) written as a date
+  es (date) escrito como fecha
+  fr (date) écrit comme date
+  de (date) geschrieben als Datum
+  pt (date) escrito como data
+  hi (date) तिथि के रूप में लिखकर
+  ja 日付として書いた(date)
+  zh (date)写成日期
+the date in (text)
+  es la fecha en (text)
+  fr la date dans (text)
+  de das Datum in (text)
+  pt a data em (text)
+  hi (text) में लिखी तिथि
+  ja (text)に書かれた日付
+  zh (text)中的日期
+(seconds) written as a time
+  es (seconds) escrito como hora
+  fr (seconds) écrit comme heure
+  de (seconds) geschrieben als Uhrzeit
+  pt (seconds) escrito como hora
+  hi (seconds) समय के रूप में लिखकर
+  ja 時刻として書いた(seconds)
+  zh (seconds)写成时刻

@@ -387,6 +387,12 @@ impl<'a> Parser<'a> {
                 v.push(n.clone());
                 self.more(*e, v, sc, last, out);
             }
+            // "a, b, c" does without the "and".
+            for (e, n) in self.nt(Nt::E(if last { TIGHT } else { 0 }), q, sc).iter() {
+                let mut v = v.clone();
+                v.push(n.clone());
+                push(out, *e, many(v));
+            }
         }
         for q in self.fixed(&self.l.list_last, e) {
             for (e, n) in self.nt(Nt::E(if last { TIGHT } else { 0 }), q, sc).iter() {
@@ -396,6 +402,13 @@ impl<'a> Parser<'a> {
             }
         }
     }
+    /// The places after one or two articles.
+    fn past(&self, articles: Option<&[Vec<char>]>, at: usize) -> Vec<usize> {
+        let next = |at: usize| articles.unwrap_or(&[]).iter().filter_map(move |a| self.word(a, at));
+        let one: Vec<usize> = next(at).collect();
+        let two: Vec<usize> = one.iter().flat_map(|p| next(*p)).collect();
+        [one, two].concat()
+    }
     /// Follows a pattern. In the author's own phrases, articles may be added or left out.
     fn follow(&self, pat: &[Pat], skip: Option<&[Vec<char>]>, start: Way) -> Vec<Way> {
         let mut ways = vec![start];
@@ -404,13 +417,20 @@ impl<'a> Parser<'a> {
             for w in ways {
                 match x {
                     Pat::Lit(t) => {
-                        let skipped = || skip?.iter().find_map(|a| self.lit(t, self.word(a, w.at)?));
+                        let skipped = || self.past(skip, w.at).into_iter().find_map(|at| self.lit(t, at));
                         if let Some(at) = self.lit(t, w.at).or_else(skipped) {
                             next.push(Way { at, ..w });
                         }
                     }
                     Pat::Slot(s, ty) => {
-                        for (at, n) in self.slot(*ty, i + 1 == pat.len(), &w) {
+                        let mut found = self.slot(*ty, i + 1 == pat.len(), &w);
+                        // "a" can also be a small word that belongs to the phrase, as in Portuguese "de (x) a (y)".
+                        for at in self.past(skip, w.at) {
+                            for (e, n) in self.slot(*ty, i + 1 == pat.len(), &Way { at, ..w.clone() }) {
+                                push(&mut found, e, n);
+                            }
+                        }
+                        for (at, n) in found {
                             let mut w = Way { at, ..w.clone() };
                             match ty {
                                 'u' => w.inside = self.with(w.inside, &n.text),
@@ -449,6 +469,12 @@ impl<'a> Parser<'a> {
         }
         if op == "call" && matches!(self.names.funcs[kids[0].id()], Func::Of(n) if n != kids.len() - 1) {
             return None;
+        }
+        if op == "use" {
+            // Libraries have a name in every language.
+            if let Some(l) = crate::library::find(&kids[0].text) {
+                kids[0] = Node::text("text", l.name);
+            }
         }
         let num = if def(op).is_some_and(|d| d.class == Class::Act) { self.s.line(self.ws(start)) as f64 } else { 0.0 };
         Some(Rc::new(Node { op, kids, num, text: String::new() }))
@@ -787,6 +813,7 @@ impl<'a> Parser<'a> {
                         found.push(n);
                     }
                 }
+                found = sense::sensible(found);
                 match found.len() {
                     0 if !self.l.other.iter().any(|a| p.fixed(&[a[..a.len() - 2].to_vec()], start).len() > 0) => {}
                     0 => return Err(p.failure(start)),
@@ -807,6 +834,7 @@ impl<'a> Parser<'a> {
                     found.push(n.clone());
                 }
             }
+            found = sense::sensible(found);
             match found.len() {
                 0 => return Err(p.failure(start)),
                 1 => {
@@ -856,6 +884,7 @@ impl<'a> Parser<'a> {
                 first = Some(self.far.borrow().clone());
             }
         }
+        v = sense::sensible(v);
         match v.len() {
             1 => Ok(v.pop().unwrap()),
             0 => {

@@ -60,6 +60,7 @@ fn golden(name: &str, args: &[&str], code: i32) {
                 let t = utter(&["translate", src.to_str().unwrap(), "--to", l]);
                 assert!(t.status.success(), "{l}: {}", say(&t.stderr));
                 fs::write(d.join("p.utter"), t.stdout).unwrap();
+                let _ = fs::copy(here.join("data.json"), d.join("data.json"));
                 let exe = build(&d, "p", &[]).unwrap_or_else(|e| panic!("{l}: {e}"));
                 let o = run(&d, &exe, args, input);
                 assert_eq!(o.status.code(), Some(code), "{l}: {}", say(&o.stderr));
@@ -96,6 +97,22 @@ fn every_kind_of_value() {
 #[test]
 fn files_input_and_words() {
     golden("files", &["a", "b c"], 1);
+}
+/// Lists and texts that exist only within one sentence.
+#[test]
+fn temporary_lists() {
+    golden("temporaries", &[], 0);
+}
+/// The expected results come from Python: math, statistics, numpy, datetime, hashlib, zlib, base64, csv and json.
+#[test]
+fn libraries() {
+    for names in [
+        ["mathematics", "statistics", "lists", "texts", "chance"],
+        ["easing", "geometry", "colors", "patterns", "motion"],
+        ["grids", "data", "dates", "codes", "matrices"],
+    ] {
+        std::thread::scope(|s| names.iter().for_each(|n| drop(s.spawn(move || golden(&format!("lib_{n}"), &[], 0)))));
+    }
 }
 #[test]
 fn sixteen_at_once() {

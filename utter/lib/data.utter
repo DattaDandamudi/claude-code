@@ -1,0 +1,158 @@
+[ Tables, settings and JSON as texts. ]
+
+[ Rows of cells with commas between them, as spreadsheets write them. Cells in quotation marks may hold commas, new lines and doubled quotation marks. ]
+To find "the rows of the spreadsheet (text)":
+    Let rows be an empty list of lists of texts.
+    Let row be an empty list of texts.
+    Let cell be "".
+    Let quoted be no.
+    Let quote be the character with the code 34.
+    Let length be the length of text.
+    Let i be 1.
+    While i is at most length:
+        Let c be character i of text.
+        Increase i by 1.
+        If quoted is true:
+            If c is not quote:
+                Cell becomes cell followed by c.
+            Otherwise, if i is at most length and (the part of text from i to i) is quote:
+                Cell becomes cell followed by quote.
+                Increase i by 1.
+            Otherwise:
+                Quoted becomes no.
+        Otherwise, if c is quote:
+            Quoted becomes yes.
+        Otherwise, if c is ",":
+            Add cell to row.
+            Cell becomes "".
+        Otherwise, if c is a new line:
+            Add cell to row.
+            Add row to rows.
+            Empty row.
+            Cell becomes "".
+        Otherwise, if c is not the character with the code 13:
+            Cell becomes cell followed by c.
+    If it is not true that (cell is empty and row is empty):
+        Add cell to row.
+        Add row to rows.
+    The answer is rows.
+To find "(rows) as a spreadsheet":
+    Let quote be the character with the code 34.
+    Let lines be an empty list of texts.
+    For each row in rows:
+        Let cells be an empty list of texts.
+        For each cell in row:
+            Let text be cell as text.
+            If text contains "," or text contains quote or text contains a new line:
+                Text becomes quote followed by (text with quote replaced by (quote followed by quote)) followed by quote.
+            Add text to cells.
+        Add (the items of cells joined by ",") to lines.
+    The answer is (the items of lines joined by (a new line)) followed by a new line.
+
+[ Lines like "name = value"; what follows a "#" at the start of a line is a remark. ]
+To find "the settings in (text)":
+    Let settings be an empty table from texts to texts.
+    For each line in (text split at (a new line)):
+        Let spot be the place of "=" in line.
+        If spot is greater than 0 and the part of (line without spaces around it) from 1 to 1 is not "#":
+            Let name be (the part of line from 1 to (spot minus 1)) without spaces around it.
+            The entry for name in settings becomes (the part of line from (spot plus 1) to the length of line) without spaces around it.
+    The answer is settings.
+
+[ JSON becomes one flat table: {"user": {"name": "Ann", "ids": [7, 8]}} has the entries "user.name", "user.ids.1" and "user.ids.2". ]
+To find "the entries of the json (text)":
+    Let entries be an empty table from texts to texts.
+    Let quote be the character with the code 34.
+    Let path be an empty list of texts.
+    Let counts be an empty list of numbers.
+    Let length be the length of text.
+    Let named be no.
+    Let i be 1.
+    While i is at most length:
+        Let c be character i of text.
+        Increase i by 1.
+        If c is "{" or c is "[":
+            Add "" to path.
+            If c is "[", add 1 to counts, otherwise add 0 to counts.
+            Named becomes no.
+        Otherwise, if c is "}" or c is "]":
+            Make sure that it is not true that path is empty.
+            Remove item (the length of path) from path.
+            Remove item (the length of counts) from counts.
+        Otherwise, if c is ",":
+            Make sure that it is not true that counts is empty.
+            If the last item of counts is greater than 0, increase the last item of counts by 1.
+            Named becomes no.
+        Otherwise, if c is ":":
+            Named becomes yes.
+        Otherwise, if c is not " " and c is not (a new line) and c is not (the character with the code 9) and c is not (the character with the code 13):
+            Let value be "".
+            If c is quote:
+                Let open be yes.
+                While open is true:
+                    Make sure that i is at most length.
+                    Let d be character i of text.
+                    Increase i by 1.
+                    If d is quote:
+                        Open becomes no.
+                    Otherwise, if d is the character with the code 92:
+                        Let e be character i of text.
+                        Increase i by 1.
+                        If e is "n":
+                            Value becomes value followed by a new line.
+                        Otherwise, if e is "t":
+                            Value becomes value followed by the character with the code 9.
+                        Otherwise, if e is "r":
+                            Value becomes value followed by the character with the code 13.
+                        Otherwise, if e is "u":
+                            Let code be the hex number (the part of text from i to (i plus 3)).
+                            Increase i by 4.
+                            If code is between 55296 and 56319:
+                                Code becomes 65536 plus (code minus 55296) times 1024 plus the hex number (the part of text from (i plus 2) to (i plus 5)) minus 56320.
+                                Increase i by 6.
+                            Value becomes value followed by the character with the code code.
+                        Otherwise:
+                            Value becomes value followed by e.
+                    Otherwise:
+                        Value becomes value followed by d.
+            Otherwise:
+                Value becomes c.
+                While i is at most length and (it is not true that ",]} " contains the part of text from i to i) and (the part of text from i to i) is not a new line:
+                    Value becomes value followed by character i of text.
+                    Increase i by 1.
+            [ Inside braces the first text is the name of the entry. ]
+            If c is quote and named is no and (it is not true that counts is empty) and the last item of counts is 0:
+                The last item of path becomes value.
+            Otherwise:
+                Let names be an empty list of texts.
+                For each n from 1 to the length of path:
+                    If item n of counts is greater than 0, add (item n of counts) as text to names, otherwise add item n of path to names.
+                The entry for (the items of names joined by ".") in entries becomes value.
+    Make sure that path is empty.
+    The answer is entries.
+To find "the hex number (text)":
+    Let result be 0.
+    For each i from 1 to the length of text:
+        Let digit be the place of ((character i of text) in small letters) in "0123456789abcdef".
+        Make sure that digit is greater than 0.
+        Result becomes result times 16 plus digit minus 1.
+    The answer is result.
+
+To find "(text) in json quotes":
+    Let quote be the character with the code 34.
+    Let slash be the character with the code 92.
+    Let result be text with slash replaced by (slash followed by slash).
+    Result becomes result with quote replaced by (slash followed by quote).
+    Result becomes result with (a new line) replaced by (slash followed by "n").
+    Result becomes result with (the character with the code 9) replaced by (slash followed by "t").
+    Result becomes result with (the character with the code 13) replaced by (slash followed by "r").
+    The answer is quote followed by result followed by quote.
+[ One object with the entries of a table. Numbers and yes or no are written without quotation marks. ]
+To find "(entries) as json":
+    Let parts be an empty list of texts.
+    For each name in entries:
+        Let value be (the entry for name in entries) as text.
+        If it is not true that (value can be read as a number or value is "true" or value is "false" or value is "null"):
+            Value becomes value in json quotes.
+        Add (((name as text) in json quotes) followed by ": " followed by value) to parts.
+    The answer is "{" followed by (the items of parts joined by ", ") followed by "}".

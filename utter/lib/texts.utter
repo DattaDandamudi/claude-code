@@ -1,0 +1,95 @@
+[ Reading, cutting and laying out texts. ]
+
+To decide whether "(text) starts with (start)", check whether the part of text from 1 to the length of start is start.
+To decide whether "(text) ends with (end)", check whether the part of text from (the length of text minus the length of end plus 1) to the length of text is end.
+
+To find "(text) repeated (count) times":
+    Let result be "".
+    count times: result becomes result followed by text.
+    The answer is result.
+
+To find "(text) filled up to (width)":
+    Let missing be width minus the length of text.
+    The answer is text followed by (" " repeated missing times).
+
+To find "(text) pushed right to (width)":
+    Let missing be width minus the length of text.
+    The answer is (" " repeated missing times) followed by text.
+
+To find "(text) centered in (width)":
+    Let left be the whole part of ((width minus the length of text) divided by 2).
+    The answer is ((" " repeated left times) followed by text) filled up to width.
+
+To find "the words of (text)":
+    Let words be an empty list of texts.
+    For each word in ((text with (a new line) replaced by " ") split at " "):
+        If it is not true that word is empty, add word to words.
+    The answer is words.
+
+To find "the lines of (text)": the answer is text split at (a new line).
+
+To find "how often (piece) occurs in (text)": the answer is the length of (text split at piece) minus 1.
+
+To find "(text) before (mark)":
+    Let spot be the place of mark in text.
+    If spot is 0, the answer is text.
+    The answer is the part of text from 1 to (spot minus 1).
+
+To find "(text) after (mark)":
+    Let spot be the place of mark in text.
+    If spot is 0, the answer is "".
+    The answer is the part of text from (spot plus the length of mark) to the length of text.
+
+To find "(text) with a capital at the start":
+    If text is empty, the answer is text.
+    The answer is ((character 1 of text) in capital letters) followed by the part of text from 2 to the length of text.
+
+[ Whole numbers in any base from 2 to 36: "ff" is 255 in base 16. ]
+To find "(number) written in base (base)":
+    Make sure that base is between 2 and 36.
+    If number is 0, the answer is "0".
+    Let digits be "0123456789abcdefghijklmnopqrstuvwxyz".
+    Let result be "".
+    Let left be the absolute value of number.
+    While left is greater than 0:
+        Result becomes (character (left modulo base plus 1) of digits) followed by result.
+        Left becomes the whole part of (left divided by base).
+    If number is less than 0, the answer is "-" followed by result.
+    The answer is result.
+
+To find "the number (text) in base (base)":
+    Let digits be "0123456789abcdefghijklmnopqrstuvwxyz".
+    Let result be 0.
+    For each i from 1 to the length of text:
+        Let digit be (the place of ((character i of text) in small letters) in digits) minus 1.
+        Make sure that digit is between 0 and (base minus 1).
+        Result becomes result times base plus digit.
+    The answer is result.
+
+To find "(text) wrapped at (width)":
+    Let lines be an empty list of texts.
+    Let line be "".
+    For each word in (the words of text):
+        If line is empty:
+            Line becomes word.
+        Otherwise, if the length of line plus 1 plus the length of word is at most width:
+            Line becomes line followed by " " followed by word.
+        Otherwise:
+            Add line to lines.
+            Line becomes word.
+    If it is not true that line is empty, add line to lines.
+    The answer is the items of lines joined by (a new line).
+
+[ How many letters must be added, removed or changed to turn one text into the other. ]
+To find "the number of changes from (first) to (second)":
+    Let row be an empty list of numbers.
+    For each j from 0 to the length of second: add j to row.
+    For each i from 1 to the length of first:
+        Let corner be item 1 of row.
+        Item 1 of row becomes i.
+        For each j from 1 to the length of second:
+            Let old be item (j plus 1) of row.
+            Let cost be either, when character i of first is character j of second, 0 or else 1.
+            Item (j plus 1) of row becomes the smaller of (corner plus cost) and (1 plus the smaller of old and (item j of row)).
+            Corner becomes old.
+    The answer is the last item of row.

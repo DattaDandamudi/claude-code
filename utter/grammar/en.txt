@@ -20,6 +20,11 @@ infix.over = divided by
 infix.mod = modulo
 infix.power = to the power of
 infix.moved = moved by
+infix.turned = turned by
+infix.scaled = scaled by
+infix.repeated = repeated every
+infix.mirrored = mirrored along
+infix.warped = with the point at
 cond.and = and
 cond.or = or
 seq = , and
@@ -42,6 +47,7 @@ msg.no = no
 
 title = this game is called {0}
  | this world is called {0}
+ | the title is {0}
 seed = the seed is {0}
 clock = the time of day is {0}
  | it is {0} o'clock

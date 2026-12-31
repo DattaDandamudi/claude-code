@@ -1,0 +1,80 @@
+library easing
+  es suavizado
+  fr adoucissement
+  de Übergänge
+  pt suavização
+  hi सहजता
+  ja 緩急
+  zh 缓动
+(t) easing in
+  es (t) arrancando suave
+  fr (t) démarrant doucement
+  de (t) sanft beginnend
+  pt (t) começando suave
+  hi (t) धीरे शुरू होकर
+  ja ゆっくり始まる(t)
+  zh (t)缓入
+(t) easing out
+  es (t) frenando suave
+  fr (t) finissant doucement
+  de (t) sanft endend
+  pt (t) terminando suave
+  hi (t) धीरे खत्म होकर
+  ja ゆっくり終わる(t)
+  zh (t)缓出
+(t) easing in and out
+  es (t) arrancando y frenando suave
+  fr (t) démarrant et finissant doucement
+  de (t) sanft beginnend und endend
+  pt (t) começando e terminando suave
+  hi (t) धीरे शुरू और खत्म होकर
+  ja ゆっくり始まり終わる(t)
+  zh (t)两端缓动
+(t) easing very softly
+  es (t) muy suavemente
+  fr (t) très doucement
+  de (t) ganz weich
+  pt (t) muito suavemente
+  hi (t) बहुत नरमी से
+  ja とても滑らかな(t)
+  zh (t)非常柔和
+(t) pulling back first
+  es (t) retrocediendo primero
+  fr (t) reculant d'abord
+  de (t) erst ausholend
+  pt (t) recuando primeiro
+  hi (t) पहले पीछे हटकर
+  ja まず引いてから進む(t)
+  zh (t)先后退
+(t) overshooting
+  es (t) pasándose de largo
+  fr (t) dépassant le but
+  de (t) überschießend
+  pt (t) passando do ponto
+  hi (t) आगे निकलकर
+  ja 行き過ぎて戻る(t)
+  zh (t)冲过再回
+(t) springing
+  es (t) como un muelle
+  fr (t) comme un ressort
+  de (t) federnd
+  pt (t) como uma mola
+  hi (t) स्प्रिंग की तरह
+  ja ばねのような(t)
+  zh (t)像弹簧
+(t) there and back
+  es (t) de ida y vuelta
+  fr (t) en aller et retour
+  de (t) hin und zurück
+  pt (t) de ida e volta
+  hi (t) जाकर लौटते हुए
+  ja 行って戻る(t)
+  zh (t)去而复返
+(t) bouncing
+  es (t) rebotando
+  fr (t) rebondissant
+  de (t) aufprallend
+  pt (t) quicando
+  hi (t) उछलते हुए
+  ja 弾む(t)
+  zh (t)弹跳

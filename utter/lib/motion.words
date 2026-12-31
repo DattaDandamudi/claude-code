@@ -1,0 +1,136 @@
+library motion
+  es movimiento
+  fr mouvement
+  de Bewegung
+  pt movimento
+  hi गति
+  ja 動き
+  zh 运动
+the spring from (place) at (speed) to (goal) with stiffness (stiffness)
+  es el muelle de (place) a velocidad (speed) hacia (goal) con rigidez (stiffness)
+  fr le ressort de (place) à la vitesse (speed) vers (goal) avec raideur (stiffness)
+  de die Feder von (place) mit Tempo (speed) nach (goal) mit Härte (stiffness)
+  pt a mola de (place) à velocidade (speed) até (goal) com rigidez (stiffness)
+  hi (place) से चाल (speed) पर (goal) तक कड़ाई (stiffness) का स्प्रिंग
+  ja 速度(speed)で(place)から(goal)へ引く硬さ(stiffness)のばね
+  zh 从(place)以速度(speed)拉向(goal)硬度(stiffness)的弹簧
+(value) after (seconds) of closing in on (goal) by half every (half)
+  es (value) tras (seconds) acercándose a (goal) a la mitad cada (half)
+  fr (value) après (seconds) en approchant (goal) de moitié toutes les (half)
+  de (value) nach (seconds) Annäherung an (goal) um die Hälfte alle (half)
+  pt (value) após (seconds) aproximando-se de (goal) pela metade a cada (half)
+  hi (value) (seconds) तक हर (half) में आधा होकर (goal) के पास आते हुए
+  ja (half)ごとに(goal)へ半分ずつ近づき(seconds)たった(value)
+  zh (value)每(half)向(goal)靠近一半经过(seconds)后
+(value) going to (goal) by at most (step)
+  es (value) yendo a (goal) como mucho (step)
+  fr (value) allant à (goal) d'au plus (step)
+  de (value) unterwegs zu (goal) um höchstens (step)
+  pt (value) indo a (goal) no máximo (step)
+  hi (value) (goal) की ओर ज़्यादा से ज़्यादा (step) बढ़कर
+  ja (goal)へ最大(step)だけ進めた(value)
+  zh (value)向(goal)最多变化(step)
+(place) walking to (goal) by at most (step)
+  es (place) caminando a (goal) como mucho (step)
+  fr (place) marchant vers (goal) d'au plus (step)
+  de (place) gehend nach (goal) um höchstens (step)
+  pt (place) andando até (goal) no máximo (step)
+  hi (place) से (goal) की ओर ज़्यादा से ज़्यादा (step) चलकर
+  ja (goal)へ最大(step)だけ歩いた(place)
+  zh (place)向(goal)最多走(step)
+the turn from (heading) to (goal)
+  es el giro de (heading) a (goal)
+  fr le virage de (heading) à (goal)
+  de die Drehung von (heading) nach (goal)
+  pt o giro de (heading) a (goal)
+  hi (heading) से (goal) तक का मोड़
+  ja (heading)から(goal)への回転
+  zh 从(heading)转到(goal)的转角
+(heading) turning to (goal) by at most (step)
+  es (heading) girando a (goal) como mucho (step)
+  fr (heading) virant vers (goal) d'au plus (step)
+  de (heading) drehend nach (goal) um höchstens (step)
+  pt (heading) virando para (goal) no máximo (step)
+  hi (heading) से (goal) की ओर ज़्यादा से ज़्यादा (step) मुड़कर
+  ja (goal)へ最大(step)だけ向きを変えた(heading)
+  zh (heading)向(goal)最多转(step)
+the speed to jump (height) with gravity (gravity)
+  es la velocidad para saltar (height) con gravedad (gravity)
+  fr la vitesse pour sauter (height) avec la gravité (gravity)
+  de das Tempo für einen Sprung von (height) bei Schwerkraft (gravity)
+  pt a velocidade para saltar (height) com gravidade (gravity)
+  hi गुरुत्व (gravity) में (height) कूदने की चाल
+  ja 重力(gravity)で(height)跳ぶ速さ
+  zh 重力(gravity)下跳(height)高的速度
+the throw from (start) to (goal) in (seconds) with gravity (gravity)
+  es el lanzamiento de (start) a (goal) en (seconds) con gravedad (gravity)
+  fr le lancer de (start) à (goal) en (seconds) avec la gravité (gravity)
+  de der Wurf von (start) nach (goal) in (seconds) bei Schwerkraft (gravity)
+  pt o arremesso de (start) a (goal) em (seconds) com gravidade (gravity)
+  hi गुरुत्व (gravity) में (start) से (goal) तक (seconds) में फेंक
+  ja 重力(gravity)で(start)から(goal)へ(seconds)で届く投げ
+  zh 重力(gravity)下从(start)到(goal)用时(seconds)的抛出速度
+the place (seconds) after a throw from (start) at (speed) with gravity (gravity)
+  es el lugar (seconds) después de un lanzamiento de (start) a (speed) con gravedad (gravity)
+  fr l'endroit (seconds) après un lancer de (start) à (speed) avec la gravité (gravity)
+  de der Ort (seconds) nach einem Wurf von (start) mit (speed) bei Schwerkraft (gravity)
+  pt o lugar (seconds) depois de um arremesso de (start) a (speed) com gravidade (gravity)
+  hi गुरुत्व (gravity) में (start) से (speed) पर फेंक के (seconds) बाद की जगह
+  ja 重力(gravity)で(start)から(speed)で投げて(seconds)後の位置
+  zh 重力(gravity)下从(start)以(speed)抛出(seconds)后的位置
+(speed) bounced off a wall facing (normal) keeping (share)
+  es (speed) rebotado en una pared orientada a (normal) conservando (share)
+  fr (speed) rebondi sur un mur tourné vers (normal) en gardant (share)
+  de (speed) abgeprallt an einer Wand mit Richtung (normal) bei Erhalt von (share)
+  pt (speed) rebatido numa parede voltada para (normal) mantendo (share)
+  hi (speed) (normal) की ओर मुँह वाली दीवार से (share) बचाकर टकराया
+  ja (normal)を向く壁で(share)を残して跳ね返った(speed)
+  zh (speed)在朝向(normal)的墙上反弹并保留(share)
+(speed) slowed by (share) per second
+  es (speed) frenado (share) por segundo
+  fr (speed) ralenti de (share) par seconde
+  de (speed) gebremst um (share) pro Sekunde
+  pt (speed) freado (share) por segundo
+  hi (speed) प्रति सेकंड (share) धीमा करके
+  ja 毎秒(share)だけ遅くした(speed)
+  zh (speed)每秒减慢(share)
+(speed) at most (top) fast
+  es (speed) con rapidez máxima (top)
+  fr (speed) d'une rapidité d'au plus (top)
+  de (speed) höchstens (top) schnell
+  pt (speed) com rapidez máxima (top)
+  hi (speed) ज़्यादा से ज़्यादा (top) तेज़
+  ja 速さ(top)までに抑えた(speed)
+  zh (speed)快慢不超过(top)
+the steering from (place) at (speed) toward (goal) with top speed (top)
+  es la maniobra de (place) a (speed) hacia (goal) con velocidad máxima (top)
+  fr la manœuvre de (place) à (speed) vers (goal) à vitesse maximale (top)
+  de das Lenken von (place) mit (speed) zu (goal) bei Höchsttempo (top)
+  pt a manobra de (place) a (speed) rumo a (goal) com velocidade máxima (top)
+  hi (place) से (speed) पर (goal) की ओर अधिकतम चाल (top) का संचालन
+  ja (place)から(speed)で(goal)へ向かう最高速(top)の操舵
+  zh 从(place)以(speed)朝(goal)最高速(top)的转向
+the steering from (place) at (speed) to stop at (goal) with top speed (top), braking within (radius)
+  es la maniobra de (place) a (speed) para parar en (goal) con velocidad máxima (top), frenando dentro de (radius)
+  fr la manœuvre de (place) à (speed) pour s'arrêter en (goal) à vitesse maximale (top), en freinant dans (radius)
+  de das Lenken von (place) mit (speed) zum Halt bei (goal) bei Höchsttempo (top), bremsend innerhalb von (radius)
+  pt a manobra de (place) a (speed) para parar em (goal) com velocidade máxima (top), freando dentro de (radius)
+  hi (place) से (speed) पर (goal) पर रुकने को अधिकतम चाल (top) और (radius) के अंदर ब्रेक का संचालन
+  ja (place)から(speed)で(goal)に止まる最高速(top)、減速半径(radius)の操舵
+  zh 从(place)以(speed)停在(goal)最高速(top)、在(radius)内刹车的转向
+the steering from (place) at (speed) away from (danger) with top speed (top)
+  es la maniobra de (place) a (speed) lejos de (danger) con velocidad máxima (top)
+  fr la manœuvre de (place) à (speed) loin de (danger) à vitesse maximale (top)
+  de das Lenken von (place) mit (speed) weg von (danger) bei Höchsttempo (top)
+  pt a manobra de (place) a (speed) para longe de (danger) com velocidade máxima (top)
+  hi (place) से (speed) पर (danger) से दूर अधिकतम चाल (top) का संचालन
+  ja (place)から(speed)で(danger)から逃げる最高速(top)の操舵
+  zh 从(place)以(speed)远离(danger)最高速(top)的转向
+(place) wrapped into a world of (size)
+  es (place) envuelto en un mundo de (size)
+  fr (place) replié dans un monde de (size)
+  de (place) umgeschlagen in eine Welt von (size)
+  pt (place) dobrado num mundo de (size)
+  hi (place) (size) की दुनिया में लपेटकर
+  ja 広さ(size)の世界に巻き戻した(place)
+  zh (place)绕回大小为(size)的世界

@@ -685,6 +685,10 @@ void build_geo(Mesh& m, Geo& g) {
   for (u32 c = 0; c < n; c++) L.lod[c] = tight(m.v, &L.idx[L.start[c] * 3], (L.start[c + 1] - L.start[c]) * 3);
   g.levels = 0;
   const float INF = 1e30f;
+  // Corners of groups that could not be simplified. Such a group stays visible next to every coarser version of
+  // its neighbours, so these corners must never move again.
+  Vec<u8> kept;
+  kept.zero(m.v.n);
   for (;;) {
     n = L.n();
     L.perr.fill(n, INF);
@@ -699,7 +703,8 @@ void build_geo(Mesh& m, Geo& g) {
     group_clusters(m.v, L, order, gs);
     u32 ng = gs.n - 1;
     Vec<u8> lock;
-    lock.zero(m.v.n);
+    lock.resize(m.v.n);
+    memcpy(lock.d, kept.d, m.v.n);
     Vec<u32> owner;
     owner.fill(m.v.n, 0xffffffffu);
     for (u32 q = 0; q < ng; q++)
@@ -772,6 +777,9 @@ void build_geo(Mesh& m, Geo& g) {
           N.err.push(o.err);
           N.lod.push(o.lod);
         }
+      } else {
+        for (u32 i = gs[q]; i < gs[q + 1]; i++)
+          for (u32 e = L.start[order[i]] * 3; e < L.start[order[i] + 1] * 3; e++) kept[L.idx[e]] = 1;
       }
       o.idx.drop();
       o.mat.drop();
@@ -793,6 +801,7 @@ void build_geo(Mesh& m, Geo& g) {
     L = N;
     if (!progress) break;
   }
+  kept.drop();
   m.drop();
   for (u32 i = 0; i < g.cl.n; i += 16) {
     Node k;

@@ -3,6 +3,7 @@
 mod lang;
 mod names;
 mod parse;
+mod sense;
 mod source;
 mod tree;
 mod write;

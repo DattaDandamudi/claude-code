@@ -1,0 +1,27 @@
+This program uses the library "texts".
+To "show (label) and (value)": say label followed by ": |" followed by value followed by "|".
+When the program starts:
+    If "naïve" starts with "naï" and "naïve" ends with "ve", say "both true".
+    If "naïve" starts with "ve" or "ve" ends with "naïve", say "wrong".
+    Show "repeated" and "ab" repeated 3 times.
+    Show "filled" and "ab" filled up to 5.
+    Show "pushed" and "ab" pushed right to 5.
+    Show "too long" and "abcdef" pushed right to 5.
+    Show "centered" and "ab" centered in 7.
+    Show "words" and the words of "  one  two
+three ".
+    Show "lines" and the lines of "a
+b
+
+c".
+    Show "occurs" and how often "an" occurs in "banana and an apple".
+    Show "before" and "key=value=x" before "=".
+    Show "after" and "key=value=x" after "=".
+    Show "after nothing" and "key" after "=".
+    Show "capital" and "élan vital" with a capital at the start.
+    Show "base 2" and 37 written in base 2.
+    Show "base 16" and -48879 written in base 16.
+    Show "from base 16" and the number "BeeF" in base 16.
+    Show "wrapped" and "the quick brown fox jumps over the lazy dog" wrapped at 12.
+    Show "changes" and the number of changes from "kitten" to "sitting".
+    Show "changes from nothing" and the number of changes from "" to "abc".

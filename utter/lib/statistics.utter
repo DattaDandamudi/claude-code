@@ -1,0 +1,88 @@
+[ What lists of numbers have to say. ]
+
+To find "the sum of (numbers)":
+    Let total be 0.
+    For each number in numbers: increase total by number.
+    The answer is total.
+
+To find "the mean of (numbers)":
+    Make sure that the length of numbers is greater than 0.
+    The answer is (the sum of numbers) divided by the length of numbers.
+
+To find "the largest of (numbers)":
+    Let best be item 1 of numbers.
+    For each number in numbers: best becomes the larger of best and number.
+    The answer is best.
+
+To find "the smallest of (numbers)":
+    Let best be item 1 of numbers.
+    For each number in numbers: best becomes the smaller of best and number.
+    The answer is best.
+
+[ The value that the given share of the numbers stays below: 0.5 for the median. ]
+To find "the quantile (share) of (numbers)":
+    Make sure that the length of numbers is greater than 0.
+    Let sorted numbers be numbers in order.
+    Let spot be 1 plus share times (the length of numbers minus 1).
+    Let below be the whole part of spot.
+    Let above be the smaller of (below plus 1) and the length of numbers.
+    The answer is the blend from (item below of sorted numbers) to (item above of sorted numbers) by (spot minus below).
+
+To find "the median of (numbers)": the answer is the quantile 0.5 of numbers.
+
+To find "the variance of (numbers)":
+    Let middle be the mean of numbers.
+    Let total be 0.
+    For each number in numbers: increase total by (number minus middle) times (number minus middle).
+    The answer is total divided by the length of numbers.
+
+To find "the standard deviation of (numbers)": the answer is the square root of (the variance of numbers).
+
+To find "the correlation between (xs) and (ys)":
+    Make sure that the length of xs is the length of ys.
+    Let middle x be the mean of xs.
+    Let middle y be the mean of ys.
+    Let both be 0.
+    Let left be 0.
+    Let right be 0.
+    For each i from 1 to the length of xs:
+        Let dx be item i of xs minus middle x.
+        Let dy be item i of ys minus middle y.
+        Increase both by dx times dy.
+        Increase left by dx times dx.
+        Increase right by dy times dy.
+    The answer is both divided by the square root of (left times right).
+
+[ The straight line that fits best: its rise for each step of x, and its height where x is 0. ]
+To find "the slope of the line through (xs) and (ys)":
+    Make sure that the length of xs is the length of ys.
+    Let middle x be the mean of xs.
+    Let middle y be the mean of ys.
+    Let both be 0.
+    Let left be 0.
+    For each i from 1 to the length of xs:
+        Let dx be item i of xs minus middle x.
+        Increase both by dx times (item i of ys minus middle y).
+        Increase left by dx times dx.
+    The answer is both divided by left.
+
+To find "the height at zero of the line through (xs) and (ys)":
+    Let slope be the slope of the line through xs and ys.
+    The answer is the mean of ys minus slope times (the mean of xs).
+
+To find "the running sums of (numbers)":
+    Let sums be the part of numbers from 1 to 0.
+    Let total be 0.
+    For each number in numbers:
+        Increase total by number.
+        Add total to sums.
+    The answer is sums.
+
+To find "the moving means of (numbers) over (count)":
+    Let means be the part of numbers from 1 to 0.
+    Let total be 0.
+    For each i from 1 to the length of numbers:
+        Increase total by item i of numbers.
+        If i is greater than count, decrease total by item (i minus count) of numbers.
+        If i is at least count, add total divided by count to means.
+    The answer is means.

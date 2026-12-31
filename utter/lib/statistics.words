@@ -1,0 +1,112 @@
+library statistics
+  es estadística
+  fr statistiques
+  de Statistik
+  pt estatística
+  hi सांख्यिकी
+  ja 統計
+  zh 统计
+the sum of (numbers)
+  es la suma de (numbers)
+  fr la somme de (numbers)
+  de die Summe von (numbers)
+  pt a soma de (numbers)
+  hi (numbers) का योग
+  ja (numbers)の合計
+  zh (numbers)的总和
+the mean of (numbers)
+  es la media de (numbers)
+  fr la moyenne de (numbers)
+  de das Mittel von (numbers)
+  pt a média de (numbers)
+  hi (numbers) का माध्य
+  ja (numbers)の平均値
+  zh (numbers)的平均数
+the largest of (numbers)
+  es el máximo de (numbers)
+  fr le maximum de (numbers)
+  de das Maximum von (numbers)
+  pt o máximo de (numbers)
+  hi (numbers) का अधिकतम
+  ja (numbers)の最大値
+  zh (numbers)的最大值
+the smallest of (numbers)
+  es el mínimo de (numbers)
+  fr le minimum de (numbers)
+  de das Minimum von (numbers)
+  pt o mínimo de (numbers)
+  hi (numbers) का न्यूनतम
+  ja (numbers)の最小値
+  zh (numbers)的最小值
+the quantile (share) of (numbers)
+  es el cuantil (share) de (numbers)
+  fr le quantile (share) de (numbers)
+  de das Quantil (share) von (numbers)
+  pt o quantil (share) de (numbers)
+  hi (numbers) का विभाजक (share)
+  ja (numbers)の分位点(share)
+  zh (numbers)的(share)分位数
+the median of (numbers)
+  es la mediana de (numbers)
+  fr la médiane de (numbers)
+  de der Median von (numbers)
+  pt a mediana de (numbers)
+  hi (numbers) की माध्यिका
+  ja (numbers)の中央値
+  zh (numbers)的中位数
+the variance of (numbers)
+  es la varianza de (numbers)
+  fr la variance de (numbers)
+  de die Varianz von (numbers)
+  pt a variância de (numbers)
+  hi (numbers) का प्रसरण
+  ja (numbers)の分散
+  zh (numbers)的方差
+the standard deviation of (numbers)
+  es la desviación típica de (numbers)
+  fr l'écart type de (numbers)
+  de die Standardabweichung von (numbers)
+  pt o desvio padrão de (numbers)
+  hi (numbers) का मानक विचलन
+  ja (numbers)の標準偏差
+  zh (numbers)的标准差
+the correlation between (xs) and (ys)
+  es la correlación entre (xs) y (ys)
+  fr la corrélation entre (xs) et (ys)
+  de die Korrelation zwischen (xs) und (ys)
+  pt a correlação entre (xs) e (ys)
+  hi (xs) और (ys) के बीच सहसंबंध
+  ja (xs)と(ys)の相関
+  zh (xs)和(ys)的相关系数
+the slope of the line through (xs) and (ys)
+  es la pendiente de la recta por (xs) y (ys)
+  fr la pente de la droite par (xs) et (ys)
+  de die Steigung der Geraden durch (xs) und (ys)
+  pt a inclinação da reta por (xs) e (ys)
+  hi (xs) और (ys) से होकर जाती रेखा की ढाल
+  ja (xs)と(ys)を通る直線の傾き
+  zh 过(xs)和(ys)的直线的斜率
+the height at zero of the line through (xs) and (ys)
+  es la altura en cero de la recta por (xs) y (ys)
+  fr la hauteur en zéro de la droite par (xs) et (ys)
+  de die Höhe bei null der Geraden durch (xs) und (ys)
+  pt a altura em zero da reta por (xs) e (ys)
+  hi (xs) और (ys) से होकर जाती रेखा की शून्य पर ऊँचाई
+  ja (xs)と(ys)を通る直線の零での高さ
+  zh 过(xs)和(ys)的直线在零处的高度
+the running sums of (numbers)
+  es las sumas acumuladas de (numbers)
+  fr les sommes cumulées de (numbers)
+  de die laufenden Summen von (numbers)
+  pt as somas acumuladas de (numbers)
+  hi (numbers) के संचयी योग
+  ja (numbers)の累計
+  zh (numbers)的累计和
+the moving means of (numbers) over (count)
+  es las medias móviles de (numbers) sobre (count)
+  fr les moyennes mobiles de (numbers) sur (count)
+  de die gleitenden Mittel von (numbers) über (count)
+  pt as médias móveis de (numbers) sobre (count)
+  hi (numbers) के (count) वाले चल माध्य
+  ja (numbers)の(count)個ごとの移動平均
+  zh (numbers)每(count)个的移动平均

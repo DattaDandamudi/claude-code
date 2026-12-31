@@ -1,0 +1,55 @@
+[ Patterns for ground, colors and shapes, worked out at any place instead of stored in pictures. ]
+
+To find "the layered noise at (place) with (count) layers":
+    Let total be 0.
+    Let size be 1.
+    Let spot be place.
+    count times:
+        Increase total by size times the noise at spot.
+        Size becomes size divided by 2.
+        Spot becomes spot times 2.03 plus (17.1, 9.2, 5.7).
+    The answer is total.
+To find "the ridged noise at (place) with (count) layers":
+    Let total be 0.
+    Let size be 0.5.
+    Let spot be place.
+    Let last be 1.
+    count times:
+        Let ridge be 1 minus the absolute value of (the noise at spot).
+        Last becomes ridge times ridge times last.
+        Increase total by size times last.
+        Size becomes size divided by 2.
+        Spot becomes spot times 2.03 plus (17.1, 9.2, 5.7).
+    The answer is total.
+To find "the swirled noise at (place) bent by (amount)", use the noise at (place plus (the noise at place, the noise at (place plus (5.2, 1.3, 8.4)), the noise at (place plus (9.7, 4.1, 2.8))) times amount).
+
+[ Always the same number from 0 to 1 for the same whole place. ]
+To find "the fixed chance of (place)", use the fractional part of ((the sine of ((the x of place) times 127.1 plus (the y of place) times 311.7 plus (the z of place) times 74.7)) times 43758.5453).
+To find "the cell of (place)", use (the whole part of the x of place, the whole part of the y of place, the whole part of the z of place).
+To find "the seed of the cell (cell)", use cell plus (the fixed chance of cell, the fixed chance of (cell plus (31.4, 15.9, 26.5)), the fixed chance of (cell plus (57.7, 21.5, 66.4))).
+
+[ Space filled with cells like stones or bubbles: the distance to the nearest seed. ]
+To find "the stones at (place)":
+    Let home be the cell of place.
+    Let best be 9.
+    For each i from -1 to 1:
+        For each j from -1 to 1:
+            For each k from -1 to 1:
+                Best becomes the smaller of best and (the distance between place and (the seed of the cell (home plus (i, j, k)))).
+    The answer is best.
+
+[ These give 0 or 1, or something between where that looks better. ]
+To find "the checkers at (place)", use (the whole part of the x of place plus the whole part of the y of place plus the whole part of the z of place) modulo 2.
+To find "the stripes at (x) with soft edges of (width)", use the larger of 0 and the smaller of 1 and (((the absolute value of ((the fractional part of x) minus 0.5)) minus 0.25) divided by width plus 0.5).
+To find "the bricks at (place) with joints of (width)":
+    Let row be the whole part of the y of place.
+    Let along be the fractional part of ((the x of place) divided by 2 plus row divided by 2).
+    Let up be the fractional part of the y of place.
+    If along times 2 is less than width or up is less than width, the answer is 0.
+    The answer is 1.
+To find "the wood at (place)", use the fractional part of ((the length of (the x of place, 0, the z of place) plus 0.04 times the noise at (place times 2)) times 6).
+To find "the marble at (place)", use 0.5 plus 0.5 times the sine of ((the x of place) times 4 plus 5 times the rough noise at place).
+To find "(height) in steps of (step)":
+    Let level be the whole part of (height divided by step).
+    Let rest be height divided by step minus level.
+    The answer is (level plus rest to the power of 8) times step.

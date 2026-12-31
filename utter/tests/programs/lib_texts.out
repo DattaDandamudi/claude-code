@@ -1,0 +1,22 @@
+both true
+repeated: |ababab|
+filled: |ab   |
+pushed: |   ab|
+too long: |abcdef|
+centered: |  ab   |
+words: |(one, two, three)|
+lines: |(a, b, , c)|
+occurs: |4|
+before: |key|
+after: |value=x|
+after nothing: ||
+capital: |Élan vital|
+base 2: |100101|
+base 16: |-beef|
+from base 16: |48879|
+wrapped: |the quick
+brown fox
+jumps over
+the lazy dog|
+changes: |3|
+changes from nothing: |3|

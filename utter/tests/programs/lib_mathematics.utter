@@ -1,0 +1,30 @@
+This program uses the library "mathematics".
+To "show (label) and (value)": say label followed by ": " followed by value.
+When the program starts:
+    Show "rounded" and a list of (2.5 rounded), (-2.4 rounded), (2.1 rounded up), (17 rounded to a multiple of 5) and (0.37 rounded to a multiple of 0.25).
+    Show "kept" and a list of (5 kept between 1 and 3), (-5 kept between 1 and 3) and (2 kept between 1 and 3).
+    Show "sign" and a list of (the sign of -3), (the sign of 0) and (the sign of 9).
+    Show "share" and the share of 15 on the way from 10 to 30.
+    Show "carried" and 15 carried from 10, 30 to 100, 200.
+    Show "cube root" and (the cube root of -27) with 9 decimals.
+    Show "logarithm" and (the logarithm of 1024 to the base 2) with 9 decimals.
+    Show "tangent" and (the tangent of 30 degrees) with 9 decimals.
+    Show "arctangent" and (the arctangent of 2) with 9 decimals.
+    Show "arcsine" and (the arcsine of 0.3) with 9 decimals.
+    Show "arccosine" and (the arccosine of -0.3) with 9 decimals.
+    Show "hyperbolic" and ((the hyperbolic cosine of 1.5) minus the hyperbolic sine of 1.5) with 9 decimals.
+    Show "degrees" and (pi in degrees) with 6 decimals.
+    If 4 is whole and 4 is even and 5 is odd and 12 is divisible by 4, say "all true".
+    If 4.5 is whole or 5 is even or 4 is odd or 12 is divisible by 5, say "wrong".
+    Let small be an empty list of numbers.
+    For each n from -3 to 60:
+        If n is a prime number, add n to small.
+    Show "primes" and small.
+    Show "sieve" and the prime numbers up to 60.
+    Show "how many" and the length of (the prime numbers up to 1000000).
+    Show "common divisor" and the greatest common divisor of 252 and -105.
+    Show "common multiple" and the least common multiple of 21 and 6.
+    Show "factorial" and the factorial of 18.
+    Show "choose" and a list of (the number of ways to choose 3 from 49), (the number of ways to choose 0 from 5) and (the number of ways to choose 6 from 5).
+    Show "factors" and the prime factors of 5040.
+    Show "large" and the prime factors of 600851475143.

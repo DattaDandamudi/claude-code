@@ -46,6 +46,9 @@ impl Low<'_> {
                 cx.b.store(at(s, c as i64 * 4, mem::STACK), x);
             }
         }
+        if std::mem::take(&mut cx.temps) {
+            self.wind(cx);
+        }
         Ok(())
     }
     /// One rule for all things of a kind: 16 things at a time, in chunks that threads share out.

@@ -1,0 +1,88 @@
+library grids
+  es cuadrículas
+  fr grilles
+  de Raster
+  pt grades
+  hi जाल
+  ja 格子
+  zh 网格
+the mark at (place) on (map)
+  es la marca en (place) sobre (map)
+  fr la marque en (place) sur (map)
+  de die Marke bei (place) auf (map)
+  pt a marca em (place) sobre (map)
+  hi (map) पर (place) का निशान
+  ja (map)の(place)の印
+  zh (map)上(place)处的标记
+(place) is free on (map)
+  es (place) está libre en (map)
+  fr (place) est libre sur (map)
+  de (place) auf (map) frei ist
+  pt (place) está livre em (map)
+  hi (map) पर (place) खाली जगह है
+  ja (map)で(place)が空いている
+  zh (map)上(place)可以通过
+the places of (mark) on (map)
+  es los lugares de (mark) sobre (map)
+  fr les places de (mark) sur (map)
+  de die Orte von (mark) auf (map)
+  pt os lugares de (mark) sobre (map)
+  hi (map) पर (mark) की जगहें
+  ja (map)にある(mark)の場所
+  zh (map)上(mark)的所有位置
+(map) with (mark) at (places)
+  es (map) con (mark) en (places)
+  fr (map) avec (mark) en (places)
+  de (map) mit (mark) bei (places)
+  pt (map) com (mark) em (places)
+  hi (map) जिसमें (places) पर (mark) हो
+  ja (places)に(mark)を置いた(map)
+  zh (map)在(places)处放上(mark)
+the shortest way from (start) to (goal) on (map)
+  es el camino más corto de (start) a (goal) sobre (map)
+  fr le plus court chemin de (start) à (goal) sur (map)
+  de der kürzeste Weg von (start) nach (goal) auf (map)
+  pt o caminho mais curto de (start) a (goal) sobre (map)
+  hi (map) पर (start) से (goal) तक का सबसे छोटा रास्ता
+  ja (map)での(start)から(goal)への最短の道
+  zh (map)上从(start)到(goal)的最短路
+a maze of (width) by (height)
+  es un laberinto de (width) por (height)
+  fr un labyrinthe de (width) sur (height)
+  de ein Labyrinth von (width) mal (height)
+  pt um labirinto de (width) por (height)
+  hi (width) गुना (height) की भूलभुलैया
+  ja 横(width)縦(height)の迷路
+  zh 宽(width)高(height)的迷宫
+dig (place) into (map)
+  es excava (place) en (map)
+  fr creuse (place) dans (map)
+  de grabe (place) in (map)
+  pt cava (place) em (map)
+  hi (map) में (place) खोदो
+  ja (map)の(place)を掘る
+  zh 在(map)中挖开(place)
+a cave of (width) by (height) with walls on (share)
+  es una cueva de (width) por (height) con paredes en (share)
+  fr une grotte de (width) sur (height) avec des murs sur (share)
+  de eine Höhle von (width) mal (height) mit Wänden auf (share)
+  pt uma caverna de (width) por (height) com paredes em (share)
+  hi (share) दीवारों वाली (width) गुना (height) की गुफा
+  ja 壁の割合(share)の横(width)縦(height)の洞窟
+  zh 墙占(share)的宽(width)高(height)的洞穴
+the cheapest way from (start) to (goal) along (roads)
+  es el camino más barato de (start) a (goal) por (roads)
+  fr le chemin le moins cher de (start) à (goal) le long de (roads)
+  de der billigste Weg von (start) nach (goal) entlang (roads)
+  pt o caminho mais barato de (start) a (goal) por (roads)
+  hi (roads) पर (start) से (goal) तक का सबसे सस्ता रास्ता
+  ja (roads)に沿った(start)から(goal)への最も安い道
+  zh 沿(roads)从(start)到(goal)的最省路线
+a table with (start)
+  es una tabla con (start)
+  fr une table avec (start)
+  de eine Tabelle mit (start)
+  pt uma tabela com (start)
+  hi (start) वाली तालिका
+  ja (start)だけの表
+  zh 只有(start)的表

@@ -1,0 +1,81 @@
+[ Rounding, whole numbers, powers and angles. Angles are in radians, as everywhere in Utter; "30 degrees" converts. ]
+
+To find "(x) rounded", use the whole part of (x plus 0.5).
+To find "(x) rounded up", use minus the whole part of (minus x).
+To find "(x) rounded to a multiple of (step)", use (the whole part of (x divided by step plus 0.5)) times step.
+To find "(x) kept between (low) and (high)", use the larger of low and (the smaller of x and high).
+To find "the sign of (x)", use either, when x is greater than 0, 1 or else (either, when x is less than 0, -1 or else 0).
+To find "the share of (x) on the way from (low) to (high)", use (x minus low) divided by (high minus low).
+To find "(x) carried from (low), (high) to (new low), (new high)", use new low plus (x minus low) divided by (high minus low) times (new high minus new low).
+To find "the cube root of (x)", use (the sign of x) times (the absolute value of x) to the power of (1 divided by 3).
+To find "the logarithm of (x) to the base (base)", use (the natural logarithm of x) divided by (the natural logarithm of base).
+To find "the tangent of (angle)", use (the sine of angle) divided by (the cosine of angle).
+To find "the arctangent of (x)", use the angle of (x, 0, 1).
+To find "the arcsine of (x)", use the angle of (x, 0, the square root of (1 minus x times x)).
+To find "the arccosine of (x)", use the angle of (the square root of (1 minus x times x), 0, x).
+To find "the hyperbolic sine of (x)", use (the exponential of x minus the exponential of (minus x)) divided by 2.
+To find "the hyperbolic cosine of (x)", use (the exponential of x plus the exponential of (minus x)) divided by 2.
+To find "(angle) in degrees", use angle times 180 divided by pi.
+
+To decide whether "(n) is whole", check whether n is the whole part of n.
+To decide whether "(n) is even", check whether n modulo 2 is 0.
+To decide whether "(n) is odd", check whether n modulo 2 is 1.
+To decide whether "(n) is divisible by (d)", check whether n modulo d is 0.
+To decide whether "(n) is a prime number":
+    If n is less than 2, the answer is no.
+    If n is less than 4, the answer is yes.
+    If n modulo 2 is 0, the answer is no.
+    Let d be 3.
+    While d times d is at most n:
+        If n modulo d is 0, the answer is no.
+        Increase d by 2.
+    The answer is yes.
+
+To find "the greatest common divisor of (m) and (n)":
+    Let big be the absolute value of m.
+    Let small be the absolute value of n.
+    While small is greater than 0:
+        Let left be big modulo small.
+        Big becomes small.
+        Small becomes left.
+    The answer is big.
+
+To find "the least common multiple of (m) and (n)":
+    If m times n is 0, the answer is 0.
+    The answer is the absolute value of (m divided by (the greatest common divisor of m and n) times n).
+
+To find "the factorial of (n)":
+    Let product be 1.
+    For each i from 2 to n: product becomes product times i.
+    The answer is product.
+
+To find "the number of ways to choose (k) from (n)":
+    If k is less than 0 or k is greater than n, the answer is 0.
+    Let ways be 1.
+    For each i from 1 to the smaller of k and (n minus k): ways becomes ways times (n minus i plus 1) divided by i.
+    The answer is ways.
+
+To find "the prime factors of (n)":
+    Let factors be an empty list of numbers.
+    Let left be n.
+    Let d be 2.
+    While d times d is at most left:
+        While left modulo d is 0:
+            Add d to factors.
+            Left becomes left divided by d.
+        Increase d by 1.
+    If left is greater than 1, add left to factors.
+    The answer is factors.
+
+To find "the prime numbers up to (n)":
+    Let primes be an empty list of numbers.
+    Let crossed be an empty list of yes or no.
+    n times: add no to crossed.
+    For each i from 2 to n:
+        If item i of crossed is true, go on with the next round.
+        Add i to primes.
+        Let j be i times i.
+        While j is at most n:
+            Item j of crossed becomes yes.
+            Increase j by i.
+    The answer is primes.

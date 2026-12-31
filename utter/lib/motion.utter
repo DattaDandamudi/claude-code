@@ -1,0 +1,25 @@
+[ Forces, throws, turning and steering. ]
+
+[ A pull that brings something to its goal without swinging past it; add it to the speed every second. ]
+To find "the spring from (place) at (speed) to (goal) with stiffness (stiffness)", use (goal minus place) times stiffness minus speed times (2 times the square root of stiffness).
+To find "(value) after (seconds) of closing in on (goal) by half every (half)", use the blend from goal to value by (0.5 to the power of (seconds divided by half)).
+To find "(value) going to (goal) by at most (step)", use value plus the larger of (minus step) and the smaller of step and (goal minus value).
+To find "(place) walking to (goal) by at most (step)", use either, when (the distance between place and goal) is at most step, goal or else (place plus (the direction of (goal minus place)) times step).
+
+To find "the turn from (heading) to (goal)", use ((goal minus heading plus pi) modulo (2 times pi)) minus pi.
+To find "(heading) turning to (goal) by at most (step)", use heading plus the larger of (minus step) and the smaller of step and (the turn from heading to goal).
+
+To find "the speed to jump (height) with gravity (gravity)", use the square root of (2 times gravity times height).
+To find "the throw from (start) to (goal) in (seconds) with gravity (gravity)", use (goal minus start) divided by seconds plus (0, gravity times seconds divided by 2, 0).
+To find "the place (seconds) after a throw from (start) at (speed) with gravity (gravity)", use start plus speed times seconds minus (0, gravity times seconds times seconds divided by 2, 0).
+To find "(speed) bounced off a wall facing (normal) keeping (share)", use speed minus normal times ((1 plus share) times the smaller of 0 and ((the x of speed) times (the x of normal) plus (the y of speed) times (the y of normal) plus (the z of speed) times (the z of normal))).
+To find "(speed) slowed by (share) per second", use speed times ((1 minus share) to the power of (1 divided by 60)).
+To find "(speed) at most (top) fast", use (the direction of speed) times (the smaller of top and the length of speed).
+
+[ Steering: how the speed should change to head for a goal, to stop there, or to get away. ]
+To find "the steering from (place) at (speed) toward (goal) with top speed (top)", use (the direction of (goal minus place)) times top minus speed.
+To find "the steering from (place) at (speed) to stop at (goal) with top speed (top), braking within (radius)", use (the direction of (goal minus place)) times (top times the smaller of 1 and ((the distance between place and goal) divided by radius)) minus speed.
+To find "the steering from (place) at (speed) away from (danger) with top speed (top)", use (the direction of (place minus danger)) times top minus speed.
+
+[ A world without edges: what leaves on one side comes back on the other. The middle is 0. ]
+To find "(place) wrapped into a world of (size)", use (((the x of place plus size divided by 2) modulo size) minus size divided by 2, the y of place, ((the z of place plus size divided by 2) modulo size) minus size divided by 2).

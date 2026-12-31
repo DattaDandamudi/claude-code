@@ -1,0 +1,120 @@
+library lists
+  es listas
+  fr listes
+  de Listen
+  pt listas
+  hi सूचियाँ
+  ja リスト
+  zh 列表
+the numbers from (low) to (high)
+  es los números de (low) a (high)
+  fr les nombres de (low) à (high)
+  de die Zahlen von (low) bis (high)
+  pt os números de (low) a (high)
+  hi (low) से (high) तक की संख्याएँ
+  ja (low)から(high)までの数
+  zh 从(low)到(high)的数
+a list with (count) times (value)
+  es una lista con (count) veces (value)
+  fr une liste avec (count) fois (value)
+  de eine Liste mit (count) mal (value)
+  pt uma lista com (count) vezes (value)
+  hi (value) को (count) बार रखती सूची
+  ja (value)を(count)個並べたリスト
+  zh (count)个(value)的列表
+the first (count) of (items)
+  es los primeros (count) de (items)
+  fr les premiers (count) de (items)
+  de die ersten (count) von (items)
+  pt os primeiros (count) de (items)
+  hi (items) के पहले (count)
+  ja (items)の最初の(count)個
+  zh (items)的前(count)个
+the last (count) of (items)
+  es los últimos (count) de (items)
+  fr les derniers (count) de (items)
+  de die letzten (count) von (items)
+  pt os últimos (count) de (items)
+  hi (items) के आखिरी (count)
+  ja (items)の最後の(count)個
+  zh (items)的后(count)个
+(items) without repeats
+  es (items) sin repeticiones
+  fr (items) sans répétitions
+  de (items) ohne Wiederholungen
+  pt (items) sem repetições
+  hi (items) बिना दोहराव के
+  ja 重複を除いた(items)
+  zh (items)去掉重复
+how often (value) is among (items)
+  es cuántas veces está (value) entre (items)
+  fr combien de fois (value) est parmi (items)
+  de wie oft (value) unter (items) ist
+  pt quantas vezes (value) está entre (items)
+  hi (items) में (value) कितनी बार है
+  ja (items)の中の(value)の個数
+  zh (items)中(value)的个数
+the places of (value) among (items)
+  es los lugares de (value) entre (items)
+  fr les places de (value) parmi (items)
+  de die Stellen von (value) unter (items)
+  pt os lugares de (value) entre (items)
+  hi (items) में (value) की सारी जगहें
+  ja (items)の中の(value)の位置一覧
+  zh (items)中(value)的所有位置
+the items shared by (left) and (right)
+  es los elementos comunes de (left) y (right)
+  fr les éléments communs à (left) et (right)
+  de die gemeinsamen Elemente von (left) und (right)
+  pt os itens comuns de (left) e (right)
+  hi (left) और (right) के साझे तत्व
+  ja (left)と(right)に共通する項目
+  zh (left)和(right)共有的项
+the items of (left) missing in (right)
+  es los elementos de (left) que faltan en (right)
+  fr les éléments de (left) absents de (right)
+  de die Elemente von (left), die in (right) fehlen
+  pt os itens de (left) que faltam em (right)
+  hi (left) के वे तत्व जो (right) में नहीं
+  ja (left)のうち(right)にない項目
+  zh (left)中(right)没有的项
+(items) in groups of (count)
+  es (items) en grupos de (count)
+  fr (items) en groupes de (count)
+  de (items) in Gruppen zu (count)
+  pt (items) em grupos de (count)
+  hi (items) (count) के समूहों में
+  ja (count)個ずつに分けた(items)
+  zh (items)每(count)个一组
+all items of (lists)
+  es todos los elementos de (lists)
+  fr tous les éléments de (lists)
+  de alle Elemente von (lists)
+  pt todos os itens de (lists)
+  hi (lists) के सारे तत्व
+  ja (lists)のすべての項目
+  zh (lists)的所有项
+(items) turned by (count) places
+  es (items) rotado (count) lugares
+  fr (items) décalé de (count) places
+  de (items) um (count) Stellen gedreht
+  pt (items) girado (count) lugares
+  hi (items) (count) स्थान घुमाकर
+  ja (count)個ずらした(items)
+  zh (items)轮转(count)位
+the place for (value) in the ordered (items)
+  es el lugar para (value) en la lista ordenada (items)
+  fr la place pour (value) dans la liste ordonnée (items)
+  de die Stelle für (value) in der geordneten Liste (items)
+  pt o lugar para (value) na lista ordenada (items)
+  hi क्रमबद्ध (items) में (value) की जगह
+  ja 順に並んだ(items)での(value)の位置
+  zh 有序的(items)中(value)的位置
+swap places (one) and (other) of (items)
+  es intercambia los lugares (one) y (other) de (items)
+  fr échange les places (one) et (other) de (items)
+  de vertausche die Stellen (one) und (other) von (items)
+  pt troca os lugares (one) e (other) de (items)
+  hi (items) के स्थान (one) और (other) आपस में बदलो
+  ja (items)の(one)番目と(other)番目を入れ替える
+  zh 交换(items)的第(one)位和第(other)位

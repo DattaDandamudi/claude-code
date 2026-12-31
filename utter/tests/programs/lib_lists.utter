@@ -1,0 +1,25 @@
+This program uses the library "lists".
+To "show (label) and (value)": say label followed by ": " followed by value.
+When the program starts:
+    Let xs be a list of 5, 3, 5, 9, 1 and 3.
+    Let names be a list of "ann", "bob", "ann" and "cid".
+    Show "numbers" and the numbers from -1 to 4.
+    Show "copies" and a list with 3 times "ab".
+    Show "no copies" and a list with 0 times 7.
+    Show "first" and the first 2 of xs.
+    Show "last" and the last 2 of names.
+    Show "all when there are fewer" and the first 99 of names.
+    Show "without repeats" and xs without repeats.
+    Show "names without repeats" and names without repeats.
+    Show "how often" and how often 5 is among xs.
+    Show "places" and the places of "ann" among names.
+    Show "shared" and the items shared by xs and (a list of 1, 2 and 3).
+    Show "missing" and the items of xs missing in (a list of 1, 2 and 3).
+    Show "groups" and xs in groups of 4.
+    Show "flat" and all items of (names in groups of 3).
+    Show "turned" and xs turned by 2 places.
+    Show "turned back" and xs turned by -1 places.
+    Show "place in order" and the place for 5 in the ordered (xs in order).
+    Show "place at the end" and the place for 100 in the ordered (xs in order).
+    Swap places 1 and 4 of xs.
+    Show "swapped" and xs.

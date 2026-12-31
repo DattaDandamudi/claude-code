@@ -1,0 +1,104 @@
+library shapes
+  es formas
+  fr formes
+  de Formen
+  pt formas
+  hi आकृतियाँ
+  ja 形
+  zh 形状
+a ring of radius (radius) and thickness (thickness)
+  es un anillo de radio (radius) y grosor (thickness)
+  fr un anneau de rayon (radius) et d'épaisseur (thickness)
+  de ein Ring vom Radius (radius) und der Dicke (thickness)
+  pt um anel de raio (radius) e espessura (thickness)
+  hi त्रिज्या (radius) और मोटाई (thickness) का छल्ला
+  ja 半径(radius)で太さ(thickness)の輪
+  zh 半径(radius)粗(thickness)的圆环
+a rod from (start) to (end) of radius (radius)
+  es una varilla de (start) a (end) de radio (radius)
+  fr une tige de (start) à (end) de rayon (radius)
+  de ein Stab von (start) nach (end) vom Radius (radius)
+  pt uma haste de (start) a (end) de raio (radius)
+  hi (start) से (end) तक (radius) त्रिज्या की छड़
+  ja (start)から(end)まで半径(radius)の棒
+  zh 从(start)到(end)半径(radius)的圆杆
+a box of size (size) with edges rounded by (radius)
+  es una caja de tamaño (size) con bordes redondeados (radius)
+  fr une boîte de taille (size) aux bords arrondis de (radius)
+  de eine Kiste der Größe (size) mit um (radius) gerundeten Kanten
+  pt uma caixa de tamanho (size) com bordas arredondadas (radius)
+  hi (radius) गोल किनारों वाला (size) आकार का डिब्बा
+  ja 角を(radius)丸めた大きさ(size)の箱
+  zh 大小(size)棱角倒圆(radius)的盒子
+a pipe of radius (radius), thickness (thickness) and height (height)
+  es un tubo de radio (radius), grosor (thickness) y altura (height)
+  fr un tube de rayon (radius), d'épaisseur (thickness) et de hauteur (height)
+  de ein Rohr vom Radius (radius), der Dicke (thickness) und der Höhe (height)
+  pt um tubo de raio (radius), espessura (thickness) e altura (height)
+  hi त्रिज्या (radius), मोटाई (thickness) और ऊँचाई (height) की नली
+  ja 半径(radius)、厚さ(thickness)、高さ(height)の管
+  zh 半径(radius)、厚(thickness)、高(height)的管子
+a slab of thickness (thickness)
+  es una losa de grosor (thickness)
+  fr une dalle d'épaisseur (thickness)
+  de eine Platte der Dicke (thickness)
+  pt uma laje de espessura (thickness)
+  hi मोटाई (thickness) की पट्टी
+  ja 厚さ(thickness)の板
+  zh 厚(thickness)的平板
+waves of height (height) and length (length)
+  es olas de altura (height) y longitud (length)
+  fr des vagues de hauteur (height) et de longueur (length)
+  de Wellen der Höhe (height) und der Länge (length)
+  pt ondas de altura (height) e comprimento (length)
+  hi ऊँचाई (height) और लंबाई (length) की लहरें
+  ja 高さ(height)で長さ(length)の波
+  zh 高(height)长(length)的波浪
+a cone of radius (radius) and height (height)
+  es un cono de radio (radius) y altura (height)
+  fr un cône de rayon (radius) et de hauteur (height)
+  de ein Kegel vom Radius (radius) und der Höhe (height)
+  pt um cone de raio (radius) e altura (height)
+  hi त्रिज्या (radius) और ऊँचाई (height) का शंकु
+  ja 半径(radius)で高さ(height)の円錐
+  zh 半径(radius)高(height)的圆锥
+a pillar with (count) sides, radius (radius) and height (height)
+  es un pilar de (count) lados, radio (radius) y altura (height)
+  fr un pilier à (count) côtés, de rayon (radius) et de hauteur (height)
+  de eine Säule mit (count) Seiten, Radius (radius) und Höhe (height)
+  pt um pilar de (count) lados, raio (radius) e altura (height)
+  hi (count) भुजाओं, त्रिज्या (radius) और ऊँचाई (height) का खंभा
+  ja (count)面で半径(radius)、高さ(height)の柱
+  zh (count)条边、半径(radius)、高(height)的柱子
+(shape) grown by (amount)
+  es (shape) engrosado (amount)
+  fr (shape) épaissi de (amount)
+  de (shape) gewachsen um (amount)
+  pt (shape) engrossado (amount)
+  hi (shape) को (amount) फुलाकर
+  ja (amount)だけ太らせた(shape)
+  zh (shape)加粗(amount)
+(shape) hollowed to a shell of (thickness)
+  es (shape) vaciado a una cáscara de (thickness)
+  fr (shape) évidé en une coque de (thickness)
+  de (shape) ausgehöhlt zu einer Schale von (thickness)
+  pt (shape) escavado a uma casca de (thickness)
+  hi (shape) को (thickness) के खोल तक खोखला करके
+  ja 厚さ(thickness)の殻にくり抜いた(shape)
+  zh (shape)掏空成厚(thickness)的壳
+(first) softly cut by (second) over (width)
+  es (first) recortado suavemente por (second) en (width)
+  fr (first) creusé doucement par (second) sur (width)
+  de (first) weich ausgeschnitten durch (second) über (width)
+  pt (first) recortado suavemente por (second) em (width)
+  hi (first) में से (second) को (width) में नरमी से काटकर
+  ja (first)から(second)を幅(width)で滑らかに切り取った形
+  zh (first)以宽度(width)柔和地挖去(second)
+the soft overlap of (first) and (second) over (width)
+  es la intersección suave de (first) y (second) en (width)
+  fr l'intersection douce de (first) et (second) sur (width)
+  de die weiche Überschneidung von (first) und (second) über (width)
+  pt a interseção suave de (first) e (second) em (width)
+  hi (first) और (second) का (width) में नरम साझा भाग
+  ja (first)と(second)が幅(width)で滑らかに重なる形
+  zh (first)和(second)以宽度(width)柔和相交的部分

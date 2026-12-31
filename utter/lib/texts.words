@@ -1,0 +1,136 @@
+library texts
+  es textos
+  fr textes
+  de Texte
+  pt textos
+  hi पाठ
+  ja 文字列
+  zh 文本
+(text) starts with (start)
+  es (text) empieza por (start)
+  fr (text) commence par (start)
+  de (text) mit (start) beginnt
+  pt (text) começa com (start)
+  hi (text) (start) से शुरू होता है
+  ja (text)が(start)で始まる
+  zh (text)以(start)开头
+(text) ends with (end)
+  es (text) termina en (end)
+  fr (text) finit par (end)
+  de (text) mit (end) endet
+  pt (text) termina com (end)
+  hi (text) (end) पर खत्म होता है
+  ja (text)が(end)で終わる
+  zh (text)以(end)结尾
+(text) repeated (count) times
+  es (text) repetido (count) veces
+  fr (text) répété (count) fois
+  de (text) (count) Mal wiederholt
+  pt (text) repetido (count) vezes
+  hi (text) (count) बार दोहराकर
+  ja (count)回繰り返した(text)
+  zh (text)重复(count)遍
+(text) filled up to (width)
+  es (text) rellenado hasta (width)
+  fr (text) complété à (width)
+  de (text) aufgefüllt auf (width)
+  pt (text) preenchido até (width)
+  hi (text) (width) तक भरकर
+  ja 幅(width)まで埋めた(text)
+  zh (text)补足到宽度(width)
+(text) pushed right to (width)
+  es (text) alineado a la derecha en (width)
+  fr (text) aligné à droite sur (width)
+  de (text) rechtsbündig in (width)
+  pt (text) alinhado à direita em (width)
+  hi (text) (width) में दाएँ सटाकर
+  ja 幅(width)に右寄せした(text)
+  zh (text)在宽度(width)内靠右
+(text) centered in (width)
+  es (text) centrado en (width)
+  fr (text) centré dans (width)
+  de (text) zentriert in (width)
+  pt (text) centrado em (width)
+  hi (text) (width) के बीच में रखकर
+  ja 幅(width)の中央に置いた(text)
+  zh (text)在宽度(width)内居中
+the words of (text)
+  es las palabras de (text)
+  fr les mots de (text)
+  de die Wörter von (text)
+  pt as palavras de (text)
+  hi (text) के शब्द
+  ja (text)の単語
+  zh (text)的单词
+the lines of (text)
+  es las líneas de (text)
+  fr les lignes de (text)
+  de die Zeilen von (text)
+  pt as linhas de (text)
+  hi (text) की पंक्तियाँ
+  ja (text)の各行
+  zh (text)的各行
+how often (piece) occurs in (text)
+  es cuántas veces aparece (piece) en (text)
+  fr combien de fois (piece) apparaît dans (text)
+  de wie oft (piece) in (text) steht
+  pt quantas vezes (piece) aparece em (text)
+  hi (text) में (piece) कितनी बार आता है
+  ja (text)に現れる(piece)の回数
+  zh (text)中(piece)出现的次数
+(text) before (mark)
+  es (text) antes de (mark)
+  fr (text) avant (mark)
+  de (text) vor (mark)
+  pt (text) antes de (mark)
+  hi (text) (mark) से पहले तक
+  ja (mark)より前の(text)
+  zh (text)在(mark)之前的部分
+(text) after (mark)
+  es (text) después de (mark)
+  fr (text) après (mark)
+  de (text) nach (mark)
+  pt (text) depois de (mark)
+  hi (text) (mark) के बाद से
+  ja (mark)より後の(text)
+  zh (text)在(mark)之后的部分
+(text) with a capital at the start
+  es (text) con mayúscula inicial
+  fr (text) avec une majuscule au début
+  de (text) mit großem Anfang
+  pt (text) com maiúscula inicial
+  hi (text) बड़े पहले अक्षर के साथ
+  ja 先頭を大文字にした(text)
+  zh (text)首字母大写
+(number) written in base (base)
+  es (number) escrito en base (base)
+  fr (number) écrit en base (base)
+  de (number) geschrieben zur Basis (base)
+  pt (number) escrito na base (base)
+  hi (number) आधार (base) में लिखकर
+  ja (base)進法で書いた(number)
+  zh (number)写成(base)进制
+the number (text) in base (base)
+  es el número (text) en base (base)
+  fr le nombre (text) en base (base)
+  de die Zahl (text) zur Basis (base)
+  pt o número (text) na base (base)
+  hi आधार (base) की संख्या (text)
+  ja (base)進法の数(text)
+  zh (base)进制数(text)
+(text) wrapped at (width)
+  es (text) partido en líneas de (width)
+  fr (text) replié à (width)
+  de (text) umbrochen bei (width)
+  pt (text) quebrado em linhas de (width)
+  hi (text) (width) पर पंक्तियाँ तोड़कर
+  ja 幅(width)で折り返した(text)
+  zh (text)按宽度(width)换行
+the number of changes from (first) to (second)
+  es el número de cambios de (first) a (second)
+  fr le nombre de changements de (first) à (second)
+  de die Anzahl der Änderungen von (first) zu (second)
+  pt o número de mudanças de (first) a (second)
+  hi (first) से (second) तक के बदलावों की संख्या
+  ja (first)から(second)への変更の数
+  zh 从(first)改到(second)的步数

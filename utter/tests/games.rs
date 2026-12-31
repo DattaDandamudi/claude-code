@@ -103,7 +103,7 @@ fn same_world_and_picture_on_any_threads_and_cpu() {
 #[test]
 fn examples_build_pass_and_survive_translation() {
     std::thread::scope(|s| {
-        for n in ["harbor", "flock", "coast"] {
+        for n in ["harbor", "flock", "coast", "gallery"] {
             s.spawn(move || {
                 let f = format!("{ROOT}/examples/{n}.utter");
                 let e = build_file(&format!("ex_{n}"), &f, &[]);
@@ -244,4 +244,23 @@ fn pictures_are_well_formed() {
     assert_eq!(&p[..8], b"\x89PNG\r\n\x1a\n");
     assert_eq!((&p[16..20], &p[20..24]), (&317u32.to_be_bytes()[..], &211u32.to_be_bytes()[..]));
     assert_eq!(&p[p.len() - 8..p.len() - 4], b"IEND");
+}
+/// Checks the virtual geometry itself, with shapes and cameras of its own: no version of a mesh has a hole.
+#[test]
+fn every_version_of_a_mesh_is_closed() {
+    let (os, exe) = (dir().join("os.o"), dir().join("watertight"));
+    let flags = "-std=c++20 -O2 -ffp-contract=off -fno-math-errno -fno-trapping-math -fno-exceptions -fno-rtti -fno-pic \
+        -fno-threadsafe-statics -fno-stack-protector -Wno-psabi -march=x86-64-v3 -nostdlib -static";
+    let clang = |a: &[&str]| {
+        let o =
+            Command::new("clang++").current_dir(ROOT).args(flags.split(' ').filter(|f| !f.is_empty())).args(a).output().unwrap();
+        assert!(o.status.success(), "{}", text(&o));
+    };
+    let (os, exe) = (os.to_str().unwrap(), exe.to_str().unwrap());
+    clang(&["-fno-builtin", "-c", "runtime/os.cpp", "-o", os]);
+    clang(&["tests/watertight.cpp", os, "-fuse-ld=lld", "-o", exe]);
+    let jobs: Vec<_> = (0..5).map(|i| Command::new(exe).arg(i.to_string()).spawn().unwrap()).collect();
+    for mut j in jobs {
+        assert!(j.wait().unwrap().success(), "a version of a mesh has holes; the line above says which");
+    }
 }

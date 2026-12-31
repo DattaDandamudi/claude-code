@@ -1,0 +1,12 @@
+This program uses the library "easing".
+When the program starts:
+    For each t in (a list of 0, 0.2, 0.5, 0.8, 0.95 and 1):
+        Say (t easing in) with 6 decimals.
+        Say (t easing out) with 6 decimals.
+        Say (t easing in and out) with 6 decimals.
+        Say (t easing very softly) with 6 decimals.
+        Say (t pulling back first) with 6 decimals.
+        Say (t overshooting) with 6 decimals.
+        Say (t springing) with 6 decimals.
+        Say (t there and back) with 6 decimals.
+        Say (t bouncing) with 6 decimals.

@@ -1,0 +1,35 @@
+This program uses the library "motion".
+To "show (label) and (value)": say label followed by ": " followed by value.
+To "show place (label) and (p)": say label followed by ": " followed by ((the x of p) with 6 decimals) followed by " " followed by ((the y of p) with 6 decimals) followed by " " followed by (the z of p) with 6 decimals.
+When the program starts:
+    Show place "spring" and the spring from (0, 1, 2) at (1, 0, -1) to (3, 3, 3) with stiffness 4.
+    Show "closing in" and 10 after 3 of closing in on 2 by half every 1.
+    Show "going" and a list of (5 going to 9 by at most 1), (5 going to 1 by at most 1) and (5 going to 5.5 by at most 1).
+    Show place "walking" and (0, 0, 0) walking to (3, 0, 4) by at most 1.
+    Show place "arriving" and (0, 0, 0) walking to (3, 0, 4) by at most 6.
+    Show "turn" and ((the turn from 170 degrees to -170 degrees) divided by 1 degree) with 6 decimals.
+    Show "turning" and ((-170 degrees turning to 170 degrees by at most 5 degrees) divided by 1 degree) with 6 decimals.
+    Show "jump" and (the speed to jump 1.2 with gravity 9.81) with 6 decimals.
+    Let speed be the throw from (1, 2, 3) to (11, 0, -7) in 1.5 with gravity 9.81.
+    Show place "throw" and speed.
+    Show place "landing" and the place 1.5 after a throw from (1, 2, 3) at speed with gravity 9.81.
+    Show place "bounce" and (3, -4, 0) bounced off a wall facing (0, 1, 0) keeping 0.5.
+    Show place "no bounce" and (3, 4, 0) bounced off a wall facing (0, 1, 0) keeping 0.5.
+    Let v be (10, 0, 0).
+    60 times: v becomes v slowed by 0.3 per second.
+    Show place "slowed" and v.
+    Show place "at most" and (30, 0, 40) at most 5 fast.
+    Show place "not slowed" and (3, 0, 4) at most 50 fast.
+    Show place "toward" and the steering from (0, 0, 0) at (1, 0, 0) toward (0, 0, 9) with top speed 5.
+    Show place "stop" and the steering from (0, 0, 0) at (1, 0, 0) to stop at (0, 0, 2) with top speed 5, braking within 10.
+    Show place "away" and the steering from (0, 0, 0) at (1, 0, 0) away from (0, 0, 9) with top speed 5.
+    Show place "wrapped" and (60, 3, -51) wrapped into a world of 100.
+    [ A spring brings a thing to its goal without passing it. ]
+    Let height be (0, 0, 0).
+    Let rise be (0, 0, 0).
+    Let highest be 0.
+    600 times:
+        Rise becomes rise plus (the spring from height at rise to (0, 1, 0) with stiffness 9) divided by 60.
+        Height becomes height plus rise divided by 60.
+        Highest becomes the larger of highest and the y of height.
+    If highest is at most 1.000001 and the y of height is greater than 0.9999, say "settled".

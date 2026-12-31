@@ -105,6 +105,15 @@ pub struct Val {
     pub kind: u8,
 }
 impl Val {
+    /// Memory whose reads must not be delayed past this store. Giving back temporary memory ends the life of the
+    /// lists and texts in it.
+    pub fn ends(&self) -> u8 {
+        if self.op == Op::Store && self.kind == mem::ARENA {
+            mem::ARENA | mem::HEAD | mem::ITEM
+        } else {
+            self.kind
+        }
+    }
     pub fn is_mem(&self) -> bool {
         matches!(self.op, Op::Load | Op::Load32 | Op::Load8 | Op::LoadSplat | Op::Gather | Op::Store | Op::AtomicAdd)
     }
@@ -1015,7 +1024,7 @@ pub fn schedule(f: &mut Func) {
             let hits = match x.op {
                 Op::Call => f.calls[x.imm as usize].writes,
                 Op::Res => 0,
-                _ => x.kind,
+                _ => x.ends(),
             };
             if hits != 0 {
                 for w in &ins[from..i] {

@@ -1,0 +1,30 @@
+This program uses the library "patterns".
+To "show (label) and (value)": say label followed by ": " followed by value.
+To "show place (label) and (p)": say label followed by ": " followed by ((the x of p) with 6 decimals) followed by " " followed by ((the y of p) with 6 decimals) followed by " " followed by (the z of p) with 6 decimals.
+When the program starts:
+    Let place be (1.3, -2.6, 0.4).
+    Show "layered" and (the layered noise at place with 1 layers minus the noise at place) with 6 decimals.
+    Show "fixed chance" and (the fixed chance of (3, 4, 5)) with 6 decimals.
+    Show "cell" and the cell of place.
+    Show "checkers" and a list of (the checkers at (0.5, 0.5, 0.5)), (the checkers at (1.5, 0.5, 0.5)) and (the checkers at (-0.5, -0.5, 0.5)).
+    Show "stripes" and a list of (the stripes at 0.05 with soft edges of 0.1), (the stripes at 0.25 with soft edges of 0.1) and (the stripes at 0.5 with soft edges of 0.1).
+    Show "bricks" and a list of (the bricks at (0.05, 0.5, 0) with joints of 0.1), (the bricks at (0.05, 1.5, 0) with joints of 0.1) and (the bricks at (0.5, 0.05, 0) with joints of 0.1).
+    Show "steps" and (0.75 in steps of 0.5) with 6 decimals.
+    Let low be 9.
+    Let high be -9.
+    Let far be 0.
+    Let ridge low be 9.
+    Let ridge high be -9.
+    For each i from 1 to 4000:
+        Let spot be (i times 0.37, i times 0.11, i times -0.23).
+        Let stones be the stones at spot.
+        Low becomes the smaller of low and stones.
+        High becomes the larger of high and stones.
+        Let ridge be the ridged noise at spot with 5 layers.
+        Ridge low becomes the smaller of ridge low and ridge.
+        Ridge high becomes the larger of ridge high and ridge.
+        Far becomes the larger of far and the absolute value of (the wood at spot minus 0.5).
+        Far becomes the larger of far and the absolute value of (the marble at spot minus 0.5).
+    If low is at least 0 and high is less than 1.75 and high is greater than 0.6, say "stones".
+    If ridge low is at least 0 and ridge high is at most 1 and ridge high is greater than 0.5, say "ridges".
+    If far is at most 0.5, say "wood and marble".

@@ -1,0 +1,19 @@
+This program uses the library "statistics".
+To "show (label) and (value)": say label followed by ": " followed by value.
+When the program starts:
+    Let xs be a list of 4, 8, 15, 16, 23 and 42.
+    Let ys be a list of 1.5, 2, 9, 7.25, 12 and 20.
+    Show "sum" and the sum of xs.
+    Show "mean" and the mean of xs.
+    Show "largest and smallest" and a list of (the largest of xs) and (the smallest of xs).
+    Show "median" and the median of xs.
+    Show "median of three" and the median of (a list of 9, 1 and 5).
+    Show "quantile" and (the quantile 0.9 of xs) with 9 decimals.
+    Show "variance" and (the variance of xs) with 9 decimals.
+    Show "deviation" and (the standard deviation of xs) with 9 decimals.
+    Show "correlation" and (the correlation between xs and ys) with 9 decimals.
+    Show "slope" and (the slope of the line through xs and ys) with 9 decimals.
+    Show "height" and (the height at zero of the line through xs and ys) with 9 decimals.
+    Show "running" and the running sums of xs.
+    Show "moving" and the moving means of xs over 3.
+    Show "unchanged" and xs.

@@ -1,0 +1,112 @@
+library colors
+  es colores
+  fr couleurs
+  de Farben
+  pt cores
+  hi रंग
+  ja 色
+  zh 颜色
+the color with hue (hue), strength (strength) and brightness (brightness)
+  es el color de tono (hue), intensidad (strength) y brillo (brightness)
+  fr la couleur de teinte (hue), d'intensité (strength) et de luminosité (brightness)
+  de die Farbe mit Ton (hue), Sättigung (strength) und Helligkeit (brightness)
+  pt a cor de tom (hue), intensidade (strength) e brilho (brightness)
+  hi आभा (hue), गहराई (strength) और चमक (brightness) का रंग
+  ja 色相(hue)、鮮やかさ(strength)、明るさ(brightness)の色
+  zh 色相(hue)、浓度(strength)、亮度(brightness)的颜色
+the rainbow at (share)
+  es el arcoíris en (share)
+  fr l'arc-en-ciel en (share)
+  de der Regenbogen bei (share)
+  pt o arco-íris em (share)
+  hi (share) पर इंद्रधनुष
+  ja 虹の(share)の色
+  zh 彩虹在(share)处的颜色
+the brightness of (color)
+  es el brillo de (color)
+  fr la luminosité de (color)
+  de die Helligkeit von (color)
+  pt o brilho de (color)
+  hi (color) की चमक
+  ja (color)の明るさ
+  zh (color)的亮度
+the gray of (color)
+  es el gris de (color)
+  fr le gris de (color)
+  de das Grau von (color)
+  pt o cinza de (color)
+  hi (color) का धूसर रूप
+  ja (color)の灰色
+  zh (color)的灰色
+(color) with its strength times (factor)
+  es (color) con su intensidad por (factor)
+  fr (color) avec son intensité fois (factor)
+  de (color) mit seiner Sättigung mal (factor)
+  pt (color) com sua intensidade vezes (factor)
+  hi (color) की गहराई (factor) गुनी करके
+  ja 鮮やかさを(factor)倍にした(color)
+  zh (color)浓度变为(factor)倍
+the light of the screen value (value)
+  es la luz del valor de pantalla (value)
+  fr la lumière de la valeur d'écran (value)
+  de das Licht zum Bildschirmwert (value)
+  pt a luz do valor de tela (value)
+  hi स्क्रीन मान (value) का प्रकाश
+  ja 画面の値(value)の光
+  zh 屏幕值(value)的光量
+the screen value of the light (light)
+  es el valor de pantalla de la luz (light)
+  fr la valeur d'écran de la lumière (light)
+  de der Bildschirmwert zum Licht (light)
+  pt o valor de tela da luz (light)
+  hi प्रकाश (light) का स्क्रीन मान
+  ja 光(light)の画面の値
+  zh 光量(light)的屏幕值
+the glow of a body at (heat) kelvin
+  es el resplandor de un cuerpo a (heat) kelvin
+  fr la lueur d'un corps à (heat) kelvins
+  de das Glühen eines Körpers bei (heat) Kelvin
+  pt o brilho de um corpo a (heat) kelvin
+  hi (heat) केल्विन पर पिंड की दमक
+  ja (heat)ケルビンの物体の輝き
+  zh (heat)开尔文物体的辉光
+the even blend from (first) to (second) by (share)
+  es la mezcla pareja de (first) a (second) con (share)
+  fr le mélange régulier de (first) à (second) avec (share)
+  de die gleichmäßige Mischung von (first) zu (second) mit (share)
+  pt a mistura uniforme de (first) a (second) com (share)
+  hi (first) से (second) तक (share) का समान मिश्रण
+  ja (first)から(second)へ(share)だけ均一に混ぜた色
+  zh 从(first)到(second)按(share)均匀混合的颜色
+the eye value of (color)
+  es el valor visual de (color)
+  fr la valeur visuelle de (color)
+  de der Augenwert von (color)
+  pt o valor visual de (color)
+  hi (color) का दृष्टि मान
+  ja (color)の目の値
+  zh (color)的视觉值
+the color of the eye value (value)
+  es el color del valor visual (value)
+  fr la couleur de la valeur visuelle (value)
+  de die Farbe zum Augenwert (value)
+  pt a cor do valor visual (value)
+  hi दृष्टि मान (value) का रंग
+  ja 目の値(value)の色
+  zh 视觉值(value)的颜色
+the color written as (text)
+  es el color escrito como (text)
+  fr la couleur écrite (text)
+  de die Farbe geschrieben als (text)
+  pt a cor escrita como (text)
+  hi (text) लिखा गया रंग
+  ja (text)と書く色
+  zh 写作(text)的颜色
+(color) written for the web
+  es (color) escrito para la web
+  fr (color) écrit pour le web
+  de (color) geschrieben fürs Web
+  pt (color) escrito para a web
+  hi (color) वेब के लिए लिखकर
+  ja ウェブ用に書いた(color)
+  zh (color)写成网页格式

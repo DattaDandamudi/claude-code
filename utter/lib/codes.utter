@@ -1,0 +1,158 @@
+[ Bytes, checksums and base 64. ]
+
+[ A text as bytes in UTF-8, and back. ]
+To find "the bytes of (text)":
+    Let bytes be an empty list of numbers.
+    For each letter in (the characters of text):
+        Let code be the character code of letter.
+        If code is less than 128:
+            Add code to bytes.
+        Otherwise, if code is less than 2048:
+            Add 192 plus the whole part of (code divided by 64) to bytes.
+            Add 128 plus code modulo 64 to bytes.
+        Otherwise, if code is less than 65536:
+            Add 224 plus the whole part of (code divided by 4096) to bytes.
+            Add 128 plus (the whole part of (code divided by 64)) modulo 64 to bytes.
+            Add 128 plus code modulo 64 to bytes.
+        Otherwise:
+            Add 240 plus the whole part of (code divided by 262144) to bytes.
+            Add 128 plus (the whole part of (code divided by 4096)) modulo 64 to bytes.
+            Add 128 plus (the whole part of (code divided by 64)) modulo 64 to bytes.
+            Add 128 plus code modulo 64 to bytes.
+    The answer is bytes.
+To find "the characters of (text)":
+    Let letters be an empty list of texts.
+    For each i from 1 to the length of text: add character i of text to letters.
+    The answer is letters.
+To find "the text of the bytes (bytes)":
+    Let letters be an empty list of texts.
+    Let code be 0.
+    Let missing be 0.
+    For each byte in bytes:
+        If byte is less than 128:
+            Add the character with the code byte to letters.
+        Otherwise, if byte is at least 240:
+            Code becomes byte minus 240.
+            Missing becomes 3.
+        Otherwise, if byte is at least 224:
+            Code becomes byte minus 224.
+            Missing becomes 2.
+        Otherwise, if byte is at least 192:
+            Code becomes byte minus 192.
+            Missing becomes 1.
+        Otherwise:
+            Code becomes code times 64 plus byte minus 128.
+            Decrease missing by 1.
+            If missing is 0, add the character with the code code to letters.
+    The answer is the items of letters joined by "".
+
+To find "(bytes) in base 64":
+    Let digits be "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".
+    Let letters be an empty list of texts.
+    Let count be the length of bytes.
+    For each i from 1 to count in steps of 3:
+        Let group be (item i of bytes) times 65536.
+        If i plus 1 is at most count, increase group by (item (i plus 1) of bytes) times 256.
+        If i plus 2 is at most count, increase group by item (i plus 2) of bytes.
+        Add character (the whole part of (group divided by 262144) plus 1) of digits to letters.
+        Add character ((the whole part of (group divided by 4096)) modulo 64 plus 1) of digits to letters.
+        If i plus 1 is at most count, add character ((the whole part of (group divided by 64)) modulo 64 plus 1) of digits to letters, otherwise add "=" to letters.
+        If i plus 2 is at most count, add character (group modulo 64 plus 1) of digits to letters, otherwise add "=" to letters.
+    The answer is the items of letters joined by "".
+To find "the bytes behind the base 64 text (text)":
+    Let digits be "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".
+    Let bytes be an empty list of numbers.
+    Let held be 0.
+    Let bits be 0.
+    For each letter in (the characters of text):
+        Let digit be the place of letter in digits.
+        If digit is greater than 0:
+            Held becomes held times 64 plus digit minus 1.
+            Increase bits by 6.
+            If bits is at least 8:
+                Decrease bits by 8.
+                Let unit be 2 to the power of bits.
+                Add the whole part of (held divided by unit) to bytes.
+                Held becomes held modulo unit.
+    The answer is bytes.
+
+[ CRC-32, as zip files and pictures use it. ]
+To find "the checksum of (text)":
+    Let table be an empty list of numbers.
+    For each n from 0 to 255:
+        Let c be n.
+        8 times:
+            If c modulo 2 is 1:
+                C becomes the bits that differ between ((c minus 1) divided by 2) and 3988292384.
+            Otherwise:
+                C becomes c divided by 2.
+        Add c to table.
+    Let sum be 4294967295.
+    For each byte in (the bytes of text):
+        Let spot be the bits that differ between (sum modulo 256) and byte.
+        Sum becomes the bits that differ between (the whole part of (sum divided by 256)) and item (spot plus 1) of table.
+    The answer is 4294967295 minus sum.
+
+[ SHA-256: the same text always gives the same 64 digits, and nobody can find another text for them. ]
+To find "the fingerprint of (text)":
+    Let word size be 4294967296.
+    [ The constants are the first bits of the roots of the first prime numbers. ]
+    Let primes be an empty list of numbers.
+    Let candidate be 2.
+    While the length of primes is less than 64:
+        Let fine be yes.
+        For each prime in primes:
+            If candidate modulo prime is 0, fine becomes no.
+        If fine is true, add candidate to primes.
+        Increase candidate by 1.
+    Let state be an empty list of numbers.
+    For each i from 1 to 8: add the bits of the root 2 of (item i of primes) to state.
+    Let keys be an empty list of numbers.
+    For each prime in primes: add the bits of the root 3 of prime to keys.
+    Let bytes be the bytes of text.
+    Let size be (the length of bytes) times 8.
+    Add 128 to bytes.
+    While (the length of bytes) modulo 64 is not 56: add 0 to bytes.
+    For each i from 7 down to 0: add (the whole part of (size divided by 256 to the power of i)) modulo 256 to bytes.
+    For each block from 0 to (the length of bytes minus 1) in steps of 64:
+        Let words be an empty list of numbers.
+        For each i from 0 to 15:
+            Let at be block plus i times 4.
+            Add (((item (at plus 1) of bytes) times 256 plus item (at plus 2) of bytes) times 256 plus item (at plus 3) of bytes) times 256 plus item (at plus 4) of bytes to words.
+        For each i from 17 to 64:
+            Let p be item (i minus 15) of words.
+            Let q be item (i minus 2) of words.
+            Let s be the bits that differ between (the bits that differ between (p rolled by 7) and (p rolled by 18)) and (the whole part of (p divided by 8)).
+            Let t be the bits that differ between (the bits that differ between (q rolled by 17) and (q rolled by 19)) and (the whole part of (q divided by 1024)).
+            Add ((item (i minus 16) of words) plus s plus (item (i minus 7) of words) plus t) modulo word size to words.
+        Let v be state.
+        For each i from 1 to 64:
+            Let e be item 5 of v.
+            Let s be the bits that differ between (the bits that differ between (e rolled by 6) and (e rolled by 11)) and (e rolled by 25).
+            Let choice be (the bits shared by e and item 6 of v) plus the bits shared by (4294967295 minus e) and item 7 of v.
+            Let first be (item 8 of v) plus s plus choice plus (item i of keys) plus item i of words.
+            Let a1 be item 1 of v.
+            Let t be the bits that differ between (the bits that differ between (a1 rolled by 2) and (a1 rolled by 13)) and (a1 rolled by 22).
+            Let most be the bits that differ between (the bits that differ between (the bits shared by a1 and item 2 of v) and (the bits shared by a1 and item 3 of v)) and (the bits shared by (item 2 of v) and item 3 of v).
+            For each k from 8 down to 2: item k of v becomes item (k minus 1) of v.
+            Item 5 of v becomes (item 5 of v plus first) modulo word size.
+            Item 1 of v becomes (first plus t plus most) modulo word size.
+        For each i from 1 to 8: item i of state becomes (item i of state plus item i of v) modulo word size.
+    Let result be "".
+    For each word in state:
+        For each i from 7 down to 0:
+            Result becomes result followed by character ((the whole part of (word divided by 16 to the power of i)) modulo 16 plus 1) of "0123456789abcdef".
+    The answer is result.
+To find "(word) rolled by (count)", use (word modulo (2 to the power of count)) times (2 to the power of (32 minus count)) plus the whole part of (word divided by (2 to the power of count)).
+[ The first 32 bits behind the point of a square root (2) or cube root (3), found by halving. ]
+To find "the bits of the root (degree) of (number)":
+    Let low be 0.
+    Let high be number times 4294967296.
+    While high minus low is greater than 1:
+        Let middle be the whole part of ((low plus high) divided by 2).
+        If middle rooted by degree is at most number, low becomes middle, otherwise high becomes middle.
+    The answer is low modulo 4294967296.
+To find "(middle) rooted by (degree)":
+    Let x be middle divided by 4294967296.
+    If degree is 2, the answer is x times x.
+    The answer is x times x times x.

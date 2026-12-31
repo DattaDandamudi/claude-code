@@ -1,0 +1,67 @@
+[ Ten shapes made with the libraries. Render it with: utter run examples/gallery.utter -- --out gallery.png --sound gallery.wav ]
+This game is called "Gallery".
+This program uses the library "shapes".
+This program uses the library "colors".
+This program uses the library "patterns".
+This program uses the library "motion".
+This program uses the library "music".
+
+The time of day is 10.
+The height of the ground is 0.
+The color of the ground is (0.4, 0.4, 0.38) times (0.6 plus 0.4 times the stripes at (the x of the point) with soft edges of 0.1).
+The camera is at (17 times the sine of (0.1 times the time), 4, -17 times the cosine of (0.1 times the time)) and looks at (0, 2.5, 0).
+
+A ring is a kind of thing. There is 1 ring. A ring is at most 3 meters big.
+At the start, for each ring: its position becomes (-6, 4.1, 1.5).
+Every tick, for each ring: its heading increases by 30 degrees per second.
+The shape of a ring is (a ring of radius 1 and thickness 0.5) turned by (70 degrees, 0, 0).
+The color of a ring is the color with hue 0 degrees, strength 0.6 and brightness 0.8.
+
+A rod is a kind of thing. There is 1 rod. A rod is at most 3 meters big.
+At the start, for each rod: its position becomes (-3, 4.1, 1.5).
+The shape of a rod is a rod from (-0.8, -0.8, 0) to (0.8, 0.9, 0.3) of radius 0.3.
+The color of a rod is the rainbow at 0.1.
+
+A soap is a kind of thing. There is 1 soap. A soap is at most 3 meters big.
+At the start, for each soap: its position becomes (0, 4.1, 1.5).
+The shape of a soap is a box of size (1.6, 1.6, 1.6) with edges rounded by 0.3.
+The color of a soap is the even blend from (0, 0, 1) to (1, 1, 0) by (0.5 plus the y of the point divided by 2).
+
+A pipe is a kind of thing. There is 1 pipe. A pipe is at most 3 meters big.
+At the start, for each pipe: its position becomes (3, 4.1, 1.5).
+The shape of a pipe is (a pipe of radius 0.8, thickness 0.3 and height 1.8) turned by (60 degrees, 20 degrees, 0).
+The color of a pipe is the color written as "#40b0ff".
+
+A hat is a kind of thing. There is 1 hat. A hat is at most 3 meters big.
+At the start, for each hat: its position becomes (6, 4.1, 1.5).
+The shape of a hat is a cone of radius 1 and height 2.
+The color of a hat is (0.9, 0.8, 0.6) times (0.4 plus 0.6 times the bricks at (the point times 4) with joints of 0.12).
+
+A nut is a kind of thing. There is 1 nut. A nut is at most 3 meters big.
+At the start, for each nut: its position becomes (-6, 1.4, 0).
+The shape of a nut is (a pillar with 6 sides, radius 1 and height 1.2) cut by a cylinder of radius 0.5 and height 3.
+The color of a nut is (1, 1, 1) times (0.2 plus 0.6 times the checkers at (the point times 3 plus (0.01, 0.01, 0.01))).
+
+A bowl is a kind of thing. There is 1 bowl. A bowl is at most 3 meters big.
+At the start, for each bowl: its position becomes (-3, 1.4, 0).
+The shape of a bowl is ((a ball of radius 1) hollowed to a shell of 0.12) cut by a box of size (4, 4, 4) moved by (0, 2.2, 0).
+The color of a bowl is (0.7, 0.4, 0.2) times (0.4 plus the wood at the point).
+
+A pebble is a kind of thing. There is 1 pebble. A pebble is at most 3 meters big.
+At the start, for each pebble: its position becomes (0, 1.4, 0).
+The shape of a pebble is (a ball of radius 1) softly cut by (a ball of radius 0.7 moved by (0.5, 0.5, -0.7)) over 0.3.
+The color of a pebble is (1, 1, 1) times the marble at the point.
+
+A lens is a kind of thing. There is 1 lens. A lens is at most 3 meters big.
+At the start, for each lens: its position becomes (3, 1.4, 0).
+The shape of a lens is the soft overlap of (a ball of radius 1 moved by (0.5, 0, 0)) and (a ball of radius 1 moved by (-0.5, 0, 0)) over 0.1.
+The color of a lens is (1, 1, 1) times (0.2 plus 0.7 times the stones at (the point times 4)).
+
+A rock is a kind of thing. There is 1 rock. A rock is at most 3 meters big.
+At the start, for each rock: its position becomes (6, 1.4, 0).
+The shape of a rock is a ball of radius 0.9 minus 0.3 times the ridged noise at the point with 4 layers.
+The color of a rock is (0.5, 0.45, 0.4).
+
+The sound is ((a chord of the frequency of note 57, the frequency of note 60 and the frequency of note 64) times (a pluck every 1 fading in 0.3) plus a drum every 0.5) times 0.5.
+
+It must always be true that the number of all pebbles is 1.

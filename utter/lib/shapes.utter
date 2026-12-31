@@ -1,0 +1,33 @@
+[ More shapes. Like a ball or a box they are centered on their thing; use "moved by", "turned by" and so on to place them. ]
+This program uses the library "geometry".
+
+To find "a ring of radius (radius) and thickness (thickness)", use the length of (the length of (the x of the point, 0, the z of the point) minus radius, the y of the point, 0) minus thickness divided by 2.
+To find "a rod from (start) to (end) of radius (radius)", use (the distance from the point to the line from start to end) minus radius.
+To find "a box of size (size) with edges rounded by (radius)", use (a box of size (size minus (radius times 2, radius times 2, radius times 2))) minus radius.
+To find "a pipe of radius (radius), thickness (thickness) and height (height)", use (a cylinder of radius (radius plus thickness divided by 2) and height height) cut by (a cylinder of radius (radius minus thickness divided by 2) and height (height times 2)).
+To find "a slab of thickness (thickness)", use (the absolute value of the y of the point) minus thickness divided by 2.
+To find "waves of height (height) and length (length)", use height times the sine of ((the x of the point) times 2 times pi divided by length).
+To find "a cone of radius (radius) and height (height)":
+    Let half be height divided by 2.
+    Let out be the length of (the x of the point, 0, the z of the point).
+    Let up be the y of the point.
+    Let side be out minus (the smaller of out and (either, when up is less than 0, radius or else 0)).
+    Let cap be (the absolute value of up) minus half.
+    Let along be ((half minus up) times height plus out times radius) divided by (height times height plus radius times radius).
+    Let share be the larger of 0 and (the smaller of 1 and along).
+    Let slant x be out minus radius times share.
+    Let slant y be up minus half plus height times share.
+    Let far be the square root of (the smaller of (side times side plus cap times cap) and (slant x times slant x plus slant y times slant y)).
+    If slant x is less than 0 and cap is less than 0, the answer is minus far.
+    The answer is far.
+To find "a pillar with (count) sides, radius (radius) and height (height)":
+    Let part be 2 times pi divided by count.
+    Let turn be the angle of (the x of the point, 0, the z of the point).
+    Let bend be turn minus part times the whole part of (turn divided by part plus 0.5).
+    Let out be (the length of (the x of the point, 0, the z of the point)) times (the cosine of bend) minus radius times the cosine of (part divided by 2).
+    The answer is the larger of out and ((the absolute value of the y of the point) minus height divided by 2).
+
+To find "(shape) grown by (amount)", use shape minus amount.
+To find "(shape) hollowed to a shell of (thickness)", use (the absolute value of shape) minus thickness divided by 2.
+To find "(first) softly cut by (second) over (width)", use minus (a smooth union of (minus first) and second by width).
+To find "the soft overlap of (first) and (second) over (width)", use minus (a smooth union of (minus first) and (minus second) by width).

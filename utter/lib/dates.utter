@@ -1,0 +1,45 @@
+[ Days, months and clocks. A date is (year, month, day); days are counted from the first of January 1970, which is day 0. ]
+
+To decide whether "(year) is a leap year", check whether year modulo 4 is 0 and year modulo 100 is not 0 or year modulo 400 is 0.
+To find "the number of days in month (month) of (year)":
+    If month is 2 and year is a leap year, the answer is 29.
+    The answer is item month of (a list of 31, 28, 31, 30, 31, 30, 31, 31, 30, 31, 30 and 31).
+To find "the day number of (date)":
+    Let year be the x of date.
+    Let month be the y of date.
+    If month is at most 2, decrease year by 1.
+    Let shifted be (month plus 9) modulo 12.
+    Let in year be the whole part of ((153 times shifted plus 2) divided by 5) plus (the z of date) minus 1.
+    The answer is 365 times year plus the whole part of (year divided by 4) minus the whole part of (year divided by 100) plus the whole part of (year divided by 400) plus in year minus 719468.
+To find "the date of day (number)":
+    Let days be number plus 719468.
+    Let age be the whole part of (days divided by 146097).
+    Let in age be days minus age times 146097.
+    Let year in age be the whole part of ((in age minus the whole part of (in age divided by 1460) plus the whole part of (in age divided by 36524) minus the whole part of (in age divided by 146096)) divided by 365).
+    Let in year be in age minus (365 times year in age plus the whole part of (year in age divided by 4) minus the whole part of (year in age divided by 100)).
+    Let shifted be the whole part of ((5 times in year plus 2) divided by 153).
+    Let day be in year minus the whole part of ((153 times shifted plus 2) divided by 5) plus 1.
+    Let month be (shifted plus 2) modulo 12 plus 1.
+    Let year be year in age plus age times 400.
+    If month is at most 2, increase year by 1.
+    The answer is (year, month, day).
+To find "the date (count) days after (date)": the answer is the date of day (the day number of date plus count).
+To find "the days from (first) to (second)": the answer is the day number of second minus the day number of first.
+[ 1 is Monday and 7 is Sunday. ]
+To find "the weekday of (date)": the answer is (the day number of date plus 3) modulo 7 plus 1.
+To find "today": the answer is the date of day (the whole part of ((the clock in seconds) divided by 86400)).
+
+To find "(number) with (count) digits":
+    Let result be number as text.
+    While the length of result is less than count: result becomes "0" followed by result.
+    The answer is result.
+To find "(date) written as a date": the answer is ((the x of date) with 4 digits) followed by "-" followed by ((the y of date) with 2 digits) followed by "-" followed by (the z of date) with 2 digits.
+To find "the date in (text)":
+    Let parts be text split at "-".
+    Make sure that the length of parts is 3.
+    The answer is (the number written in item 1 of parts, the number written in item 2 of parts, the number written in item 3 of parts).
+To find "(seconds) written as a time":
+    Let left be the whole part of seconds.
+    Let hours be the whole part of (left divided by 3600).
+    Let minutes be the whole part of (left divided by 60) modulo 60.
+    The answer is (hours with 2 digits) followed by ":" followed by (minutes with 2 digits) followed by ":" followed by (left modulo 60) with 2 digits.

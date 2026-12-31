@@ -1,0 +1,28 @@
+This program uses the library "chance".
+To decide whether "(value) is about (wanted)", check whether the absolute value of (value minus wanted) is less than 0.03.
+When the program starts:
+    Let hits be 0.
+    Let sixes be 0.
+    Let total be 0.
+    Let squares be 0.
+    Let far be 0.
+    Let threes be 0.
+    100000 times:
+        If a chance of 0.3 comes true, increase hits by 1.
+        If a roll of a die with 6 sides is 6, increase sixes by 1.
+        Let x be a normal random number around 5 with spread 2.
+        Increase total by x.
+        Increase squares by (x minus 5) times (x minus 5).
+        If the length of (a random place in a ball of radius 1) is greater than 1, increase far by 1.
+        If a place drawn by the weights (a list of 1, 0 and 3) is 3, increase threes by 1.
+    If hits divided by 100000 is about 0.3, say "hits".
+    If sixes divided by 100000 is about (1 divided by 6), say "sixes".
+    If total divided by 100000 is about 5, say "middle".
+    If the square root of (squares divided by 100000) is about 2, say "spread".
+    If far is 0, say "inside".
+    If threes divided by 100000 is about 0.75, say "weights".
+    If the length of (a random direction) is about 1 and the length of (a random direction in the plane) is about 1, say "directions".
+    Let cards be a list of 1, 2, 3, 4, 5, 6, 7 and 8.
+    Let mixed be cards in random order.
+    If mixed in order is cards and mixed is not cards, say "mixed".
+    If cards contains one of cards, say "one of them".

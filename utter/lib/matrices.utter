@@ -1,0 +1,124 @@
+[ Tables of numbers as lists of rows, equations, polynomials and spectra. ]
+
+To find "the unit matrix of size (n)":
+    Let rows be an empty list of lists of numbers.
+    For each i from 1 to n:
+        Let row be an empty list of numbers.
+        For each j from 1 to n: add (either, when i is j, 1 or else 0) to row.
+        Add row to rows.
+    The answer is rows.
+To find "the product of the matrices (left) and (right)":
+    Make sure that the length of (item 1 of left) is the length of right.
+    Let rows be an empty list of lists of numbers.
+    Let width be the length of (item 1 of right).
+    For each i from 1 to the length of left:
+        Let row be an empty list of numbers.
+        For each j from 1 to width:
+            Let sum be 0.
+            For each k from 1 to the length of right: increase sum by (item k of (item i of left)) times item j of (item k of right).
+            Add sum to row.
+        Add row to rows.
+    The answer is rows.
+To find "(matrix) flipped over its diagonal":
+    Let rows be an empty list of lists of numbers.
+    For each j from 1 to the length of (item 1 of matrix):
+        Let row be an empty list of numbers.
+        For each i from 1 to the length of matrix: add item j of (item i of matrix) to row.
+        Add row to rows.
+    The answer is rows.
+
+[ Turns the left square into the unit matrix, always dividing by the largest number available; the rest of every row is the result. The answer is empty if there is no single result. ]
+To find "(rows) solved from the left":
+    Let work be rows.
+    Let n be the length of work.
+    For each i from 1 to n:
+        Let best be i.
+        For each k from i to n:
+            If the absolute value of (item i of (item k of work)) is greater than the absolute value of (item i of (item best of work)), best becomes k.
+        Let head be item i of (item best of work).
+        If the absolute value of head is less than 0.000000000001:
+            Empty work.
+            The answer is work.
+        Let held be item best of work.
+        Item best of work becomes item i of work.
+        For each j from 1 to the length of held: item j of held becomes (item j of held) divided by head.
+        Item i of work becomes held.
+        For each k from 1 to n:
+            If k is i, go on with the next round.
+            Let factor be item i of (item k of work).
+            For each j from i to the length of held: item j of (item k of work) decreases by factor times item j of held.
+    For each i from 1 to n: item i of work becomes the part of (item i of work) from (n plus 1) to (the length of item i of work).
+    The answer is work.
+To find "the solution of (matrix) times what equals (right)":
+    Let work be matrix.
+    For each i from 1 to the length of work: add item i of right to item i of work.
+    Let result be an empty list of numbers.
+    For each row in (work solved from the left): add item 1 of row to result.
+    The answer is result.
+To find "the inverse of (matrix)":
+    Let work be matrix.
+    Let n be the length of work.
+    For each i from 1 to n:
+        For each j from 1 to n: add (either, when i is j, 1 or else 0) to item i of work.
+    The answer is work solved from the left.
+To find "the determinant of (matrix)":
+    Let work be matrix.
+    Let n be the length of work.
+    Let result be 1.
+    For each i from 1 to n:
+        Let best be i.
+        For each k from i to n:
+            If the absolute value of (item i of (item k of work)) is greater than the absolute value of (item i of (item best of work)), best becomes k.
+        Let head be item i of (item best of work).
+        If head is 0, the answer is 0.
+        If best is not i:
+            Let held be item best of work.
+            Item best of work becomes item i of work.
+            Item i of work becomes held.
+            Result becomes minus result.
+        Result becomes result times head.
+        For each k from (i plus 1) to n:
+            Let factor be (item i of (item k of work)) divided by head.
+            For each j from i to n: item j of (item k of work) decreases by factor times item j of (item i of work).
+    The answer is result.
+
+[ A list of 5, 0 and 2 stands for 5 plus 0 times x plus 2 times x times x. ]
+To find "the polynomial (parts) at (x)":
+    Let result be 0.
+    For each i from the length of parts down to 1: result becomes result times x plus item i of parts.
+    The answer is result.
+
+[ How strong each vibration is in a list of samples: item 1 for none, item 2 for one per list, and so on. The number of samples must be a power of 2. ]
+To find "the spectrum of (samples)":
+    Let n be the length of samples.
+    Let real be samples.
+    Let other be an empty list of numbers.
+    n times: add 0 to other.
+    Let j be 0.
+    For each i from 0 to (n minus 1):
+        If i is less than j:
+            Let held be item (i plus 1) of real.
+            Item (i plus 1) of real becomes item (j plus 1) of real.
+            Item (j plus 1) of real becomes held.
+        Let bit be n divided by 2.
+        While bit is at least 1 and j is at least bit:
+            Decrease j by bit.
+            Bit becomes bit divided by 2.
+        Increase j by bit.
+    Let half be 1.
+    While half is less than n:
+        For each k from 0 to (half minus 1):
+            Let c be the cosine of (pi times k divided by half).
+            Let s be minus the sine of (pi times k divided by half).
+            For each i from (k plus 1) to n in steps of (half times 2):
+                Let o be i plus half.
+                Let x be (item o of real) times c minus (item o of other) times s.
+                Let y be (item o of real) times s plus (item o of other) times c.
+                Item o of real becomes item i of real minus x.
+                Item o of other becomes item i of other minus y.
+                Item i of real increases by x.
+                Item i of other increases by y.
+        Half becomes half times 2.
+    Let strengths be an empty list of numbers.
+    For each i from 1 to (n divided by 2 plus 1): add the length of (item i of real, item i of other, 0) divided by n to strengths.
+    The answer is strengths.

@@ -1,0 +1,140 @@
+[ Maps made of lines of text, such as "#..#": every character is a place, and "#" is a wall. A place is (column, row, 0), counted from 1. ]
+
+To find "the mark at (place) on (map)":
+    If the y of place is less than 1 or the y of place is greater than the length of map, the answer is "".
+    The answer is the part of (item (the y of place) of map) from (the x of place) to (the x of place).
+To decide whether "(place) is free on (map)":
+    Let mark be the mark at place on map.
+    If mark is "" or mark is "#", the answer is no.
+    The answer is yes.
+To find "the places of (mark) on (map)":
+    Let places be an empty list of positions.
+    For each row from 1 to the length of map:
+        Let line be item row of map.
+        For each column from 1 to the length of line:
+            If character column of line is mark, add (column, row, 0) to places.
+    The answer is places.
+To find "(map) with (mark) at (places)":
+    Let result be map.
+    For each place in places:
+        Let row be the y of place.
+        Let column be the x of place.
+        Let line be item row of result.
+        Item row of result becomes (the part of line from 1 to (column minus 1)) followed by mark followed by the part of line from (column plus 1) to the length of line.
+    The answer is result.
+
+[ The shortest way in steps to the left, right, up and down; both ends belong to it. Empty if there is none. ]
+To find "the shortest way from (start) to (goal) on (map)":
+    Let way be an empty list of positions.
+    Let width be 0.
+    For each line in map: width becomes the larger of width and the length of line.
+    Let steps be a list of (1, 0, 0), (-1, 0, 0), (0, 1, 0) and (0, -1, 0).
+    Let origin be an empty list of numbers.
+    (width times the length of map) times: add 0 to origin.
+    If it is not true that (start is free on map and goal is free on map), the answer is way.
+    [ Search backwards from the goal, so that following the origins leads from the start to the goal. ]
+    Let waiting be a list of goal.
+    Item (((the y of goal) minus 1) times width plus the x of goal) of origin becomes -1.
+    Let next one be 1.
+    While next one is at most the length of waiting:
+        Let here be item next one of waiting.
+        Increase next one by 1.
+        If here is start:
+            While here is not goal:
+                Add here to way.
+                Let number be item (((the y of here) minus 1) times width plus the x of here) of origin.
+                Here becomes ((number minus 1) modulo width plus 1, the whole part of ((number minus 1) divided by width) plus 1, 0).
+            Add goal to way.
+            The answer is way.
+        Let number be ((the y of here) minus 1) times width plus the x of here.
+        For each step in steps:
+            Let there be here plus step.
+            If there is free on map:
+                Let spot be ((the y of there) minus 1) times width plus the x of there.
+                If item spot of origin is 0:
+                    Item spot of origin becomes number.
+                    Add there to waiting.
+    The answer is way.
+
+[ Every free place can be reached from every other, and in just one way. Width and height should be odd. ]
+To find "a maze of (width) by (height)":
+    Let map be an empty list of texts.
+    Let row be "".
+    width times: row becomes row followed by "#".
+    height times: add row to map.
+    Let steps be a list of (2, 0, 0), (-2, 0, 0), (0, 2, 0) and (0, -2, 0).
+    Let open be a list of (2, 2, 0).
+    Dig (2, 2, 0) into map.
+    While it is not true that open is empty:
+        Let here be the last item of open.
+        Let choices be an empty list of positions.
+        For each step in steps:
+            If the mark at (here plus step) on map is "#", add step to choices.
+        If choices is empty:
+            Remove item (the length of open) from open.
+        Otherwise:
+            Let step be item (a random whole number between 1 and the length of choices) of choices.
+            Dig (here plus step divided by 2) into map.
+            Dig (here plus step) into map.
+            Add (here plus step) to open.
+    The answer is map.
+To "dig (place) into (map)":
+    Let row be the y of place.
+    Let column be the x of place.
+    Let line be item row of map.
+    Item row of map becomes (the part of line from 1 to (column minus 1)) followed by "." followed by the part of line from (column plus 1) to the length of line.
+
+[ Rough walls that grow together: a cave. A share of 0.45 works well. ]
+To find "a cave of (width) by (height) with walls on (share)":
+    Let map be an empty list of texts.
+    For each row from 1 to height:
+        Let line be "".
+        For each column from 1 to width:
+            Let wall be whether column is 1 or column is width or row is 1 or row is height or a random number between 0 and 1 is less than share.
+            If wall is true, line becomes line followed by "#", otherwise line becomes line followed by ".".
+        Add line to map.
+    5 times:
+        Let old be map.
+        For each row from 2 to (height minus 1):
+            Let line be "#".
+            For each column from 2 to (width minus 1):
+                Let walls be 0.
+                For each y from (row minus 1) to (row plus 1):
+                    Let part be the part of (item y of old) from (column minus 1) to (column plus 1).
+                    Increase walls by the length of (part split at "#") minus 1.
+                If walls is at least 5, line becomes line followed by "#", otherwise line becomes line followed by ".".
+            Item row of map becomes line followed by "#".
+    The answer is map.
+
+[ Roads are a table from each place to a table of its neighbours and how far they are. ]
+To find "the cheapest way from (start) to (goal) along (roads)":
+    Let costs be a table with start.
+    Let origin be an empty table from texts to texts.
+    Let done be an empty table from texts to yes or no.
+    Let way be an empty list of texts.
+    While 1 is 1:
+        Let here be "".
+        Let best be 0.
+        For each name in costs:
+            If (it is not true that done has an entry for name) and (here is "" or the entry for name in costs is less than best):
+                Here becomes name.
+                Best becomes the entry for name in costs.
+        If here is "", the answer is way.
+        If here is goal, leave the loop.
+        The entry for here in done becomes yes.
+        If roads has an entry for here:
+            For each there in the entry for here in roads:
+                Let cost be best plus the entry for there in (the entry for here in roads).
+                If (it is not true that costs has an entry for there) or cost is less than the entry for there in costs, or 0 if there is none:
+                    The entry for there in costs becomes cost.
+                    The entry for there in origin becomes here.
+    Let here be goal.
+    Add here to way.
+    While here is not start:
+        Here becomes the entry for here in origin.
+        Insert here at place 1 of way.
+    The answer is way.
+To find "a table with (start)":
+    Let costs be an empty table from texts to numbers.
+    The entry for start in costs becomes 0.
+    The answer is costs.

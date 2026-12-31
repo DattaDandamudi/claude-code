@@ -33,6 +33,15 @@ infix.mod = módulo
 infix.power = elevado a
 infix.moved = desplazado
  | desplazada
+infix.turned = girado
+ | girada
+infix.scaled = escalado por
+ | escalada por
+infix.repeated = repetido cada
+ | repetida cada
+infix.mirrored = reflejado a lo largo de
+ | reflejada a lo largo de
+infix.warped = con el punto en
 cond.and = y
  | y también
 cond.or = o

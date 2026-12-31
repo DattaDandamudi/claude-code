@@ -223,6 +223,31 @@ fn read(code: &str, t: &str) -> Result<Program, String> {
     p.read(&[Input { name: "t".into(), text: t.into(), lang, wording: None }], 0).map_err(|e| e.join("\n"))?;
     Ok(p)
 }
+/// Every library phrase has a wording in every language, and so has every library's name.
+#[test]
+fn libraries_speak_every_language() {
+    for name in crate::library::names() {
+        let l = crate::library::find(name).unwrap();
+        let lang = crate::language("en").unwrap();
+        let mut files = vec![Input { name: name.into(), text: l.text.into(), lang, wording: Some(l.wording) }];
+        for (_, other, _) in Program::uses(l.text, lang) {
+            let o = crate::library::find(&other).unwrap();
+            files.insert(0, Input { name: other, text: o.text.into(), lang, wording: Some(o.wording) });
+        }
+        let mut p = Program::new();
+        p.read(&files, 0).unwrap_or_else(|e| panic!("{}", e.join("\n")));
+        for f in &p.names.funcs {
+            let crate::syntax::Func::Phrase(_, v) = f else { panic!("{name}: only phrases can be translated") };
+            for l in crate::all() {
+                assert!(v.iter().any(|w| w.lang == l.code), "{name}: \"{}\" has no wording in {}", v[0].text, l.code);
+            }
+        }
+        for l in crate::all() {
+            let title = crate::library::find(name).unwrap().title(&l.code);
+            assert_eq!(crate::library::find(title).map(|x| x.name), Some(name), "{title}");
+        }
+    }
+}
 /// Compiles without writing a program; gives the notes for the author.
 fn lower(t: &str) -> Result<Vec<String>, String> {
     let p = read("en", t)?;

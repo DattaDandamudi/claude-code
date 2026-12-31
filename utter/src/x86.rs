@@ -248,7 +248,7 @@ impl Gen<'_> {
                     }
                 }
                 if x.has_effect() {
-                    let hits = if x.op == Op::Call { self.f.calls[x.imm as usize].writes } else { x.kind };
+                    let hits = if x.op == Op::Call { self.f.calls[x.imm as usize].writes } else { x.ends() };
                     near.retain(|l| self.f.vals[*l as usize].kind & hits == 0);
                     // A merged comparison may itself read memory.
                     tests.retain(|t| {

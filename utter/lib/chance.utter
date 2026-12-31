@@ -1,0 +1,29 @@
+[ Randomness. The same seed gives the same results on every machine. ]
+
+To decide whether "a chance of (share) comes true", check whether a random number between 0 and 1 is less than share.
+To find "a roll of a die with (sides) sides", use a random whole number between 1 and sides.
+To find "a normal random number around (middle) with spread (spread)", use middle plus spread times the square root of (-2 times the natural logarithm of (a random number between 0.0000001 and 1)) times the cosine of (a random number between 0 and 360 degrees).
+To find "a random direction in the plane", use the direction of (a random number between -1 and 1, 0, a random number between -1 and 1).
+To find "a random direction", use the direction of (a normal random number around 0 with spread 1, a normal random number around 0 with spread 1, a normal random number around 0 with spread 1).
+To find "a random place in a ball of radius (radius)", use (a random direction) times radius times (a random number between 0 and 1) to the power of (1 divided by 3).
+
+To find "one of (items)": the answer is item (a random whole number between 1 and the length of items) of items.
+
+To find "(items) in random order":
+    Let mixed be items.
+    For each i from the length of mixed down to 2:
+        Let j be a random whole number between 1 and i.
+        Let held be item i of mixed.
+        Item i of mixed becomes item j of mixed.
+        Item j of mixed becomes held.
+    The answer is mixed.
+
+[ Place 1 for the first weight, and so on; larger weights are drawn more often. ]
+To find "a place drawn by the weights (weights)":
+    Let total be 0.
+    For each weight in weights: increase total by weight.
+    Let left be a random number between 0 and total.
+    For each i from 1 to the length of weights:
+        Decrease left by item i of weights.
+        If left is less than 0, the answer is i.
+    The answer is the length of weights.

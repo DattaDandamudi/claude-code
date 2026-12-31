@@ -1,0 +1,24 @@
+This program uses the library "data".
+This program may read files.
+To "show (label) and (value)": say label followed by ": " followed by value.
+When the program starts:
+    Let quote be the character with the code 34.
+    Let line be a new line.
+    Let sheet be "name,note" followed by line followed by "Ann," followed by quote followed by "likes " followed by quote followed by quote followed by "tea" followed by quote followed by quote followed by ", cake" followed by line followed by "and sun" followed by quote followed by line followed by ",x" followed by line.
+    Let rows be the rows of the spreadsheet sheet.
+    Show "rows" and the length of rows.
+    For each row in rows:
+        For each cell in row: say "[" followed by cell followed by "]".
+    If rows as a spreadsheet is sheet, say "same sheet".
+    Let settings be the settings in ("# colors" followed by line followed by "size = 12" followed by line followed by " mode=a = b " followed by line followed by "nothing").
+    For each name in settings: show name and the entry for name in settings.
+    Let json be the text of the file "data.json".
+    Let entries be the entries of the json json.
+    For each name in entries: show name and the entry for name in entries.
+    Say "a\b" in json quotes.
+    Say (quote followed by "x" followed by line) in json quotes.
+    Let out be an empty table from texts to texts.
+    The entry for "name" in out becomes "Ann".
+    The entry for "age" in out becomes "41".
+    The entry for "fine" in out becomes "true".
+    Say out as json.

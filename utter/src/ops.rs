@@ -84,6 +84,11 @@ pub const INFIX: &[(&str, u8)] = &[
     ("mod", 2),
     ("power", 3),
     ("moved", 4),
+    ("turned", 4),
+    ("scaled", 4),
+    ("repeated", 4),
+    ("mirrored", 4),
+    ("warped", 4),
 ];
 pub const TIGHT: u8 = 5;
 pub const PROPS: &[&str] = &["position", "velocity", "heading", "size"];

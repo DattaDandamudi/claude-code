@@ -1,0 +1,27 @@
+This program uses the library "geometry".
+To "show (label) and (value)": say label followed by ": " followed by value.
+To "show place (label) and (p)": say label followed by ": " followed by ((the x of p) with 6 decimals) followed by " " followed by ((the y of p) with 6 decimals) followed by " " followed by (the z of p) with 6 decimals.
+When the program starts:
+    Let u be (1, 2, 3).
+    Let v be (-2, 0.5, 4).
+    Show "dot" and the dot product of u and v.
+    Show "cross" and the cross product of u and v.
+    Show "angle" and (the angle between u and v) with 6 decimals.
+    Show "middle" and the middle of u and v.
+    Show place "along" and the part of u along v.
+    Show place "reflected" and u reflected by a wall facing (0, 1, 0).
+    Show place "rotated" and u rotated by 40 degrees around v.
+    Show place "way" and the way with heading 30 degrees and climb 20 degrees.
+    Show place "nearest" and the place nearest to u between (0, 0, 0) and v.
+    Show place "nearest end" and the place nearest to u between (0, 0, 0) and (-1, -1, -1).
+    Show "line" and (the distance from u to the line from (0, 0, 0) to v) with 6 decimals.
+    Show place "normal" and the normal of the triangle (0, 0, 0), u, v.
+    Show "area" and (the area of the triangle (0, 0, 0), u, v) with 6 decimals.
+    If u lies in the box from (0, 0, 0) to (3, 3, 3), say "inside".
+    If v lies in the box from (0, 0, 0) to (3, 3, 3), say "wrong".
+    Show "to the ball" and (the way from (0, 0, -5) toward (0, 0, 1) to the ball at (0, 0.5, 0) of radius 1) with 6 decimals.
+    Show "from within" and the way from (0, 0, 0) toward (0, 0, 1) to the ball at (0, 0, 0) of radius 1.
+    Show "past the ball" and the way from (0, 0, -5) toward (0, 1, 0) to the ball at (0, 0, 0) of radius 1.
+    Show "to the plane" and (the way from (0, 4, 0) toward (0, -0.8, 0.6) to the plane through (0, 0, 0) facing (0, 1, 0)) with 6 decimals.
+    Show place "curve" and the curve from (0, 0, 0) by u and v to (5, 5, 5) at 0.3.
+    Show place "path" and the path through (0, 0, 0), u, v, (5, 5, 5) at 0.3.

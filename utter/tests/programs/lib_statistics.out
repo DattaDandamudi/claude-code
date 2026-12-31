@@ -1,0 +1,14 @@
+sum: 108
+mean: 18
+largest and smallest: (42, 4)
+median: 15.5
+median of three: 5
+quantile: 32.500000000
+variance: 151.666666667
+deviation: 12.315302135
+correlation: 0.984163307
+slope: 0.502747253
+height: -0.424450549
+running: (4, 12, 27, 43, 66, 108)
+moving: (9, 13, 18, 27)
+unchanged: (4, 8, 15, 16, 23, 42)

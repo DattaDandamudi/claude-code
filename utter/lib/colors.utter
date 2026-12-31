@@ -1,0 +1,83 @@
+[ Colors are red, green and blue from 0 to 1, as amounts of light. ]
+
+To find "the color with hue (hue), strength (strength) and brightness (brightness)":
+    Let turn be hue divided by 60 degrees.
+    Let r be (turn plus 5) modulo 6.
+    Let g be (turn plus 3) modulo 6.
+    Let b be (turn plus 1) modulo 6.
+    Let red be the larger of 0 and (the smaller of 1 and (the smaller of r and (4 minus r))).
+    Let green be the larger of 0 and (the smaller of 1 and (the smaller of g and (4 minus g))).
+    Let blue be the larger of 0 and (the smaller of 1 and (the smaller of b and (4 minus b))).
+    The answer is ((1, 1, 1) minus (red, green, blue) times strength) times brightness.
+To find "the rainbow at (share)", use the color with hue (share times 360 degrees), strength 1 and brightness 1.
+To find "the brightness of (color)", use 0.2126 times (the x of color) plus 0.7152 times (the y of color) plus 0.0722 times (the z of color).
+To find "the gray of (color)", use (1, 1, 1) times the brightness of color.
+To find "(color) with its strength times (factor)", use the blend from (the gray of color) to color by factor.
+
+[ Screens store the root of the light, so that dark steps look even. ]
+To find "the light of the screen value (value)":
+    If value is at most 0.04045, the answer is value divided by 12.92.
+    The answer is ((value plus 0.055) divided by 1.055) to the power of 2.4.
+To find "the screen value of the light (light)":
+    If light is at most 0.0031308, the answer is light times 12.92.
+    The answer is 1.055 times (light to the power of (1 divided by 2.4)) minus 0.055.
+
+To find "the glow of a body at (heat) kelvin":
+    Let t be heat divided by 100.
+    Let red be 1.
+    Let green be 1.
+    Let blue be 1.
+    If t is greater than 66:
+        Red becomes 1.29293618606 times (t minus 60) to the power of -0.1332047592.
+        Green becomes 1.12989086090 times (t minus 60) to the power of -0.0755148492.
+    Otherwise:
+        Green becomes 0.39008157877 times the natural logarithm of t minus 0.631841443789.
+        If t is at most 19:
+            Blue becomes 0.
+        Otherwise:
+            Blue becomes 0.54320678911 times the natural logarithm of (t minus 10) minus 1.19625408914.
+    Let r be the larger of 0 and the smaller of 1 and red.
+    Let g be the larger of 0 and the smaller of 1 and green.
+    Let b be the larger of 0 and the smaller of 1 and blue.
+    The answer is (the light of the screen value r, the light of the screen value g, the light of the screen value b).
+
+[ Blends the way eyes see it, so that the middle of blue and yellow is not gray. ]
+To find "the even blend from (first) to (second) by (share)":
+    Let one be the eye value of first.
+    Let two be the eye value of second.
+    The answer is the color of the eye value (the blend from one to two by share).
+To find "the eye value of (color)":
+    Let r be the x of color.
+    Let g be the y of color.
+    Let b be the z of color.
+    Let l be (0.4122214708 times r plus 0.5363325363 times g plus 0.0514459929 times b) to the power of (1 divided by 3).
+    Let m be (0.2119034982 times r plus 0.6806995451 times g plus 0.1073969566 times b) to the power of (1 divided by 3).
+    Let s be (0.0883024619 times r plus 0.2817188376 times g plus 0.6299787005 times b) to the power of (1 divided by 3).
+    The answer is (0.2104542553 times l plus 0.793617785 times m minus 0.0040720468 times s, 1.9779984951 times l minus 2.428592205 times m plus 0.4505937099 times s, 0.0259040371 times l plus 0.7827717662 times m minus 0.808675766 times s).
+To find "the color of the eye value (value)":
+    Let l be the x of value plus 0.3963377774 times (the y of value) plus 0.2158037573 times (the z of value).
+    Let m be the x of value minus 0.1055613458 times (the y of value) minus 0.0638541728 times (the z of value).
+    Let s be the x of value minus 0.0894841775 times (the y of value) minus 1.291485548 times (the z of value).
+    Let l cube be l times l times l.
+    Let m cube be m times m times m.
+    Let s cube be s times s times s.
+    The answer is (4.0767416621 times l cube minus 3.3077115913 times m cube plus 0.2309699292 times s cube, 2.6097574011 times m cube minus 1.2684380046 times l cube minus 0.3413193965 times s cube, 1.707614701 times s cube minus 0.0041960863 times l cube minus 0.7034186147 times m cube).
+
+[ Colors as they are written on the web: "#ff8800". ]
+To find "the color written as (text)":
+    Let digits be "0123456789abcdef".
+    Let parts be an empty list of numbers.
+    For each i from 0 to 2:
+        Let high be the place of ((character (i times 2 plus 2) of text) in small letters) in digits.
+        Let low be the place of ((character (i times 2 plus 3) of text) in small letters) in digits.
+        Make sure that high is greater than 0 and low is greater than 0.
+        Let value be ((high minus 1) times 16 plus low minus 1) divided by 255.
+        Add the light of the screen value value to parts.
+    The answer is (item 1 of parts, item 2 of parts, item 3 of parts).
+To find "(color) written for the web":
+    Let digits be "0123456789abcdef".
+    Let result be "#".
+    For each light in (a list of the x of color, the y of color and the z of color):
+        Let value be the whole part of ((the screen value of the light (the larger of 0 and the smaller of 1 and light)) times 255 plus 0.5).
+        Result becomes result followed by (character (the whole part of (value divided by 16) plus 1) of digits) followed by character (value modulo 16 plus 1) of digits.
+    The answer is result.

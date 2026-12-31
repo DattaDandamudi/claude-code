@@ -200,14 +200,15 @@ impl Program {
     }
     /// Adds the wording of library phrases in other languages: "@es" and then lines "phrase = frase".
     fn reword(&mut self, table: &str) -> Result<(), String> {
-        let mut lang: Option<&Lang> = None;
-        for t in table.lines().map(|t| t.trim()).filter(|t| !t.is_empty() && !t.starts_with('#')) {
-            if let Some(c) = t.strip_prefix('@') {
-                lang = Some(crate::language(c).ok_or_else(|| format!("no language {c}"))?);
+        let mut a = "";
+        // The first entry is the name of the library itself.
+        for t in table.lines().skip_while(|t| t.starts_with("library ") || t.starts_with(' ')) {
+            let Some(line) = t.strip_prefix("  ") else {
+                a = t;
                 continue;
-            }
-            let (a, b) = t.split_once(" = ").ok_or_else(|| format!("no \" = \" in: {t}"))?;
-            let l = lang.ok_or("wording without a language")?;
+            };
+            let (l, b) = line.split_once(' ').ok_or_else(|| format!("no wording in: {t}"))?;
+            let l = crate::language(l).ok_or_else(|| format!("no language {l}"))?;
             let i = self.names.find(Sym::Func, a).ok_or_else(|| format!("no phrase \"{a}\""))?;
             let Func::Phrase(role, v) = &mut self.names.funcs[i] else { return Err(format!("not a phrase: {a}")) };
             // The inputs keep their names, but may come in another order.

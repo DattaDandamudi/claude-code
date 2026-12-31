@@ -1,0 +1,112 @@
+library patterns
+  es patrones
+  fr motifs
+  de Muster
+  pt padrões
+  hi नमूने
+  ja 模様
+  zh 图案
+the layered noise at (place) with (count) layers
+  es el ruido en capas en (place) con (count) capas
+  fr le bruit en couches en (place) avec (count) couches
+  de das geschichtete Rauschen bei (place) mit (count) Schichten
+  pt o ruído em camadas em (place) com (count) camadas
+  hi (place) पर (count) परतों वाला शोर
+  ja (count)層を重ねた(place)のノイズ
+  zh (place)处(count)层叠加的噪声
+the ridged noise at (place) with (count) layers
+  es el ruido de crestas en (place) con (count) capas
+  fr le bruit de crêtes en (place) avec (count) couches
+  de das gratige Rauschen bei (place) mit (count) Schichten
+  pt o ruído de cristas em (place) com (count) camadas
+  hi (place) पर (count) परतों वाला शिखरदार शोर
+  ja (count)層の尾根状の(place)のノイズ
+  zh (place)处(count)层山脊状的噪声
+the swirled noise at (place) bent by (amount)
+  es el ruido arremolinado en (place) doblado (amount)
+  fr le bruit tourbillonnant en (place) courbé de (amount)
+  de das verwirbelte Rauschen bei (place) gebogen um (amount)
+  pt o ruído em redemoinho em (place) dobrado (amount)
+  hi (place) पर (amount) मुड़ा भँवरदार शोर
+  ja (amount)だけ曲げた(place)の渦ノイズ
+  zh (place)处弯曲(amount)的旋涡噪声
+the fixed chance of (place)
+  es el azar fijo de (place)
+  fr le hasard fixe de (place)
+  de der feste Zufall von (place)
+  pt o acaso fixo de (place)
+  hi (place) का स्थिर संयोग
+  ja (place)の決まった偶然の値
+  zh (place)的固定随机值
+the cell of (place)
+  es la celda de (place)
+  fr la cellule de (place)
+  de die Zelle von (place)
+  pt a célula de (place)
+  hi (place) का खाना
+  ja (place)のマス
+  zh (place)所在的格子
+the seed of the cell (cell)
+  es la semilla de la celda (cell)
+  fr la graine de la cellule (cell)
+  de der Keim der Zelle (cell)
+  pt a semente da célula (cell)
+  hi खाने (cell) का बीज
+  ja マス(cell)の種
+  zh 格子(cell)的种子点
+the stones at (place)
+  es las piedras en (place)
+  fr les pierres en (place)
+  de die Steine bei (place)
+  pt as pedras em (place)
+  hi (place) पर पत्थर
+  ja (place)での石模様
+  zh (place)处的石块图案
+the checkers at (place)
+  es el ajedrezado en (place)
+  fr le damier en (place)
+  de das Schachbrett bei (place)
+  pt o xadrez em (place)
+  hi (place) पर बिसात
+  ja (place)での市松模様
+  zh (place)处的棋盘图案
+the stripes at (x) with soft edges of (width)
+  es las rayas en (x) con bordes suaves de (width)
+  fr les rayures en (x) aux bords doux de (width)
+  de die Streifen bei (x) mit weichen Rändern von (width)
+  pt as listras em (x) com bordas suaves de (width)
+  hi (x) पर (width) नरम किनारों वाली धारियाँ
+  ja 縁の幅(width)がやわらかい(x)での縞模様
+  zh (x)处边缘柔和宽(width)的条纹
+the bricks at (place) with joints of (width)
+  es los ladrillos en (place) con juntas de (width)
+  fr les briques en (place) avec des joints de (width)
+  de die Ziegel bei (place) mit Fugen von (width)
+  pt os tijolos em (place) com juntas de (width)
+  hi (place) पर (width) जोड़ वाली ईंटें
+  ja 目地の幅(width)の(place)での煉瓦模様
+  zh (place)处缝宽(width)的砖块图案
+the wood at (place)
+  es la madera en (place)
+  fr le bois en (place)
+  de das Holz bei (place)
+  pt a madeira em (place)
+  hi (place) पर लकड़ी
+  ja (place)での木目模様
+  zh (place)处的木纹图案
+the marble at (place)
+  es el mármol en (place)
+  fr le marbre en (place)
+  de der Marmor bei (place)
+  pt o mármore em (place)
+  hi (place) पर संगमरमर
+  ja (place)での大理石模様
+  zh (place)处的大理石图案
+(height) in steps of (step)
+  es (height) en escalones de (step)
+  fr (height) en marches de (step)
+  de (height) in Stufen von (step)
+  pt (height) em degraus de (step)
+  hi (height) (step) की सीढ़ियों में
+  ja (step)ごとの段にした(height)
+  zh (height)按(step)分成台阶

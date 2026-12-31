@@ -1,0 +1,15 @@
+This program uses the library "codes".
+To "show (label) and (value)": say label followed by ": " followed by value.
+When the program starts:
+    Let greeting be "Grüße, 世界 🌍".
+    Show "bytes" and the bytes of greeting.
+    Show "text" and the text of the bytes (the bytes of greeting).
+    For each text in (a list of "", "M", "Ma", "Man", greeting):
+        Show "base 64" and (the bytes of text) in base 64.
+        Show "back" and the text of the bytes (the bytes behind the base 64 text ((the bytes of text) in base 64)).
+        Show "checksum" and the checksum of text.
+        Show "fingerprint" and the fingerprint of text.
+    Let long be "".
+    For each i from 1 to 200: long becomes long followed by i.
+    Show "long checksum" and the checksum of long.
+    Show "long fingerprint" and the fingerprint of long.

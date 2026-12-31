@@ -1,0 +1,90 @@
+[ Working with lists of anything. ]
+
+To find "the numbers from (low) to (high)":
+    Let numbers be an empty list of numbers.
+    For each i from low to high: add i to numbers.
+    The answer is numbers.
+
+To find "a list with (count) times (value)":
+    Let items be a list of value.
+    If count is less than 1, empty items.
+    For each i from 2 to count: add value to items.
+    The answer is items.
+
+To find "the first (count) of (items)": the answer is the part of items from 1 to count.
+
+To find "the last (count) of (items)": the answer is the part of items from (the length of items minus count plus 1) to the length of items.
+
+To find "(items) without repeats":
+    Let kept be the part of items from 1 to 0.
+    Let seen be an empty table from texts to numbers.
+    For each piece in items:
+        Let name be piece as text.
+        If it is not true that seen has an entry for name:
+            Add piece to kept.
+            The entry for name in seen becomes 1.
+    The answer is kept.
+
+To find "how often (value) is among (items)":
+    Let count be 0.
+    For each piece in items:
+        If piece is value, increase count by 1.
+    The answer is count.
+
+To find "the places of (value) among (items)":
+    Let places be an empty list of numbers.
+    For each i from 1 to the length of items:
+        If item i of items is value, add i to places.
+    The answer is places.
+
+To find "the items shared by (left) and (right)":
+    Let kept be the part of left from 1 to 0.
+    For each piece in left:
+        If right contains piece, add piece to kept.
+    The answer is kept.
+
+To find "the items of (left) missing in (right)":
+    Let kept be the part of left from 1 to 0.
+    For each piece in left:
+        If it is not true that right contains piece, add piece to kept.
+    The answer is kept.
+
+To find "(items) in groups of (count)":
+    Let group be the part of items from 1 to 0.
+    Let groups be a list of group.
+    Empty groups.
+    For each piece in items:
+        Add piece to group.
+        If the length of group is count:
+            Add group to groups.
+            Empty group.
+    If it is not true that group is empty, add group to groups.
+    The answer is groups.
+
+To find "all items of (lists)":
+    Let items be the part of (item 1 of lists) from 1 to 0.
+    For each one in lists:
+        For each piece in one: add piece to items.
+    The answer is items.
+
+To find "(items) turned by (count) places":
+    If items is empty, the answer is items.
+    Let first be count modulo the length of items.
+    The answer is (the part of items from (first plus 1) to the length of items) followed by the part of items from 1 to first.
+
+[ Halves the range again and again, so it needs a list that is in order. The place where the value is or belongs. ]
+To find "the place for (value) in the ordered (items)":
+    Let low be 1.
+    Let high be the length of items plus 1.
+    While low is less than high:
+        Let middle be the whole part of ((low plus high) divided by 2).
+        If item middle of items is less than value:
+            Low becomes middle plus 1.
+        Otherwise:
+            High becomes middle.
+    The answer is low.
+
+To "swap places (one) and (other) of (items)":
+    Let held be item one of items.
+    Item one of items becomes item other of items.
+    Item other of items becomes held.

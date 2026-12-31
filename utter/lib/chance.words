@@ -1,0 +1,80 @@
+library chance
+  es azar
+  fr hasard
+  de Zufall
+  pt acaso
+  hi संयोग
+  ja 偶然
+  zh 随机
+a chance of (share) comes true
+  es se cumple una probabilidad de (share)
+  fr une chance de (share) se réalise
+  de eine Chance von (share) eintritt
+  pt acontece uma chance de (share)
+  hi (share) की संभावना सच होती है
+  ja 確率(share)の出来事が起こる
+  zh 概率(share)的事发生
+a roll of a die with (sides) sides
+  es una tirada de un dado de (sides) caras
+  fr un lancer d'un dé à (sides) faces
+  de ein Wurf eines Würfels mit (sides) Seiten
+  pt um lance de um dado de (sides) lados
+  hi (sides) फलकों वाले पासे की एक फेंक
+  ja (sides)面のさいころを振った目
+  zh 掷一次(sides)面骰子
+a normal random number around (middle) with spread (spread)
+  es un número normal al azar alrededor de (middle) con dispersión (spread)
+  fr un nombre normal au hasard autour de (middle) avec dispersion (spread)
+  de eine normalverteilte Zufallszahl um (middle) mit Streuung (spread)
+  pt um número normal ao acaso em torno de (middle) com dispersão (spread)
+  hi (middle) के आसपास (spread) फैलाव वाली सामान्य यादृच्छिक संख्या
+  ja 平均(middle)で広がり(spread)の正規乱数
+  zh 以(middle)为中心散布为(spread)的正态随机数
+a random direction in the plane
+  es una dirección al azar en el plano
+  fr une direction au hasard dans le plan
+  de eine zufällige Richtung in der Ebene
+  pt uma direção ao acaso no plano
+  hi समतल में एक मनचाही दिशा
+  ja 平面上のでたらめな向き
+  zh 平面上的随机朝向
+a random direction
+  es una dirección al azar
+  fr une direction au hasard
+  de eine zufällige Richtung
+  pt uma direção ao acaso
+  hi एक मनचाही दिशा
+  ja でたらめな向き
+  zh 随机朝向
+a random place in a ball of radius (radius)
+  es un lugar al azar en una bola de radio (radius)
+  fr un endroit au hasard dans une boule de rayon (radius)
+  de ein zufälliger Ort in einer Kugel vom Radius (radius)
+  pt um lugar ao acaso numa bola de raio (radius)
+  hi (radius) त्रिज्या के गोले में एक मनचाही जगह
+  ja 半径(radius)の球の中のでたらめな位置
+  zh 半径(radius)的球内的随机位置
+one of (items)
+  es uno de (items)
+  fr l'un de (items)
+  de eines von (items)
+  pt um de (items)
+  hi (items) में से कोई एक
+  ja (items)のどれか一つ
+  zh (items)中的任意一个
+(items) in random order
+  es (items) en orden aleatorio
+  fr (items) dans un ordre aléatoire
+  de (items) in zufälliger Reihenfolge
+  pt (items) em ordem aleatória
+  hi (items) मनचाहे क्रम में
+  ja でたらめな順にした(items)
+  zh (items)打乱顺序
+a place drawn by the weights (weights)
+  es un lugar sorteado con los pesos (weights)
+  fr une place tirée selon les poids (weights)
+  de eine nach den Gewichten (weights) gezogene Stelle
+  pt um lugar sorteado com os pesos (weights)
+  hi भार (weights) से चुना गया स्थान
+  ja 重み(weights)で選んだ番号
+  zh 按权重(weights)抽取的位置

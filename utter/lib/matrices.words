@@ -1,0 +1,80 @@
+library matrices
+  es matrices
+  fr matrices
+  de Matrizen
+  pt matrizes
+  hi आव्यूह
+  ja 行列
+  zh 矩阵
+the unit matrix of size (n)
+  es la matriz identidad de tamaño (n)
+  fr la matrice identité de taille (n)
+  de die Einheitsmatrix der Größe (n)
+  pt a matriz identidade de tamanho (n)
+  hi आकार (n) का इकाई आव्यूह
+  ja 大きさ(n)の単位行列
+  zh 大小(n)的单位矩阵
+the product of the matrices (left) and (right)
+  es el producto de las matrices (left) y (right)
+  fr le produit des matrices (left) et (right)
+  de das Produkt der Matrizen (left) und (right)
+  pt o produto das matrizes (left) e (right)
+  hi आव्यूह (left) और (right) का गुणनफल
+  ja 行列(left)と(right)の積
+  zh 矩阵(left)和(right)的乘积
+(matrix) flipped over its diagonal
+  es (matrix) volteada sobre su diagonal
+  fr (matrix) retournée sur sa diagonale
+  de (matrix) gekippt über ihre Diagonale
+  pt (matrix) virada sobre sua diagonal
+  hi (matrix) विकर्ण पर पलटकर
+  ja 対角線で折り返した(matrix)
+  zh (matrix)沿对角线翻转
+(rows) solved from the left
+  es (rows) resuelto desde la izquierda
+  fr (rows) résolu depuis la gauche
+  de (rows) gelöst von links
+  pt (rows) resolvido pela esquerda
+  hi (rows) बाएँ से हल करके
+  ja 左から解いた(rows)
+  zh (rows)从左边求解
+the solution of (matrix) times what equals (right)
+  es la solución de (matrix) por algo igual a (right)
+  fr la solution de (matrix) fois quelque chose égal à (right)
+  de die Lösung von (matrix) mal etwas gleich (right)
+  pt a solução de (matrix) vezes algo igual a (right)
+  hi (matrix) गुणा कुछ बराबर (right) का हल
+  ja (matrix)に掛けると(right)になる解
+  zh (matrix)乘以什么得(right)的解
+the inverse of (matrix)
+  es la inversa de (matrix)
+  fr l'inverse de (matrix)
+  de die Inverse von (matrix)
+  pt a inversa de (matrix)
+  hi (matrix) का व्युत्क्रम
+  ja (matrix)の逆行列
+  zh (matrix)的逆矩阵
+the determinant of (matrix)
+  es el determinante de (matrix)
+  fr le déterminant de (matrix)
+  de die Determinante von (matrix)
+  pt o determinante de (matrix)
+  hi (matrix) का सारणिक
+  ja (matrix)の行列式
+  zh (matrix)的行列式
+the polynomial (parts) at (x)
+  es el polinomio (parts) en (x)
+  fr le polynôme (parts) en (x)
+  de das Polynom (parts) bei (x)
+  pt o polinômio (parts) em (x)
+  hi (x) पर बहुपद (parts)
+  ja 多項式(parts)の(x)での値
+  zh 多项式(parts)在(x)处的值
+the spectrum of (samples)
+  es el espectro de (samples)
+  fr le spectre de (samples)
+  de das Spektrum von (samples)
+  pt o espectro de (samples)
+  hi (samples) का वर्णक्रम
+  ja (samples)のスペクトル
+  zh (samples)的频谱

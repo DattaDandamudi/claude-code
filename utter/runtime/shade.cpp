@@ -361,9 +361,10 @@ UT_INLINE vf roof_height(vf x, vf z) {
   vf d = gather(top.t.z.d, seli(in, toi(py) * top.t.stride + toi(px), I(0)));
   return sel(in & (d > 0), (2 * d - 1) * c.zrange, F(-1000));
 }
-// How much sky a point sees past the roofs around it.
+// How much of the light from the sky and from the ground reaches a point past the roofs around it. The ground is as
+// bright as the sky above it is open.
 static vf sky_seen(V3 p, V3 n, vf noise) {
-  vf got = F(0), full = F(1e-4f);
+  vf got = F(0), full = F(1e-4f), open = F(0);
   const int A = 6;
   for (int a = 0; a < A; a++) {
     vf t = (a + noise) * (2 * PI / A), dx = vcos(t), dz = vsin(t), h = F(0);
@@ -374,8 +375,10 @@ static vf sky_seen(V3 p, V3 n, vf noise) {
     vf ang = vatan2(h, F(1)), c = vcos(ang), s = vsin(ang), nh = n.x * dx + n.z * dz;
     got += vmax(F(0), n.y * c * c * .5f + nh * ((PI / 2 - ang) * .5f - s * c * .5f));
     full += vmax(F(0), n.y * .5f + nh * (PI / 4));
+    open += c * c / A;
   }
-  return sat(got / full);
+  vf ground = (1 - n.y) * (A * .1f);
+  return sat((got + ground * open) / (full + ground));
 }
 
 // ---------------------------------------------------------------- lamps, in a grid that follows the view

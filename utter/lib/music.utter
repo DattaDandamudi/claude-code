@@ -1,0 +1,24 @@
+[ Tones, envelopes and beats for "the sound is …". Everything lies between -1 and 1. ]
+
+To find "a tone of (frequency)", use the sine of ((the fractional part of (the time times frequency)) times 2 times pi).
+To find "a square tone of (frequency)", use either, when the fractional part of (the time times frequency) is less than 0.5, 1 or else -1.
+To find "a saw tone of (frequency)", use 2 times (the fractional part of (the time times frequency)) minus 1.
+To find "a triangle tone of (frequency)", use 4 times the absolute value of ((the fractional part of (the time times frequency)) minus 0.5) minus 1.
+To find "a chord of (low), (middle) and (high)", use (a tone of low plus a tone of middle plus a tone of high) divided by 3.
+To find "a hiss", use the noise at (the time times 9000, 0.5, 0.5).
+
+[ Notes are counted in half steps; note 69 is the A of 440 vibrations per second. ]
+To find "the frequency of note (note)", use 440 times 2 to the power of ((note minus 69) divided by 12).
+
+[ How loud: rises quickly at the start, falls gently until the end. ]
+To find "a swell from (start) lasting (length)":
+    Let t be (the time minus start) divided by length.
+    If t is less than 0 or t is greater than 1, the answer is 0.
+    The answer is (the smaller of 1 and (t times 20)) times (1 minus t).
+To find "a pluck every (step) fading in (half)":
+    Let t be the time modulo step.
+    The answer is (the smaller of 1 and (t times 500)) times 0.5 to the power of (t divided by half).
+To find "a drum every (step)":
+    Let t be the time modulo step.
+    The answer is (the sine of ((55 times t plus 4 times (1 minus the exponential of (-30 times t))) times 2 times pi)) times the exponential of (-9 times t).
+To decide whether "it is beat (beat) of (count) at (tempo) per minute", check whether (the whole part of (the time times tempo divided by 60)) modulo count is beat minus 1.

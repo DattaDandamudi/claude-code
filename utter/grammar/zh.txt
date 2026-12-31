@@ -20,6 +20,11 @@ infix.over = 除以
 infix.mod = 除以{1}的余数
 infix.power = 的{1}次方
 infix.moved = 移动{1}
+infix.turned = 旋转{1}
+infix.scaled = 缩放{1}倍
+infix.repeated = 每隔{1}重复
+infix.mirrored = 沿{1}镜像
+infix.warped = 以点{1}代入
 cond.and = 并且
  | 而且
 cond.or = 或者

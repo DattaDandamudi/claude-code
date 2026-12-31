@@ -1,0 +1,88 @@
+library codes
+  es códigos
+  fr codes
+  de Codes
+  pt códigos
+  hi कूट
+  ja 符号化
+  zh 编码
+the bytes of (text)
+  es los bytes de (text)
+  fr les octets de (text)
+  de die Bytes von (text)
+  pt os bytes de (text)
+  hi (text) के बाइट
+  ja (text)のバイト列
+  zh (text)的字节
+the characters of (text)
+  es los caracteres de (text)
+  fr les caractères de (text)
+  de die Zeichen von (text)
+  pt os caracteres de (text)
+  hi (text) के अक्षर
+  ja (text)の各文字
+  zh (text)的各个字符
+the text of the bytes (bytes)
+  es el texto de los bytes (bytes)
+  fr le texte des octets (bytes)
+  de der Text der Bytes (bytes)
+  pt o texto dos bytes (bytes)
+  hi बाइट (bytes) का पाठ
+  ja バイト列(bytes)の文字列
+  zh 字节(bytes)表示的文本
+(bytes) in base 64
+  es (bytes) en base 64
+  fr (bytes) en base 64
+  de (bytes) in Basis 64
+  pt (bytes) em base 64
+  hi (bytes) आधार 64 में
+  ja base64で表した(bytes)
+  zh (bytes)的base64编码
+the bytes behind the base 64 text (text)
+  es los bytes tras el texto en base 64 (text)
+  fr les octets derrière le texte en base 64 (text)
+  de die Bytes hinter dem Text zur Basis 64 (text)
+  pt os bytes por trás do texto em base 64 (text)
+  hi आधार 64 पाठ (text) के पीछे के बाइट
+  ja base64文字列(text)の元のバイト列
+  zh base64文本(text)还原的字节
+the checksum of (text)
+  es la suma de control de (text)
+  fr la somme de contrôle de (text)
+  de die Prüfsumme von (text)
+  pt a soma de verificação de (text)
+  hi (text) का जाँच योग
+  ja (text)のチェックサム
+  zh (text)的校验和
+the fingerprint of (text)
+  es la huella digital de (text)
+  fr l'empreinte de (text)
+  de der Fingerabdruck von (text)
+  pt a impressão digital de (text)
+  hi (text) की अंगुली छाप
+  ja (text)の指紋
+  zh (text)的指纹
+(word) rolled by (count)
+  es (word) rodado (count) bits
+  fr (word) roulé de (count) bits
+  de (word) gerollt um (count)
+  pt (word) rolado (count) bits
+  hi (word) को (count) बिट लुढ़काकर
+  ja (count)ビット回転した(word)
+  zh (word)循环移(count)位
+the bits of the root (degree) of (number)
+  es los bits de la raíz (degree) de (number)
+  fr les bits de la racine (degree) de (number)
+  de die Bits der Wurzel (degree) aus (number)
+  pt os bits da raiz (degree) de (number)
+  hi (number) के मूल (degree) के बिट
+  ja (number)の(degree)乗根のビット
+  zh (number)的(degree)次方根的位
+(middle) rooted by (degree)
+  es (middle) probado como raíz (degree)
+  fr (middle) essayé comme racine (degree)
+  de (middle) geprüft als Wurzel (degree)
+  pt (middle) testado como raiz (degree)
+  hi (middle) को मूल (degree) की तरह जाँचकर
+  ja (degree)乗根として試した(middle)
+  zh (middle)按(degree)次方根检验

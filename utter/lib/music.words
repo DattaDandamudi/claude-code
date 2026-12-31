@@ -1,0 +1,96 @@
+library music
+  es música
+  fr musique
+  de Musik
+  pt música
+  hi संगीत
+  ja 音楽
+  zh 音乐
+a tone of (frequency)
+  es un tono de (frequency)
+  fr un son de (frequency)
+  de ein Ton von (frequency)
+  pt um tom de (frequency)
+  hi (frequency) का स्वर
+  ja (frequency)の音
+  zh (frequency)的音
+a square tone of (frequency)
+  es un tono cuadrado de (frequency)
+  fr un son carré de (frequency)
+  de ein Rechteckton von (frequency)
+  pt um tom quadrado de (frequency)
+  hi (frequency) का वर्गाकार स्वर
+  ja (frequency)の矩形波の音
+  zh (frequency)的方波音
+a saw tone of (frequency)
+  es un tono de sierra de (frequency)
+  fr un son en dents de scie de (frequency)
+  de ein Sägezahnton von (frequency)
+  pt um tom de serra de (frequency)
+  hi (frequency) का आरी जैसा स्वर
+  ja (frequency)ののこぎり波の音
+  zh (frequency)的锯齿波音
+a triangle tone of (frequency)
+  es un tono triangular de (frequency)
+  fr un son triangulaire de (frequency)
+  de ein Dreieckton von (frequency)
+  pt um tom triangular de (frequency)
+  hi (frequency) का त्रिभुजाकार स्वर
+  ja (frequency)の三角波の音
+  zh (frequency)的三角波音
+a chord of (low), (middle) and (high)
+  es un acorde de (low), (middle) y (high)
+  fr un accord de (low), (middle) et (high)
+  de ein Akkord aus (low), (middle) und (high)
+  pt um acorde de (low), (middle) e (high)
+  hi (low), (middle) और (high) का मिश्रित स्वर
+  ja (low)、(middle)、(high)の和音
+  zh (low)、(middle)、(high)的和弦
+a hiss
+  es un siseo
+  fr un souffle
+  de ein Zischen
+  pt um chiado
+  hi सनसनाहट
+  ja シューという音
+  zh 嘶嘶声
+the frequency of note (note)
+  es la frecuencia de la nota (note)
+  fr la fréquence de la note (note)
+  de die Frequenz der Note (note)
+  pt a frequência da nota (note)
+  hi सुर (note) की आवृत्ति
+  ja 音符(note)の周波数
+  zh 音符(note)的频率
+a swell from (start) lasting (length)
+  es una crecida desde (start) que dura (length)
+  fr une montée depuis (start) durant (length)
+  de ein Anschwellen ab (start) für (length)
+  pt uma onda desde (start) que dura (length)
+  hi (start) से (length) तक का उभार
+  ja (start)から(length)続く盛り上がり
+  zh 从(start)开始持续(length)的起伏
+a pluck every (step) fading in (half)
+  es una pulsación cada (step) que se apaga en (half)
+  fr un pincement toutes les (step) s'éteignant en (half)
+  de ein Zupfen alle (step), das in (half) verklingt
+  pt um dedilhado a cada (step) que some em (half)
+  hi हर (step) पर (half) में मंद होती झंकार
+  ja (step)ごとに(half)で消えていく爪弾き
+  zh 每(step)拨一下并在(half)内减弱
+a drum every (step)
+  es un tambor cada (step)
+  fr un tambour toutes les (step)
+  de eine Trommel alle (step)
+  pt um tambor a cada (step)
+  hi हर (step) पर ढोल
+  ja (step)ごとの太鼓
+  zh 每(step)一下的鼓声
+it is beat (beat) of (count) at (tempo) per minute
+  es es el pulso (beat) de (count) a (tempo) por minuto
+  fr c'est le temps (beat) sur (count) à (tempo) par minute
+  de es Schlag (beat) von (count) bei (tempo) pro Minute ist
+  pt é a batida (beat) de (count) a (tempo) por minuto
+  hi (tempo) प्रति मिनट पर (count) में से (beat) वीं ताल है
+  ja 毎分(tempo)で(count)拍中の(beat)拍目である
+  zh 按每分钟(tempo)拍正是(count)拍中的第(beat)拍

@@ -1,0 +1,15 @@
+[ Movement with character. Each takes a share of the way from 0 to 1 and gives the share to show. ]
+
+To find "(t) easing in", use t times t times t.
+To find "(t) easing out", use 1 minus (1 minus t) to the power of 3.
+To find "(t) easing in and out", use t times t times (3 minus 2 times t).
+To find "(t) easing very softly", use t times t times t times (t times (t times 6 minus 15) plus 10).
+To find "(t) pulling back first", use t times t times (2.70158 times t minus 1.70158).
+To find "(t) overshooting", use 1 minus ((1 minus t) pulling back first).
+To find "(t) springing", use 1 minus (2 to the power of (-10 times t)) times the cosine of (t times 20.943951).
+To find "(t) there and back", use 1 minus the absolute value of (2 times t minus 1).
+To find "(t) bouncing":
+    If t is less than 0.363636364, the answer is 7.5625 times t times t.
+    If t is less than 0.727272727, the answer is 7.5625 times (t minus 0.545454545) times (t minus 0.545454545) plus 0.75.
+    If t is less than 0.909090909, the answer is 7.5625 times (t minus 0.818181818) times (t minus 0.818181818) plus 0.9375.
+    The answer is 7.5625 times (t minus 0.954545455) times (t minus 0.954545455) plus 0.984375.

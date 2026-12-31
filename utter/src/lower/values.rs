@@ -284,6 +284,9 @@ impl Low<'_> {
     /// Averages, sums and counts over all things of a kind, and properties of the first one: one number at a time.
     pub(super) fn whole_kind(&mut self, cx: &mut Cx, n: &N) -> R<Val> {
         let k = &n.kids;
+        if n.op == "call" {
+            return self.call(n, cx);
+        }
         if n.op == "countall" {
             let (a, c) = (cx.b.addr(self.alive[k[0].id()], 0), cx.b.cl(self.count[k[0].id()] as i64));
             return Ok(one(NUM, self.rt(cx, "rt_count", vec![a, c], &[Ty::D])));
@@ -325,15 +328,35 @@ impl Low<'_> {
         }
         Ok(Val { t, v })
     }
+    /// Is this the same for every thing, every place and every sample?
+    fn alike(&self, n: &N, inside: bool) -> bool {
+        let here = match n.op {
+            "its" | "facing" | "number" | "point" | "normal" | "countnear" | "avgnear" | "nearest" | "distnear" | "pushnear"
+            | "near" | "random" | "pick" | "time" | "ball" | "box" | "cylinder" => false,
+            "param#" => inside,
+            "call" => self.units[n.kids[0].id()].as_ref().is_some_and(|u| self.alike(&u.body, true)),
+            _ => true,
+        };
+        here && n.kids.iter().all(|k| self.alike(k, inside))
+    }
     /// The same for 16 lanes: worked out once, before the rule or the picture begins.
     fn uniform(&mut self, cx: &mut Cx, n: &N) -> R<Val> {
         if !Self::lanes(cx) {
             return self.whole_kind(cx, n);
         }
-        let counts = matches!(n.op, "countall" | "countif");
-        let t = if counts { NUM } else { self.pty(n.kids[0].id())? };
-        if !counts {
-            self.has(n.kids[1].id(), n.kids[0].id())?;
+        let t = match n.op {
+            "countall" | "countif" => NUM,
+            "call" => {
+                let mut trial = self.cx("", 0, &[], &[], At::Rule);
+                self.call(n, &mut trial)?.t
+            }
+            _ => {
+                self.has(n.kids[1].id(), n.kids[0].id())?;
+                self.pty(n.kids[0].id())?
+            }
+        };
+        if t > VEC {
+            return self.call(n, cx);
         }
         let each = matches!(cx.at, At::Each(_));
         let list = if each { &cx.uniforms } else { &self.frame };
@@ -361,6 +384,7 @@ impl Low<'_> {
             return self.simple(cx, n, c);
         }
         Ok(match n.op {
+            "call" if lanes && self.alike(n, false) => return self.uniform(cx, n),
             "call" => return self.call(n, cx),
             "vec" => {
                 let mut v = [NONE; 3];
@@ -403,16 +427,33 @@ impl Low<'_> {
                 let b = if n.op == "cut" { cx.b.un(Op::Neg, b) } else { b };
                 one(NUM, cx.b.bin(if n.op == "join" { Op::Min } else { Op::Max }, a, b))
             }
-            "moved" => {
-                let v = self.vec(&k[1], cx)?;
+            "moved" | "turned" | "scaled" | "repeated" | "mirrored" | "warped" => {
                 if !matches!(cx.at, At::Shape | At::Ground | At::GroundColor | At::Surface(_)) {
-                    return e("\"moved by\" only works in shapes, colors and the ground");
+                    return e(
+                        "shapes, colors and the ground can be moved, turned, scaled, repeated or mirrored; other values cannot",
+                    );
                 }
-                let p = Self::op2(cx, Op::Sub, cx.point, v);
+                let by = self.parts_of(&k[1], cx)?;
+                if by.t == NUM && matches!(n.op, "moved" | "repeated" | "mirrored" | "warped") {
+                    return self.vec(&k[1], cx);
+                }
+                // The point goes the other way, and what is there is looked up.
+                let p = self.seen_from(cx, n.op, by);
                 let old = std::mem::replace(&mut cx.point, p);
-                let a = self.num(&k[0], cx);
+                let a = self.parts_of(&k[0], cx);
                 cx.point = old;
-                one(NUM, a?)
+                let mut a = a?;
+                if n.op == "scaled" && cx.at == At::Shape {
+                    let s = Self::map(cx, by, |cx, x| cx.b.un(Op::Abs, x));
+                    let s = if by.t == NUM {
+                        s.v[0]
+                    } else {
+                        let m = cx.b.bin(Op::Min, s.v[0], s.v[1]);
+                        cx.b.bin(Op::Min, m, s.v[2])
+                    };
+                    a = Self::map(cx, a, |cx, x| cx.b.bin(Op::Mul, x, s));
+                }
+                a
             }
             "ball" | "box" | "cylinder" => {
                 if cx.at != At::Shape {
@@ -927,6 +968,56 @@ impl Low<'_> {
             a.push(self.here(cx));
         }
         Ok(one(c.4, self.rt(cx, c.1, a, &[if c.4 == NUM { Ty::D } else { Ty::L }])))
+    }
+    /// Where the point lies before something was moved, turned, scaled, repeated or mirrored.
+    fn seen_from(&mut self, cx: &mut Cx, op: &str, by: Val) -> Val {
+        let p = cx.point;
+        match op {
+            "moved" => Self::op2(cx, Op::Sub, p, by),
+            "scaled" => Self::op2(cx, Op::Div, p, by),
+            "warped" => by,
+            "repeated" => {
+                let (mut q, zero) = (p, cx.b.cf(0.0));
+                for i in 0..3 {
+                    // Nothing repeats along an axis where the step is 0.
+                    let n = cx.b.bin(Op::Div, p.v[i], by.v[i]);
+                    let n = Self::add(cx, n, 0.5);
+                    let n = cx.b.un(Op::Floor, n);
+                    let d = cx.b.bin(Op::Mul, n, by.v[i]);
+                    let r = cx.b.bin(Op::Sub, p.v[i], d);
+                    let still = cx.b.bin(Op::Eq, by.v[i], zero);
+                    q.v[i] = cx.b.sel(still, p.v[i], r);
+                }
+                q
+            }
+            "mirrored" => {
+                // What lies behind the plane through 0 is seen from the front.
+                let zero = cx.b.cf(0.0);
+                let m = Self::op2(cx, Op::Mul, p, by);
+                let d = cx.b.bin(Op::Add, m.v[0], m.v[1]);
+                let d = cx.b.bin(Op::Add, d, m.v[2]);
+                let d = cx.b.bin(Op::Min, d, zero);
+                let d = Self::mul(cx, d, 2.0);
+                let back = Self::map(cx, by, |cx, x| cx.b.bin(Op::Mul, x, d));
+                Self::op2(cx, Op::Sub, p, back)
+            }
+            _ => {
+                // First the heading is undone, then the pitch, then the roll.
+                let turn = |me: &mut Self, cx: &mut Cx, a: V, b: V, by: V| {
+                    let (s, c) = (me.sin(cx, by), me.cos(cx, by));
+                    let (ac, bs, as_, bc) =
+                        (cx.b.bin(Op::Mul, a, c), cx.b.bin(Op::Mul, b, s), cx.b.bin(Op::Mul, a, s), cx.b.bin(Op::Mul, b, c));
+                    (cx.b.bin(Op::Sub, ac, bs), cx.b.bin(Op::Add, as_, bc))
+                };
+                let ([mut x, mut y, mut z], one_way) = (p.v, by.t == NUM);
+                (x, z) = turn(self, cx, x, z, if one_way { by.v[0] } else { by.v[1] });
+                if !one_way {
+                    (y, z) = turn(self, cx, y, z, by.v[0]);
+                    (y, x) = turn(self, cx, y, x, by.v[2]);
+                }
+                Val { t: VEC, v: [x, y, z] }
+            }
+        }
     }
     fn solid(&mut self, n: &N, cx: &mut Cx) -> R<V> {
         let k = &n.kids;

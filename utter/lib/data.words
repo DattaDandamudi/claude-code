@@ -1,0 +1,64 @@
+library data
+  es datos
+  fr données
+  de Daten
+  pt dados
+  hi आँकड़े
+  ja データ
+  zh 数据
+the rows of the spreadsheet (text)
+  es las filas de la hoja de cálculo (text)
+  fr les lignes de la feuille de calcul (text)
+  de die Zeilen der Tabellendatei (text)
+  pt as linhas da planilha (text)
+  hi स्प्रेडशीट (text) की पंक्तियाँ
+  ja 表計算の文字列(text)の行
+  zh 电子表格文本(text)的行
+(rows) as a spreadsheet
+  es (rows) como hoja de cálculo
+  fr (rows) comme feuille de calcul
+  de (rows) als Tabellendatei
+  pt (rows) como planilha
+  hi (rows) स्प्रेडशीट के रूप में
+  ja 表計算の文字列にした(rows)
+  zh (rows)写成电子表格文本
+the settings in (text)
+  es los ajustes en (text)
+  fr les réglages dans (text)
+  de die Einstellungen in (text)
+  pt as configurações em (text)
+  hi (text) की सेटिंग
+  ja (text)の中の設定
+  zh (text)中的设置
+the entries of the json (text)
+  es las entradas del json (text)
+  fr les entrées du json (text)
+  de die Einträge des json (text)
+  pt as entradas do json (text)
+  hi json (text) की प्रविष्टियाँ
+  ja json文字列(text)の項目一覧
+  zh json文本(text)的条目
+the hex number (text)
+  es el número hexadecimal (text)
+  fr le nombre hexadécimal (text)
+  de die Hexadezimalzahl (text)
+  pt o número hexadecimal (text)
+  hi षोडश आधारी संख्या (text)
+  ja 十六進数(text)
+  zh 十六进制数(text)
+(text) in json quotes
+  es (text) entre comillas json
+  fr (text) entre guillemets json
+  de (text) in json-Anführungszeichen
+  pt (text) entre aspas json
+  hi (text) json उद्धरण में
+  ja jsonの引用符で囲んだ(text)
+  zh (text)加上json引号
+(entries) as json
+  es (entries) como json
+  fr (entries) comme json
+  de (entries) als json
+  pt (entries) como json
+  hi (entries) json के रूप में
+  ja jsonにした(entries)
+  zh (entries)写成json

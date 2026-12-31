@@ -1,0 +1,38 @@
+[ Directions, distances and places in space. ]
+
+To find "the dot product of (u) and (v)", use (the x of u) times (the x of v) plus (the y of u) times (the y of v) plus (the z of u) times (the z of v).
+To find "the cross product of (u) and (v)", use ((the y of u) times (the z of v) minus (the z of u) times (the y of v), (the z of u) times (the x of v) minus (the x of u) times (the z of v), (the x of u) times (the y of v) minus (the y of u) times (the x of v)).
+To find "the angle between (u) and (v)", use the angle of (the length of (the cross product of u and v), 0, the dot product of u and v).
+To find "the middle of (p) and (q)", use (p plus q) divided by 2.
+To find "the part of (v) along (axis)", use axis times (the dot product of v and axis) divided by (the dot product of axis and axis).
+To find "(v) reflected by a wall facing (normal)", use v minus normal times (2 times the dot product of v and normal).
+To find "(v) rotated by (angle) around (axis)", use v times (the cosine of angle) plus (the cross product of (the direction of axis) and v) times (the sine of angle) plus (the direction of axis) times ((the dot product of (the direction of axis) and v) times (1 minus the cosine of angle)).
+To find "the way with heading (heading) and climb (climb)", use ((the sine of heading) times the cosine of climb, the sine of climb, (the cosine of heading) times the cosine of climb).
+
+To find "the place nearest to (p) between (start) and (end)", use start plus (end minus start) times (the larger of 0 and (the smaller of 1 and ((the dot product of (p minus start) and (end minus start)) divided by (the dot product of (end minus start) and (end minus start))))).
+To find "the distance from (p) to the line from (start) to (end)", use the distance between p and (the place nearest to p between start and end).
+
+To find "the normal of the triangle (p), (q), (r)", use the direction of (the cross product of (q minus p) and (r minus p)).
+To find "the area of the triangle (p), (q), (r)", use the length of (the cross product of (q minus p) and (r minus p)) divided by 2.
+
+To decide whether "(p) lies in the box from (low) to (high)", check whether the x of p is between (the x of low) and (the x of high) and the y of p is between (the y of low) and (the y of high) and the z of p is between (the z of low) and (the z of high).
+
+[ How far to go from a place in a direction of length 1; -1 if it never gets there. ]
+To find "the way from (start) toward (heading) to the ball at (center) of radius (radius)":
+    Let near be the dot product of (center minus start) and heading.
+    Let gap be the length of (start plus heading times near minus center).
+    If gap is greater than radius, the answer is -1.
+    Let half be the square root of (radius times radius minus gap times gap).
+    If near minus half is at least 0, the answer is near minus half.
+    If near plus half is at least 0, the answer is near plus half.
+    The answer is -1.
+To find "the way from (start) toward (heading) to the plane through (place) facing (normal)":
+    Let speed be the dot product of heading and normal.
+    If the absolute value of speed is less than 0.000001, the answer is -1.
+    Let far be (the dot product of (place minus start) and normal) divided by speed.
+    If far is less than 0, the answer is -1.
+    The answer is far.
+
+[ Smooth curves; t goes from 0 to 1. The first starts at p and ends at s, pulled toward q and r; the second goes from q to r. ]
+To find "the curve from (p) by (q) and (r) to (s) at (t)", use p times ((1 minus t) to the power of 3) plus q times (3 times t times (1 minus t) times (1 minus t)) plus r times (3 times t times t times (1 minus t)) plus s times (t times t times t).
+To find "the path through (p), (q), (r), (s) at (t)", use (q times 2 plus (r minus p) times t plus (p times 2 minus q times 5 plus r times 4 minus s) times (t times t) plus (q times 3 minus p minus r times 3 plus s) times (t times t times t)) divided by 2.

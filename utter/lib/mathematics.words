@@ -1,0 +1,224 @@
+library mathematics
+  es matemáticas
+  fr mathématiques
+  de Mathematik
+  pt matemática
+  hi गणित
+  ja 数学
+  zh 数学
+(x) rounded
+  es (x) redondeado
+  fr (x) arrondi
+  de (x) gerundet
+  pt (x) arredondado
+  hi (x) पूर्णांकित
+  ja 四捨五入した(x)
+  zh (x)四舍五入
+(x) rounded up
+  es (x) redondeado hacia arriba
+  fr (x) arrondi vers le haut
+  de (x) aufgerundet
+  pt (x) arredondado para cima
+  hi (x) ऊपर की ओर पूर्णांकित
+  ja 切り上げた(x)
+  zh (x)向上取整
+(x) rounded to a multiple of (step)
+  es (x) redondeado a un múltiplo de (step)
+  fr (x) arrondi à un multiple de (step)
+  de (x) gerundet auf ein Vielfaches von (step)
+  pt (x) arredondado a um múltiplo de (step)
+  hi (x) पूर्णांकित (step) के गुणज तक
+  ja (step)の倍数に丸めた(x)
+  zh (x)取整到(step)的倍数
+(x) kept between (low) and (high)
+  es (x) limitado entre (low) y (high)
+  fr (x) limité entre (low) et (high)
+  de (x) begrenzt auf (low) bis (high)
+  pt (x) limitado entre (low) e (high)
+  hi (x) सीमित (low) से (high) तक
+  ja (low)以上(high)以下に収めた(x)
+  zh (x)限制在(low)到(high)之间
+the sign of (x)
+  es el signo de (x)
+  fr le signe de (x)
+  de das Vorzeichen von (x)
+  pt o sinal de (x)
+  hi (x) का चिह्न
+  ja (x)の符号
+  zh (x)的符号
+the share of (x) on the way from (low) to (high)
+  es la fracción de (x) en el camino de (low) a (high)
+  fr la fraction de (x) sur le chemin de (low) à (high)
+  de der Anteil von (x) auf dem Weg von (low) nach (high)
+  pt a fração de (x) no caminho de (low) a (high)
+  hi (low) से (high) के रास्ते में (x) का अंश
+  ja (low)から(high)への道のりでの(x)の割合
+  zh (x)在从(low)到(high)途中的比例
+(x) carried from (low), (high) to (new low), (new high)
+  es (x) llevado de (low), (high) a (new low), (new high)
+  fr (x) transposé de (low), (high) à (new low), (new high)
+  de (x) übertragen von (low), (high) auf (new low), (new high)
+  pt (x) levado de (low), (high) para (new low), (new high)
+  hi (x) को (low), (high) से (new low), (new high) में ले जाकर
+  ja (low)、(high)から(new low)、(new high)へ移した(x)
+  zh (x)从(low)、(high)换算到(new low)、(new high)
+the cube root of (x)
+  es la raíz cúbica de (x)
+  fr la racine cubique de (x)
+  de die Kubikwurzel aus (x)
+  pt a raiz cúbica de (x)
+  hi (x) का घनमूल
+  ja (x)の立方根
+  zh (x)的立方根
+the logarithm of (x) to the base (base)
+  es el logaritmo de (x) en base (base)
+  fr le logarithme de (x) en base (base)
+  de der Logarithmus von (x) zur Basis (base)
+  pt o logaritmo de (x) na base (base)
+  hi आधार (base) पर (x) का लघुगणक
+  ja (base)を底とする(x)の対数
+  zh 以(base)为底(x)的对数
+the tangent of (angle)
+  es la tangente de (angle)
+  fr la tangente de (angle)
+  de der Tangens von (angle)
+  pt a tangente de (angle)
+  hi (angle) की स्पर्शज्या
+  ja (angle)の正接
+  zh (angle)的正切
+the arctangent of (x)
+  es el arcotangente de (x)
+  fr l'arc tangente de (x)
+  de der Arkustangens von (x)
+  pt o arco tangente de (x)
+  hi (x) की प्रतिलोम स्पर्शज्या
+  ja (x)の逆正接
+  zh (x)的反正切
+the arcsine of (x)
+  es el arcoseno de (x)
+  fr l'arc sinus de (x)
+  de der Arkussinus von (x)
+  pt o arco seno de (x)
+  hi (x) की प्रतिलोम ज्या
+  ja (x)の逆正弦
+  zh (x)的反正弦
+the arccosine of (x)
+  es el arcocoseno de (x)
+  fr l'arc cosinus de (x)
+  de der Arkuskosinus von (x)
+  pt o arco cosseno de (x)
+  hi (x) की प्रतिलोम कोज्या
+  ja (x)の逆余弦
+  zh (x)的反余弦
+the hyperbolic sine of (x)
+  es el seno hiperbólico de (x)
+  fr le sinus hyperbolique de (x)
+  de der Sinus hyperbolicus von (x)
+  pt o seno hiperbólico de (x)
+  hi (x) की अतिपरवलयिक ज्या
+  ja (x)の双曲線正弦
+  zh (x)的双曲正弦
+the hyperbolic cosine of (x)
+  es el coseno hiperbólico de (x)
+  fr le cosinus hyperbolique de (x)
+  de der Kosinus hyperbolicus von (x)
+  pt o cosseno hiperbólico de (x)
+  hi (x) की अतिपरवलयिक कोज्या
+  ja (x)の双曲線余弦
+  zh (x)的双曲余弦
+(angle) in degrees
+  es (angle) en grados
+  fr (angle) en degrés
+  de (angle) in Grad
+  pt (angle) em graus
+  hi (angle) अंशों में
+  ja 度で表した(angle)
+  zh (angle)换算成度
+(n) is whole
+  es (n) es entero
+  fr (n) est entier
+  de (n) ganz ist
+  pt (n) é inteiro
+  hi (n) पूर्णांक है
+  ja (n)が整数である
+  zh (n)是整数
+(n) is even
+  es (n) es par
+  fr (n) est pair
+  de (n) gerade ist
+  pt (n) é par
+  hi (n) सम है
+  ja (n)が偶数である
+  zh (n)是偶数
+(n) is odd
+  es (n) es impar
+  fr (n) est impair
+  de (n) ungerade ist
+  pt (n) é ímpar
+  hi (n) विषम है
+  ja (n)が奇数である
+  zh (n)是奇数
+(n) is divisible by (d)
+  es (n) es divisible entre (d)
+  fr (n) est divisible par (d)
+  de (n) durch (d) teilbar ist
+  pt (n) é divisível por (d)
+  hi (n) (d) से विभाज्य है
+  ja (n)が(d)で割り切れる
+  zh (n)能被(d)整除
+(n) is a prime number
+  es (n) es un número primo
+  fr (n) est un nombre premier
+  de (n) eine Primzahl ist
+  pt (n) é um número primo
+  hi (n) अभाज्य संख्या है
+  ja (n)が素数である
+  zh (n)是质数
+the greatest common divisor of (m) and (n)
+  es el máximo común divisor de (m) y (n)
+  fr le plus grand commun diviseur de (m) et (n)
+  de der größte gemeinsame Teiler von (m) und (n)
+  pt o máximo divisor comum de (m) e (n)
+  hi (m) और (n) का महत्तम समापवर्तक
+  ja (m)と(n)の最大公約数
+  zh (m)和(n)的最大公约数
+the least common multiple of (m) and (n)
+  es el mínimo común múltiplo de (m) y (n)
+  fr le plus petit commun multiple de (m) et (n)
+  de das kleinste gemeinsame Vielfache von (m) und (n)
+  pt o mínimo múltiplo comum de (m) e (n)
+  hi (m) और (n) का लघुत्तम समापवर्त्य
+  ja (m)と(n)の最小公倍数
+  zh (m)和(n)的最小公倍数
+the factorial of (n)
+  es el factorial de (n)
+  fr la factorielle de (n)
+  de die Fakultät von (n)
+  pt o fatorial de (n)
+  hi (n) का क्रमगुणित
+  ja (n)の階乗
+  zh (n)的阶乘
+the number of ways to choose (k) from (n)
+  es el número de formas de elegir (k) de (n)
+  fr le nombre de façons de choisir (k) parmi (n)
+  de die Anzahl der Möglichkeiten, (k) aus (n) zu wählen
+  pt o número de maneiras de escolher (k) de (n)
+  hi (n) में से (k) चुनने के तरीकों की संख्या
+  ja (n)個から(k)個を選ぶ組み合わせの数
+  zh 从(n)个中选(k)个的方法数
+the prime factors of (n)
+  es los factores primos de (n)
+  fr les facteurs premiers de (n)
+  de die Primfaktoren von (n)
+  pt os fatores primos de (n)
+  hi (n) के अभाज्य गुणनखंड
+  ja (n)の素因数
+  zh (n)的质因数
+the prime numbers up to (n)
+  es los números primos hasta (n)
+  fr les nombres premiers jusqu'à (n)
+  de die Primzahlen bis (n)
+  pt os números primos até (n)
+  hi (n) तक की अभाज्य संख्याएँ
+  ja (n)までの素数
+  zh 不超过(n)的质数

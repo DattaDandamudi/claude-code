@@ -1,0 +1,144 @@
+library geometry
+  es geometría
+  fr géométrie
+  de Geometrie
+  pt geometria
+  hi ज्यामिति
+  ja 幾何
+  zh 几何
+the dot product of (u) and (v)
+  es el producto escalar de (u) y (v)
+  fr le produit scalaire de (u) et (v)
+  de das Skalarprodukt von (u) und (v)
+  pt o produto escalar de (u) e (v)
+  hi (u) और (v) का अदिश गुणनफल
+  ja (u)と(v)の内積
+  zh (u)和(v)的点积
+the cross product of (u) and (v)
+  es el producto vectorial de (u) y (v)
+  fr le produit vectoriel de (u) et (v)
+  de das Kreuzprodukt von (u) und (v)
+  pt o produto vetorial de (u) e (v)
+  hi (u) और (v) का सदिश गुणनफल
+  ja (u)と(v)の外積
+  zh (u)和(v)的叉积
+the angle between (u) and (v)
+  es el ángulo entre (u) y (v)
+  fr l'angle entre (u) et (v)
+  de der Winkel zwischen (u) und (v)
+  pt o ângulo entre (u) e (v)
+  hi (u) और (v) के बीच का कोण
+  ja (u)と(v)のなす角
+  zh (u)和(v)的夹角
+the middle of (p) and (q)
+  es el punto medio de (p) y (q)
+  fr le milieu de (p) et (q)
+  de die Mitte von (p) und (q)
+  pt o meio de (p) e (q)
+  hi (p) और (q) का मध्य
+  ja (p)と(q)の中点
+  zh (p)和(q)的中点
+the part of (v) along (axis)
+  es la parte de (v) a lo largo de (axis)
+  fr la partie de (v) le long de (axis)
+  de der Teil von (v) entlang (axis)
+  pt a parte de (v) ao longo de (axis)
+  hi (v) का (axis) की ओर का भाग
+  ja (v)の(axis)に沿う成分
+  zh (v)沿(axis)的分量
+(v) reflected by a wall facing (normal)
+  es (v) reflejado por una pared orientada a (normal)
+  fr (v) réfléchi par un mur tourné vers (normal)
+  de (v) gespiegelt an einer Wand mit Richtung (normal)
+  pt (v) refletido por uma parede voltada para (normal)
+  hi (v) (normal) की ओर मुँह वाली दीवार से परावर्तित
+  ja (normal)を向く壁で反射した(v)
+  zh (v)被朝向(normal)的墙反射
+(v) rotated by (angle) around (axis)
+  es (v) rotado (angle) alrededor de (axis)
+  fr (v) tourné de (angle) autour de (axis)
+  de (v) um (angle) gedreht um die Achse (axis)
+  pt (v) rotacionado (angle) em torno de (axis)
+  hi (v) को (axis) के चारों ओर (angle) घुमाकर
+  ja (axis)の周りに(angle)回した(v)
+  zh (v)绕(axis)旋转(angle)
+the way with heading (heading) and climb (climb)
+  es el rumbo con dirección (heading) y subida (climb)
+  fr le cap avec direction (heading) et montée (climb)
+  de der Weg mit Kurs (heading) und Steigung (climb)
+  pt o rumo com direção (heading) e subida (climb)
+  hi दिशा (heading) और चढ़ाई (climb) वाली राह
+  ja 向き(heading)で上り(climb)の進路
+  zh 朝向(heading)仰角(climb)的方向
+the place nearest to (p) between (start) and (end)
+  es el lugar más cercano a (p) entre (start) y (end)
+  fr l'endroit le plus proche de (p) entre (start) et (end)
+  de der Ort zwischen (start) und (end) am nächsten zu (p)
+  pt o lugar mais próximo de (p) entre (start) e (end)
+  hi (start) और (end) के बीच (p) के सबसे पास की जगह
+  ja (start)と(end)の間で(p)に最も近い位置
+  zh (start)和(end)之间离(p)最近的位置
+the distance from (p) to the line from (start) to (end)
+  es la distancia de (p) a la línea de (start) a (end)
+  fr la distance de (p) à la ligne de (start) à (end)
+  de der Abstand von (p) zur Linie von (start) nach (end)
+  pt a distância de (p) à linha de (start) a (end)
+  hi (p) की (start) से (end) तक की रेखा से दूरी
+  ja (start)と(end)を結ぶ線から(p)までの距離
+  zh (p)到从(start)到(end)的线段的距离
+the normal of the triangle (p), (q), (r)
+  es la normal del triángulo (p), (q), (r)
+  fr la normale du triangle (p), (q), (r)
+  de die Normale des Dreiecks (p), (q), (r)
+  pt a normal do triângulo (p), (q), (r)
+  hi त्रिभुज (p), (q), (r) का अभिलंब
+  ja 三角形(p)、(q)、(r)の法線
+  zh 三角形(p)、(q)、(r)的法线
+the area of the triangle (p), (q), (r)
+  es el área del triángulo (p), (q), (r)
+  fr l'aire du triangle (p), (q), (r)
+  de die Fläche des Dreiecks (p), (q), (r)
+  pt a área do triângulo (p), (q), (r)
+  hi त्रिभुज (p), (q), (r) का क्षेत्रफल
+  ja 三角形(p)、(q)、(r)の面積
+  zh 三角形(p)、(q)、(r)的面积
+(p) lies in the box from (low) to (high)
+  es (p) está en la caja de (low) a (high)
+  fr (p) se trouve dans la boîte de (low) à (high)
+  de (p) in der Kiste von (low) bis (high) liegt
+  pt (p) está na caixa de (low) a (high)
+  hi (p) (low) से (high) तक के डिब्बे में है
+  ja (p)が(low)から(high)までの箱の中にある
+  zh (p)在从(low)到(high)的盒子里
+the way from (start) toward (heading) to the ball at (center) of radius (radius)
+  es el trecho desde (start) hacia (heading) hasta la bola en (center) de radio (radius)
+  fr le trajet depuis (start) vers (heading) jusqu'à la boule en (center) de rayon (radius)
+  de die Strecke von (start) in Richtung (heading) zur Kugel bei (center) vom Radius (radius)
+  pt o trecho desde (start) rumo a (heading) até a bola em (center) de raio (radius)
+  hi (start) से (heading) की ओर (center) पर (radius) त्रिज्या के गोले तक का रास्ता
+  ja (start)から(heading)の向きに(center)にある半径(radius)の球までの道のり
+  zh 从(start)朝(heading)到位于(center)半径(radius)的球的路程
+the way from (start) toward (heading) to the plane through (place) facing (normal)
+  es el trecho desde (start) hacia (heading) hasta el plano por (place) orientado a (normal)
+  fr le trajet depuis (start) vers (heading) jusqu'au plan par (place) tourné vers (normal)
+  de die Strecke von (start) in Richtung (heading) zur Ebene durch (place) mit Richtung (normal)
+  pt o trecho desde (start) rumo a (heading) até o plano por (place) voltado para (normal)
+  hi (start) से (heading) की ओर (place) से जाते (normal) की ओर के तल तक का रास्ता
+  ja (start)から(heading)の向きに(place)を通り(normal)を向く平面までの道のり
+  zh 从(start)朝(heading)到过(place)朝向(normal)的平面的路程
+the curve from (p) by (q) and (r) to (s) at (t)
+  es la curva de (p) por (q) y (r) hasta (s) en (t)
+  fr la courbe de (p) par (q) et (r) jusqu'à (s) en (t)
+  de die Kurve von (p) über (q) und (r) nach (s) bei (t)
+  pt a curva de (p) por (q) e (r) até (s) em (t)
+  hi (p) से (q) और (r) होकर (s) तक की वक्र रेखा (t) पर
+  ja (p)から(q)と(r)を経て(s)へ至る曲線の(t)での位置
+  zh 从(p)经(q)和(r)到(s)的曲线在(t)处的位置
+the path through (p), (q), (r), (s) at (t)
+  es el camino por (p), (q), (r), (s) en (t)
+  fr le chemin par (p), (q), (r), (s) en (t)
+  de der Pfad durch (p), (q), (r), (s) bei (t)
+  pt o caminho por (p), (q), (r), (s) em (t)
+  hi (p), (q), (r), (s) से होकर जाता पथ (t) पर
+  ja (p)、(q)、(r)、(s)を通る道の(t)での位置
+  zh 经过(p)、(q)、(r)、(s)的路径在(t)处的位置

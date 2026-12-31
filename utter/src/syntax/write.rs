@@ -272,6 +272,10 @@ impl<'a> Writer<'a> {
             let gap = match prev {
                 None | Some('(') | Some('\'') => false,
                 Some('-') if i > 0 && t[i - 1] == "-" => false,
+                // "rain-bow"
+                Some(p) if w == "-" && p.is_alphabetic() && t.get(i + 1).is_some_and(|n| n.starts_with(char::is_alphabetic)) => {
+                    false
+                }
                 Some(_) if self.l.code == "fr" && matches!(first, ';' | ':') => true,
                 Some(p) => {
                     !matches!(first, ',' | ';' | ':' | ')' | '%' | '\'')
@@ -374,6 +378,12 @@ impl<'a> Writer<'a> {
     }
     pub fn sentence(&self, n: &Node) -> String {
         let mut v = vec![];
+        let title = crate::library::find(&n.kids.first().map_or(String::new(), |k| k.text.clone())).filter(|_| n.op == "use");
+        if let Some(l) = title {
+            let n = Node::new("use", vec![Node::text("text", l.title(&self.l.code))]);
+            self.lines(&n, &vec![], 0, &mut v);
+            return v.join("\n");
+        }
         self.lines(n, &vec![], 0, &mut v);
         v.join("\n")
     }

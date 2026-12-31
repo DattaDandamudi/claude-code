@@ -1,0 +1,23 @@
+rounded: (3, -2, 3, 15, 0.25)
+kept: (3, 1, 2)
+sign: (-1, 0, 1)
+share: 0.25
+carried: 125
+cube root: -3.000000000
+logarithm: 10.000000000
+tangent: 0.577350269
+arctangent: 1.107148718
+arcsine: 0.304692654
+arccosine: 1.875488981
+hyperbolic: 0.223130160
+degrees: 180.000000
+all true
+primes: (2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59)
+sieve: (2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37, 41, 43, 47, 53, 59)
+how many: 78498
+common divisor: 21
+common multiple: 42
+factorial: 6402373705728000
+choose: (18424, 1, 0)
+factors: (2, 2, 2, 2, 3, 3, 5, 7)
+large: (71, 839, 1471, 6857)
