@@ -131,7 +131,7 @@ pub const TABLES_BYTES: u64 = 0x1000
 /// The steps of a picture (renderer/*.formulas), compiled into every program that shows something. `g_picture` holds the
 /// address of a table: the addresses of these steps in this order, then the number of bytes of a text and the text, the
 /// names of what the steps are given, one a line; the place of a name is its place in the row of 8-byte values.
-pub const STEPS: [str; 15] = [
+pub const STEPS: [str; 16] = [
     "air_table", "many_table", "sky_table", "mirror_table", "sky_samples", "sun_now",
-    "fog", "light", "around", "gather", "measure", "shrink", "grow", "fold", "show",
+    "fog", "light", "clear", "around", "gather", "measure", "shrink", "grow", "fold", "show",
 ]

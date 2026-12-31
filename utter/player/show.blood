@@ -1,8 +1,264 @@
-/// Makes the pictures that the options ask for.
+/// Makes the pictures that the options ask for: moves the world, draws it, and gives it to the painter.
 namespace player
 
+/// How the light gets used to a new brightness: this part of the way in each picture of a film.
+const GETS_USED: f32 = 0.06
+/// Rounds before the first picture in real time, so that it starts as clean as the others.
+const WARM_UP: u64 = 8
+
+struct Show {
+    world: world.World
+    painter: Painter
+    /// pictures in real time: each is drawn with half the width and height and builds on those before it
+    live: bool
+    /// samples for each pixel, when not in real time
+    rounds: u64
+    detail: f32
+    begun: bool
+    /// milliseconds that each part of the last picture took
+    spent: Spent
+}
+@derive(Copy)
+struct Spent { sky: f64, shadows: f64, view: f64, light: f64, end: f64 }
+
+@overflow(wrap)
+fn Show.new(o: Options, live: bool) -> Show needs { std.Unsafe, Machine, Steps, world.Work } {
+    let small_wide = if live { std.num.max(o.wide / 2, 8) } else { o.wide }
+    let small_high = if live { std.num.max(o.high / 2, 8) } else { o.high }
+    let s = Show {
+        world: world.World.build(), painter: Painter.new(o.wide, o.high, small_wide, small_high), live, rounds: std.num.max(o.quality, 2)
+        detail: o.detail.to_f32(), begun: false, spent: Spent { sky: 0.0, shadows: 0.0, view: 0.0, light: 0.0, end: 0.0 }
+    }
+    s.hand_over()
+    s
+}
+/// What the program says about its world, and the rows that stay where they are.
+@overflow(wrap)
+fn Show.hand_over(s: Show) needs { std.Unsafe, Machine } {
+    let p = s.painter
+    let w = s.world
+    let sight = info_f32(FOG_SIGHT)
+    p.number("fog_thick", 3.912 / (if sight > 0.0 { sight } else { 30000.0 }))
+    let high = info_f32(FOG_HEIGHT)
+    p.number("fog_deep", if high > 0.0 { high } else if sight > 0.0 { 90.0 } else { 900.0 })
+    p.number("fog_uneven", if sight > 0.0 { 1.0 } else { 0.0 })
+    p.number("wet", info_f32(WET))
+    p.number("half_city", f32_at(CITY_HALF))
+    p.whole("has_ground", if info_count(HAS_GROUND) != 0 { 1 } else { 0 })
+    p.whole("has_water", if info_count(HAS_WATER) != 0 { 1 } else { 0 })
+    p.number("water_height", info_f32(WATER_HEIGHT))
+    p.whole("tri_mat", w.tri_mat)
+    p.whole("tri_normal", w.tri_normal)
+    p.whole("shade_wide", world.SHADE)
+    p.whole("shade_stride", world.SHADE)
+}
+/// The rows of the things: these may move to other places when there are more of them.
+fn Show.hand_over_things(s: Show) needs { std.Unsafe, Machine } {
+    let p = s.painter
+    let w = s.world
+    p.whole("inst_at_x", w.inst_at_x)
+    p.whole("inst_at_y", w.inst_at_y)
+    p.whole("inst_at_z", w.inst_at_z)
+    p.whole("inst_sin", w.inst_sin)
+    p.whole("inst_cos", w.inst_cos)
+    p.whole("inst_scale", w.inst_scale)
+    p.whole("was_at_x", w.was_at_x)
+    p.whole("was_at_y", w.was_at_y)
+    p.whole("was_at_z", w.was_at_z)
+    p.whole("was_sin", w.was_sin)
+    p.whole("was_cos", w.was_cos)
+    p.whole("was_scale", w.was_scale)
+    p.whole("inst_kind", w.inst_kind)
+    p.whole("inst_ent", w.inst_ent)
+    p.whole("inst_rnd", w.inst_rnd)
+}
+fn as_point(v: [f32; 3]) -> world.Point { world.point(v[0], v[1], v[2]) }
+
+/// Where the program's camera stands and what it looks at. It never goes below the ground.
+@overflow(wrap)
+fn camera_now() -> ([f32; 3], [f32; 3]) needs { std.Unsafe, Machine, Steps } {
+    Steps.camera(u64_at(G_GAME + CAMERA), SCRATCH)
+    let at: [f32; 3] = [0.0; 3]
+    let to: [f32; 3] = [0.0; 3]
+    for i in 0..3u64 {
+        at[i] = f64_at(SCRATCH + i * 8).to_f32()
+        to[i] = f64_at(SCRATCH + 24 + i * 8).to_f32()
+    }
+    if info_count(HAS_GROUND) != 0 || f32_at(CITY_HALF) > 0.0 {
+        for i in 0..16u64 {
+            for k in 0..3u64 { put_f32(SCRATCH + (k * 16 + i) * 4, at[k]) }
+        }
+        ground_height(SCRATCH, SCRATCH + 256)
+        at[1] = std.f32.max(at[1], f32_at(SCRATCH + 256) + 0.25)
+    }
+    (at, to)
+}
+/// The next picture, in `painter.screen`. The things of the world must be at their places already.
+@overflow(wrap)
+fn Show.picture(mut s: Show) needs { std.Unsafe, Machine, Steps, world.Work } {
+    let t0 = now_ms()
+    s.painter.sky_at(f64_at(G_TIME), info_f32(HOUR), info_f32(CLOUDS))
+    s.painter.number("time", f32_at(G_TIMEF))
+    let sun = s.painter.sun
+    let (at, to) = camera_now()
+    let first = s.painter.eye(at, to, info_f32(VIEW))
+    let t1 = now_ms()
+    s.world.shadows(as_point(first.at), as_point(first.ahead), as_point(sun.key))
+    s.world.lamps(camera_of(first), sun.night)
+    s.hand_over_things()
+    s.hand_over_light()
+    let t2 = now_ms()
+    let view_ms: f64 = 0.0
+    let rounds = if !s.live { s.rounds } else if s.begun { 1 } else { WARM_UP }
+    if !s.live { s.painter.afresh() }
+    for r in 0..rounds {
+        let e = s.painter.eye(at, to, info_f32(VIEW))
+        let a = now_ms()
+        s.world.view(camera_of(e), s.detail)
+        view_ms += now_ms() - a
+        s.hand_over_view()
+        // Nothing moves between the rounds of one picture.
+        s.painter.round(e, !s.live || !s.begun && r > 0, info_f32(EXPOSURE))
+    }
+    let t3 = now_ms()
+    if s.live { s.painter.get_used(info_f32(EXPOSURE), GETS_USED) }
+    s.painter.finish(info_f32(BLOOM))
+    s.begun = true
+    s.spent = Spent { sky: t1 - t0, shadows: t2 - t1, view: view_ms, light: t3 - t2 - view_ms, end: now_ms() - t3 }
+}
+fn camera_of(e: Eye) -> world.Camera {
+    world.Camera {
+        at: as_point(e.at), right: as_point(e.right), up: as_point(e.up), ahead: as_point(e.ahead), focus: e.focus
+        middle_x: e.middle_x, middle_y: e.middle_y, width: e.wide.to_u32(), height: e.high.to_u32()
+        parallel: false, scale: 0.0, near: 0.1, deep: 0.0
+    }
+}
+/// Shadow maps, the height map and the lamps.
+@overflow(wrap)
+fn Show.hand_over_light(s: Show) needs { std.Unsafe, Machine } {
+    let p = s.painter
+    let w = s.world
+    p.whole("shade_0", w.shade_0)
+    p.whole("shade_1", w.shade_1)
+    p.whole("shade_2", w.shade_2)
+    p.whole("shade_3", w.shade_3)
+    p.rows("shade_at", w.shade_at, 4)
+    p.whole("shade_scale", w.shade_scale)
+    p.three("shade_right", [w.shade_right.x, w.shade_right.y, w.shade_right.z])
+    p.three("shade_up", [w.shade_up.x, w.shade_up.y, w.shade_up.z])
+    p.three("shade_ahead", [w.shade_ahead.x, w.shade_ahead.y, w.shade_ahead.z])
+    p.whole("roof", w.roofs)
+    p.number("roof_x", w.roofs_x)
+    p.number("roof_z", w.roofs_z)
+    p.number("roof_scale", w.roofs_scale)
+    p.whole("lamps", w.lamps)
+    p.rows("lamp_at", w.lamp_at, w.lamps)
+    p.rows("lamp_color", w.lamp_color, w.lamps)
+    p.whole("lamp_range", w.lamp_range)
+    p.whole("lamps_in", w.lamps_in)
+    p.whole("lamp_list", w.lamp_list)
+}
+fn Show.hand_over_view(s: Show) needs { std.Unsafe, Machine } {
+    let p = s.painter
+    let w = s.world
+    p.whole("depth", w.depth)
+    p.whole("id", w.id)
+    p.whole("vis_inst", w.vis_inst)
+    p.whole("vis_tri", w.vis_tri)
+}
+fn Spent.all(t: Spent) -> f64 { t.sky + t.shadows + t.view + t.light + t.end }
+
+/// Triangles in all things as they stand in the world, before any of them is left out.
+@overflow(wrap)
+fn Show.triangles(s: Show) -> u64 needs { std.Unsafe } {
+    let w = s.world
+    let n: u64 = 0
+    for i in 0..w.things {
+        let g = u32_at(w.inst_geo + i * 4).to_u64()
+        n += std.ffi.MutPtr.from_raw<world.Geo>(w.geos).read_at(g).triangles.to_u64()
+    }
+    n
+}
+@overflow(wrap)
+fn Show.drawn(s: Show) -> u64 needs { std.Unsafe } {
+    let w = s.world
+    let n: u64 = 0
+    for i in 0..w.visible { n += u32_at(w.cluster_triangles + u32_at(w.vis_cluster + i * 4).to_u64() * 4).to_u64() }
+    n
+}
+/// The picture as three bytes for each pixel, to standard output.
+@overflow(wrap)
+fn Show.stream(s: Show, line: u64) -> bool needs { std.Unsafe, Machine } {
+    let p = s.painter
+    for y in 0..p.full.high {
+        let from = p.screen + y * p.full.stride * 4
+        let to = line + y * p.full.wide * 3
+        for x in 0..p.full.wide {
+            // Four bytes at a time; the fourth is written over by the next pixel.
+            put_u32(to + x * 3, u32_at(from + x * 4))
+        }
+    }
+    print_flush()
+    write_file(1, line, p.full.wide * p.full.high * 3)
+}
 @overflow(wrap)
 fn show_pictures(o: Options, mut c: Clockwork, bench: bool) -> u64 needs { std.Unsafe, Machine, Files, Steps, world.Work } {
-    complain("pictures: not connected yet\n")
-    1
+    let t0 = now_ms()
+    let s = Show.new(o, bench || o.quality == 1)
+    let built = now_ms() - t0
+    if bench { return s.measure(o, mut c, built) }
+    let line = if o.stream { large_block(o.wide * o.high * 3 + 64) } else { 0 }
+    for i in 0..o.frames {
+        if i > 0 {
+            c.step(false)
+            s.world.refresh()
+        }
+        s.picture()
+        if o.stream {
+            if !s.stream(line) { return 1 }
+            continue
+        }
+        if !write_png(picture_name(o.out, i + 1, o.frames), s.painter.screen, o.wide, o.high, s.painter.full.stride) { return 1 }
+    }
+    if !o.stream {
+        complain("world ${decimals(built, 0)} ms, last picture ${decimals(s.spent.all(), 0)} ms; ${s.triangles()} triangles placed, ${s.drawn()} drawn\n")
+    }
+    0
+}
+/// Times pictures in real time, and holds them against what the program allows.
+@overflow(wrap)
+fn Show.measure(mut s: Show, o: Options, mut c: Clockwork, built: f64) -> u64 needs { std.Unsafe, Machine, Steps, world.Work } {
+    let n = std.num.max(o.frames, 24)
+    s.picture()
+    let sum = Spent { sky: 0.0, shadows: 0.0, view: 0.0, light: 0.0, end: 0.0 }
+    let all: f64 = 0.0
+    let worst: f64 = 0.0
+    for _ in 0..n {
+        let a = now_ms()
+        c.step(false)
+        s.world.refresh()
+        s.picture()
+        let took = now_ms() - a
+        all += took
+        worst = std.f64.max(worst, took)
+        sum = Spent {
+            sky: sum.sky + s.spent.sky, shadows: sum.shadows + s.spent.shadows, view: sum.view + s.spent.view
+            light: sum.light + s.spent.light, end: sum.end + s.spent.end
+        }
+    }
+    let k = 1.0 / n.to_f64()
+    print("world: ${decimals(built, 0)} ms to build; ${s.world.triangles} triangles made, ${s.triangles()} placed in ${s.world.things} objects\n")
+    print("picture ${o.wide}x${o.high} in real time, ${u32_at(THREADS)} threads: ${decimals(all * k, 1)} ms average, ${decimals(worst, 1)} ms worst ")
+    print("(sky ${decimals(sum.sky * k, 1)}, shadows ${decimals(sum.shadows * k, 1)}, view ${decimals(sum.view * k, 1)}, ")
+    print("light ${decimals(sum.light * k, 1)}, bloom and colors ${decimals(sum.end * k, 1)})\n")
+    print("drawn: ${s.world.visible} clusters, ${s.drawn()} triangles; ${s.world.lamps} lamps\n")
+    let ticks = u64_at(G_TICKS)
+    print("tick: ${decimals(if ticks > 0 { c.sum / ticks.to_f64() } else { 0.0 }, 3)} ms average, ${decimals(c.worst, 3)} ms worst\n")
+    let most = info_f32(FRAME_MS).to_f64()
+    if o.test_run && most > 0.0 {
+        let ok = all * k <= most
+        print("${if ok { "pass" } else { "FAIL" }}  frame budget: ${decimals(all * k, 1)} ms of ${decimals(most, 1)} ms on this machine\n")
+        if !ok { c.failed += 1 }
+    }
+    if c.failed > 0 { 1 } else { 0 }
 }

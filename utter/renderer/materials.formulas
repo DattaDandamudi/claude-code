@@ -88,7 +88,7 @@ to find sent_back(made, color, f0, rough, thin, bend, n, m, view, l, lit):
     h = unit(l + view)
     vh = sat(dot(view, h))
     out = (0, 0, 0)
-    usual = made != 1 and made != 2 and made != 4 and made != 6
+    usual = made != 1 and made != 2 and made != 4 and made != 5 and made != 6
     when usual:
         out = (color * (c / PI + thin * sat(-nl) * 0.19098593) + at_edge(f0, vh) * (glint(n, view, l, rough, c, nv) * c)) * lit
     when made == 1:
@@ -117,6 +117,14 @@ to find sent_back(made, color, f0, rough, thin, bend, n, m, view, l, lit):
         through = 1 - at_edge(0.04, vh)
         body = color * (c * 0.55 / PI) + color * (glint(n, view, l, 0.42, c, nv) * c * 0.75)
         out = (body * (through * through) + at_edge(0.04, vh) * (glint(m, view, l, 0.09, c, nv) * c)) * lit
+    when made == 5:
+        # An eye: the white and the iris below a clear, wet cover. Light that enters at one side of the cornea gathers on
+        # the other side of the iris, so a dark eye is brighter away from the light.
+        across = l - view * dot(l, view)
+        gathered = 1 + 0.6 * sat(-dot(m - view * dot(m, view), across) * 3)
+        soft = max(nl + (0.22, 0.12, 0.09), 0) / (1.22, 1.12, 1.09)
+        inside = 1 - at_edge(0.025, vh)
+        out = (color * soft * (gathered * inside * inside / PI) + at_edge(0.025, vh) * (glint(m, view, l, 0.06, c, nv) * c)) * lit
     when made == 4:
         out = strand_light(color, rough, n, view, l) * lit
     give out

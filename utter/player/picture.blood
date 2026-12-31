@@ -24,6 +24,8 @@ const SUN_POWER: f32 = 20.0
 shareable extern service Steps {
     @c_symbol("player_step_piece") fn piece() -> std.ffi.CFn<fn(i64, u64) -> u64>
     @indirect fn run(at: u64, given: u64, x0: u64, x1: u64, y0: u64, y1: u64)
+    /// the program's camera: where it stands and what it looks at, 6 numbers of 8 bytes
+    @indirect fn camera(at: u64, six: u64)
 }
 /// Some rows of a step, on any thread.
 @c_fn("player_step_piece") @overflow(wrap)
@@ -86,6 +88,10 @@ struct Painter {
     turn: u64
     joined_count: u64
     exposure: f32
+    /// how the picture before was exposed
+    was_exposed: f32
+    /// something see-through stands in the world: glass is drawn by itself, over the light
+    clear: bool
     before: Eye
     sun: Sun
 }
@@ -194,7 +200,7 @@ fn Painter.new(wide: u64, high: u64, small_wide: u64, small_high: u64) -> Painte
         fog: blank(FOG_WIDE * FOG_HIGH * (FOG_DEEP + 1) * 12), fog_left: blank(FOG_WIDE * FOG_HIGH * (FOG_DEEP + 1) * 4),
         air: blank(256 * 65 * 12), many: blank(32 * 33 * 12), sky: blank(192 * 105 * 12), mirror: blank(384 * 97 * 12),
         samples: blank(1040 * 12), ambient: blank(256), folded: blank(spills[0].stride * (spills[0].high + 1) * 4), spills,
-        screen: blank(full.stride * (high + 1) * 4), full, small, turn: 0, joined_count: 0, exposure: 1.0,
+        screen: blank(full.stride * (high + 1) * 4), full, small, turn: 0, joined_count: 0, exposure: 1.0, was_exposed: 1.0, clear: false,
         before: Eye { at: nowhere, right: nowhere, up: nowhere, ahead: nowhere, focus: 1.0, middle_x: 0.0, middle_y: 0.0, wide: 0, high: 0 },
         sun: Sun { time: -1.0, toward: nowhere, key: nowhere, key_light: nowhere, mean_sky: nowhere, night: 0.0, moon: false }
     }
@@ -412,23 +418,27 @@ fn Painter.round(mut p: Painter, e: Eye, still: bool, wish: f32) needs { std.Uns
     p.whole("full", p.joined[p.now])
     p.whole("full_weight", p.weights[p.now])
     p.whole("finished", p.joined[p.now])
-    p.number("before_exposure", p.exposure)
+    p.number("before_exposure", p.was_exposed)
     p.number("exposure", p.exposure)
     p.run("fog", FOG_WIDE, FOG_HIGH, 2)
-    p.run("light", p.small.wide, p.small.high, 8)
+    p.light()
     if first {
         // The first look tells how bright it is; the second is the picture.
         p.exposure = p.right_exposure(wish)
         p.number("exposure", p.exposure)
-        p.number("before_exposure", p.exposure)
-        p.run("light", p.small.wide, p.small.high, 8)
+        p.light()
     }
+    p.was_exposed = p.exposure
     p.run("around", p.small.wide, p.small.high, 8)
     p.run("gather", p.full.wide, p.full.high, 8)
     p.before = e
     p.now = other
     p.turn += 1
     p.joined_count += 1
+}
+fn Painter.light(p: Painter) needs { std.Unsafe, Machine, Steps } {
+    p.run("light", p.small.wide, p.small.high, 8)
+    if p.clear { p.run("clear", p.small.wide, p.small.high, 8) }
 }
 /// Some rows of a step on this thread.
 fn Painter.run_rows(p: Painter, name: str, wide: u64, from: u64, to: u64) needs { std.Unsafe, Steps } {

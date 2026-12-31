@@ -2,7 +2,18 @@
 namespace player
 
 const SEED: u64 = 8
+const HOUR: u64 = 12
+/// how far one can see through the fog in meters, 0 without fog; how high it stands, 0 when the program does not say
+const FOG_SIGHT: u64 = 24
+const FOG_HEIGHT: u64 = 28
+const WET: u64 = 32
+const BLOOM: u64 = 36
+const EXPOSURE: u64 = 40
+const CLOUDS: u64 = 44
+const WATER_HEIGHT: u64 = 48
+const VIEW: u64 = 52
 const FRAME_MS: u64 = 56
+const HAS_WATER: u64 = 64
 const HAS_GROUND: u64 = 68
 const HAS_SOUND: u64 = 72
 const CHECKS: u64 = 80

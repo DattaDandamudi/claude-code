@@ -211,9 +211,9 @@ for each pixel light:
 
         # What it mirrors: the sky, or what is in the picture.
         ks = mirror_share(f0, r2, nv) * either(hair, 0.25, 1)
-        # Lacquer mirrors by itself; the flakes below it only glow with the sky.
-        when lacquer:
-            out += dif * mean_sky * (0.25 * see)
+        # Lacquer and the wet cover of an eye mirror by themselves; the flakes in the lacquer only glow with the sky.
+        when lacquer or made == 5:
+            out += either(lacquer, dif * mean_sky * (0.25 * see), (0, 0, 0))
             ks = mirror_share((0.04, 0.04, 0.04), 0.05, nv)
             r2 = 0.05
             n = soft
@@ -232,3 +232,64 @@ for each pixel light:
             out += ks * sky_part
     when not hit: out = seen_sky(dir)
     light[here] = packed(curved(max(fogged(out, sx, sy, z), 0) * exposure), 0.5)
+
+# ---- glass, clear plastic and water in a cup: drawn by themselves, in front of what `light` has worked out
+given has_clear: whole
+table clear_id: whole
+table clear_depth: numbers
+for each pixel clear:
+    here = y * stride + x
+    seen = clear_id[here]
+    z = 1 / max(clear_depth[here], 1e-9)
+    hit = seen != 0 and clear_depth[here] > depth[here]
+    when any(hit):
+        behind = opened(unpacked_curve(light[here])) / exposure
+        sx = real(x) + 0.5
+        sy = real(y) + 0.5
+        d = ray(sx, sy)
+        dir = unit(d)
+        view = -dir
+        rel = d * z
+        wp = eye + rel
+        chance = speckle(x, y, turn)
+        added = (0, 0, 0)
+        through = (1, 1, 1)
+        when hit:
+            v = (seen >> 7) - 1
+            tri = vis_tri[v] + (seen & 127)
+            k = max(whole(tri_mat[tri]), 32) - 32
+            foot = z / focus
+            color, rough, metal, open, bend, thin, made, p, rest, soft, n = model_look(seen, k, rel, foot)
+            n = n * either(dot(n, view) > 0, 1, -1)
+            nv = max(dot(n, view), 0.04)
+            # A pane has two faces, and light goes to and fro between them.
+            f = at_edge(0.04, nv)
+            f = 2 * f / (1 + f)
+            r2 = clamp(rough, 0.03, 1)
+            # The color of the glass counts for the way through it, which is longer at a slant.
+            way = 1 / sqrt(1 - (1 - nv * nv) * 0.43)
+            through = taken(max(color, 0.001), way) * (1 - f)
+            r = n * (2 * dot(n, view)) - view
+            up_only = unit((r.x, max(r.y, 0.005), r.z))
+            see = sky_seen(wp, n, chance)
+            sky_part = lerp(mirrored_sky(up_only), mean_sky, sat(r2 * 1.4 - 0.25)) * sat(see * 1.5 + 0.05)
+            when has_before != 0:
+                there, part = mirrored(rel + n * (z * 0.002 + 0.01), n, r, z, r2, chance, sx, sy)
+                sky_part = lerp(sky_part, min(there, 40), part)
+            added = sky_part * f
+            nl = dot(n, key)
+            when nl > 0: added += key_light * sun_seen(wp, n, chance) * (at_edge(0.04, sat(dot(view, unit(key + view)))) * glint(n, view, key, r2, nl, nv) * nl)
+            when lamps > 0 and z < 450:
+                for each different cell in lamp_cell(sx, sy, z):
+                    for each j from 0 to lamps_in[cell] - 1:
+                        l = lamp_list[cell * 40 + j]
+                        q = lamp_at[l] - wp
+                        d2 = dot(q, q)
+                        r2l = lamp_range[l] * lamp_range[l]
+                        when d2 < r2l:
+                            w = sat(1 - d2 * d2 / (r2l * r2l))
+                            q = q / sqrt(d2 + 0.000001)
+                            ql = sat(dot(n, q))
+                            added += lamp_color[l] * (0.55 * w * w / (d2 + 0.35) * at_edge(0.04, sat(dot(view, unit(q + view)))) * glint(n, view, q, max(r2, 0.12), ql, nv) * ql)
+            added = fogged(added, sx, sy, z) - fogged((0, 0, 0), sx, sy, z)
+        when hit: light[here] = packed(curved(max(behind * through + added, 0) * exposure), 0.5)
