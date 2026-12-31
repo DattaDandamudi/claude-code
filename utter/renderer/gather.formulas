@@ -86,6 +86,10 @@ for each pixel gather:
     fits = min(near_ones, 1) + 0.02
     total = fits
     around_it = unpacked_curve(usual_in[at])
+    room = unpacked_curve(varied_in[at])
+    # A single sample that stands out from everything around it is chance, not something to be seen; edges and lines
+    # vary more and stay as they are. When rounds simply add up, nothing is held back.
+    when still == 0: now = min(max(now, around_it - room), around_it + room)
     out = lerp(now, around_it, 0.6)
     when has_before != 0:
         bx = real(x) + 0.5 + moved_x_in[at]
@@ -108,7 +112,6 @@ for each pixel gather:
             weight = before_weight[b]
             when still == 0:
                 # Colors that do not occur around here now are from something that has gone.
-                room = unpacked_curve(varied_in[at])
                 kept = min(max(old, around_it - room), around_it + room)
                 off = abs(kept - old)
                 weight = weight * (1 - sat((off.x + off.y + off.z) * 2))
