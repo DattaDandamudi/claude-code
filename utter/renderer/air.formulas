@@ -183,22 +183,121 @@ for each pixel sky_samples:
 for each pixel sun_now:
     to[x] = sunlight(6360.06, sun.y)
 
-to find cloud(x, z, cover):
-    wx = x + sky_clock * 0.004
-    n = clouded2(wx * 0.42, z * 0.42, 6) + 0.22 * noise2(wx * 0.11 + 9, z * 0.11)
-    th = 0.34 - 0.72 * cover
-    give smooth(th, th + 0.34, n)
+# ---- clouds: heaps of water drops between 1.3 and 2.9 km above the ground
+let CLOUDS_FROM = 1.3
+let CLOUDS_DEEP = 1.6
+# How dense they are at a place (kilometers, y above the ground): 0 to 1. `fine` asks for the small shapes as well.
+to find cloud_at(x, y, z, fine):
+    h = (y - CLOUDS_FROM) / CLOUDS_DEEP
+    wx = x + sky_clock * 0.0095
+    # Where there are many and where the sky is open, over tens of kilometers.
+    n = 0.75 * noise2(wx * 0.13 + 9, z * 0.13) + 0.35 * noise2(wx * 0.41, z * 0.41 + 5)
+    n += 0.5 * noise((wx * 1.1, y * 1.3, z * 1.1)) + 0.24 * noise((wx * 2.7 + 5, y * 3.1 - sky_clock * 0.002, z * 2.7))
+    # Flat below, heaped above: the higher, the fewer reach there.
+    # `need` is chosen so that clouds cover about the asked share of the sky.
+    need = 0.56 - 0.86 * clouds + 0.6 * h * h
+    full = smooth(0, 0.1, h) * smooth(1, 0.75, h)
+    d = (n - need) * full
+    when fine and d > -0.2 and full > 0:
+        swirl = 0.13 * noise((wx * 6.6, y * 7.2 - sky_clock * 0.004, z * 6.6)) + 0.07 * noise((wx * 15, y * 16, z * 15 + 3))
+        d += swirl * full
+    give sat(d * 4.5)
+# How far a direction has to go to reach a height, over a round earth.
+to find far_to(dy, h): give sqrt(GROUND * GROUND * dy * dy + 2 * GROUND * h + h * h) - GROUND * dy
+let CLOUD_TURNS = 2048
+let CLOUD_RISES = 384
+table cloud_is: threes
+table cloud_covers: numbers
+table cloud_raw: threes
+table cloud_raw_covers: numbers
+table to_cover: numbers, changing
+# The clouds of the upper half of the sky, seen from the ground: their light, and how much of the sky they cover.
+for each pixel cloud_table:
+    v = (real(y) + 0.5) / CLOUD_RISES
+    el = v * v * 1.5707963
+    az = (real(x) + 0.5) / CLOUD_TURNS * 2 * PI
+    ce = cos(el)
+    d = (sin(az) * ce, sin(el), cos(az) * ce)
+    here = y * CLOUD_TURNS + x
+    light = (0, 0, 0)
+    left = 1
+    from = far_to(d.y, CLOUDS_FROM)
+    upto = min(far_to(d.y, CLOUDS_FROM + CLOUDS_DEEP), from + 9)
+    seen_from = 0
+    weight = 0
+    when clouds > 0:
+        nu = dot(d, key)
+        ph0 = forward(nu, 0.78) * 0.7 + forward(nu, -0.25) * 0.3
+        ph1 = forward(nu, 0.4) * 0.7 + forward(nu, -0.12) * 0.3
+        step = (upto - from) / 34
+        # Nine neighbors begin at nine different places; the next step takes them together.
+        t = from + step * fract(real(x * 2 + y * 3) / 9 + 0.0555)
+        for each i from 1 to 34:
+            when left > 0.01:
+                px = d.x * t
+                pz = d.z * t
+                py = d.y * t + (px * px + pz * pz) / (2 * GROUND)
+                dense = cloud_at(px, py, pz, yes)
+                when dense > 0:
+                    deep = 0
+                    way = 0.05
+                    last = 0
+                    for each j from 0 to 3:
+                        mid = (last + way) * 0.5
+                        deep += cloud_at(px + key.x * mid, py + key.y * mid, pz + key.z * mid, no) * (way - last)
+                        last = way
+                        way *= 2.6
+                    tau = deep * 26
+                    # Light that was scattered more often goes deeper and forgets where it came from.
+                    sun_part = ph0 * exp(-tau) + ph1 * 0.55 * exp(-tau * 0.4) + 0.0796 * 0.42 * exp(-tau * 0.13)
+                    h = (py - CLOUDS_FROM) / CLOUDS_DEEP
+                    here_light = key_light * (sun_part * 5.2) + mean_sky * (0.34 + 0.6 * h)
+                    st = exp(-dense * 26 * step)
+                    light += here_light * (left * (1 - st))
+                    seen_from += t * (left * (1 - st))
+                    weight += left * (1 - st)
+                    left *= st
+            t += step
+    # The air in front of far clouds takes their light and gives its own.
+    clear = exp(-seen_from / max(weight, 0.001) * 0.021)
+    to[here] = light * clear
+    to_cover[here] = (1 - left) * clear
+# Nine places taken together, which hides where each of them began.
+for each pixel cloud_soft:
+    light = (0, 0, 0)
+    covers = 0
+    for each j from -1 to 1:
+        line = clamp(y + j, 0, CLOUD_RISES - 1) * CLOUD_TURNS
+        for each i from -1 to 1:
+            there = line + ((x + i) & (CLOUD_TURNS - 1))
+            light += cloud_raw[there]
+            covers += cloud_raw_covers[there]
+    here = y * CLOUD_TURNS + x
+    to[here] = light / 9
+    to_cover[here] = covers / 9
 to find with_clouds(light, d):
-    when clouds > 0 and d.y > 0.015:
-        t = 2.4 / max(d.y, 0.02)
-        x = d.x * t
-        z = d.z * t
-        thick = cloud(x, z, clouds) * smooth(0.015, 0.14, d.y)
-        when thick > 0:
-            shade = cloud(x + key.x * 0.55, z + key.z * 0.55, clouds) * 1.6 + thick * 1.1
-            nu = dot(d, key)
-            lit = key_light * (exp(-shade * 1.5) * (forward(nu, 0.7) * 5 + 0.32) + exp(-shade * 0.35) * 0.12)
-            light = lerp(light, lit * 0.75 + mean_sky * 0.75, 1 - exp(-thick * 3.2))
+    when clouds > 0 and d.y > 0:
+        az = fract(angle(d.x, d.z) * 0.15915494309)
+        v = sqrt(angle(d.y, sqrt(d.x * d.x + d.z * d.z)) * 0.63661977236)
+        px = fract(az - 0.5 / CLOUD_TURNS) * CLOUD_TURNS
+        py = clamp(v * CLOUD_RISES - 0.5, 0, CLOUD_RISES - 1.001)
+        fx = min(floor(px), CLOUD_TURNS - 1)
+        fy = floor(py)
+        i = whole(fy) * CLOUD_TURNS
+        a = i + whole(fx)
+        b = i + either(fx > CLOUD_TURNS - 1.5, whole(0), whole(fx) + 1)
+        px -= fx
+        py -= fy
+        c = lerp(lerp(cloud_is[a], cloud_is[b], px), lerp(cloud_is[a + CLOUD_TURNS], cloud_is[b + CLOUD_TURNS], px), py)
+        covers = lerp(lerp(cloud_covers[a], cloud_covers[b], px), lerp(cloud_covers[a + CLOUD_TURNS], cloud_covers[b + CLOUD_TURNS], px), py)
+        # Torn edges, finer than the table.
+        when covers > 0.02 and covers < 0.98 and d.y > 0.03:
+            t = far_to(d.y, CLOUDS_FROM + 0.4)
+            torn = noise((d.x * t * 24 + sky_clock * 0.2, d.y * t * 24, d.z * t * 24)) + 0.5 * noise((d.x * t * 57, d.y * t * 57, d.z * t * 57))
+            m = max(1 + torn * 1.1 * (1 - covers) * smooth(0.02, 0.2, covers) * smooth(0.03, 0.12, d.y), 0)
+            c = c * m
+            covers = sat(covers * m)
+        light = light * (1 - covers) + c
     give light
 # The sky with the sun, the moon and the stars themselves: for looking at it.
 to find seen_sky(d):

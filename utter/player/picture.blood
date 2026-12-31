@@ -20,6 +20,9 @@ const FOG_HIGH: u64 = 54
 const FOG_DEEP: u64 = 56
 const SPILLS: u64 = 6
 const SUN_POWER: f32 = 20.0
+const CLOUD_TURNS: u64 = 2048
+const CLOUD_RISES: u64 = 384
+const CLOUD_PLACES: u64 = CLOUD_TURNS * (CLOUD_RISES + 1)
 
 shareable extern service Steps {
     @c_symbol("player_step_piece") fn piece() -> std.ffi.CFn<fn(i64, u64) -> u64>
@@ -79,6 +82,7 @@ struct Painter {
     many: u64
     sky: u64
     mirror: u64
+    clouds: [u64; 2]
     samples: u64
     ambient: u64
     spills: [Sheet; 6]
@@ -142,12 +146,16 @@ fn complain_inside(name: str) needs { std.Unsafe, Machine } {
 /// Runs a step on all threads, `rows` rows at a time.
 @overflow(wrap)
 fn Painter.run(p: Painter, name: str, wide: u64, high: u64, rows: u64) needs { std.Unsafe, Machine, Steps } {
+    p.run_part(name, wide, high, rows, 0, (high + rows - 1) / rows)
+}
+/// The same for some of these groups of rows only.
+fn Painter.run_part(p: Painter, name: str, wide: u64, high: u64, rows: u64, from: u64, to: u64) needs { std.Unsafe, Machine, Steps } {
     put_u64(STEP_CODE, p.steps.lookup_str(name) ?? 0)
     put_u64(STEP_GIVEN, p.given)
     put_u64(STEP_WIDE, wide)
     put_u64(STEP_HIGH, high)
     put_u64(STEP_ROWS, rows)
-    parallel(Steps.piece().raw(), 0, (high + rows - 1) / rows)
+    parallel(Steps.piece().raw(), from, to)
 }
 fn round_up(n: u64) -> u64 { (n + 15) / 16 * 16 }
 fn Sheet.new(wide: u64, high: u64, numbers: u64) -> Sheet needs { std.Unsafe, Machine } {
@@ -199,6 +207,7 @@ fn Painter.new(wide: u64, high: u64, small_wide: u64, small_high: u64) -> Painte
         usual: blank(n), varied: blank(n), moved_x: blank(n), moved_y: blank(n), bright: blank(n),
         fog: blank(FOG_WIDE * FOG_HIGH * (FOG_DEEP + 1) * 12), fog_left: blank(FOG_WIDE * FOG_HIGH * (FOG_DEEP + 1) * 4),
         air: blank(256 * 65 * 12), many: blank(32 * 33 * 12), sky: blank(192 * 105 * 12), mirror: blank(384 * 97 * 12),
+        clouds: [blank(CLOUD_PLACES * 16), blank(CLOUD_PLACES * 16)],
         samples: blank(1040 * 12), ambient: blank(256), folded: blank(spills[0].stride * (spills[0].high + 1) * 4), spills,
         screen: blank(full.stride * (high + 1) * 4), full, small, turn: 0, joined_count: 0, exposure: 1.0, was_exposed: 1.0, clear: false,
         before: Eye { at: nowhere, right: nowhere, up: nowhere, ahead: nowhere, focus: 1.0, middle_x: 0.0, middle_y: 0.0, wide: 0, high: 0 },
@@ -213,6 +222,10 @@ fn Painter.fixed(p: Painter) needs { std.Unsafe, Machine } {
     p.rows("many_is", p.many, 32 * 33)
     p.rows("sky_is", p.sky, 192 * 105)
     p.rows("mirror_is", p.mirror, 384 * 97)
+    p.rows("cloud_raw", p.clouds[0], CLOUD_PLACES)
+    p.whole("cloud_raw_covers", p.clouds[0] + CLOUD_PLACES * 12)
+    p.rows("cloud_is", p.clouds[1], CLOUD_PLACES)
+    p.whole("cloud_covers", p.clouds[1] + CLOUD_PLACES * 12)
     p.rows("ambient_light", p.ambient, 9)
     p.number("sun_power", SUN_POWER)
     p.whole("wide", p.small.wide)
@@ -376,6 +389,18 @@ fn Painter.eye(p: Painter, at: [f32; 3], to: [f32; 3], view: f32) -> Eye {
         wide: p.small.wide, high: p.small.high
     }
 }
+/// The clouds: all of them, or the next few rows. They drift so slowly that a 96th of them each time is enough.
+fn Painter.cloudy(p: Painter, all: bool) needs { std.Unsafe, Machine, Steps } {
+    let part = p.turn % 96
+    let (from, upto) = if all { (0u64, CLOUD_RISES) } else { (part * 4, part * 4 + 4) }
+    p.rows("to", p.clouds[0], CLOUD_PLACES)
+    p.whole("to_cover", p.clouds[0] + CLOUD_PLACES * 12)
+    p.run_part("cloud_table", CLOUD_TURNS, CLOUD_RISES, 1, from, upto)
+    p.rows("to", p.clouds[1], CLOUD_PLACES)
+    p.whole("to_cover", p.clouds[1] + CLOUD_PLACES * 12)
+    // Each row is taken together with its neighbors, so the rows beside the new ones change as well.
+    p.run_part("cloud_soft", CLOUD_TURNS, CLOUD_RISES, 1, from - std.num.min(from, 1), std.num.min(upto + 1, CLOUD_RISES))
+}
 /// Forgets the pictures before: after a cut, or for a still picture of its own.
 fn Painter.afresh(mut p: Painter) { p.joined_count = 0 }
 
@@ -396,6 +421,7 @@ fn Painter.round(mut p: Painter, e: Eye, still: bool, wish: f32) needs { std.Uns
     let t = (p.turn % 1024).to_f64()
     p.number("turn", t.to_f32())
     p.number("fog_turn", (t * 0.7548777 + 0.5 - std.f64.floor(t * 0.7548777 + 0.5)).to_f32())
+    p.cloudy(p.turn == 0 || p.joined_count == 0)
     p.rows("to", p.mirror, 384 * 97)
     if p.turn == 0 || p.joined_count == 0 {
         p.run("mirror_table", 384, 96, 4)
