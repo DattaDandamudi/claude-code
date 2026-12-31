@@ -339,3 +339,66 @@ fn an_editor() {
     let o = Command::new("python3").arg(script).arg(UTTER).arg(dir("editor")).output().unwrap();
     assert!(o.status.success(), "{}{}", say(&o.stdout), say(&o.stderr));
 }
+/// Every program in the guide and in the reference of the libraries is run, every mistake is made, and every list of
+/// phrases is compared. `UTTER_KEEP=1` writes what came out into the documents.
+#[test]
+fn the_documents_are_true() {
+    let docs = Path::new(env!("CARGO_MANIFEST_DIR")).join("docs");
+    for name in ["GUIDE.md", "LIBRARIES.md", "../README.md"] {
+        let text = fs::read_to_string(docs.join(name)).unwrap();
+        // Text outside and inside of fences, in turns; a block begins with its kind.
+        let mut parts: Vec<String> = text.split("```").map(String::from).collect();
+        let jobs: Vec<usize> = (1..parts.len()).step_by(2).collect();
+        let results: Vec<Option<(usize, String)>> = std::thread::scope(|s| {
+            let all: Vec<_> = (0..4)
+                .map(|k| {
+                    let (jobs, parts) = (&jobs, &parts);
+                    let mine = jobs.iter().filter(move |i| *i / 2 % 4 == k);
+                    s.spawn(move || mine.map(|i| document_block(name, parts, *i)).collect::<Vec<_>>())
+                })
+                .collect();
+            all.into_iter().flat_map(|t| t.join().unwrap()).collect()
+        });
+        for (i, new) in results.into_iter().flatten() {
+            if std::env::var("UTTER_KEEP").is_ok() {
+                parts[i] = new;
+            } else {
+                assert_eq!(parts[i], new, "{name}: the block after{}", parts[i - 1]);
+            }
+        }
+        if std::env::var("UTTER_KEEP").is_ok() {
+            fs::write(docs.join(name), parts.join("```")).unwrap();
+        }
+    }
+}
+/// What the block that follows, or this list of phrases, should contain.
+fn document_block(name: &str, parts: &[String], i: usize) -> Option<(usize, String)> {
+    let (kind, code) = parts[i].split_once('\n').unwrap();
+    let d = dir(&format!("{}_{i}", name.trim_start_matches("../")));
+    let file = d.join("program.utter");
+    fs::write(&file, code).unwrap();
+    let shown = |t: String| (parts.get(i + 2)?.starts_with("text\n")).then(|| (i + 2, format!("text\n{}\n", t.trim_end())));
+    match kind {
+        "utter" => {
+            let exe = build(&d, "program", &[]).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let game = code.contains("is a kind of thing");
+            let args: &[&str] = if game { &["--test"] } else { &["first", "second"] };
+            let o = run(&d, &exe, if code.contains("The sound is") && !game { &[] } else { args }, b"12\nabc\n30\n");
+            assert!(o.status.success(), "{name}: {code}{}", say(&o.stderr));
+            shown(say(&o.stdout))
+        }
+        "mistake" => {
+            let o = utter(&["check", file.to_str().unwrap()]);
+            assert!(!o.status.success(), "{name}: this should be a mistake: {code}");
+            shown(say(&o.stderr).replace(file.to_str().unwrap(), "program.utter"))
+        }
+        "phrases" => {
+            let title = parts[..i].iter().rev().find_map(|p| p.rsplit_once("\n## ")).unwrap().1;
+            let library = title.split('\n').next().unwrap();
+            let o = say(&utter(&["libraries", library]).stdout);
+            let list: Vec<&str> = o.trim_end().lines().skip(2).map(|l| l.trim_start()).collect();
+            Some((i, format!("phrases\n{}\n", list.join("\n"))))
+        }
+        _ => None,
+    }
+}

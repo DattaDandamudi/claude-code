@@ -75,7 +75,7 @@ Evidence against the idea, stated fairly:
 
 - [Catto 2024](https://box2d.org/posts/2024/08/determinism/): floats are reproducible across x64 and ARM with no fast-math, no fused multiply-add, own trigonometry, ordered merges and hash checks. Utter does exactly this.
 - [Vulkan's SPIR-V environment](https://github.com/KhronosGroup/Vulkan-Docs/blob/main/appendices/spirvenv.adoc) allows division to be off by 2.5 ULP. So the CPU simulation is the authority, and GPU results must not feed gameplay.
-- [ispc, Pharr & Mark 2012](https://www.pharr.org/matt/assets/ispc.pdf): auto-vectorisation is unpredictable. Utter emits 16-lane code directly.
+- [ispc, Pharr & Mark 2012](https://www.pharr.org/matt/assets/ispc.pdf): auto-vectorisation is unpredictable. Utter emits code for 16 things at once directly.
 
 ## 6. Swarms
 
