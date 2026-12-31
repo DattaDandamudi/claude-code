@@ -49,6 +49,13 @@ fn Show.hand_over(s: Show) needs { std.Unsafe, Machine } {
     p.number("water_height", info_f32(WATER_HEIGHT))
     p.whole("tri_mat", w.tri_mat)
     p.whole("tri_normal", w.tri_normal)
+    // The models of the program, if it has any
+    p.whole("has_models", if w.corner_look != 0 { 1 } else { 0 })
+    p.whole("corner_look", w.corner_look)
+    p.whole("corner_more", w.corner_more)
+    p.whole("part_made", w.part_made)
+    p.whole("part_changes", w.part_changes)
+    p.whole("part_fine", w.part_fine)
     p.whole("shade_wide", world.SHADE)
     p.whole("shade_stride", world.SHADE)
 }
@@ -117,6 +124,7 @@ fn Show.picture(mut s: Show) needs { std.Unsafe, Machine, Steps, world.Work } {
         s.world.view(camera_of(e), s.detail)
         view_ms += now_ms() - a
         s.hand_over_view()
+        s.painter.clear = s.world.has_clear != 0
         // Nothing moves between the rounds of one picture.
         s.painter.round(e, !s.live || !s.begun && r > 0, info_f32(EXPOSURE))
     }
@@ -172,10 +180,15 @@ fn Show.hand_over_view(s: Show) needs { std.Unsafe, Machine } {
     p.whole("seen_y", w.seen_y)
     p.whole("seen_z", w.seen_z)
     p.whole("seen_corner", w.seen_corner)
+    p.whole("seen_normal", w.seen_normal)
     p.whole("drawn_a", w.drawn_a)
     p.whole("drawn_b", w.drawn_b)
     p.whole("drawn_c", w.drawn_c)
     p.whole("vis_tri", w.vis_tri)
+    // Glass and water in a cup, drawn by themselves
+    p.whole("has_clear", w.has_clear)
+    p.whole("clear_id", w.clear_id)
+    p.whole("clear_depth", w.clear_depth)
 }
 fn Spent.all(t: Spent) -> f64 { t.sky + t.shadows + t.view + t.light + t.end }
 
@@ -246,11 +259,19 @@ fn Show.measure(mut s: Show, o: Options, mut c: Clockwork, built: f64) -> u64 ne
     let sum = Spent { sky: 0.0, shadows: 0.0, view: 0.0, light: 0.0, end: 0.0 }
     let all: f64 = 0.0
     let worst: f64 = 0.0
-    for _ in 0..n {
+    let worked: f64 = 0.0
+    // The first pictures after the beginning work out more than all later ones; they are shown but not counted.
+    let warm: u64 = 40
+    for j in 0..warm + n {
+        if j == warm {
+            zero_bytes(s.painter.spent, contract.STEPS.len() * 8)
+            worked = worked_ms()
+        }
         let a = now_ms()
         c.step(false)
         s.world.refresh()
         s.picture()
+        if j < warm { continue }
         let took = now_ms() - a
         all += took
         worst = std.f64.max(worst, took)
@@ -260,11 +281,12 @@ fn Show.measure(mut s: Show, o: Options, mut c: Clockwork, built: f64) -> u64 ne
         }
     }
     let k = 1.0 / n.to_f64()
+    worked = (worked_ms() - worked) * k
     print("world: ${decimals(built, 0)} ms to build; ${s.world.triangles} triangles made, ${s.triangles()} placed in ${s.world.things} objects\n")
     print("picture ${o.wide}x${o.high} in real time, ${u32_at(THREADS)} threads: ${decimals(all * k, 1)} ms average, ${decimals(worst, 1)} ms worst ")
     print("(sky ${decimals(sum.sky * k, 1)}, shadows ${decimals(sum.shadows * k, 1)}, view ${decimals(sum.view * k, 1)}, ")
     print("light ${decimals(sum.light * k, 1)}, bloom and colors ${decimals(sum.end * k, 1)})\n")
-    print("steps: ${s.painter.steps_spent(k)}\n")
+    print("the processor worked ${decimals(worked, 1)} ms on each, all threads together: ${s.painter.steps_spent(k)}\n")
     print("the first picture, everything new: $first\n")
     print("drawn: ${s.world.visible} clusters, ${s.drawn()} triangles; ${s.world.lamps} lamps\n")
     let ticks = u64_at(G_TICKS)

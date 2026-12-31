@@ -214,7 +214,8 @@ to find far_to(dy, h): give sqrt(GROUND * GROUND * dy * dy + 2 * GROUND * h + h 
 to find cloud_toward(d):
     light = (0, 0, 0)
     left = 1
-    from = far_to(d.y, CLOUDS_FROM)
+    # A little above the flat side below, so that rounding does not decide where a ray begins
+    from = far_to(d.y, CLOUDS_FROM + 0.004)
     upto = min(far_to(d.y, CLOUDS_FROM + CLOUDS_DEEP), from + 14)
     seen_from = 0
     weight = 0
@@ -232,9 +233,25 @@ to find cloud_toward(d):
                 py = d.y * t + (px * px + pz * pz) / (2 * GROUND)
                 # Shapes smaller than a point of the table would only be noise.
                 there = cloud_at(px, py, pz, smooth(14, 5, t))
-                # Back to where the cloud began, so that its skin is smooth and does not show the steps.
-                when there > 0 and was <= 0:
-                    t = max(t - step * there / (there - was), from)
+                # Back to where the cloud began, so that its skin is smooth and does not show the steps: the place is
+                # closed in from both sides.
+                when there > 0 and was <= 0 and t > from:
+                    outside = t - step
+                    out = was
+                    inside = t
+                    in = there
+                    for each j from 1 to 3:
+                        t = inside - (inside - outside) * clamp(in / (in - out), 0.1, 0.9)
+                        px = d.x * t
+                        pz = d.z * t
+                        py = d.y * t + (px * px + pz * pz) / (2 * GROUND)
+                        there = cloud_at(px, py, pz, smooth(14, 5, t))
+                        found = there > 0
+                        outside = either(found, outside, t)
+                        out = either(found, out, there)
+                        inside = either(found, t, inside)
+                        in = either(found, there, in)
+                    t = inside
                     px = d.x * t
                     pz = d.z * t
                     py = d.y * t + (px * px + pz * pz) / (2 * GROUND)
@@ -335,8 +352,16 @@ to find cloud_line(d): give clamp(sqrt(angle(d.y, sqrt(d.x * d.x + d.z * d.z)) *
 # What a table has for a direction. The wind has moved the clouds on since it was made: what is seen now stood elsewhere then.
 to find drifted(which, d, line):
     start = which * (CLOUD_TURNS * CLOUD_LINES)
-    turned_by = whole(fract(angle(d.x, d.z) * 0.15915494309) * CLOUD_TURNS) & (CLOUD_TURNS - 1)
-    far = cloud_far[start + line * CLOUD_TURNS + turned_by]
+    px = fract(angle(d.x, d.z) * 0.15915494309 - 0.5 / CLOUD_TURNS) * CLOUD_TURNS
+    py = cloud_line(d)
+    fx = min(floor(px), CLOUD_TURNS - 1)
+    fy = floor(py)
+    i = start + whole(fy) * CLOUD_TURNS
+    a = i + whole(fx)
+    b = i + either(fx > CLOUD_TURNS - 1.5, whole(0), whole(fx) + 1)
+    px -= fx
+    py -= fy
+    far = lerp(lerp(cloud_far[a], cloud_far[b], px), lerp(cloud_far[a + CLOUD_TURNS], cloud_far[b + CLOUD_TURNS], px), py)
     then = (d.x * far + (sky_clock - cloud_clock[which * CLOUD_LINES + line]) * WIND, max(d.y, 0) * far, d.z * far)
     px = fract(angle(then.x, then.z) * 0.15915494309 - 0.5 / CLOUD_TURNS) * CLOUD_TURNS
     py = cloud_line(then)
@@ -349,6 +374,17 @@ to find drifted(which, d, line):
     py -= fy
     c = lerp(lerp(cloud_is[a], cloud_is[b], px), lerp(cloud_is[a + CLOUD_TURNS], cloud_is[b + CLOUD_TURNS], px), py)
     covers = lerp(lerp(cloud_covers[a], cloud_covers[b], px), lerp(cloud_covers[a + CLOUD_TURNS], cloud_covers[b + CLOUD_TURNS], px), py)
+    # Folds and torn edges, finer than the table: as large everywhere as what it cannot hold, a third of a degree and less.
+    # (Air in front of a far cloud lets it cover less, but tears nothing.)
+    air = exp(-far * 0.021)
+    solid = sat(covers / air)
+    when solid > 0.02 and solid < 0.98:
+        u = unit(then)
+        bent = (u.x * 160 + 0.7 * noise(u * 90), u.y * 160 + 0.7 * noise(u * 90 + 31), u.z * 160)
+        torn = 0.6 * noise(bent) + 0.45 * noise(bent * 2.13 + 7) + 0.3 * noise(bent * 4.7 + 3)
+        m = max(1 + torn * 1.5 * (1 - solid), 0)
+        c = c * m
+        covers = min(covers * m, air)
     give c, covers
 to find with_clouds(light, d):
     when clouds > 0 and d.y > 0:
@@ -363,15 +399,6 @@ to find with_clouds(light, d):
             c0, covers0 = drifted(1 - newer, d, line)
             c = lerp(c0, c, shown)
             covers = lerp(covers0, covers, shown)
-        # Folds and torn edges, finer than the table.
-        when covers > 0.02 and d.y > 0.02:
-            t = far_to(d.y, CLOUDS_FROM + 0.4)
-            q = (d.x * t + sky_clock * WIND, d.y * t, d.z * t)
-            above = smooth(0.02, 0.1, d.y)
-            torn = bulges(q * 23) + 0.35 * bulges(q * 51)
-            m = max(1 + torn * 0.9 * (1 - covers) * above, 0)
-            c = c * m * (1 + 0.05 * torn * above)
-            covers = sat(covers * m)
         light = light * (1 - covers) + c
     give light
 # The sky with the sun, the moon and the stars themselves: for looking at it.

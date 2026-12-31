@@ -1,0 +1,106 @@
+[ Small nets that learn by trying: many slightly different ones are tried, and the net moves toward those that did better. ]
+
+[ A net is a list of numbers: how many inputs, how many cells in the middle, how many answers, then the weights. ]
+To find "a new net with (inputs) inputs, (cells) cells and (answers) answers":
+    Let net be a list of inputs, cells and answers.
+    ((inputs plus 1) times cells plus (cells plus 1) times answers) times: add ((a random number between -1 and 1) times 0.3) to net.
+    The answer is net.
+[ Squeezes a number between -1 and 1. ]
+To find "the squeeze of (x)":
+    If x is greater than 9, the answer is 1.
+    If x is less than -9, the answer is -1.
+    Let e be the exponential of (2 times x).
+    The answer is (e minus 1) divided by (e plus 1).
+[ Answers lie between -1 and 1; inputs should, too, more or less. ]
+To find "what net (net) answers to (inputs)":
+    Let cells be item 2 of net.
+    Let k be 3.
+    Let middle be an empty list of numbers.
+    cells times:
+        k increases by 1.
+        Let sum be item k of net.
+        For each x in inputs:
+            k increases by 1.
+            Sum becomes sum plus x times item k of net.
+        Add the squeeze of sum to middle.
+    Let answers be an empty list of numbers.
+    (item 3 of net) times:
+        k increases by 1.
+        Let sum be item k of net.
+        For each x in middle:
+            k increases by 1.
+            Sum becomes sum plus x times item k of net.
+        Add the squeeze of sum to answers.
+    The answer is answers.
+
+[ Learning by "evolution strategies" (Salimans, Ho, Chen, Sidor and Sutskever 2017): each noise is tried forwards and backwards, and only the order of the scores counts.
+  Start learning; then, as often as wanted: get the net to try, let it play, and tell its score. Pairs that are tried on the same games compare best. ]
+There is a list called net so far that starts as an empty list of numbers.
+There is a list called noises of learning that starts as an empty list of numbers.
+There is a list called scores of learning that starts as an empty list of numbers.
+There is a list called drifts of learning that starts as an empty list of numbers.
+There is a list called swings of learning that starts as an empty list of numbers.
+There is a number called pairs of learning that starts at 0.
+There is a number called rounds of learning that starts at 0.
+There is a number called reach of learning that starts at 0.1.
+There is a number called step of learning that starts at 0.03.
+[ A number as chance makes it in nature: around 0, seldom beyond 2. ]
+To find "a random swing", use (the square root of (minus 2 times the natural logarithm of (a random number between 0.0000001 and 1))) times the cosine of (a random number between 0 and (2 times pi)).
+To "start learning from (net) with (pairs) pairs":
+    Net so far becomes net.
+    Pairs of learning becomes pairs.
+    Rounds of learning becomes 0.
+    Empty drifts of learning.
+    Empty swings of learning.
+    (the length of net) times:
+        Add 0 to drifts of learning.
+        Add 0 to swings of learning.
+    Make new noises.
+To "make new noises":
+    Empty scores of learning.
+    Empty noises of learning.
+    (pairs of learning times the length of net so far) times: add a random swing to noises of learning.
+To find "the net to try":
+    Let turn be the length of scores of learning.
+    Let start be (the whole part of (turn divided by 2)) times the length of net so far.
+    Let side be either, when turn modulo 2 is 0, reach of learning or else minus reach of learning.
+    Let net be net so far.
+    For each k from 4 to the length of net: item k of net increases by side times item (start plus k) of noises of learning.
+    The answer is net.
+To "tell the score (score)":
+    Add score to scores of learning.
+    If the length of scores of learning is 2 times pairs of learning, learn from the scores.
+[ How many of the scores are lower than one of them, from -0.5 for the worst to 0.5 for the best. ]
+To find "the rank of score (n)":
+    Let mine be item n of scores of learning.
+    Let below be 0.
+    For each other in scores of learning:
+        If other is less than mine, below increases by 1.
+        If other is mine, below increases by 0.5.
+    The answer is (below minus 0.5) divided by (the length of scores of learning minus 1) minus 0.5.
+[ One step uphill, with the steady hand of "Adam" (Kingma and Ba 2014). ]
+To "learn from the scores":
+    Rounds of learning increases by 1.
+    Let size be the length of net so far.
+    Let slopes be an empty list of numbers.
+    size times: add 0 to slopes.
+    For each pair from 1 to pairs of learning:
+        Let gain be (the rank of score (pair times 2 minus 1)) minus (the rank of score (pair times 2)).
+        For each k from 4 to size: item k of slopes increases by gain times item ((pair minus 1) times size plus k) of noises of learning.
+    For each k from 4 to size:
+        Let slope be (item k of slopes) divided by (2 times pairs of learning times reach of learning) minus 0.005 times item k of net so far.
+        Item k of drifts of learning becomes 0.9 times (item k of drifts of learning) plus 0.1 times slope.
+        Item k of swings of learning becomes 0.99 times (item k of swings of learning) plus 0.01 times slope times slope.
+        Let drift be (item k of drifts of learning) divided by (1 minus 0.9 to the power of rounds of learning).
+        Let swing be (item k of swings of learning) divided by (1 minus 0.99 to the power of rounds of learning).
+        Item k of net so far increases by step of learning times drift divided by (the square root of swing plus 0.00000001).
+    Make new noises.
+[ To keep a net: as a text for a program or a file, and back. ]
+To find "net (net) as a text":
+    Let parts be an empty list of texts.
+    For each x in net: add (x with 3 decimals) to parts.
+    The answer is the items of parts joined by " ".
+To find "the net written as (text)":
+    Let net be an empty list of numbers.
+    For each part in (text split at " "): add the number written in part to net.
+    The answer is net.

@@ -1,0 +1,56 @@
+/// Everything a program remembers from one tick to the next, by name and type. The player saves and loads a world with
+/// it, so a saved game still fits when the program has changed. player/state.blood reads the same rows.
+namespace utter.lower
+
+/// Bytes of a row: whose value it is (0: shared by all), its name, its type, how many things have it, and the addresses
+/// of up to three parts, then 8 bytes for later.
+const STATE_ROW: u64 = 64
+
+/// Which things are there; every kind has this without saying so.
+const IS_THERE: str = ".there"
+
+/// The name a property is saved under. What the language brings itself has the same name in every language, with a point
+/// before it, so no name in a program can be mistaken for it.
+fn Low.saved_name(me: Low, p: u64) -> str {
+    if p < utter.syntax.PROPS.len() { ".${utter.syntax.PROPS[p]}" } else { me.pname(p) }
+}
+/// The rows, after how many they are and the function that makes what pictures need from a world that was put in place.
+fn Low.state(mut me: Low) -> u64 {
+    let b: Vec<u8> = Vec.filled(16, 0)
+    let to: Vec<utter.link.Pointer> = [utter.link.Pointer { at: 8, sym: me.ready, add: 0 }]
+    let count: u64 = 0
+    for k in 0..me.count.len() {
+        let owner = me.kname(k)
+        let props = me.p.kind_props[k].clone()
+        for p in props {
+            if p == utter.syntax.VARIANT && !me.models.kept[k] { continue }
+            let t = me.prop_ty[p] ?? NUM
+            let at: Vec<u64> = []
+            for c in 0..parts(t) { at.push(me.col(k, p, c)) }
+            let name = me.saved_name(p)
+            me.state_row(mut b, mut to, owner, name, t, me.count[k], at)
+            count += 1
+        }
+        me.state_row(mut b, mut to, owner, IS_THERE, NUM, me.count[k], [me.alive[k]])
+        count += 1
+    }
+    for g in 0..me.glob_ty.len() {
+        let .Some(t) = me.glob_ty[g] else { continue }
+        let name = me.p.names.name(.Glob, g, false)
+        me.state_row(mut b, mut to, "", name, t, 1, [me.glob_at[g]])
+        count += 1
+    }
+    for i in 0..8u64 { b[i] = (count >> (i * 8) & 255).to_u8() }
+    me.m.blob(move b, 16, move to)
+}
+fn Low.state_row(mut me: Low, mut b: Vec<u8>, mut to: Vec<utter.link.Pointer>, owner: str, name: str, t: i64, many: u64, at: [u64]) {
+    let row = b.len()
+    for _ in 0..STATE_ROW { b.push(0) }
+    if !owner.is_empty() { to.push(utter.link.Pointer { at: row, sym: me.m.constant(ended(owner)), add: 0 }) }
+    to.push(utter.link.Pointer { at: row + 8, sym: me.m.constant(ended(name)), add: 0 })
+    for i in 0..8u64 {
+        b[row + 16 + i] = (t.cast_unsigned() >> (i * 8) & 255).to_u8()
+        b[row + 24 + i] = (many >> (i * 8) & 255).to_u8()
+    }
+    for i in 0..at.len() { to.push(utter.link.Pointer { at: row + 32 + i * 8, sym: at[i], add: 0 }) }
+}

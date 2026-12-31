@@ -1,0 +1,342 @@
+[ Signals, and cars that keep their distance, their lane and the right of way, in the town of "There is a city". ]
+This program uses the library "ways".
+
+[ The signals of the town: 64 seconds a round; 26 green, 4 amber, 34 red, for streets along x 32 seconds later than for those along z. ]
+To find "the phase of the signal for going along (way) at (seconds)", use (seconds plus (either, when (the absolute value of (the x of way)) is greater than (the absolute value of (the z of way)), 32 or else 0)) modulo 64.
+[ The lamp for walkers shines for 22 seconds. Whoever sets out in the first 16 is over before others get green. ]
+To decide whether "walkers may set out along (way) at (seconds)", check whether (the phase of the signal for going along way at seconds) is less than 16.
+
+[ Zebras in strips, one for each lane: 0 is no strip. A strip belongs to walkers or to a car, never to both. ]
+There is a number called town rows that starts at 5.
+There is a list called strips of walkers that starts as an empty list of numbers.
+There is a list called strips of cars that starts as an empty list of numbers.
+[ For a town of another width without cars; "let ... cars drive" does it by itself. ]
+To "lay out the zebras of a town (width) wide":
+    Town rows becomes (the whole part of (width divided by 100 plus 0.5)) plus 1.
+    Empty strips of walkers.
+    Empty strips of cars.
+    (town rows times town rows times 16) times:
+        Add -1 to strips of walkers.
+        Add 0 to strips of cars.
+When the program starts: lay out the zebras of a town 400 wide.
+To find "the strip under (place)":
+    Let zebra be the zebra under place in a town ((town rows minus 1) times 100) wide.
+    Let x be the x of place minus (the whole part of ((the x of place) divided by 100 plus 0.5)) times 100.
+    Let z be the z of place minus (the whole part of ((the z of place) divided by 100 plus 0.5)) times 100.
+    Let across be either, when (the absolute value of x) is less than 9, x or else z.
+    The answer is either, when zebra is 0, 0 or else ((zebra minus 1) times 4 plus 1 plus the whole part of ((across plus 9) divided by 4.5)).
+To find "the strip (far) meters ahead of (place) on the way to (corner)", use the strip under (place plus the direction of (the x of corner minus the x of place, 0, the z of corner minus the z of place) times far).
+To decide whether "a car takes strip (strip)", check whether strip is greater than 0 and (item (the larger of 1 and (the smaller of strip and the length of strips of cars)) of strips of cars) is greater than 0.
+[ Call this every tick for the strip under a walker and for the one ahead, before the traffic moves on. ]
+To "keep strip (strip) for walkers at (seconds)":
+    If strip is greater than 0, item strip of strips of walkers becomes seconds.
+
+[ What is known of each car. A lane is a number: 8 for each meeting of streets, for the 4 directions that lead to it (1 along z, 2 along x, 3 against z, 4 against x), inner lane first.
+  A stretch leads from one stop line over the meeting of streets to the next stop line; "gone" are the meters since its beginning. ]
+There is a number called driven cars that starts at 0.
+There is a list called lanes of cars that starts as an empty list of numbers.
+There is a list called earlier lanes of cars that starts as an empty list of numbers.
+There is a list called next lanes of cars that starts as an empty list of numbers.
+There is a list called turns of cars that starts as an empty list of numbers.
+There is a list called next turns of cars that starts as an empty list of numbers.
+There is a list called meters gone that starts as an empty list of numbers.
+There is a list called stretches of cars that starts as an empty list of numbers.
+There is a list called speeds of cars that starts as an empty list of numbers.
+There is a list called tempers of cars that starts as an empty list of numbers.
+[ 0 while the stop line holds a car, 1 when it may drive on. ]
+There is a list called permits of cars that starts as an empty list of numbers.
+There is a list called cars in front that starts as an empty list of numbers.
+There is a list called earlier cars in front that starts as an empty list of numbers.
+[ The strip a car takes behind the stop line, and the one where it leaves the meeting of streets; 0 when it is free again. ]
+There is a list called first strips of cars that starts as an empty list of numbers.
+There is a list called last strips of cars that starts as an empty list of numbers.
+There is a list called taken last strips that starts as an empty list of numbers.
+There is a list called waits in the middle that starts as an empty list of numbers.
+There is a list called places of cars that starts as an empty list of positions.
+There is a list called headings of cars that starts as an empty list of numbers.
+[ For each lane the car that came last and how many there are; for each meeting, direction and turn the cars inside; those that wait in the middle to turn left count as turn 3. ]
+There is a list called last cars per lane that starts as an empty list of numbers.
+There is a list called cars per lane that starts as an empty list of numbers.
+There is a list called cars inside that starts as an empty list of numbers.
+
+To find "the meeting of lane (lane)", use the whole part of ((lane minus 1) divided by 8).
+To find "the direction of lane (lane)", use (the whole part of ((lane minus 1) divided by 2)) modulo 4 plus 1.
+To find "the side of lane (lane)", use (lane minus 1) modulo 2.
+To find "the way of direction (d)", use (either, when d is 2, 1 or else (either, when d is 4, -1 or else 0), 0, either, when d is 1, 1 or else (either, when d is 3, -1 or else 0)).
+[ Turns: 0 straight on, 1 to the right, 2 to the left. ]
+To find "direction (d) after turn (turn)", use (d minus 1 plus (either, when turn is 2, 3 or else turn)) modulo 4 plus 1.
+To find "the lane after lane (lane) with turn (turn)":
+    Let meeting be the meeting of lane lane.
+    Let d be direction (the direction of lane lane) after turn turn.
+    Let way be the way of direction d.
+    Let column be meeting modulo town rows plus the x of way.
+    Let row be (the whole part of (meeting divided by town rows)) plus the z of way.
+    If column is less than 0 or row is less than 0 or column is at least town rows or row is at least town rows, the answer is 0.
+    The answer is (row times town rows plus column) times 8 plus (d minus 1) times 2 plus (the side of lane lane) plus 1.
+To find "the radius of turn (turn) from side (side)", use either, when turn is 1, 8.05 minus side times 4.05 or else 12 plus side times 4.05.
+[ Meters from the stop line to where the wheels turn, and to the end of the turn. ]
+To find "the end of turn (turn) from side (side)":
+    If turn is 0, the answer is 24.
+    The answer is (either, when turn is 1, 3.7 or else 4.45) plus (the radius of turn turn from side side) times pi divided by 2.
+To find "the stretch of turn (turn) from side (side)":
+    If turn is 0, the answer is 100.
+    The answer is (the end of turn turn from side side) plus (either, when turn is 1, 75.5 or else 76.25).
+[ A place on a stretch: to the right of the middle of the street, and beyond the middle of the meeting. ]
+To find "the point (gone) meters along turn (turn) from side (side)":
+    Let off be 2.35 plus side times 4.05.
+    Let start be either, when turn is 1, 3.7 or else 4.45.
+    If turn is 0 or gone is at most start, the answer is (off, 0, gone minus 14.1).
+    Let r be the radius of turn turn from side side.
+    Let hand be either, when turn is 1, 1 or else -1.
+    Let a be (gone minus start) divided by r.
+    If a is at least pi divided by 2, the answer is (hand times (14.1 minus start plus (a minus pi divided by 2) times r), 0, minus hand times off).
+    The answer is (off plus hand times r times (1 minus the cosine of a), 0, start minus 14.1 plus r times the sine of a).
+To find "the spot (gone) meters after lane (lane) with turn (turn)":
+    Let p be the point gone meters along turn turn from side (the side of lane lane).
+    Let ahead be the way of direction (the direction of lane lane).
+    Let meeting be the meeting of lane lane.
+    Let half be (town rows minus 1) divided by 2.
+    Let middle be ((meeting modulo town rows minus half) times 100, 0, ((the whole part of (meeting divided by town rows)) minus half) times 100).
+    The answer is middle plus ahead times (the z of p) plus (the right of ahead) times (the x of p).
+[ The strips a car drives over: behind the stop line of a lane, and where it leaves the meeting in a direction. ]
+To find "the first strip of lane (lane)":
+    Let d be the direction of lane lane.
+    Let side be the side of lane lane.
+    Let zebra be either, when d is 1, 1 or else (either, when d is 2, 3 or else (either, when d is 3, 2 or else 4)).
+    The answer is ((the meeting of lane lane) times 4 plus zebra minus 1) times 4 plus 1 plus (either, when d is 1 or d is 4, 2 plus side or else 1 minus side).
+To find "the last strip of lane (lane) with turn (turn)":
+    Let d be direction (the direction of lane lane) after turn turn.
+    Let side be the side of lane lane.
+    Let zebra be either, when d is 1, 2 or else (either, when d is 2, 4 or else (either, when d is 3, 1 or else 3)).
+    The answer is ((the meeting of lane lane) times 4 plus zebra minus 1) times 4 plus 1 plus (either, when d is 1 or d is 4, 2 plus side or else 1 minus side).
+
+[ Where a car goes next: the inner lane straight on or to the left, the outer one straight on or to the right; the only way left, where the town ends. ]
+To "choose the next turn of car (n)":
+    Let lane be item n of lanes of cars.
+    Let other be either, when (the side of lane lane) is 0, 2 or else 1.
+    Let turn be other.
+    If (the lane after lane lane with turn 0) is greater than 0 and ((the lane after lane lane with turn other) is 0 or (a random number between 0 and 1) is less than 0.65), turn becomes 0.
+    If (the lane after lane lane with turn turn) is 0, turn becomes 3 minus other.
+    Item n of next turns of cars becomes turn.
+    Item n of next lanes of cars becomes the lane after lane lane with turn turn.
+To "let (count) cars drive through a town (width) wide":
+    Lay out the zebras of a town width wide.
+    Let meetings be town rows times town rows.
+    [ Six cars at most on each of the two lanes from one meeting to the next. ]
+    Driven cars becomes the smaller of count and (48 times town rows times (town rows minus 1)).
+    (meetings times 16) times: add 0 to cars inside.
+    (meetings times 8) times:
+        Add 0 to last cars per lane.
+        Add 0 to cars per lane.
+    For each n from 1 to driven cars:
+        [ A lane that leads here from another meeting, and has room. ]
+        Let lane be 0.
+        As long as lane is 0:
+            Let try be a random whole number between 1 and (meetings times 8).
+            Let d be the direction of lane try.
+            Let way be the way of direction d.
+            Let column be (the meeting of lane try) modulo town rows minus the x of way.
+            Let row be (the whole part of ((the meeting of lane try) divided by town rows)) minus the z of way.
+            If column is at least 0 and row is at least 0 and column is less than town rows and row is less than town rows and (item try of cars per lane) is less than 6, lane becomes try.
+        Add lane to lanes of cars.
+        Add 0 to earlier lanes of cars.
+        Add 0 to next lanes of cars.
+        Add 0 to turns of cars.
+        Add 0 to next turns of cars.
+        Add (90 minus 9 times (item lane of cars per lane)) to meters gone.
+        Add 100 to stretches of cars.
+        Add 0 to speeds of cars.
+        Add (a random number between 9.5 and 13) to tempers of cars.
+        Add 0 to permits of cars.
+        Add (item lane of last cars per lane) to cars in front.
+        Add 0 to earlier cars in front.
+        Add 0 to first strips of cars.
+        Add 0 to last strips of cars.
+        Add 0 to taken last strips.
+        Add 0 to waits in the middle.
+        Add (0, 0, 0) to places of cars.
+        Add 0 to headings of cars.
+        Item lane of last cars per lane becomes n.
+        Item lane of cars per lane increases by 1.
+        Choose the next turn of car n.
+        Put car n in its place.
+[ The middle of the car lies between its axles, which follow the stretch one after the other. ]
+To "put car (n) in its place":
+    Let lane be item n of lanes of cars.
+    Let turn be item n of turns of cars.
+    Let gone be item n of meters gone.
+    Let back be item n of earlier lanes of cars.
+    If back is 0:
+        [ The first stretch of all begins in the middle of a street. ]
+        Let way be the way of direction (the direction of lane lane).
+        Let end be the spot 0 meters after lane lane with turn 0.
+        Item n of places of cars becomes end minus way times (102.25 minus gone).
+        Item n of headings of cars becomes the angle of way.
+    Otherwise:
+        Let front be the spot (gone minus 0.9) meters after lane back with turn turn.
+        Let rear be the spot (gone minus 3.6) meters after lane back with turn turn.
+        Item n of places of cars becomes (front plus rear) divided by 2.
+        Item n of headings of cars becomes the angle of (front minus rear).
+
+[ How far it is from the front of car n to the back of another car on the way of car n, 1000 if it is not in the way. Cars are 4.5 meters long. ]
+To find "the room between car (n) and car (other)":
+    If other is 0, the answer is 1000.
+    Let rest be (item n of stretches of cars) minus (item n of meters gone).
+    Let lane be item n of lanes of cars.
+    Let lane there be item other of lanes of cars.
+    Let rest there be (item other of stretches of cars) minus (item other of meters gone).
+    If lane there is lane, the answer is rest minus rest there minus 4.5.
+    Let gone there be item other of meters gone.
+    If (item n of permits of cars) is 1 and lane there is (item n of next lanes of cars), the answer is rest plus (the stretch of turn (item n of next turns of cars) from side (the side of lane lane)) minus rest there minus 4.5.
+    If gone there is greater than 17, the answer is 1000.
+    If (item other of earlier lanes of cars) is lane, the answer is rest plus gone there minus 4.5.
+    If (item other of earlier lanes of cars) is (item n of earlier lanes of cars), the answer is gone there minus (item n of meters gone) minus 4.5.
+    The answer is 1000.
+To find "the cars inside meeting (meeting) from direction (d) with turn (turn)", use item (meeting times 16 plus (d minus 1) times 4 plus turn plus 1) of cars inside.
+To find "the cars inside meeting (meeting) from direction (d)", use (the cars inside meeting meeting from direction d with turn 0) plus (the cars inside meeting meeting from direction d with turn 1) plus (the cars inside meeting meeting from direction d with turn 2) plus (the cars inside meeting meeting from direction d with turn 3).
+[ Is there somebody coming towards a car that wants to turn left, less than 6 seconds away? ]
+To decide whether "somebody comes towards lane (lane)":
+    Let first be (the meeting of lane lane) times 8 plus ((the direction of lane lane) plus 1) modulo 4 times 2 plus 1.
+    For each n from 1 to driven cars:
+        If ((item n of lanes of cars) is between first and (first plus 1)) and (item n of next turns of cars) is not 2:
+            If (item n of stretches of cars) minus (item n of meters gone) is less than 8 plus 6 times (item n of speeds of cars), the answer is yes.
+    The answer is no.
+[ May a car at its stop line drive on? Green, room behind the meeting, nobody across gone there, and no walker on its strips. ]
+To decide whether "car (n) may drive on at (seconds)":
+    Let lane be item n of lanes of cars.
+    Let turn be item n of next turns of cars.
+    Let next be item n of next lanes of cars.
+    Let d be the direction of lane lane.
+    Let phase be the phase of the signal for going along (the way of direction d) at seconds.
+    If phase is at least 26, the answer is no.
+    If (item next of cars per lane) is greater than 8, the answer is no.
+    Let meeting be the meeting of lane lane.
+    Let opposite be (d plus 1) modulo 4 plus 1.
+    If (the cars inside meeting meeting from direction (d modulo 4 plus 1)) plus (the cars inside meeting meeting from direction (opposite modulo 4 plus 1)) is greater than 0, the answer is no.
+    If turn is 0 and (the cars inside meeting meeting from direction opposite with turn 2) is greater than 0, the answer is no.
+    If (item (the first strip of lane lane) of strips of walkers) is seconds, the answer is no.
+    If turn is 0 and (item (the last strip of lane lane with turn turn) of strips of walkers) is seconds, the answer is no.
+    [ Behind one that waits in the middle, others stay at the stop line; else two such cars and those behind them would wait for each other forever. ]
+    If (the side of lane lane) is 0 and (the cars inside meeting meeting from direction d with turn 3) is greater than 0, the answer is no.
+    The answer is yes.
+[ A car that turns left waits in the middle until nobody comes any more. ]
+To decide whether "car (n) may turn left at (seconds)":
+    Let lane be item n of earlier lanes of cars.
+    Let d be the direction of lane lane.
+    If (the cars inside meeting (the meeting of lane lane) from direction ((d plus 1) modulo 4 plus 1) with turn 0) is greater than 0, the answer is no.
+    If (the phase of the signal for going along (the way of direction d) at seconds) is less than 26 and somebody comes towards lane lane, the answer is no.
+    The answer is whether (item (item n of last strips of cars) of strips of walkers) is not seconds.
+To "let car (n) drive on":
+    Let lane be item n of lanes of cars.
+    Let turn be item n of next turns of cars.
+    Let next be item n of next lanes of cars.
+    Item n of permits of cars becomes 1.
+    Item n of earlier cars in front becomes item n of cars in front.
+    [ The last one that went there is in front only while it is still there. ]
+    Let front be item next of last cars per lane.
+    If front is n, front becomes 0.
+    If front is greater than 0:
+        If (item front of lanes of cars) is not next and ((item front of next lanes of cars) is not next or (item front of permits of cars) is 0), front becomes 0.
+    Item n of cars in front becomes front.
+    Item next of last cars per lane becomes n.
+    Item next of cars per lane increases by 1.
+    Item n of first strips of cars becomes the first strip of lane lane.
+    Item (the first strip of lane lane) of strips of cars increases by 1.
+    Item n of last strips of cars becomes the last strip of lane lane with turn turn.
+    Item n of taken last strips becomes 0.
+    If turn is 0, take the last strip of car n.
+    Let kind be either, when turn is 2, 3 or else turn.
+    Item n of waits in the middle becomes either, when turn is 2, 1 or else 0.
+    Change the cars inside at lane lane with turn kind by 1.
+To "change the cars inside at lane (lane) with turn (turn) by (change)":
+    Item ((the meeting of lane lane) times 16 plus ((the direction of lane lane) minus 1) times 4 plus turn plus 1) of cars inside increases by change.
+To "take the last strip of car (n)":
+    Item n of taken last strips becomes 1.
+    Item (item n of last strips of cars) of strips of cars increases by 1.
+
+[ One tick for all cars. The distance rule is the "intelligent driver" of Treiber, Hennecke and Helbing (2000). ]
+To "move the traffic on at (seconds)":
+    For each n from 1 to driven cars: drive car n at seconds.
+To "drive car (n) at (seconds)":
+    Let gone be item n of meters gone.
+    Let stretch be item n of stretches of cars.
+    Let rest be stretch minus gone.
+    Let speed be item n of speeds of cars.
+    Let turn be item n of turns of cars.
+    Let side be the side of lane (item n of lanes of cars).
+    [ Strips it has left are free again. ]
+    If (item n of last strips of cars) is greater than 0 and (item n of permits of cars) is 0:
+        If gone is greater than 9 and (item n of first strips of cars) is greater than 0:
+            Item (item n of first strips of cars) of strips of cars decreases by 1.
+            Item n of first strips of cars becomes 0.
+        If gone is greater than (the end of turn turn from side side) plus 7.5:
+            Item (item n of last strips of cars) of strips of cars decreases by 1.
+            Item n of last strips of cars becomes 0.
+            Let back be item n of earlier lanes of cars.
+            Change the cars inside at lane back with turn turn by -1.
+    [ Asks at the stop line as soon as it would have to brake. ]
+    If (item n of permits of cars) is 0 and (item n of last strips of cars) is 0 and rest is less than speed times speed divided by 4 plus 3:
+        If car n may drive on at seconds, let car n drive on.
+    [ How fast it wants to be: slower in turns. ]
+    Let wanted be item n of tempers of cars.
+    If turn is not 0 and gone is less than (the end of turn turn from side side), wanted becomes 1.25 times the square root of (the radius of turn turn from side side).
+    Let next turn be item n of next turns of cars.
+    If next turn is not 0, wanted becomes the smaller of wanted and (the square root of (1.56 times (the radius of turn next turn from side side) plus 3 times (rest plus 3))).
+    [ What is in the way: cars in front, the stop line, a zebra with walkers behind a turn. ]
+    Let front be item n of cars in front.
+    Let earlier be item n of earlier cars in front.
+    Let room be the room between car n and car front.
+    Let pace there be 0.
+    If front is greater than 0, pace there becomes item front of speeds of cars.
+    Let second room be the room between car n and car earlier.
+    [ Whoever is out of the way once is forgotten, since that car may come back behind this one. ]
+    If room is 1000, item n of cars in front becomes 0.
+    If second room is 1000, item n of earlier cars in front becomes 0.
+    If second room is less than room:
+        Room becomes second room.
+        Pace there becomes item earlier of speeds of cars.
+    Room becomes room minus 1.5.
+    If (item n of permits of cars) is 0 and rest is less than room:
+        Room becomes rest.
+        Pace there becomes 0.
+    If (item n of last strips of cars) is greater than 0 and (item n of taken last strips) is 0 and (item n of permits of cars) is 0:
+        Let zebra be (the end of turn turn from side side) minus 0.7 minus gone.
+        If zebra is less than speed times speed divided by 3 plus 1 and (item (item n of last strips of cars) of strips of walkers) is not seconds:
+            Take the last strip of car n.
+        Otherwise:
+            If zebra is less than room:
+                Room becomes zebra.
+                Pace there becomes 0.
+    If (item n of waits in the middle) is 1 and (item n of permits of cars) is 0:
+        If 11 minus gone is less than speed times speed divided by 3 plus 1 and car n may turn left at seconds:
+            Item n of waits in the middle becomes 0.
+            Change the cars inside at lane (item n of earlier lanes of cars) with turn 3 by -1.
+            Change the cars inside at lane (item n of earlier lanes of cars) with turn 2 by 1.
+        Otherwise:
+            If 11 minus gone is less than room:
+                Room becomes 11 minus gone.
+                Pace there becomes 0.
+    Room becomes the larger of room and 0.001.
+    Let safe be 0.5 plus the larger of 0 and (speed times 1.3 plus speed times (speed minus pace there) divided by 3.46).
+    Let push be 1.5 times (1 minus (speed divided by wanted) to the power of 4 minus (safe divided by room) to the power of 2).
+    Speed becomes the larger of 0 and (speed plus (the larger of -8 and push) divided by 60).
+    [ Whatever happens: never more than half of the room in one tick. ]
+    Speed becomes the smaller of speed and (room times 30).
+    Gone becomes gone plus speed divided by 60.
+    If gone is at least stretch:
+        Gone becomes gone minus stretch.
+        Item (item n of lanes of cars) of cars per lane decreases by 1.
+        Item n of earlier lanes of cars becomes item n of lanes of cars.
+        Item n of lanes of cars becomes item n of next lanes of cars.
+        Item n of turns of cars becomes next turn.
+        Item n of stretches of cars becomes the stretch of turn next turn from side side.
+        Item n of permits of cars becomes 0.
+        Choose the next turn of car n.
+    Item n of meters gone becomes gone.
+    Item n of speeds of cars becomes speed.
+    Put car n in its place.
+
+[ What the program shows. ]
+To find "where car (n) drives", use item n of places of cars.
+To find "where car (n) points", use item n of headings of cars.
+To find "how fast car (n) drives", use item n of speeds of cars.

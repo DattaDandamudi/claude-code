@@ -1,0 +1,367 @@
+/// A world as bytes, and back. Every value is kept with its name and type, as the program's own table of names
+/// (compiler/lower/state.blood) says them. So a world can be put into another version of the program: what is new begins as
+/// the program says, what is gone is left out, and what became another kind of value is told in words.
+///
+///   mark | bytes | sum of all that follows | ticks | random numbers | rows | 256 keys | rows
+///   a row: type | how many | bytes of the owner | bytes of the name | bytes of the values | owner | name | values
+///
+/// Everything starts at a multiple of 8 bytes.
+namespace player
+
+/// "utterst" and the version of this layout.
+const STATE_MARK: u64 = 0x0174_7372_6574_7475
+const STATE_HEAD: u64 = 304
+const STATE_KEYS: u64 = 48
+/// A row of the table that the compiler wrote; see there.
+const STATE_ROW: u64 = 64
+const ROW_NAME: u64 = 8
+const ROW_TYPE: u64 = 16
+const ROW_MANY: u64 = 24
+const ROW_AT: u64 = 32
+
+/// Bytes that grow at the end; the memory is used again when they are written anew.
+struct Bytes { at: u64, room: u64, used: u64 }
+fn Bytes.new() -> Bytes { Bytes { at: 0, room: 0, used: 0 } }
+/// The address of `n` more bytes, of which those up to a multiple of 8 are zeros.
+@overflow(wrap)
+fn Bytes.more(mut b: Bytes, n: u64) -> u64 needs { std.Unsafe, Machine } {
+    let whole = (n + 7) & 0xffff_ffff_ffff_fff8
+    if b.used + whole > b.room {
+        let room = (b.used + whole) * 2 + 4096
+        b.at = if b.at == 0 { large_block(room) } else { large_grow(b.at, b.used, room) }
+        b.room = room
+    }
+    let at = b.at + b.used
+    b.used += whole
+    if whole > n { put_u64(at + whole - 8, 0) }
+    at
+}
+@overflow(wrap)
+fn Bytes.word(mut b: Bytes, v: u64) needs { std.Unsafe, Machine } {
+    let at = b.more(8)
+    put_u64(at, v)
+}
+@overflow(wrap)
+fn Bytes.put(mut b: Bytes, from: u64, n: u64) needs { std.Unsafe, Machine } {
+    let to = b.more(n)
+    copy_bytes(to, from, n)
+}
+fn Bytes.give_back(mut b: Bytes) needs { std.Unsafe } {
+    if b.at != 0 { large_free(b.at) }
+    b = Bytes.new()
+}
+/// What a text, list or table holds; `v` is its address.
+@overflow(wrap)
+fn Bytes.value(mut b: Bytes, v: u64, t: u64) needs { std.Unsafe, Machine } {
+    if (t & 15) == TEXT {
+        b.word(u64_at(v))
+        return b.put(v + LETTERS, u64_at(v))
+    }
+    b.word(u64_at(v))
+    if (t & 15) == LIST {
+        let size = size_of_type(t >> 4)
+        if !is_address(t >> 4) { return b.put(u64_at(v + ITEMS), u64_at(v) * size) }
+        for i in 0..u64_at(v) { b.value(u64_at(u64_at(v + ITEMS) + i * size), t >> 4) }
+        return
+    }
+    for i in 0..u64_at(v + USED) {
+        let e = u64_at(v + ENTRIES) + i * ENTRY_SIZE
+        if u64_at(e) == 0 { continue } // removed
+        if key_type(v) == TEXT { b.value(u64_at(e + KEY), TEXT) } else { b.word(u64_at(e + KEY)) }
+        if is_address(t >> 8) { b.value(u64_at(e + VALUE), t >> 8) } else { b.put(e + VALUE, size_of_type(t >> 8)) }
+    }
+}
+
+/// The table of names, how many rows it has, and the function that makes what pictures need.
+fn state_rows() -> u64 needs { std.Unsafe } { u64_at(u64_at(G_GAME + PARTS) + u64_at(G_GAME + PART_COUNT) * 16) }
+/// Bytes of one part of a thing's property.
+const PART_BYTES: u64 = 4
+
+/// Writes the world into `b`, over what it held. The sum is left out when nobody will look at it.
+@overflow(wrap)
+fn write_state(mut b: Bytes, sum: bool) needs { std.Unsafe, Machine } {
+    let rows = state_rows()
+    let count = u64_at(rows)
+    b.used = 0
+    for v in [STATE_MARK, 0, 0, u64_at(G_TICKS), u64_at(G_RANDOM), count] { b.word(v) }
+    b.put(G_KEYS, 256)
+    for i in 0..count {
+        let row = rows + 16 + i * STATE_ROW
+        let t = u64_at(row + ROW_TYPE)
+        let owner = u64_at(row)
+        let names: [u64; 2] = [if owner == 0 { 0 } else { length_at(owner) }, length_at(u64_at(row + ROW_NAME))]
+        for v in [t, u64_at(row + ROW_MANY), names[0], names[1]] { b.word(v) }
+        let place = b.used
+        b.word(0)
+        b.put(owner, names[0])
+        b.put(u64_at(row + ROW_NAME), names[1])
+        let start = b.used
+        let at = u64_at(row + ROW_AT)
+        if owner != 0 {
+            let n = u64_at(row + ROW_MANY) * PART_BYTES
+            for c in 0..size_of_type(t) / 8 { b.put(u64_at(row + ROW_AT + c * 8), n) }
+        } else if t == TEXT {
+            b.value(u64_at(at), t)
+        } else if is_address(t) {
+            b.value(at, t)
+        } else {
+            b.put(at, size_of_type(t))
+        }
+        put_u64(b.at + place, b.used - start)
+    }
+    put_u64(b.at + 8, b.used)
+    if sum { put_u64(b.at + 16, sum_of(b.at + 24, b.used - 24)) }
+}
+/// One number for `n` bytes, a multiple of 8. It finds damage and differences, not forgeries.
+@overflow(wrap)
+fn sum_of(at: u64, n: u64) -> u64 needs { std.Unsafe } {
+    let h = HASH_A ^ n
+    for i in 0..n / 8 { h = mix_words(h ^ u64_at(at + i * 8), HASH_B) + i }
+    h
+}
+
+/// Reads bytes that may be wrong: nothing outside is ever looked at, and `good` says whether all was there.
+struct Reader { at: u64, end: u64, good: bool }
+/// The address of the next `n` bytes, or 0.
+@overflow(wrap)
+fn Reader.bytes(mut r: Reader, n: u64) -> u64 {
+    if !r.good || n > r.end - r.at || (n + 7) / 8 * 8 > r.end - r.at {
+        r.good = false
+        return 0
+    }
+    let at = r.at
+    r.at += (n + 7) / 8 * 8
+    at
+}
+fn Reader.word(mut r: Reader) -> u64 needs { std.Unsafe } {
+    let at = r.bytes(8)
+    if at == 0 { 0 } else { u64_at(at) }
+}
+/// How many of something that takes at least `least` bytes each.
+fn Reader.many(mut r: Reader, least: u64) -> u64 needs { std.Unsafe } {
+    let n = r.word()
+    if n > (r.end - r.at) / least { r.good = false }
+    if r.good { n } else { 0 }
+}
+/// A new text, list or table that is the caller's.
+@overflow(wrap)
+fn Reader.value(mut r: Reader, t: u64) -> u64 needs { std.Unsafe, Machine } {
+    if (t & 15) == TEXT {
+        let n = r.many(1)
+        let from = r.bytes(n)
+        let mark = u64_at(G_ARENA)
+        let v = text_own(if from == 0 { text_room(0) } else { text_of(from, n) }, n)
+        if from == 0 { put_u64(v + CHARS, 0) }
+        put_u64(G_ARENA, mark)
+        return v
+    }
+    if (t & 15) == LIST {
+        let size = size_of_type(t >> 4)
+        let n = r.many(8)
+        if !is_address(t >> 4) {
+            let from = r.bytes(n * size)
+            if from == 0 { n = 0 }
+            let v = list_make(t >> 4, n, true)
+            if n > 0 { copy_bytes(u64_at(v + ITEMS), from, n * size) }
+            put_u64(v, n)
+            return v
+        }
+        let v = list_make(t >> 4, n, true)
+        for i in 0..n {
+            let item = r.value(t >> 4)
+            put_u64(u64_at(v + ITEMS) + i * size, item)
+            put_u64(v, i + 1)
+        }
+        return v
+    }
+    let n = r.many(16)
+    let v = table_make(t, n, true)
+    for _ in 0..n {
+        let of_text = ((t >> 4) & 15) == TEXT
+        let key = if of_text { r.value(TEXT) } else { r.word() }
+        if !r.good || table_find(v, key) != 0 {
+            // cut short, or the same key twice: nobody but a player wrote this
+            if of_text { drop_block(key) }
+            r.good = false
+            return v
+        }
+        let e = table_add(v, key)
+        if is_address(t >> 8) {
+            let item = r.value(t >> 8)
+            put_u64(e + VALUE, item)
+        } else {
+            let from = r.bytes(size_of_type(t >> 8))
+            if from != 0 { copy_bytes(e + VALUE, from, size_of_type(t >> 8)) }
+        }
+    }
+    v
+}
+
+fn same_name(row_name: u64, at: u64, n: u64) -> bool needs { std.Unsafe } {
+    if row_name == 0 { return n == 0 }
+    length_at(row_name) == n && same_bytes(row_name, at, n)
+}
+fn type_in_words(t: u64) -> str {
+    match t & 15 { 1 => "a number", 2 => "a position", 3 => "yes or no", 4 => "a text", 5 => "a list", _ => "a table" }
+}
+/// `"speed" of car`, as a program's reader knows it.
+fn name_in_words(owner: str, name: str) -> str {
+    let n = if name.starts_with(".") { name[1..name.len()].clone() } else { name.clone() }
+    if owner.is_empty() { "\"$n\"" } else { "\"$n\" of $owner" }
+}
+@overflow(wrap)
+fn text_of_bytes(at: u64, n: u64) -> str needs { std.Unsafe } {
+    let v: Vec<u8> = []
+    for i in 0..n { v.push(u8_at(at + i)) }
+    std.text.from_utf8_lossy(v)
+}
+/// What came of putting a world in place.
+struct Taken {
+    /// Nothing of it can be used, or not all was there.
+    wrong: Option<str>
+    /// where the program and the saved world differ, a sentence each
+    told: Vec<str>
+}
+/// Puts a saved world in place of the present one, value by value. The program must have started already: what the saved
+/// world does not know keeps its present value.
+@overflow(wrap)
+fn take_state(at: u64, bytes: u64, sum: bool) -> Taken needs { std.Unsafe, Machine } {
+    let taken = Taken { wrong: .None, told: [] }
+    if bytes < STATE_HEAD || u64_at(at) != STATE_MARK {
+        taken.wrong = .Some("this is not a saved world of an Utter program")
+        return taken
+    }
+    if u64_at(at + 8) != bytes || bytes % 8 != 0 || sum && u64_at(at + 16) != sum_of(at + 24, bytes - 24) {
+        taken.wrong = .Some("this saved world is damaged")
+        return taken
+    }
+    let rows = state_rows()
+    let count = u64_at(rows)
+    let known: Vec<bool> = Vec.filled(count, false)
+    let r = Reader { at: at + STATE_HEAD, end: at + bytes, good: true }
+    let guess: u64 = 0
+    for _ in 0..u64_at(at + 40) {
+        let t = r.word()
+        let many = r.word()
+        let owner_bytes = r.word()
+        let name_bytes = r.word()
+        let value_bytes = r.word()
+        let owner = r.bytes(owner_bytes)
+        let name = r.bytes(name_bytes)
+        let from = r.bytes(value_bytes)
+        if !r.good { break }
+        // The rows of an unchanged program come in the same order, so the next one is mostly right.
+        let found = count
+        for i in 0..count {
+            let k = (guess + i) % count
+            let row = rows + 16 + k * STATE_ROW
+            if same_name(u64_at(row), owner, owner_bytes) && same_name(u64_at(row + ROW_NAME), name, name_bytes) {
+                found = k
+                break
+            }
+        }
+        if found == count {
+            taken.told.push("${name_in_words(text_of_bytes(owner, owner_bytes), text_of_bytes(name, name_bytes))} is gone from the program and was left out")
+            continue
+        }
+        guess = found + 1
+        known[found] = true
+        let row = rows + 16 + found * STATE_ROW
+        let now = u64_at(row + ROW_TYPE)
+        let words = name_in_words(text_of_bytes(owner, owner_bytes), text_of_bytes(name, name_bytes))
+        if now != t {
+            taken.told.push("$words was ${type_in_words(t)} and is now ${type_in_words(now)}, so it begins as the program says")
+            continue
+        }
+        let inside = Reader { at: from, end: from + value_bytes, good: true }
+        put_values(row, mut inside, many)
+        r.good = inside.good
+        let here = u64_at(row + ROW_MANY)
+        if owner_bytes > 0 && many != here && same_name(u64_at(row + ROW_NAME), name, name_bytes) && u8_at(name) == '.' && u8_at(name + 1) == 't' {
+            taken.told.push(
+                if many > here { "$many of the kind ${text_of_bytes(owner, owner_bytes)} were saved and the program has $here; the last ${many - here} were left out" } else {
+                    "$many of the kind ${text_of_bytes(owner, owner_bytes)} were saved and the program has $here; the last ${here - many} begin as the program says"
+                })
+        }
+    }
+    for i in 0..count {
+        let row = rows + 16 + i * STATE_ROW
+        let owner = if u64_at(row) == 0 { "" } else { text_at(u64_at(row)) }
+        if !known[i] { taken.told.push("${name_in_words(owner, text_at(u64_at(row + ROW_NAME)))} is new and begins as the program says") }
+    }
+    if !r.good { taken.wrong = .Some("this saved world is damaged") }
+    let ticks = u64_at(at + 24)
+    put_u64(G_TICKS, ticks)
+    put_f64(G_TIME, ticks.to_f64() / 60.0)
+    put_f32(G_TIMEF, ticks.to_f32() * TICK)
+    put_u64(G_RANDOM, u64_at(at + 32))
+    copy_bytes(G_KEYS, at + STATE_KEYS, 256)
+    if u64_at(rows + 8) != 0 { Machine.run(u64_at(rows + 8)) }
+    taken
+}
+/// The values of one row, for as many things as both worlds have.
+@overflow(wrap)
+fn put_values(row: u64, mut r: Reader, many: u64) needs { std.Unsafe, Machine } {
+    let t = u64_at(row + ROW_TYPE)
+    let at = u64_at(row + ROW_AT)
+    if u64_at(row) != 0 {
+        let n = std.num.min(many, u64_at(row + ROW_MANY)) * PART_BYTES
+        if many > (r.end - r.at) / PART_BYTES {
+            r.good = false
+            return
+        }
+        for c in 0..size_of_type(t) / 8 {
+            let from = r.bytes(many * PART_BYTES)
+            if from != 0 { copy_bytes(u64_at(row + ROW_AT + c * 8), from, n) }
+        }
+    } else if t == TEXT {
+        let v = r.value(t)
+        free_value(u64_at(at), t)
+        put_u64(at, v)
+    } else if is_address(t) {
+        let v = r.value(t)
+        adopt(at, v, t)
+    } else {
+        let from = r.bytes(size_of_type(t))
+        if from != 0 { copy_bytes(at, from, size_of_type(t)) }
+    }
+}
+
+/// Writes the world into a file. The old file stays until the new one is complete, so a game that stops in between, or
+/// a full disk, never costs the last saved world.
+@overflow(wrap)
+fn save_world(path: str) -> bool needs { std.Unsafe, Machine } {
+    let b = Bytes.new()
+    write_state(mut b, true)
+    let file = open_named("$path.new")
+    if file < 0 { return false }
+    let written = write_file(file.to_u64(), b.at, b.used)
+    written = system(TO_DISK, file.to_u64(), 0, 0, 0) == 0 && written
+    written = close_file(file) && written
+    b.give_back()
+    // Both names, one behind the other.
+    let n = put_short("$path.new")
+    put_u8(SCRATCH + n, 0)
+    let to = SCRATCH + n + 1
+    put_u8(to + put_bytes(to, path), 0)
+    if written && system(RENAME, SCRATCH, to, 0, 0) == 0 { return true }
+    complain("$path: the world could not be saved\n")
+    false
+}
+const TO_DISK: u64 = 74
+const RENAME: u64 = 82
+/// Puts the world of a file in place, and says where it and the program differ. The program must have started.
+fn load_world(path: str) -> bool needs { std.Unsafe, Machine } {
+    let n = put_short(path)
+    put_u8(SCRATCH + n, 0)
+    let (at, bytes) = read_whole(SCRATCH)
+    if at == 0 {
+        complain("$path: ${text_at(message(error_message(bytes)))}\n")
+        return false
+    }
+    let taken = take_state(at, bytes.to_u64(), true)
+    large_free(at)
+    for t in taken.told { complain("$path: $t\n") }
+    if taken.wrong is .Some(why) { complain("$path: $why\n") }
+    taken.wrong is .None
+}

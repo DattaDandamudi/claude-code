@@ -1,0 +1,454 @@
+# Real things: how big, heavy and fast they usually are, and what they are made of. Own work.
+#
+# en | es | fr | de | pt | hi | ja | zh | facts. Names: "singular/plural" where the usual rule does not give the plural,
+# other names behind commas. Facts, always the range that is usual, in meters, kilograms and meters per second:
+#   h high, w wide, l long (or deep, or thick), d across (round things), s high at the shoulder, g from wing tip to wing tip,
+#   kg weight, v usual speed, t top speed; "made:", "color:" (words of this table), "has:" other things, "@" at this height, "_" for a space;
+#   "sound:"; last, where it comes from:
+#   S a standard or the rules of a sport, P what is commonly sold, B building practice, N natural history, V data of vehicles,
+#   D nature or definition, F stories: such things exist only there.
+# "=" begins words that facts use.
+=wood | madera | bois | Holz | madeira | लकड़ी | 木 | 木头
+=metal | metal | métal | Metall | metal | धातु | 金属 | 金属
+=steel | acero | acier | Stahl | aço | इस्पात | 鋼 | 钢
+=glass | vidrio | verre | Glas | vidro | काँच | ガラス | 玻璃
+=stone | piedra | pierre | Stein | pedra | पत्थर | 石 | 石头
+=concrete | hormigón | béton | Beton | concreto | कंक्रीट | コンクリート | 混凝土
+=clay | arcilla | argile | Ton | argila | मिट्टी | 粘土 | 粘土
+=plastic | plástico | plastique | Kunststoff | plástico | प्लास्टिक | プラスチック | 塑料
+=rubber | goma | caoutchouc | Gummi | borracha | रबर | ゴム | 橡胶
+=cloth | tela | tissu | Stoff | tecido | कपड़ा | 布 | 布
+=leather | cuero | cuir | Leder | couro | चमड़ा | 革 | 皮革
+=paper | papel | papier | Papier | papel | काग़ज़ | 紙 | 纸
+=ceramic | cerámica | céramique | Keramik | cerâmica | सिरेमिक | 陶器 | 陶瓷
+=asphalt | asfalto | asphalte | Asphalt | asfalto | डामर | アスファルト | 沥青
+=wax | cera | cire | Wachs | cera | मोम | ろう | 蜡
+=water | agua | eau | Wasser | água | पानी | 水 | 水
+=ice | hielo | glace | Eis | gelo | बर्फ़ | 氷 | 冰
+=wool | lana | laine | Wolle | lã | ऊन | 羊毛 | 羊毛
+=red | rojo | rouge | rot | vermelho | लाल | 赤 | 红
+=green | verde | vert | grün | verde | हरा | 緑 | 绿
+=blue | azul | bleu | blau | azul | नीला | 青 | 蓝
+=yellow | amarillo | jaune | gelb | amarelo | पीला | 黄 | 黄
+=orange | naranja | orange | orange | laranja | नारंगी | オレンジ | 橙
+=white | blanco | blanc | weiß | branco | सफ़ेद | 白 | 白
+=black | negro | noir | schwarz | preto | काला | 黒 | 黑
+=gray | gris | gris | grau | cinza | धूसर | 灰色 | 灰
+=brown | marrón | brun | braun | marrom | भूरा | 茶色 | 棕
+=pink | rosa | rose | rosa | rosa | गुलाबी | ピンク | 粉
+=purple | morado | violet | lila | roxo | बैंगनी | 紫 | 紫
+=beige | beige | beige | beige | bege | मटमैला | ベージュ | 米色
+=bark | ladrido | aboiement | Bellen | latido | भौंकना | ワンワン | 汪汪
+=meow | maullido | miaulement | Miauen | miado | म्याऊँ | ニャー | 喵喵
+=neigh | relincho | hennissement | Wiehern | relincho | हिनहिनाना | ヒヒーン | 嘶鸣
+=moo | mugido | meuglement | Muhen | mugido | रँभाना | モー | 哞哞
+=bleat | balido | bêlement | Blöken | balido | मिमियाना | メー | 咩咩
+=grunt | gruñido | grognement | Grunzen | grunhido | घुरघुराना | ブーブー | 哼哼
+=roar | rugido | rugissement | Brüllen | rugido | दहाड़ | うなり声 | 咆哮
+=howl | aullido | hurlement | Heulen | uivo | हुआँ-हुआँ | 遠吠え | 嚎叫
+=chirp | gorjeo | gazouillis | Zwitschern | chilrear | चहचहाहट | さえずり | 鸣叫
+=buzz | zumbido | bourdonnement | Summen | zumbido | भिनभिनाहट | ブーン | 嗡嗡
+=quack | graznido | cancan | Quaken | grasnido | क्वैक | ガーガー | 嘎嘎
+=croak | croar | coassement | Quaken | coaxar | टर्र-टर्र | ケロケロ | 呱呱
+=crow | canto | chant | Krähen | canto | कुकड़ूँ-कूँ | コケコッコー | 打鸣
+=engine noise | ruido de motor | bruit de moteur | Motorgeräusch | ruído de motor | इंजन की आवाज़ | エンジン音 | 发动机声
+=horn | bocina | klaxon | Hupe | buzina | हॉर्न | クラクション | 喇叭声
+=siren | sirena | sirène | Sirene | sirene | सायरन | サイレン | 警笛
+=ringing | timbre | sonnerie | Klingeln | toque | घंटी | ベルの音 | 铃声
+=ticking | tictac | tic-tac | Ticken | tique-taque | टिक-टिक | チクタク | 滴答
+=creak | crujido | grincement | Knarren | rangido | चरमराहट | きしむ音 | 吱呀声
+=splash | chapoteo | clapotis | Plätschern | respingo | छपाक | 水音 | 溅水声
+=rustle | susurro | bruissement | Rascheln | farfalhar | सरसराहट | そよぐ音 | 沙沙声
+=music | música | musique | Musik | música | संगीत | 音楽 | 音乐
+=hum | zumbido suave | ronronnement | Brummen | zunido | गुनगुनाहट | うなる音 | 嗡鸣
+=crackle | crepitar | crépitement | Knistern | crepitar | चटचटाहट | パチパチ | 噼啪声
+# House
+door | puerta | porte | Tür/Türen | porta | दरवाज़ा/दरवाज़े | ドア, 扉 | 门 | h 1.98-2.11 w 0.6-1 l 0.035-0.045 kg 10-50 made: wood glass color: brown white has: handle@1.05 lock@1.05 sound: creak S
+window | ventana | fenêtre | Fenster/Fenster | janela | खिड़की/खिड़कियाँ | 窓 | 窗户, 窗 | h 0.9-1.5 w 0.6-1.8 l 0.06-0.09 kg 20-80 made: glass wood plastic color: white has: handle B
+wall | pared/paredes, muro | mur | Wand/Wände, Mauer/Mauern | parede | दीवार/दीवारें | 壁 | 墙, 墙壁 | h 2.4-3 l 0.1-0.4 made: stone concrete clay color: white gray beige B
+room | habitación/habitaciones, cuarto | pièce, chambre | Zimmer/Zimmer, Raum/Räume | quarto, sala | कमरा/कमरे | 部屋 | 房间 | h 2.4-3 w 2.5-5 l 3-6 has: door window B
+house | casa | maison | Haus/Häuser | casa | घर, मकान | 家 | 房子, 屋子 | h 6-10 w 7-12 l 8-15 made: clay wood stone concrete color: white beige red has: door window roof chimney B
+building | edificio, construcción/construcciones | bâtiment | Gebäude/Gebäude | edifício | भवन | 建物 | 楼房, 大楼 | h 3-60 w 8-60 l 8-100 made: concrete clay glass color: gray beige has: door window roof B
+apartment building | edificio de pisos/edificios de pisos | immeuble | Wohnhaus/Wohnhäuser | prédio | इमारत/इमारतें | マンション | 居民楼 | h 10-35 w 12-25 l 15-60 made: concrete clay glass color: gray beige white has: door window lift B
+skyscraper | rascacielos/rascacielos | gratte-ciel/gratte-ciel | Hochhaus/Hochhäuser, Wolkenkratzer/Wolkenkratzer | arranha-céu | गगनचुंबी इमारत/गगनचुंबी इमारतें | 超高層ビル | 摩天大楼 | h 150-450 w 30-70 l 30-70 made: glass steel concrete color: blue gray has: door window lift B
+roof | tejado, techo | toit | Dach/Dächer | telhado | छत/छतें | 屋根 | 屋顶 | made: clay metal color: red gray brown B
+chimney | chimenea | cheminée | Schornstein/Schornsteine | chaminé | चिमनी/चिमनियाँ | 煙突 | 烟囱 | h 1-2.5 w 0.4-0.8 l 0.4-0.8 made: clay color: red brown B
+floor | suelo, piso | sol, plancher | Fußboden/Fußböden, Boden/Böden | chão/chãos, piso | फ़र्श | 床 | 地板 | made: wood ceramic color: brown gray beige B
+stair | escalón, peldaño | marche | Stufe/Stufen | degrau | सीढ़ी/सीढ़ियाँ | 階段の段 | 台阶 | h 0.15-0.2 w 0.8-1.2 l 0.25-0.32 made: wood concrete stone B
+railing | barandilla | garde-corps/garde-corps, rampe | Geländer/Geländer | corrimão/corrimãos | रेलिंग | 手すり | 栏杆 | h 0.9-1.1 made: metal wood B
+fence | valla, cerca | clôture | Zaun/Zäune | cerca | बाड़ | 柵, フェンス | 围栏, 篱笆 | h 0.9-2 made: wood metal color: brown white B
+gate | portón | portail | Tor/Tore | portão/portões | फाटक | 門 | 大门 | h 1-2 w 0.9-4 made: metal wood sound: creak B
+handle | manija, tirador | poignée | Griff/Griffe, Klinke/Klinken | maçaneta | हत्था/हत्थे | 取っ手 | 把手 | l 0.1-0.15 made: metal P
+lock | cerradura | serrure | Schloss/Schlösser | fechadura | ताला/ताले | 錠 | 锁 | made: metal P
+key | llave | clé, clef | Schlüssel/Schlüssel | chave | चाबी/चाबियाँ | 鍵 | 钥匙 | l 0.05-0.08 w 0.02-0.03 h 0.002-0.003 kg 0.007-0.015 made: metal P
+elevator, lift | ascensor | ascenseur | Aufzug/Aufzüge, Fahrstuhl/Fahrstühle | elevador | लिफ़्ट | エレベーター | 电梯 | h 2.1-2.3 w 1-1.6 l 1.25-2.1 v 1-2.5 made: steel has: door button S
+garage | garaje | garage | Garage/Garagen | garagem/garagens | गैराज | ガレージ | 车库 | h 2.2-2.8 w 2.7-3.5 l 5.5-6.5 made: concrete clay B
+brick | ladrillo | brique | Ziegel/Ziegel, Backstein/Backsteine | tijolo | ईंट/ईंटें | れんが | 砖 | h 0.055-0.075 w 0.09-0.12 l 0.19-0.25 kg 2-3.5 made: clay color: red brown S
+tent | tienda de campaña/tiendas de campaña, carpa | tente | Zelt/Zelte | barraca, tenda | तंबू | テント | 帐篷 | h 1-2 w 1.4-2.5 l 2.1-3 kg 1.5-8 made: cloth color: green orange P
+tower | torre | tour | Turm/Türme | torre | मीनार/मीनारें | 塔 | 塔 | h 20-100 w 5-15 l 5-15 made: stone steel B
+castle | castillo | château | Burg/Burgen, Schloss/Schlösser | castelo | क़िला/क़िले | 城 | 城堡 | h 15-40 w 40-150 l 40-150 made: stone color: gray beige has: tower gate B
+church | iglesia | église | Kirche/Kirchen | igreja | गिरजाघर | 教会 | 教堂 | h 10-60 w 10-30 l 20-80 made: stone clay wood has: tower door bell sound: ringing B
+barn | granero | grange | Scheune/Scheunen | celeiro | खलिहान | 納屋 | 谷仓 | h 6-12 w 9-15 l 12-30 made: wood color: red brown B
+shed | cobertizo | cabane | Schuppen/Schuppen | galpão/galpões | झोपड़ी/झोपड़ियाँ | 小屋 | 小屋 | h 2-2.5 w 1.5-3 l 2-4 made: wood color: brown P
+factory | fábrica | usine | Fabrik/Fabriken | fábrica | कारख़ाना/कारख़ाने | 工場 | 工厂 | h 6-15 w 20-100 l 40-200 made: concrete steel color: gray has: chimney sound: hum B
+# Furniture and home
+table | mesa | table | Tisch/Tische | mesa | मेज़/मेज़ें | テーブル, 机 | 桌子 | h 0.72-0.76 w 0.7-1 l 1.2-2 kg 15-50 made: wood glass color: brown has: table_leg P
+desk | escritorio | bureau | Schreibtisch/Schreibtische | escrivaninha | डेस्क | 勉強机 | 书桌 | h 0.7-0.76 w 1.2-1.6 l 0.6-0.8 kg 20-45 made: wood metal color: brown white has: drawer P
+chair | silla | chaise | Stuhl/Stühle | cadeira | कुर्सी/कुर्सियाँ | 椅子 | 椅子 | h 0.78-1 w 0.4-0.55 l 0.42-0.6 kg 3-8 made: wood metal plastic color: brown has: table_leg seat@0.45 P
+seat | asiento | assise | Sitzfläche/Sitzflächen, Sitz/Sitze | assento | सीट/सीटें | 座面 | 座位 | h 0.42-0.48 P
+stool | taburete | tabouret | Hocker/Hocker | banquinho, banqueta | स्टूल | スツール | 凳子 | h 0.42-0.5 w 0.3-0.4 l 0.3-0.4 kg 2-5 made: wood P
+armchair | sillón/sillones | fauteuil | Sessel/Sessel | poltrona | आरामकुर्सी/आरामकुर्सियाँ | 肘掛け椅子 | 扶手椅 | h 0.75-1.05 w 0.7-1 l 0.75-0.95 kg 15-35 made: cloth leather P
+sofa, couch | sofá | canapé | Sofa/Sofas, Couch/Couchen | sofá | सोफ़ा/सोफ़े | ソファ | 沙发 | h 0.75-0.95 w 1.6-2.4 l 0.8-1 kg 35-90 made: cloth leather color: gray brown P
+bed | cama | lit | Bett/Betten | cama | बिस्तर, पलंग | ベッド | 床 | h 0.4-0.65 w 0.9-1.8 l 1.9-2.1 kg 30-100 made: wood cloth has: pillow blanket P
+pillow | almohada, cojín/cojines | oreiller, coussin | Kissen/Kissen | travesseiro, almofada | तकिया/तकिये | 枕, クッション | 枕头 | h 0.1-0.18 w 0.4-0.5 l 0.6-0.8 kg 0.5-1.5 made: cloth color: white P
+blanket | manta | couverture | Decke/Decken | cobertor | कंबल | 毛布 | 毯子 | w 1.3-2 l 1.8-2.2 kg 0.8-3 made: cloth wool P
+wardrobe | armario | armoire | Schrank/Schränke | armário, guarda-roupa | अलमारी/अलमारियाँ | たんす | 衣柜 | h 1.8-2.4 w 0.8-2 l 0.55-0.65 kg 50-150 made: wood color: brown white has: door P
+shelf/shelves, bookshelf/bookshelves | estantería | étagère | Regal/Regale | estante, prateleira | शेल्फ़ | 本棚, 棚 | 书架 | h 1.6-2.2 w 0.6-1 l 0.25-0.4 kg 20-50 made: wood metal color: brown white P
+drawer | cajón/cajones | tiroir | Schublade/Schubladen | gaveta | दराज़/दराज़ें | 引き出し | 抽屉 | h 0.1-0.2 w 0.35-0.8 l 0.35-0.5 made: wood P
+table leg | pata de mesa/patas de mesa | pied de table/pieds de table | Tischbein/Tischbeine | pé de mesa/pés de mesa | मेज़ का पाया/मेज़ के पाये | テーブルの脚 | 桌腿 | h 0.68-0.74 w 0.04-0.09 l 0.04-0.09 made: wood metal P
+bench | banco | banc | Bank/Bänke | banco | बेंच/बेंचें | ベンチ | 长椅 | h 0.75-0.9 w 1.2-1.8 l 0.5-0.7 kg 20-80 made: wood metal color: brown has: seat@0.45 P
+lamp | lámpara | lampe | Lampe/Lampen | luminária, lâmpada | दीया/दीये, लैंप | ランプ | 灯, 台灯 | h 0.3-0.6 w 0.2-0.4 l 0.2-0.4 kg 1-3 made: metal glass cloth color: yellow white P
+floor lamp | lámpara de pie/lámparas de pie | lampadaire de salon/lampadaires de salon | Stehlampe/Stehlampen | luminária de chão/luminárias de chão | फ़र्शी लैंप | フロアランプ | 落地灯 | h 1.4-1.8 w 0.25-0.5 l 0.25-0.5 kg 3-8 made: metal cloth P
+light bulb | bombilla | ampoule | Glühbirne/Glühbirnen | lâmpada elétrica/lâmpadas elétricas | बल्ब | 電球 | 灯泡 | h 0.1-0.12 d 0.055-0.065 kg 0.03-0.08 made: glass color: white yellow S
+candle | vela | bougie | Kerze/Kerzen | vela | मोमबत्ती/मोमबत्तियाँ | ろうそく | 蜡烛 | h 0.05-0.3 d 0.02-0.08 kg 0.02-0.5 made: wax color: white red P
+mirror | espejo | miroir | Spiegel/Spiegel | espelho | आईना/आईने | 鏡 | 镜子 | h 0.5-1.8 w 0.4-0.8 l 0.004-0.03 made: glass P
+clock, wall clock | reloj de pared/relojes de pared | horloge | Uhr/Uhren, Wanduhr/Wanduhren | relógio | घड़ी/घड़ियाँ | 時計 | 时钟, 钟 | d 0.2-0.4 l 0.03-0.06 kg 0.3-1.5 made: plastic metal glass color: white black sound: ticking P
+picture frame | marco | cadre | Bilderrahmen/Bilderrahmen | moldura | फ़्रेम | 額縁 | 相框 | h 0.2-0.7 w 0.15-0.5 l 0.015-0.03 made: wood P
+carpet, rug | alfombra | tapis/tapis | Teppich/Teppiche | tapete | क़ालीन | じゅうたん | 地毯 | h 0.005-0.02 w 1.2-2.5 l 1.7-3.5 made: wool cloth color: red beige P
+curtain | cortina | rideau/rideaux | Vorhang/Vorhänge | cortina | पर्दा/पर्दे | カーテン | 窗帘 | h 1.4-2.6 w 1-1.5 made: cloth P
+vase | jarrón/jarrones, florero | vase | Vase/Vasen | vaso de flores/vasos de flores | फूलदान | 花瓶 | 花瓶 | h 0.15-0.4 d 0.08-0.2 kg 0.4-2.5 made: ceramic glass P
+bathtub | bañera | baignoire | Badewanne/Badewannen | banheira | बाथटब | 浴槽 | 浴缸 | h 0.4-0.6 w 0.7-0.8 l 1.5-1.8 kg 25-130 made: plastic steel color: white P
+toilet | inodoro | toilettes/toilettes | Toilette/Toiletten | vaso sanitário/vasos sanitários | शौचालय | トイレ | 马桶 | h 0.7-0.85 w 0.35-0.4 l 0.62-0.75 kg 25-45 made: ceramic color: white has: seat@0.42 P
+sink, washbasin | lavabo | lavabo | Waschbecken/Waschbecken | pia | वॉशबेसिन | 洗面台 | 洗手池 | h 0.8-0.9 w 0.45-0.65 l 0.38-0.5 kg 8-20 made: ceramic color: white P
+fridge, refrigerator | nevera, frigorífico | réfrigérateur, frigo | Kühlschrank/Kühlschränke | geladeira | फ़्रिज | 冷蔵庫 | 冰箱 | h 1.4-2 w 0.55-0.9 l 0.6-0.75 kg 45-120 made: metal plastic color: white gray has: door sound: hum P
+oven, stove | horno, cocina | four, cuisinière | Herd/Herde, Backofen/Backöfen | forno, fogão/fogões | चूल्हा/चूल्हे | オーブン, コンロ | 烤箱, 炉灶 | h 0.85-0.92 w 0.5-0.76 l 0.6-0.7 kg 35-70 made: metal glass color: white black P
+washing machine | lavadora | lave-linge/lave-linge | Waschmaschine/Waschmaschinen | máquina de lavar/máquinas de lavar | कपड़े धोने की मशीन/कपड़े धोने की मशीनें | 洗濯機 | 洗衣机 | h 0.82-0.87 w 0.58-0.62 l 0.45-0.65 kg 55-80 made: metal color: white has: door sound: hum P
+microwave | microondas/microondas | micro-ondes/micro-ondes | Mikrowelle/Mikrowellen | micro-ondas/micro-ondas | माइक्रोवेव | 電子レンジ | 微波炉 | h 0.25-0.33 w 0.44-0.54 l 0.32-0.45 kg 10-18 made: metal glass color: white black P
+television, tv | televisor, tele | télévision, télé, téléviseur | Fernseher/Fernseher | televisão/televisões | टीवी | テレビ | 电视, 电视机 | h 0.55-0.95 w 0.95-1.7 l 0.03-0.08 kg 7-35 made: glass plastic color: black P
+radio | radio | radio | Radio/Radios | rádio | रेडियो | ラジオ | 收音机 | h 0.08-0.2 w 0.12-0.35 l 0.04-0.15 kg 0.2-3 made: plastic sound: music P
+computer | ordenador, computadora | ordinateur | Computer/Computer, Rechner/Rechner | computador | कंप्यूटर | コンピューター | 电脑 | h 0.35-0.5 w 0.17-0.24 l 0.35-0.5 kg 5-15 made: metal color: black sound: hum P
+laptop | portátil/portátiles | ordinateur portable/ordinateurs portables | Laptop/Laptops | notebook | लैपटॉप | ノートパソコン | 笔记本电脑 | h 0.012-0.025 w 0.3-0.37 l 0.21-0.26 kg 1-2.5 made: metal plastic color: gray black P
+screen, monitor | monitor, pantalla | écran | Bildschirm/Bildschirme | monitor | मॉनिटर | モニター, 画面 | 显示器 | h 0.3-0.42 w 0.5-0.72 l 0.03-0.08 kg 2.5-8 made: plastic glass color: black P
+keyboard | teclado | clavier | Tastatur/Tastaturen | teclado | कीबोर्ड | キーボード | 键盘 | h 0.02-0.04 w 0.29-0.46 l 0.11-0.17 kg 0.3-1.2 made: plastic color: black white has: button P
+phone, telephone | teléfono, móvil/móviles | téléphone | Telefon/Telefone, Handy/Handys | telefone, celular | फ़ोन | 電話, スマートフォン | 手机, 电话 | h 0.14-0.17 w 0.065-0.08 l 0.007-0.009 kg 0.14-0.24 made: glass metal color: black sound: ringing P
+camera | cámara de fotos/cámaras de fotos | appareil photo/appareils photo | Kamera/Kameras, Fotoapparat/Fotoapparate | câmera fotográfica/câmeras fotográficas | कैमरा/कैमरे | カメラ | 相机 | h 0.06-0.11 w 0.1-0.15 l 0.03-0.08 kg 0.2-0.9 made: plastic metal color: black P
+button | botón/botones | bouton | Knopf/Knöpfe, Taste/Tasten | botão/botões | बटन | ボタン | 按钮 | d 0.01-0.03 made: plastic P
+bucket | cubo, balde | seau/seaux | Eimer/Eimer | balde | बाल्टी/बाल्टियाँ | バケツ | 水桶, 桶 | h 0.25-0.32 d 0.25-0.32 kg 0.4-1 made: plastic metal P
+broom | escoba | balai | Besen/Besen | vassoura | झाड़ू | ほうき | 扫帚 | h 1.2-1.5 w 0.25-0.4 kg 0.4-1 made: wood plastic P
+ladder | escalera de mano/escaleras de mano | échelle | Leiter/Leitern | escada de mão/escadas de mão | नसैनी/नसैनियाँ | はしご | 梯子 | h 2-6 w 0.35-0.5 kg 5-20 made: metal wood P
+box | caja | boîte, caisse | Kiste/Kisten, Schachtel/Schachteln | caixa | डिब्बा/डिब्बे | 箱 | 箱子, 盒子 | h 0.1-0.8 w 0.1-0.8 l 0.15-1.2 kg 0.05-5 made: paper wood color: brown P
+crate | cajón de madera/cajones de madera | cageot | Holzkiste/Holzkisten | caixote | पेटी/पेटियाँ | 木箱 | 木箱 | h 0.25-0.5 w 0.3-0.6 l 0.4-0.8 kg 2-10 made: wood color: brown P
+barrel | barril | tonneau/tonneaux | Fass/Fässer | barril/barris | पीपा/पीपे | たる | 木桶 | h 0.85-1 d 0.55-0.72 kg 45-60 made: wood metal color: brown P
+trash can, bin | cubo de basura/cubos de basura | poubelle | Mülleimer/Mülleimer, Mülltonne/Mülltonnen | lixeira | कूड़ेदान | ごみ箱 | 垃圾桶 | h 0.3-1.1 w 0.25-0.6 l 0.25-0.7 kg 1-12 made: plastic metal color: gray green black P
+# Kitchen and food
+cup, mug | taza | tasse | Tasse/Tassen | xícara, caneca | प्याला/प्याले, कप | カップ | 杯子 | h 0.07-0.11 d 0.07-0.1 kg 0.2-0.4 made: ceramic color: white has: handle P
+glass | vaso | verre | Trinkglas/Trinkgläser | copo | गिलास | コップ | 玻璃杯 | h 0.09-0.16 d 0.06-0.09 kg 0.15-0.4 made: glass P
+plate | plato | assiette | Teller/Teller | prato | थाली/थालियाँ | 皿 | 盘子 | h 0.02-0.03 d 0.24-0.3 kg 0.4-0.8 made: ceramic color: white P
+bowl | cuenco, tazón/tazones | bol | Schüssel/Schüsseln, Schale/Schalen | tigela | कटोरा/कटोरे | 茶碗, ボウル | 碗 | h 0.05-0.1 d 0.12-0.25 kg 0.2-0.8 made: ceramic color: white P
+spoon | cuchara | cuillère | Löffel/Löffel | colher | चम्मच | スプーン | 勺子 | l 0.13-0.21 w 0.03-0.045 kg 0.02-0.06 made: metal color: gray P
+fork | tenedor | fourchette | Gabel/Gabeln | garfo | काँटा/काँटे | フォーク | 叉子 | l 0.17-0.21 w 0.02-0.028 kg 0.03-0.06 made: metal color: gray P
+knife/knives | cuchillo | couteau/couteaux | Messer/Messer | faca | चाकू | ナイフ, 包丁 | 刀 | l 0.2-0.34 w 0.02-0.05 kg 0.05-0.25 made: metal P
+pot | olla | casserole, marmite | Topf/Töpfe | panela | पतीला/पतीले | 鍋 | 锅 | h 0.1-0.2 d 0.16-0.28 kg 0.8-3 made: metal color: gray has: handle P
+pan, frying pan | sartén/sartenes | poêle | Pfanne/Pfannen | frigideira | तवा/तवे | フライパン | 平底锅 | h 0.04-0.06 d 0.2-0.3 kg 0.7-2.5 made: metal color: black has: handle P
+bottle | botella | bouteille | Flasche/Flaschen | garrafa | बोतल/बोतलें | 瓶, ボトル | 瓶子 | h 0.2-0.34 d 0.06-0.09 kg 0.02-0.9 made: glass plastic color: green P
+can | lata | canette | Dose/Dosen | lata | कैन | 缶 | 易拉罐 | h 0.11-0.17 d 0.053-0.066 kg 0.013-0.02 made: metal P
+kettle | hervidor | bouilloire | Wasserkocher/Wasserkocher | chaleira | केतली/केतलियाँ | やかん | 水壶 | h 0.2-0.28 d 0.14-0.2 kg 0.8-1.5 made: metal plastic P
+apple | manzana | pomme | Apfel/Äpfel | maçã | सेब | りんご, リンゴ, 林檎 | 苹果 | d 0.065-0.09 kg 0.1-0.25 color: red green yellow N
+pear | pera | poire | Birne/Birnen | pera | नाशपाती | 洋梨 | 梨 | h 0.08-0.11 d 0.06-0.08 kg 0.13-0.25 color: green yellow N
+orange | naranja | orange | Orange/Orangen, Apfelsine/Apfelsinen | laranja | संतरा/संतरे | オレンジ | 橙子 | d 0.065-0.09 kg 0.13-0.3 color: orange N
+lemon | limón/limones | citron | Zitrone/Zitronen | limão/limões | नींबू | レモン | 柠檬 | l 0.07-0.1 d 0.05-0.065 kg 0.08-0.15 color: yellow N
+banana | plátano, banana | banane | Banane/Bananen | banana | केला/केले | バナナ | 香蕉 | l 0.15-0.22 d 0.03-0.04 kg 0.1-0.2 color: yellow N
+strawberry | fresa | fraise | Erdbeere/Erdbeeren | morango | स्ट्रॉबेरी | いちご, イチゴ, 苺 | 草莓 | h 0.025-0.05 d 0.02-0.04 kg 0.008-0.03 color: red N
+cherry | cereza | cerise | Kirsche/Kirschen | cereja | चेरी | さくらんぼ, サクランボ, 桜ん坊 | 樱桃 | d 0.018-0.03 kg 0.005-0.012 color: red N
+grape | uva | raisin | Traube/Trauben, Weintraube/Weintrauben | uva | अंगूर | ぶどう, ブドウ | 葡萄 | d 0.012-0.025 kg 0.003-0.009 color: green purple N
+watermelon | sandía | pastèque | Wassermelone/Wassermelonen | melancia | तरबूज़ | すいか | 西瓜 | d 0.2-0.35 kg 3-12 color: green N
+pumpkin | calabaza | citrouille | Kürbis/Kürbisse | abóbora | कद्दू | かぼちゃ, カボチャ | 南瓜 | h 0.15-0.35 d 0.2-0.4 kg 2-9 color: orange N
+tomato/tomatoes | tomate | tomate | Tomate/Tomaten | tomate | टमाटर | トマト | 西红柿, 番茄 | d 0.05-0.09 kg 0.08-0.25 color: red N
+potato/potatoes | patata, papa | pomme de terre/pommes de terre | Kartoffel/Kartoffeln | batata | आलू | じゃがいも, ジャガイモ | 土豆 | l 0.06-0.12 d 0.045-0.07 kg 0.07-0.25 color: brown beige N
+carrot | zanahoria | carotte | Karotte/Karotten, Möhre/Möhren | cenoura | गाजर | にんじん, ニンジン, 人参 | 胡萝卜 | l 0.14-0.22 d 0.02-0.04 kg 0.05-0.15 color: orange N
+onion | cebolla | oignon | Zwiebel/Zwiebeln | cebola | प्याज़ | 玉ねぎ | 洋葱 | d 0.05-0.09 kg 0.08-0.2 color: brown white N
+cabbage | col/coles, repollo | chou/choux | Kohl/Kohl | repolho | पत्तागोभी | キャベツ | 卷心菜 | d 0.15-0.25 kg 0.8-3 color: green N
+corn cob | mazorca | épi de maïs/épis de maïs | Maiskolben/Maiskolben | espiga de milho/espigas de milho | भुट्टा/भुट्टे | とうもろこし | 玉米 | l 0.15-0.25 d 0.04-0.05 kg 0.15-0.35 color: yellow N
+mushroom | seta, champiñón/champiñones | champignon | Pilz/Pilze | cogumelo | मशरूम | きのこ, キノコ | 蘑菇 | h 0.03-0.2 d 0.03-0.15 kg 0.01-0.2 color: brown white N
+egg | huevo | œuf | Ei/Eier | ovo | अंडा/अंडे | 卵, たまご | 鸡蛋, 蛋 | h 0.052-0.062 d 0.04-0.046 kg 0.05-0.07 color: white brown N
+bread, loaf/loaves | pan/panes | pain | Brot/Brote | pão/pães | डबलरोटी | パン | 面包 | l 0.2-0.32 w 0.1-0.15 h 0.08-0.13 kg 0.4-1 color: brown P
+cheese | queso | fromage | Käse/Käse | queijo | पनीर | チーズ | 奶酪 | color: yellow P
+cake | tarta, pastel | gâteau/gâteaux | Kuchen/Kuchen, Torte/Torten | bolo | केक | ケーキ | 蛋糕 | h 0.05-0.12 d 0.18-0.28 kg 0.6-2 color: brown white P
+pizza | pizza | pizza | Pizza/Pizzen | pizza | पिज़्ज़ा/पिज़्ज़े | ピザ | 披萨 | h 0.01-0.03 d 0.25-0.36 kg 0.3-0.8 color: yellow red P
+# Small things
+book | libro | livre | Buch/Bücher | livro | किताब/किताबें | 本 | 书 | h 0.18-0.3 w 0.11-0.22 l 0.01-0.05 kg 0.2-1.5 made: paper P
+sheet of paper | hoja de papel/hojas de papel | feuille de papier/feuilles de papier | Blatt Papier | folha de papel/folhas de papel | काग़ज़ का पन्ना/काग़ज़ के पन्ने | 紙 | 纸 | h 0.279-0.297 w 0.21-0.216 l 0.0001 kg 0.0045-0.005 made: paper color: white S
+newspaper | periódico | journal/journaux | Zeitung/Zeitungen | jornal | अख़बार | 新聞 | 报纸 | h 0.4-0.6 w 0.28-0.4 kg 0.1-0.4 made: paper color: gray P
+pencil | lápiz | crayon | Bleistift/Bleistifte | lápis/lápis | पेंसिल/पेंसिलें | 鉛筆 | 铅笔 | l 0.17-0.19 d 0.007-0.008 kg 0.004-0.006 made: wood color: yellow P
+pen, ballpoint pen | bolígrafo | stylo | Kugelschreiber/Kugelschreiber, Stift/Stifte | caneta | क़लम, पेन | ペン | 圆珠笔, 笔 | l 0.13-0.15 d 0.008-0.012 kg 0.005-0.02 made: plastic color: blue black P
+scissors/scissors | tijeras/tijeras | ciseaux/ciseaux | Schere/Scheren | tesoura | कैंची/कैंचियाँ | はさみ | 剪刀 | l 0.13-0.25 w 0.06-0.09 kg 0.04-0.2 made: metal plastic P
+coin | moneda | pièce de monnaie/pièces de monnaie | Münze/Münzen | moeda | सिक्का/सिक्के | コイン, 硬貨 | 硬币 | d 0.016-0.03 l 0.0013-0.003 kg 0.002-0.012 made: metal color: yellow gray S
+banknote | billete | billet | Geldschein/Geldscheine | cédula | नोट | 紙幣, お札 | 纸币 | w 0.12-0.16 h 0.062-0.082 kg 0.0007-0.0012 made: paper S
+credit card | tarjeta de crédito/tarjetas de crédito | carte de crédit/cartes de crédit | Kreditkarte/Kreditkarten | cartão de crédito/cartões de crédito | क्रेडिट कार्ड | クレジットカード | 信用卡 | w 0.0856 h 0.054 l 0.00076 kg 0.005-0.006 made: plastic S
+playing card | naipe | carte à jouer/cartes à jouer | Spielkarte/Spielkarten | carta de baralho/cartas de baralho | ताश का पत्ता/ताश के पत्ते | トランプ | 扑克牌 | w 0.056-0.064 h 0.087-0.089 kg 0.0015-0.002 made: paper color: white P
+die/dice | dado | dé | Würfel/Würfel | dado | पासा/पासे | サイコロ | 骰子 | h 0.012-0.02 w 0.012-0.02 l 0.012-0.02 kg 0.003-0.01 made: plastic color: white P
+watch | reloj de pulsera/relojes de pulsera | montre | Armbanduhr/Armbanduhren | relógio de pulso/relógios de pulso | कलाई घड़ी/कलाई घड़ियाँ | 腕時計 | 手表 | d 0.026-0.046 l 0.007-0.014 kg 0.03-0.15 made: metal leather sound: ticking P
+ring | anillo | bague | Ring/Ringe | anel | अँगूठी/अँगूठियाँ | 指輪 | 戒指 | d 0.018-0.024 kg 0.002-0.01 made: metal color: yellow P
+glasses/glasses | gafas/gafas | lunettes/lunettes | Brille/Brillen | óculos/óculos | चश्मा/चश्मे | 眼鏡 | 眼镜 | w 0.12-0.15 h 0.03-0.055 kg 0.015-0.04 made: plastic metal glass P
+bag, backpack | mochila | sac à dos/sacs à dos | Rucksack/Rucksäcke | mochila | बैग | リュック, かばん | 背包 | h 0.4-0.55 w 0.28-0.35 l 0.12-0.25 kg 0.4-1.5 made: cloth P
+suitcase | maleta | valise | Koffer/Koffer | mala | सूटकेस | スーツケース | 行李箱 | h 0.5-0.8 w 0.35-0.55 l 0.2-0.32 kg 2-5 made: plastic cloth P
+umbrella | paraguas/paraguas | parapluie | Regenschirm/Regenschirme | guarda-chuva | छाता/छाते | 傘 | 雨伞 | h 0.6-1 d 0.9-1.2 kg 0.25-0.6 made: cloth metal color: black P
+hat | sombrero | chapeau/chapeaux | Hut/Hüte | chapéu | टोपी/टोपियाँ | 帽子 | 帽子 | h 0.1-0.15 d 0.25-0.4 kg 0.05-0.2 made: cloth P
+shoe | zapato | chaussure | Schuh/Schuhe | sapato | जूता/जूते | 靴 | 鞋, 鞋子 | l 0.24-0.32 w 0.08-0.11 h 0.07-0.12 kg 0.2-0.5 made: leather rubber color: black brown P
+bell | campana | cloche | Glocke/Glocken | sino | घंटा/घंटे | 鐘 | 铃铛 | made: metal color: yellow sound: ringing P
+hammer | martillo | marteau/marteaux | Hammer/Hämmer | martelo | हथौड़ा/हथौड़े | ハンマー, 金づち | 锤子 | l 0.28-0.35 w 0.1-0.14 kg 0.4-0.9 made: wood steel P
+saw | sierra | scie | Säge/Sägen | serra | आरी/आरियाँ | のこぎり | 锯子 | l 0.4-0.65 w 0.1-0.15 kg 0.3-0.7 made: steel wood P
+screwdriver | destornillador | tournevis/tournevis | Schraubenzieher/Schraubenzieher | chave de fenda/chaves de fenda | पेचकस | ドライバー | 螺丝刀 | l 0.15-0.3 d 0.02-0.035 kg 0.05-0.2 made: steel plastic P
+nail | clavo | clou | Nagel/Nägel | prego | कील/कीलें | 釘 | 钉子 | l 0.02-0.15 d 0.001-0.006 made: steel color: gray P
+axe | hacha | hache | Axt/Äxte, Beil/Beile | machado | कुल्हाड़ी/कुल्हाड़ियाँ | 斧 | 斧头 | l 0.4-0.9 w 0.15-0.22 kg 0.8-2.8 made: steel wood P
+shovel | pala | pelle | Schaufel/Schaufeln, Spaten/Spaten | pá | फावड़ा/फावड़े | シャベル, スコップ | 铲子, 铁锹 | l 1-1.5 w 0.2-0.3 kg 1.5-2.5 made: steel wood P
+wheelbarrow | carretilla | brouette | Schubkarre/Schubkarren | carrinho de mão/carrinhos de mão | ठेला/ठेले | 手押し車 | 独轮车 | h 0.6-0.7 w 0.6-0.75 l 1.3-1.5 kg 10-20 made: metal has: wheel handle P
+rope | cuerda | corde | Seil/Seile | corda | रस्सी/रस्सियाँ | ロープ | 绳子 | d 0.006-0.03 made: cloth color: beige P
+sword | espada | épée | Schwert/Schwerter | espada | तलवार/तलवारें | 剣, 刀 | 剑 | l 0.8-1.1 w 0.03-0.06 kg 0.9-1.6 made: steel color: gray has: handle N
+shield | escudo | bouclier | Schild/Schilde | escudo | ढाल/ढालें | 盾 | 盾牌 | h 0.6-1.1 w 0.45-0.85 l 0.006-0.015 kg 2-7 made: wood metal N
+arrow | flecha | flèche | Pfeil/Pfeile | flecha, seta | तीर | 矢 | 箭 | l 0.65-0.8 d 0.005-0.009 kg 0.018-0.035 v 45-75 made: wood metal P
+bow | arco | arc | Bogen/Bögen | arco | धनुष | 弓 | 弓 | h 1.5-1.85 kg 0.5-1.5 made: wood P
+flag | bandera | drapeau/drapeaux | Fahne/Fahnen, Flagge/Flaggen | bandeira | झंडा/झंडे | 旗 | 旗, 旗子 | w 0.9-1.8 h 0.6-1.2 made: cloth P
+balloon | globo | ballon de baudruche/ballons de baudruche | Luftballon/Luftballons | balão/balões, bexiga | गुब्बारा/गुब्बारे | 風船 | 气球 | h 0.28-0.38 d 0.23-0.3 kg 0.0025-0.004 made: rubber color: red blue yellow P
+kite | cometa | cerf-volant/cerfs-volants | Drachen/Drachen | pipa | पतंग/पतंगें | 凧 | 风筝 | h 0.6-1.2 w 0.6-1.6 kg 0.05-0.4 made: cloth paper color: red P
+doll | muñeca | poupée | Puppe/Puppen | boneca | गुड़िया/गुड़ियाँ | 人形 | 娃娃 | h 0.25-0.5 kg 0.15-0.8 made: plastic cloth P
+teddy bear | oso de peluche/osos de peluche | ours en peluche/ours en peluche | Teddybär/Teddybären | ursinho de pelúcia/ursinhos de pelúcia | टेडी बियर | テディベア | 泰迪熊 | h 0.2-0.5 kg 0.15-0.8 made: cloth color: brown P
+# Balls and sport
+ball | pelota | balle | Ball/Bälle | bola | गेंद/गेंदें | ボール | 球 | d 0.04-0.75 kg 0.0027-7.26 made: rubber leather color: red white S
+football, soccer ball | balón de fútbol/balones de fútbol | ballon de football/ballons de football | Fußball/Fußbälle | bola de futebol/bolas de futebol | फ़ुटबॉल | サッカーボール | 足球 | d 0.216-0.223 kg 0.41-0.45 v 15-30 made: leather plastic color: white black S
+basketball | balón de baloncesto/balones de baloncesto | ballon de basket/ballons de basket | Basketball/Basketbälle | bola de basquete/bolas de basquete | बास्केटबॉल | バスケットボール | 篮球 | d 0.238-0.248 kg 0.567-0.65 made: rubber leather color: orange S
+volleyball | balón de voleibol/balones de voleibol | ballon de volley/ballons de volley | Volleyball/Volleybälle | bola de vôlei/bolas de vôlei | वॉलीबॉल | バレーボール | 排球 | d 0.207-0.213 kg 0.26-0.28 v 15-30 made: leather color: white S
+tennis ball | pelota de tenis/pelotas de tenis | balle de tennis/balles de tennis | Tennisball/Tennisbälle | bola de tênis/bolas de tênis | टेनिस गेंद/टेनिस गेंदें | テニスボール | 网球 | d 0.0654-0.0686 kg 0.056-0.0594 v 20-55 made: rubber color: yellow S
+table tennis ball | pelota de ping-pong/pelotas de ping-pong | balle de ping-pong/balles de ping-pong | Tischtennisball/Tischtennisbälle | bola de pingue-pongue/bolas de pingue-pongue | टेबल टेनिस गेंद/टेबल टेनिस गेंदें | ピンポン玉 | 乒乓球 | d 0.04 kg 0.0027 v 5-25 made: plastic color: white orange S
+golf ball | pelota de golf/pelotas de golf | balle de golf/balles de golf | Golfball/Golfbälle | bola de golfe/bolas de golfe | गोल्फ़ गेंद/गोल्फ़ गेंदें | ゴルフボール | 高尔夫球 | d 0.0427-0.043 kg 0.045-0.0459 v 50-80 made: plastic color: white S
+baseball | pelota de béisbol/pelotas de béisbol | balle de baseball/balles de baseball | Baseball/Basebälle | bola de beisebol/bolas de beisebol | बेसबॉल | 野球ボール | 棒球 | d 0.073-0.075 kg 0.142-0.149 v 30-45 made: leather color: white S
+bowling ball | bola de bolos/bolas de bolos | boule de bowling/boules de bowling | Bowlingkugel/Bowlingkugeln | bola de boliche/bolas de boliche | बॉलिंग गेंद/बॉलिंग गेंदें | ボウリングの球 | 保龄球 | d 0.216-0.2183 kg 2.7-7.26 v 6-9 made: plastic S
+billiard ball | bola de billar/bolas de billar | bille de billard/billes de billard | Billardkugel/Billardkugeln | bola de bilhar/bolas de bilhar | बिलियर्ड गेंद/बिलियर्ड गेंदें | ビリヤードの球 | 台球 | d 0.0525-0.0615 kg 0.14-0.22 v 1-8 made: plastic S
+marble | canica | bille | Murmel/Murmeln | bolinha de gude/bolinhas de gude | कंचा/कंचे | ビー玉 | 弹珠 | d 0.014-0.025 kg 0.004-0.02 made: glass P
+beach ball | pelota de playa/pelotas de playa | ballon de plage/ballons de plage | Wasserball/Wasserbälle | bola de praia/bolas de praia | बीच बॉल | ビーチボール | 沙滩球 | d 0.3-0.5 kg 0.05-0.15 made: plastic color: red white blue P
+football goal | portería de fútbol/porterías de fútbol | but de football/buts de football | Fußballtor/Fußballtore | gol de futebol/gols de futebol, trave | फ़ुटबॉल गोल | サッカーゴール | 足球门 | h 2.44 w 7.32 made: metal color: white S
+football pitch | campo de fútbol/campos de fútbol | terrain de football/terrains de football | Fußballplatz/Fußballplätze | campo de futebol/campos de futebol | फ़ुटबॉल मैदान | サッカー場 | 足球场 | l 90-120 w 45-90 color: green has: football_goal S
+basketball hoop | canasta | panier de basket/paniers de basket | Basketballkorb/Basketballkörbe | cesta de basquete/cestas de basquete | बास्केटबॉल की टोकरी/बास्केटबॉल की टोकरियाँ | バスケットゴール | 篮筐 | h 3.05 d 0.45-0.459 made: metal color: orange S
+basketball court | cancha de baloncesto/canchas de baloncesto | terrain de basket/terrains de basket | Basketballfeld/Basketballfelder | quadra de basquete/quadras de basquete | बास्केटबॉल कोर्ट | バスケットコート | 篮球场 | l 28-28.65 w 15-15.24 made: wood has: basketball_hoop@3.05 S
+tennis court | pista de tenis/pistas de tenis | court de tennis/courts de tennis | Tennisplatz/Tennisplätze | quadra de tênis/quadras de tênis | टेनिस कोर्ट | テニスコート | 网球场 | l 23.77 w 8.23-10.97 has: tennis_net@0.914 S
+tennis net | red de tenis/redes de tenis | filet de tennis/filets de tennis | Tennisnetz/Tennisnetze | rede de tênis/redes de tênis | टेनिस जाल | テニスネット | 网球网 | h 0.914-1.07 w 10.06-12.8 made: cloth S
+table tennis table | mesa de ping-pong/mesas de ping-pong | table de ping-pong/tables de ping-pong | Tischtennisplatte/Tischtennisplatten | mesa de pingue-pongue/mesas de pingue-pongue | टेबल टेनिस की मेज़/टेबल टेनिस की मेज़ें | 卓球台 | 乒乓球桌 | h 0.76 w 1.525 l 2.74 kg 60-130 made: wood color: blue green S
+swimming pool | piscina | piscine | Schwimmbecken/Schwimmbecken | piscina | तरणताल | プール | 游泳池 | l 25-50 w 10-25 h 1.2-3 color: blue S
+running track | pista de atletismo/pistas de atletismo | piste d'athlétisme/pistes d'athlétisme | Laufbahn/Laufbahnen | pista de atletismo/pistas de atletismo | दौड़ पथ | 陸上トラック | 跑道 | l 400 w 7.32-9.76 color: red S
+skateboard | monopatín/monopatines | skateboard | Skateboard/Skateboards | skate | स्केटबोर्ड | スケートボード | 滑板 | h 0.09-0.13 w 0.19-0.22 l 0.75-0.85 kg 2-3.5 v 3-6 made: wood has: wheel P
+surfboard | tabla de surf/tablas de surf | planche de surf/planches de surf | Surfbrett/Surfbretter | prancha de surfe/pranchas de surfe | सर्फ़बोर्ड | サーフボード | 冲浪板 | l 1.7-3 w 0.45-0.6 h 0.05-0.09 kg 2-7 made: plastic color: white P
+swing | columpio | balançoire | Schaukel/Schaukeln | balanço | झूला/झूले | ぶらんこ, ブランコ | 秋千 | h 2-3 made: metal wood has: seat@0.45 sound: creak S
+slide | tobogán/toboganes | toboggan | Rutsche/Rutschen | escorregador, escorrega | फिसलपट्टी/फिसलपट्टियाँ | 滑り台, すべり台 | 滑梯 | h 1.2-2.5 w 0.4-0.6 l 2-5 made: metal plastic color: red yellow S
+# Music
+guitar | guitarra | guitare | Gitarre/Gitarren | violão/violões, guitarra | गिटार | ギター | 吉他 | l 0.95-1.05 w 0.36-0.41 h 0.09-0.13 kg 1.3-4 made: wood color: brown sound: music P
+piano | piano | piano | Klavier/Klaviere | piano | पियानो | ピアノ | 钢琴 | h 1.1-1.32 w 1.45-1.55 l 0.55-0.68 kg 180-300 made: wood color: black sound: music P
+violin | violín/violines | violon | Geige/Geigen, Violine/Violinen | violino | वायलिन | バイオリン | 小提琴 | l 0.58-0.6 w 0.2-0.21 kg 0.4-0.5 made: wood color: brown sound: music P
+drum | tambor | tambour | Trommel/Trommeln | tambor | ढोल | 太鼓 | 鼓 | h 0.12-0.5 d 0.25-0.6 kg 2-10 made: wood sound: music P
+trumpet | trompeta | trompette | Trompete/Trompeten | trompete | तुरही/तुरहियाँ | トランペット | 小号 | l 0.48-0.55 kg 0.9-1.3 made: metal color: yellow sound: music P
+flute | flauta | flûte | Flöte/Flöten | flauta | बाँसुरी/बाँसुरियाँ | フルート | 长笛 | l 0.66-0.7 d 0.019-0.026 kg 0.4-0.5 made: metal color: gray sound: music P
+# Vehicles
+car, automobile | coche, auto, carro | voiture, auto, bagnole | Auto/Autos, Wagen/Wagen, PKW/PKWs | carro, viatura | कार/कारें, गाड़ी/गाड़ियाँ, मोटर | 車, 自動車, クルマ | 汽车, 小汽车, 车, 车子 | l 3.6-5 w 1.65-1.95 h 1.4-1.75 kg 1000-2200 v 8-36 t 45-70 made: metal glass color: white black gray red has: wheel window door sound: engine_noise V
+truck | camión/camiones | camion | Lastwagen/Lastwagen, LKW/LKWs | caminhão/caminhões | ट्रक | トラック | 卡车, 货车 | l 7-18.75 w 2.4-2.6 h 3-4 kg 7000-40000 v 8-25 made: metal color: white has: wheel sound: engine_noise V
+van | furgoneta | camionnette | Lieferwagen/Lieferwagen, Transporter/Transporter | furgão/furgões, van | वैन | バン | 面包车 | l 4.8-7 w 1.9-2.1 h 1.9-2.8 kg 1700-3500 v 8-36 made: metal color: white has: wheel door V
+bus | autobús/autobuses, bus | bus/bus, autobus/autobus | Bus/Busse, Omnibus/Omnibusse | ônibus/ônibus, autocarro | बस/बसें | バス | 公共汽车, 公交车, 巴士 | l 10-13.5 w 2.5-2.55 h 2.9-3.5 kg 10000-19500 v 8-25 made: metal glass color: red yellow has: wheel door window sound: engine_noise V
+taxi | taxi | taxi | Taxi/Taxis | táxi | टैक्सी/टैक्सियाँ | タクシー | 出租车 | l 4.2-5 w 1.7-1.9 h 1.4-1.8 kg 1300-2000 v 8-25 made: metal color: yellow black has: wheel V
+police car | coche de policía/coches de policía | voiture de police/voitures de police | Polizeiauto/Polizeiautos | carro de polícia/carros de polícia | पुलिस कार/पुलिस कारें | パトカー | 警车 | l 4.3-5.2 w 1.75-2 h 1.4-1.8 kg 1400-2300 v 8-50 made: metal color: white blue black has: wheel sound: siren V
+ambulance | ambulancia | ambulance | Krankenwagen/Krankenwagen | ambulância | एंबुलेंस | 救急車 | 救护车 | l 5.2-7 w 1.9-2.3 h 2.3-3 kg 2500-5000 v 8-36 made: metal color: white red has: wheel sound: siren V
+fire engine, fire truck | camión de bomberos/camiones de bomberos | camion de pompiers/camions de pompiers | Feuerwehrauto/Feuerwehrautos | caminhão de bombeiros/caminhões de bombeiros | दमकल गाड़ी/दमकल गाड़ियाँ | 消防車 | 消防车 | l 7-11 w 2.4-2.55 h 3-3.5 kg 10000-18000 v 8-28 made: metal color: red has: wheel ladder sound: siren V
+tractor | tractor | tracteur | Traktor/Traktoren | trator | ट्रैक्टर | トラクター | 拖拉机 | l 3.5-5 w 1.8-2.5 h 2.5-3 kg 2500-8000 v 2-11 made: metal color: green red has: wheel sound: engine_noise V
+motorcycle | motocicleta, moto | moto, motocyclette | Motorrad/Motorräder | motocicleta, moto | मोटरसाइकिल/मोटरसाइकिलें | バイク, オートバイ | 摩托车 | l 1.9-2.4 w 0.7-0.95 h 1-1.3 kg 120-300 v 8-36 t 35-80 made: metal rubber has: wheel sound: engine_noise V
+scooter | escúter | scooter | Roller/Roller | lambreta | स्कूटर | スクーター | 踏板车 | l 1.7-2 w 0.65-0.75 h 1.05-1.3 kg 75-150 v 7-14 made: metal has: wheel V
+bicycle, bike | bicicleta, bici | vélo, bicyclette, bici | Fahrrad/Fahrräder | bicicleta, bici | साइकिल/साइकिलें | 自転車 | 自行车, 单车 | l 1.6-1.85 w 0.42-0.75 h 0.95-1.15 kg 8-18 v 4-7 made: metal rubber has: wheel seat@0.95 sound: ringing V
+wheel, tire | rueda | roue, pneu | Rad/Räder, Reifen/Reifen | roda, pneu | पहिया/पहिये | 車輪, タイヤ | 车轮, 轮胎 | d 0.55-0.75 l 0.17-0.25 kg 14-25 made: rubber metal color: black V
+train | tren/trenes | train | Zug/Züge | trem/trens | रेलगाड़ी/रेलगाड़ियाँ, ट्रेन/ट्रेनें | 電車, 列車 | 火车 | l 70-400 w 2.8-3.2 h 3.5-4.3 kg 100000-900000 v 15-45 t 30-90 made: metal has: wheel window door V
+train car | vagón/vagones | wagon | Eisenbahnwagen/Eisenbahnwagen, Waggon/Waggons | vagão/vagões | रेल का डिब्बा/रेल के डिब्बे | 車両 | 车厢 | l 18-26.4 w 2.8-3.2 h 3.5-4.3 kg 25000-55000 made: metal has: wheel window door V
+tram | tranvía/tranvías | tramway | Straßenbahn/Straßenbahnen | bonde | ट्राम/ट्रामें | 路面電車 | 有轨电车 | l 18-45 w 2.2-2.65 h 3.3-3.7 kg 20000-60000 v 5-19 made: metal glass has: window door sound: ringing V
+airplane, plane | avión/aviones | avion | Flugzeug/Flugzeuge | avião/aviões | हवाई जहाज़ | 飛行機 | 飞机 | l 30-76 g 28-80 h 11-24 kg 40000-575000 v 220-255 made: metal color: white has: wing window engine sound: engine_noise V
+light aircraft | avioneta | avion léger/avions légers | Kleinflugzeug/Kleinflugzeuge | avião leve/aviões leves | छोटा विमान/छोटे विमान | 軽飛行機 | 轻型飞机 | l 6-9 g 8.5-12 h 2-3 kg 400-1200 v 45-75 made: metal has: wing wheel sound: engine_noise V
+helicopter | helicóptero | hélicoptère | Hubschrauber/Hubschrauber | helicóptero | हेलीकॉप्टर | ヘリコプター | 直升机 | l 8-17 w 1.5-3 h 2.7-5 kg 700-8000 v 45-75 made: metal glass sound: engine_noise V
+hot air balloon | globo aerostático/globos aerostáticos | montgolfière | Heißluftballon/Heißluftballons | balão de ar quente/balões de ar quente | गर्म हवा का गुब्बारा/गर्म हवा के गुब्बारे | 熱気球 | 热气球 | h 18-28 d 15-22 kg 250-600 v 1-6 made: cloth color: red yellow V
+rocket | cohete | fusée | Rakete/Raketen | foguete | रॉकेट | ロケット | 火箭 | h 28-120 d 3-9 kg 140000-5000000 t 7800-11200 made: metal color: white sound: engine_noise V
+engine | motor | moteur | Motor/Motoren | motor | इंजन | エンジン | 发动机 | made: metal sound: engine_noise V
+boat, rowing boat | barca, bote | barque, bateau/bateaux | Boot/Boote | barco | नाव/नावें | ボート, 舟 | 小船 | l 2.5-5 w 1.2-1.6 h 0.4-0.7 kg 50-150 v 0.8-2 made: wood color: brown sound: splash V
+sailboat | velero | voilier | Segelboot/Segelboote | veleiro | पालनौका/पालनौकाएँ, पालवाली नाव/पालवाली नावें, पाल वाली नाव/पाल वाली नावें | ヨット, 帆船 | 帆船 | l 6-15 w 2.2-4.5 h 9-20 kg 1000-12000 v 2-5 made: plastic wood cloth color: white sound: splash V
+ship, container ship, cargo ship, freighter | barco, buque, barco portacontenedores/barcos portacontenedores, portacontenedores, carguero | navire, porte-conteneurs, cargo | Schiff/Schiffe, Containerschiff/Containerschiffe, Frachter/Frachter | navio, navio porta-contentores/navios porta-contentores, cargueiro | जहाज़, कंटेनर जहाज़, मालवाहक जहाज़ | 船, コンテナ船, 貨物船 | 轮船, 船, 集装箱船, 货船 | l 80-400 w 13-61 h 20-70 kg 2000000-230000000 v 6-12 made: steel color: white red black sound: horn V
+submarine | submarino | sous-marin/sous-marins | U-Boot/U-Boote | submarino | पनडुब्बी/पनडुब्बियाँ | 潜水艦 | 潜艇 | l 50-175 w 6-23 kg 1500000-48000000 v 3-13 made: steel color: black gray V
+canoe | canoa | canoë | Kanu/Kanus | canoa | डोंगी/डोंगियाँ | カヌー | 独木舟 | l 4.3-5.5 w 0.8-0.95 h 0.3-0.4 kg 18-40 v 1-2 made: wood plastic sound: splash V
+wing | ala | aile | Flügel/Flügel | asa | पंख | 翼 | 翅膀, 机翼 | N
+sail | vela de barco/velas de barco | voile | Segel/Segel | vela de barco/velas de barco | पाल | 帆 | 帆 | made: cloth color: white V
+sled | trineo | luge | Schlitten/Schlitten | trenó | बेपहिया गाड़ी/बेपहिया गाड़ियाँ | そり | 雪橇 | l 0.8-1.3 w 0.35-0.5 h 0.2-0.3 kg 3-7 v 3-10 made: wood plastic P
+# Street
+road, street | calle, carretera | rue, route | Straße/Straßen | rua, estrada | सड़क/सड़कें | 道路, 道 | 街道, 马路, 路 | w 5.5-14 made: asphalt color: gray black B
+lane | carril | voie | Fahrspur/Fahrspuren | faixa | लेन | 車線 | 车道 | w 2.75-3.75 made: asphalt color: gray S
+sidewalk, pavement | acera | trottoir | Gehweg/Gehwege, Bürgersteig/Bürgersteige | calçada | फ़ुटपाथ | 歩道 | 人行道 | w 1.5-3.5 h 0.1-0.2 made: concrete stone color: gray B
+street lamp, streetlight | farola | lampadaire, réverbère | Straßenlaterne/Straßenlaternen, Laterne/Laternen | poste de luz/postes de luz | सड़क की बत्ती/सड़क की बत्तियाँ | 街灯 | 路灯 | h 4-12 d 0.1-0.2 made: metal color: gray black B
+traffic light | semáforo | feu de circulation/feux de circulation, feu tricolore/feux tricolores | Ampel/Ampeln | semáforo | ट्रैफ़िक लाइट/ट्रैफ़िक लाइटें | 信号機 | 红绿灯 | h 2.8-5.5 w 0.3-0.4 made: metal color: black B
+traffic sign | señal de tráfico/señales de tráfico | panneau de signalisation/panneaux de signalisation | Verkehrsschild/Verkehrsschilder | placa de trânsito/placas de trânsito | यातायात चिह्न | 道路標識 | 交通标志 | h 2-3 w 0.6-0.9 made: metal color: white red S
+bridge | puente | pont | Brücke/Brücken | ponte | पुल | 橋 | 桥 | w 6-30 l 10-1000 h 5-60 made: steel concrete stone B
+tunnel | túnel | tunnel | Tunnel/Tunnel | túnel/túneis | सुरंग/सुरंगें | トンネル | 隧道 | h 5-8 w 7-14 made: concrete B
+rail track | vía de tren/vías de tren | voie ferrée | Gleis/Gleise, Schiene/Schienen | trilho | रेल की पटरी/रेल की पटरियाँ | 線路 | 铁轨 | w 1-1.676 made: steel color: gray S
+bus stop | parada de autobús/paradas de autobús | arrêt de bus/arrêts de bus | Bushaltestelle/Bushaltestellen | ponto de ônibus/pontos de ônibus | बस अड्डा/बस अड्डे | バス停 | 公交车站 | h 2.3-2.7 w 1.2-1.8 l 2.5-5 made: glass metal has: bench B
+fire hydrant | boca de incendios/bocas de incendios | bouche d'incendie/bouches d'incendie | Hydrant/Hydranten | hidrante | अग्नि हाइड्रेंट | 消火栓 | 消防栓 | h 0.6-1 d 0.2-0.35 kg 60-200 made: metal color: red S
+mailbox | buzón/buzones | boîte aux lettres/boîtes aux lettres | Briefkasten/Briefkästen | caixa de correio/caixas de correio | पत्र पेटी/पत्र पेटियाँ | 郵便ポスト | 邮箱, 邮筒 | h 1-1.6 w 0.35-0.6 l 0.3-0.5 made: metal color: red yellow blue P
+fountain | fuente | fontaine | Springbrunnen/Springbrunnen | fonte, chafariz/chafarizes | फ़व्वारा/फ़व्वारे | 噴水 | 喷泉 | h 1-6 d 2-15 made: stone color: gray sound: splash B
+statue | estatua | statue | Statue/Statuen | estátua | मूर्ति/मूर्तियाँ | 像 | 雕像 | h 1.8-4 made: stone metal color: gray B
+well | pozo | puits/puits | Brunnen/Brunnen | poço | कुआँ/कुएँ | 井戸 | 水井 | h 0.8-1 d 1-2 made: stone B
+windmill | molino de viento/molinos de viento | moulin à vent/moulins à vent | Windmühle/Windmühlen | moinho de vento/moinhos de vento | पवनचक्की/पवनचक्कियाँ | 風車 | 风车 | h 12-30 d 6-12 made: wood stone B
+wind turbine | aerogenerador | éolienne | Windrad/Windräder | turbina eólica/turbinas eólicas | पवन टरबाइन | 風力発電機 | 风力发电机 | h 80-250 d 3-6 made: steel color: white V
+lighthouse | faro | phare | Leuchtturm/Leuchttürme | farol/faróis | प्रकाशस्तंभ | 灯台 | 灯塔 | h 10-50 d 4-10 made: stone color: white red B
+power pole | poste eléctrico/postes eléctricos | poteau électrique/poteaux électriques | Strommast/Strommasten | poste elétrico/postes elétricos | बिजली का खंभा/बिजली के खंभे | 電柱 | 电线杆 | h 8-16 d 0.2-0.4 made: wood concrete B
+crane | grúa | grue | Kran/Kräne | guindaste, grua | क्रेन/क्रेनें | クレーン | 起重机 | h 25-80 l 30-75 made: steel color: yellow V
+container, shipping container | contenedor | conteneur | Container/Container | contêiner/contêineres | कंटेनर | コンテナ | 集装箱 | l 6.06-12.19 w 2.44 h 2.59-2.9 kg 2200-4000 made: steel color: red blue S
+pallet | palé | palette | Palette/Paletten | palete | पैलेट | パレット | 托盘 | l 1.2 w 0.8-1.016 h 0.12-0.15 kg 15-30 made: wood color: beige S
+# People
+person/people, human, man/men, woman/women, pedestrian | persona, hombre, mujer, peatón/peatones, transeúnte | personne, homme, femme, piéton | Mensch/Menschen, Person/Personen, Mann/Männer, Frau/Frauen, Fußgänger/Fußgänger | pessoa, homem/homens, mulher, peão/peões, pedestre | इंसान, आदमी, औरत/औरतें, व्यक्ति, राहगीर | 人, 人間, 歩行者, 通行人 | 人, 行人 | h 1.5-1.9 w 0.4-0.55 l 0.22-0.32 kg 45-100 v 1.2-1.5 t 5-10 has: head arm leg hand N
+child/children, kid, boy, girl | niño, niña, chico, chica, crío | enfant, garçon, fille, gosse | Kind/Kinder, Junge/Jungen, Mädchen/Mädchen | criança, menino, menina, miúdo | बच्चा/बच्चे, लड़का/लड़के, लड़की/लड़कियाँ | 子供, 子ども, こども, 男の子, 女の子, 子どもたち, 子供たち | 孩子, 小孩, 儿童, 小朋友, 男孩, 女孩 | h 1-1.5 w 0.25-0.38 l 0.15-0.22 kg 15-45 v 1-1.4 t 3-6 has: head arm leg N
+baby | bebé | bébé | Baby/Babys | bebê | शिशु | 赤ちゃん | 婴儿 | h 0.46-0.8 kg 2.5-11 N
+head | cabeza | tête | Kopf/Köpfe | cabeça | सिर | 頭 | 头 | h 0.2-0.25 w 0.14-0.17 l 0.17-0.21 kg 4-5.5 has: eye N
+eye | ojo | œil/yeux | Auge/Augen | olho | आँख/आँखें | 目 | 眼睛 | d 0.023-0.025 kg 0.007-0.008 color: white N
+hand | mano | main | Hand/Hände | mão/mãos | हाथ | 手 | 手 | l 0.16-0.21 w 0.07-0.1 N
+arm | brazo | bras/bras | Arm/Arme | braço | बाँह/बाँहें | 腕 | 手臂 | l 0.6-0.8 N
+leg | pierna | jambe | Bein/Beine | perna | टाँग/टाँगें | 脚 | 腿 | l 0.7-1 N
+foot/feet | pie | pied | Fuß/Füße | pé | पैर | 足 | 脚 | l 0.21-0.3 w 0.08-0.11 N
+# Animals
+dog | perro | chien | Hund/Hunde | cão/cães, cachorro | कुत्ता/कुत्ते | 犬, イヌ, いぬ, 犬たち | 狗 | s 0.2-0.75 l 0.35-1.1 kg 3-60 v 1-3 t 8-14 color: brown black white has: head leg tail sound: bark N
+cat | gato | chat | Katze/Katzen | gato | बिल्ली/बिल्लियाँ | 猫, ネコ, ねこ | 猫 | s 0.23-0.28 l 0.4-0.5 kg 3-6 v 0.8-2 t 10-13 color: gray black orange has: head leg tail sound: meow N
+horse | caballo | cheval/chevaux | Pferd/Pferde | cavalo | घोड़ा/घोड़े | 馬, ウマ, 馬たち | 马 | s 1.45-1.8 l 2.1-2.7 kg 380-1000 v 1.4-2 t 12-19 color: brown black white has: head leg tail sound: neigh N
+donkey | burro, asno | âne | Esel/Esel | burro, jumento | गधा/गधे | ロバ | 驴 | s 0.8-1.4 kg 80-350 v 1.2-1.8 color: gray N
+cow | vaca | vache | Kuh/Kühe | vaca | गाय/गायें | 牛, ウシ, うし | 牛, 奶牛 | s 1.2-1.5 l 2-2.5 kg 400-800 v 0.8-1.5 t 6-10 color: white black brown has: head leg tail sound: moo N
+pig | cerdo | cochon, porc | Schwein/Schweine | porco | सूअर | 豚, ブタ, ぶた | 猪 | s 0.55-1 l 1-1.8 kg 60-300 v 0.5-1.3 color: pink sound: grunt N
+sheep/sheep | oveja | mouton | Schaf/Schafe | ovelha | भेड़/भेड़ें | 羊, ヒツジ, ひつじ | 绵羊, 羊 | s 0.55-0.9 l 1.1-1.5 kg 40-130 v 0.7-1.3 color: white made: wool sound: bleat N
+goat | cabra | chèvre | Ziege/Ziegen | cabra | बकरी/बकरियाँ | ヤギ, 山羊, やぎ | 山羊 | s 0.45-0.95 kg 20-110 v 0.8-1.4 color: white brown sound: bleat N
+chicken, hen | gallina, pollo | poule | Huhn/Hühner | galinha | मुर्ग़ी/मुर्ग़ियाँ | 鶏, ニワトリ, にわとり | 鸡 | h 0.35-0.5 kg 1.5-4 v 0.4-1 color: brown white red N
+rooster | gallo | coq | Hahn/Hähne | galo | मुर्ग़ा/मुर्ग़े | おんどり | 公鸡 | h 0.45-0.65 kg 2-5 color: red brown sound: crow N
+duck | pato | canard | Ente/Enten | pato | बत्तख़/बत्तख़ें | アヒル, カモ, 鴨 | 鸭子 | l 0.5-0.65 g 0.8-1 kg 0.7-1.6 v 0.3-0.8 t 18-27 color: brown green white sound: quack N
+bird, sparrow | pájaro, gorrión/gorriones | oiseau/oiseaux, moineau/moineaux | Vogel/Vögel, Spatz/Spatzen | pássaro, pardal | चिड़िया/चिड़ियाँ, पक्षी | 鳥, スズメ, 小鳥, 鳥たち | 鸟, 麻雀 | l 0.14-0.25 g 0.21-0.38 kg 0.02-0.12 v 8-13 color: brown has: wing sound: chirp N
+pigeon | paloma | pigeon | Taube/Tauben | pombo | कबूतर | 鳩, ハト | 鸽子 | l 0.29-0.37 g 0.62-0.72 kg 0.24-0.38 v 14-22 color: gray N
+eagle | águila | aigle | Adler/Adler | águia | चील/चीलें, गरुड़ | 鷲, ワシ, わし | 鹰, 老鹰 | l 0.66-1 g 1.8-2.4 kg 3-6.7 v 12-15 color: brown N
+owl | búho | hibou/hiboux, chouette | Eule/Eulen | coruja | उल्लू | フクロウ, 梟, ふくろう | 猫头鹰 | l 0.33-0.7 g 0.8-1.8 kg 0.25-3 color: brown N
+crow | cuervo | corbeau/corbeaux, corneille | Krähe/Krähen | corvo | कौआ/कौए | カラス, 烏, からす | 乌鸦 | l 0.44-0.52 g 0.84-1 kg 0.37-0.65 v 8-14 color: black N
+seagull, gull | gaviota | mouette, goéland | Möwe/Möwen | gaivota | समुद्री चिड़िया/समुद्री चिड़ियाँ, समुद्री पक्षी | カモメ, かもめ, 鴎 | 海鸥 | l 0.38-0.67 g 1-1.55 kg 0.25-1.4 v 8-13 color: white gray N
+penguin | pingüino | manchot, pingouin | Pinguin/Pinguine | pinguim/pinguins | पेंगुइन | ペンギン | 企鹅 | h 0.4-1.2 kg 1-40 v 0.3-0.8 color: black white N
+swan | cisne | cygne | Schwan/Schwäne | cisne | हंस | 白鳥, ハクチョウ | 天鹅 | l 1.25-1.7 g 2-2.4 kg 8-13 v 0.5-1 color: white N
+rabbit | conejo | lapin | Kaninchen/Kaninchen, Hase/Hasen | coelho | ख़रगोश | ウサギ, うさぎ, 兎 | 兔子 | l 0.34-0.5 kg 1.2-2.5 v 0.5-2 t 10-13 color: brown gray N
+mouse/mice | ratón/ratones | souris/souris | Maus/Mäuse | rato, camundongo | चूहा/चूहे | ネズミ, ねずみ, 鼠 | 老鼠 | l 0.075-0.1 kg 0.012-0.03 t 2-3.6 color: gray brown N
+rat | rata | rat | Ratte/Ratten | ratazana | बड़ा चूहा/बड़े चूहे | ドブネズミ | 大老鼠 | l 0.2-0.28 kg 0.2-0.5 t 2-3 color: brown N
+squirrel | ardilla | écureuil | Eichhörnchen/Eichhörnchen | esquilo | गिलहरी/गिलहरियाँ | リス, りす, 栗鼠 | 松鼠 | l 0.19-0.3 kg 0.25-0.6 t 4-6 color: brown red gray N
+hedgehog | erizo | hérisson | Igel/Igel | ouriço | काँटाचूहा/काँटाचूहे | ハリネズミ | 刺猬 | l 0.2-0.3 kg 0.4-1.2 v 0.05-0.3 color: brown N
+fox | zorro | renard | Fuchs/Füchse | raposa | लोमड़ी/लोमड़ियाँ | キツネ, 狐, きつね | 狐狸 | s 0.35-0.5 l 0.45-0.9 kg 3-11 t 11-14 color: orange N
+wolf/wolves | lobo | loup | Wolf/Wölfe | lobo | भेड़िया/भेड़िये | 狼, オオカミ, おおかみ | 狼 | s 0.6-0.85 l 1-1.6 kg 25-65 v 2-2.8 t 13-17 color: gray sound: howl N
+bear | oso | ours/ours | Bär/Bären | urso | भालू | 熊, クマ, くま | 熊 | s 0.7-1.5 l 1.4-2.8 kg 80-400 v 1-1.6 t 11-14 color: brown black sound: roar N
+deer/deer | ciervo | cerf, biche | Hirsch/Hirsche, Reh/Rehe | veado | हिरण | 鹿, シカ | 鹿 | s 0.65-1.4 l 1-2.5 kg 15-240 v 1-1.6 t 13-18 color: brown N
+lion | león/leones | lion | Löwe/Löwen | leão/leões | शेर, सिंह | ライオン, 獅子 | 狮子 | s 0.9-1.2 l 1.4-2.1 kg 110-225 v 0.9-1.4 t 14-20 color: beige sound: roar N
+tiger | tigre | tigre | Tiger/Tiger | tigre | बाघ | 虎, トラ | 老虎 | s 0.8-1.1 l 1.4-2 kg 90-260 v 0.8-1.4 t 13-18 color: orange black sound: roar N
+elephant | elefante | éléphant | Elefant/Elefanten | elefante | हाथी | 象, ゾウ | 大象 | s 2.2-3.4 l 5-7.5 kg 2500-6500 v 1-1.8 t 6-7 color: gray N
+giraffe | jirafa | girafe | Giraffe/Giraffen | girafa | जिराफ़ | キリン | 长颈鹿 | h 4.3-5.7 kg 700-1400 v 1.4-2.2 t 13-16 color: yellow brown N
+zebra | cebra | zèbre | Zebra/Zebras | zebra | ज़ेबरा/ज़ेबरे | シマウマ | 斑马 | s 1.2-1.6 l 2.1-2.7 kg 175-400 t 15-18 color: black white N
+monkey | mono | singe | Affe/Affen | macaco | बंदर | 猿, サル, さる | 猴子 | l 0.35-0.75 kg 3-25 v 0.6-1.5 color: brown N
+kangaroo | canguro | kangourou | Känguru/Kängurus | canguru | कंगारू | カンガルー | 袋鼠 | h 1-1.8 kg 20-85 v 5-7 t 13-19 color: brown gray N
+camel | camello | chameau/chameaux, dromadaire | Kamel/Kamele | camelo | ऊँट | ラクダ, らくだ, 駱駝 | 骆驼 | s 1.7-2.1 l 2.2-3.5 kg 300-690 v 1-1.4 t 11-18 color: beige N
+crocodile | cocodrilo | crocodile | Krokodil/Krokodile | crocodilo | मगरमच्छ | ワニ | 鳄鱼 | l 2.5-5 kg 100-750 v 0.5-1 color: green gray N
+snake | serpiente | serpent | Schlange/Schlangen | cobra, serpente | साँप | 蛇, ヘビ, へび | 蛇 | l 0.5-3 d 0.01-0.08 kg 0.05-10 v 0.2-0.9 color: brown green N
+turtle, tortoise | tortuga | tortue | Schildkröte/Schildkröten | tartaruga | कछुआ/कछुए | 亀, カメ | 乌龟 | l 0.12-0.35 kg 0.3-6 v 0.05-0.15 color: green brown N
+frog | rana | grenouille | Frosch/Frösche | rã, sapo | मेंढक | カエル, かえる, 蛙 | 青蛙 | l 0.05-0.11 kg 0.015-0.1 color: green sound: croak N
+fish/fish | pez/peces | poisson | Fisch/Fische | peixe | मछली/मछलियाँ | 魚, さかな, お魚 | 鱼 | l 0.1-0.6 kg 0.02-3 v 0.2-1 color: gray N
+shark | tiburón/tiburones | requin | Hai/Haie | tubarão/tubarões | शार्क | サメ, 鮫, さめ | 鲨鱼 | l 2-4.9 kg 80-1100 v 0.8-1.5 t 7-15 color: gray N
+dolphin | delfín/delfines | dauphin | Delfin/Delfine | golfinho | डॉल्फ़िन | イルカ, いるか | 海豚 | l 1.9-3.8 kg 150-500 v 1.5-3 t 7-10 color: gray N
+whale | ballena | baleine | Wal/Wale | baleia | ह्वेल | クジラ, 鯨, くじら | 鲸鱼 | l 11-27 kg 25000-150000 v 1-3 t 7-13 color: gray blue N
+octopus | pulpo | pieuvre, poulpe | Krake/Kraken | polvo | अष्टबाहु | タコ, 蛸, たこ | 章鱼 | l 0.3-1.3 kg 1-10 color: orange brown N
+crab | cangrejo | crabe | Krabbe/Krabben | caranguejo | केकड़ा/केकड़े | カニ, 蟹, かに | 螃蟹 | w 0.05-0.25 kg 0.05-3 color: red orange N
+snail | caracol | escargot | Schnecke/Schnecken | caracol/caracóis | घोंघा/घोंघे | カタツムリ | 蜗牛 | l 0.03-0.09 kg 0.005-0.03 v 0.0005-0.003 color: brown N
+butterfly | mariposa | papillon | Schmetterling/Schmetterlinge | borboleta | तितली/तितलियाँ | 蝶, チョウ, ちょうちょ, 蝶々, 蝶たち | 蝴蝶 | g 0.025-0.1 kg 0.0001-0.0005 v 1.5-5 color: orange yellow white has: wing N
+bee | abeja | abeille | Biene/Bienen | abelha | मधुमक्खी/मधुमक्खियाँ | 蜂, ミツバチ | 蜜蜂 | l 0.011-0.015 kg 0.0001-0.00015 v 5-8 color: yellow brown has: wing sound: buzz N
+fly | mosca | mouche | Fliege/Fliegen | mosca | मक्खी/मक्खियाँ | ハエ | 苍蝇 | l 0.006-0.008 v 1.5-2.5 color: black has: wing sound: buzz N
+ant | hormiga | fourmi | Ameise/Ameisen | formiga | चींटी/चींटियाँ | 蟻, アリ | 蚂蚁 | l 0.002-0.012 kg 0.000001-0.00001 v 0.01-0.08 color: black red N
+spider | araña | araignée | Spinne/Spinnen | aranha | मकड़ी/मकड़ियाँ | 蜘蛛, クモ | 蜘蛛 | l 0.005-0.02 t 0.3-0.6 color: brown black N
+tail | cola | queue | Schwanz/Schwänze | cauda, rabo | पूँछ/पूँछें | 尻尾 | 尾巴 | N
+# Plants and nature
+tree | árbol/árboles | arbre | Baum/Bäume | árvore | पेड़ | 木, 木々, 樹木, 樹 | 树, 树木, 大树 | h 5-30 d 3-15 made: wood color: green has: trunk branch leaf sound: rustle N
+oak | roble | chêne | Eiche/Eichen | carvalho | बलूत | オーク | 橡树 | h 20-40 d 15-30 made: wood color: green has: trunk leaf N
+fir tree, spruce | abeto | sapin, épicéa | Tanne/Tannen, Fichte/Fichten | abeto | देवदार | もみの木 | 冷杉 | h 20-50 d 4-9 made: wood color: darkgreen has: trunk N
+palm tree | palmera | palmier | Palme/Palmen | palmeira | ताड़ का पेड़/ताड़ के पेड़ | ヤシの木 | 棕榈树 | h 6-25 d 4-9 made: wood color: green has: trunk leaf N
+apple tree | manzano | pommier | Apfelbaum/Apfelbäume | macieira | सेब का पेड़/सेब के पेड़ | りんごの木 | 苹果树 | h 2.5-8 d 3-7 made: wood color: green has: trunk apple N
+trunk | tronco | tronc | Stamm/Stämme, Baumstamm/Baumstämme | tronco | तना/तने | 幹 | 树干 | d 0.2-1 made: wood color: brown N
+branch | rama | branche | Ast/Äste, Zweig/Zweige | galho | डाल/डालें | 枝 | 树枝 | d 0.01-0.2 made: wood color: brown N
+leaf/leaves | hoja | feuille | Blatt/Blätter | folha | पत्ता/पत्ते | 葉 | 树叶, 叶子 | l 0.04-0.15 w 0.02-0.1 color: green sound: rustle N
+bush, shrub | arbusto | buisson | Busch/Büsche, Strauch/Sträucher | arbusto | झाड़ी/झाड़ियाँ | 茂み | 灌木 | h 0.5-3 d 0.5-3 color: green N
+hedge | seto | haie | Hecke/Hecken | cerca viva/cercas vivas | झाड़ियों की बाड़ | 生け垣 | 树篱 | h 1-2 l 0.4-1 color: green N
+grass | hierba, césped | herbe | Gras/Gräser, Rasen/Rasen | grama, capim/capins | घास | 草, 芝生 | 草 | h 0.03-0.08 color: green N
+flower | flor | fleur | Blume/Blumen | flor | फूल | 花, 花々, お花 | 花 | h 0.1-0.8 d 0.02-0.12 color: red yellow white pink N
+rose | rosa | rose | Rose/Rosen | rosa | गुलाब | バラ, 薔薇, ばら | 玫瑰 | h 0.6-1.5 d 0.05-0.12 color: red pink white N
+sunflower | girasol | tournesol | Sonnenblume/Sonnenblumen | girassol/girassóis | सूरजमुखी | ひまわり, ヒマワリ, 向日葵 | 向日葵 | h 1.5-3 d 0.15-0.3 color: yellow N
+tulip | tulipán/tulipanes | tulipe | Tulpe/Tulpen | tulipa | ट्यूलिप | チューリップ | 郁金香 | h 0.2-0.6 d 0.04-0.08 color: red yellow N
+cactus/cacti | cactus/cactus | cactus/cactus | Kaktus/Kakteen | cacto | नागफनी | サボテン | 仙人掌 | h 0.1-6 d 0.05-0.6 color: green N
+wheat | trigo | blé | Weizen/Weizen | trigo | गेहूँ, गेहूँ के खेत | 小麦, 麦, 麦畑 | 小麦, 麦田, 麦子 | h 0.6-1.2 color: yellow N
+stone, rock | piedra, roca | pierre, caillou/cailloux, rocher | Stein/Steine, Felsen/Felsen | pedra, rocha | पत्थर | 石, 岩 | 石头, 岩石 | d 0.03-1.5 kg 0.04-4500 made: stone color: gray N
+mountain | montaña | montagne | Berg/Berge | montanha | पहाड़ | 山 | 山 | h 600-8849 made: stone color: gray N
+hill | colina | colline | Hügel/Hügel | colina | पहाड़ी/पहाड़ियाँ | 丘 | 小山, 山丘 | h 30-300 color: green N
+river | río | rivière, fleuve | Fluss/Flüsse | rio | नदी/नदियाँ | 川 | 河 | w 5-500 h 0.5-10 v 0.3-2 made: water color: blue sound: splash N
+lake | lago | lac | See/Seen | lago | झील/झीलें | 湖 | 湖 | w 100-20000 h 3-100 made: water color: blue N
+wave | ola | vague | Welle/Wellen | onda | लहर/लहरें | 波 | 波浪 | h 0.3-3 l 10-150 v 4-15 made: water sound: splash N
+island | isla | île | Insel/Inseln | ilha | टापू | 島 | 岛 | w 100-50000 N
+waterfall | cascada | cascade | Wasserfall/Wasserfälle | cachoeira | झरना/झरने | 滝 | 瀑布 | h 3-100 w 1-100 made: water sound: splash N
+cloud | nube | nuage | Wolke/Wolken | nuvem/nuvens | बादल | 雲 | 云 | w 200-2000 h 200-2000 v 3-15 made: water color: white N
+raindrop | gota de lluvia/gotas de lluvia | goutte de pluie/gouttes de pluie | Regentropfen/Regentropfen | gota de chuva/gotas de chuva | बारिश की बूँद/बारिश की बूँदें | 雨粒 | 雨滴 | d 0.0005-0.005 v 2-9 made: water N
+snowflake | copo de nieve/copos de nieve | flocon de neige/flocons de neige | Schneeflocke/Schneeflocken | floco de neve/flocos de neve | बर्फ़ का फाहा/बर्फ़ के फाहे | 雪片 | 雪花 | d 0.001-0.01 v 0.5-1.5 made: ice color: white N
+hailstone | granizo/granizos | grêlon | Hagelkorn/Hagelkörner | pedra de granizo/pedras de granizo | ओला/ओले | ひょう | 冰雹 | d 0.005-0.05 v 4-25 made: ice color: white N
+snowman/snowmen | muñeco de nieve/muñecos de nieve | bonhomme de neige/bonshommes de neige | Schneemann/Schneemänner | boneco de neve/bonecos de neve | बर्फ़ का पुतला/बर्फ़ के पुतले | 雪だるま | 雪人 | h 1-2 d 0.5-0.9 made: ice color: white P
+campfire, fire | hoguera, fuego | feu de camp/feux de camp, feu/feux | Lagerfeuer/Lagerfeuer, Feuer/Feuer | fogueira, fogo | अलाव, आग | 焚き火, 火 | 篝火, 火 | h 0.5-1.2 d 0.6-1 color: orange yellow sound: crackle P
+earth | Tierra | Terre | Erde/Erden | Terra | पृथ्वी | 地球 | 地球 | d 12742000 kg 5.97e24 v 29780 color: blue D
+moon | luna | lune | Mond/Monde | lua | चाँद | 月 | 月亮 | d 3474800 kg 7.35e22 v 1022 color: gray D
+sun | sol/soles | soleil | Sonne/Sonnen | sol/sóis | सूरज | 太陽 | 太阳 | d 1391400000 kg 1.99e30 color: white yellow D
+
+# In stories, in space, and more animals
+bat | murciélago | chauve-souris/chauves-souris | Fledermaus/Fledermäuse | morcego | चमगादड़ | コウモリ | 蝙蝠 | l 0.04-0.09 g 0.2-0.4 kg 0.005-0.03 v 4-10 color: brown black has: wing head N
+firefly/fireflies | luciérnaga | luciole | Glühwürmchen/Glühwürmchen | pirilampo, vaga-lume | जुगनू | ホタル, 蛍, ほたる | 萤火虫 | l 0.005-0.025 v 0.3-1 color: black has: wing head N
+parrot | loro, papagayo | perroquet | Papagei/Papageien | papagaio | तोता/तोते | オウム | 鹦鹉 | l 0.2-1 kg 0.03-1.5 v 8-16 color: green red has: wing head tail sound: chirp N
+planet | planeta | planète | Planet/Planeten | planeta | ग्रह | 惑星 | 行星 | d 4879000-142984000 color: blue D
+star | estrella | étoile | Stern/Sterne | estrela | तारा/तारे | 星, 星々, 星たち | 星星, 恒星 | d 150000000-1000000000000 color: white D
+asteroid, meteorite | asteroide, meteorito | astéroïde, météorite | Asteroid/Asteroiden, Meteorit/Meteoriten | asteroide, meteorito | क्षुद्रग्रह, उल्कापिंड | 小惑星, 隕石 | 小行星, 陨石 | d 1-940000 made: stone color: gray D
+spaceship, spacecraft | nave espacial/naves espaciales | vaisseau spatial/vaisseaux spatiaux | Raumschiff/Raumschiffe | nave espacial/naves espaciais | अंतरिक्ष यान | 宇宙船 | 飞船, 宇宙飞船 | l 7-37 w 3-24 h 3-17 made: metal color: white has: wing window V
+ufo, flying saucer | ovni, platillo volante/platillos volantes | ovni, soucoupe volante/soucoupes volantes | UFO/UFOs, fliegende Untertasse/fliegende Untertassen | óvni, disco voador/discos voadores | उड़न तश्तरी | UFO, 空飛ぶ円盤 | 飞碟 | d 5-15 h 1.5-4 made: metal color: gray F
+robot | robot | robot | Roboter/Roboter | robô | रोबोट | ロボット | 机器人 | h 0.5-1.9 made: metal color: gray has: head arm leg P
+zombie | zombi, zombie | zombie | Zombie/Zombies | zumbi | ज़ॉम्बी | ゾンビ | 僵尸 | h 1.5-1.9 v 0.5-1.5 color: green has: head arm leg F
+monster | monstruo | monstre | Monster/Monster, Ungeheuer/Ungeheuer | monstro | राक्षस | 怪物, モンスター | 怪物 | h 1.5-4 color: purple has: head arm leg F
+alien | extraterrestre, alienígena | extraterrestre | Außerirdischer/Außerirdische, Alien/Aliens | extraterrestre, alienígena | एलियन | 宇宙人, エイリアン | 外星人 | h 1-2 color: green has: head arm leg F
+ghost | fantasma | fantôme | Geist/Geister, Gespenst/Gespenster | fantasma | भूत | 幽霊, おばけ | 鬼魂, 幽灵 | h 1.5-1.9 color: white F
+skeleton | esqueleto | squelette | Skelett/Skelette | esqueleto | कंकाल | ガイコツ, 骸骨 | 骷髅 | h 1.5-1.8 color: white has: head arm leg N
+vampire | vampiro | vampire | Vampir/Vampire | vampiro | पिशाच | 吸血鬼 | 吸血鬼 | h 1.6-1.9 color: black has: head arm leg F
+witch/witches | bruja | sorcière | Hexe/Hexen | bruxa | चुड़ैल | 魔女 | 女巫 | h 1.5-1.8 color: black has: head arm leg F
+wizard | mago | sorcier, magicien | Zauberer/Zauberer | feiticeiro, mago | जादूगर | 魔法使い | 巫师, 魔法师 | h 1.6-1.9 color: blue has: head arm leg F
+knight | caballero | chevalier | Ritter/Ritter | cavaleiro | शूरवीर | 騎士 | 骑士 | h 1.6-1.9 made: metal color: gray has: head arm leg sword F
+pirate | pirata | pirate | Pirat/Piraten | pirata | समुद्री डाकू | 海賊 | 海盗 | h 1.6-1.9 color: red has: head arm leg F
+ninja | ninja | ninja | Ninja/Ninjas | ninja | निंजा | 忍者 | 忍者 | h 1.6-1.8 color: black has: head arm leg F
+princess | princesa | princesse | Prinzessin/Prinzessinnen | princesa | राजकुमारी | お姫様, 姫 | 公主 | h 1.5-1.75 color: pink has: head arm leg F
+king | rey | roi | König/Könige | rei/reis | राजा | 王様 | 国王 | h 1.6-1.9 color: red has: head arm leg F
+soldier | soldado | soldat | Soldat/Soldaten | soldado | सैनिक | 兵士 | 士兵 | h 1.6-1.9 color: green has: head arm leg N
+dragon | dragón/dragones | dragon | Drache/Drachen | dragão/dragões | ड्रैगन | ドラゴン, 竜 | 龙 | l 5-20 h 2-6 g 8-25 v 10-30 color: red has: wing head tail F
+unicorn | unicornio | licorne | Einhorn/Einhörner | unicórnio | यूनिकॉर्न | ユニコーン | 独角兽 | s 1.3-1.6 l 2.1-2.5 color: white has: head leg tail F
+dinosaur | dinosaurio | dinosaure | Dinosaurier/Dinosaurier | dinossauro | डायनासोर | 恐竜 | 恐龙 | l 1-30 h 0.5-12 v 1-8 color: green has: head leg tail N
+panda | panda, oso panda/osos panda | panda | Panda/Pandas | panda | पांडा | パンダ | 熊猫 | s 0.6-0.9 l 1.2-1.8 kg 70-125 color: white black has: head leg N
+koala | koala | koala | Koala/Koalas | coala | कोआला | コアラ | 考拉 | l 0.6-0.85 kg 4-15 color: gray has: head leg N
+gorilla | gorila | gorille | Gorilla/Gorillas | gorila | गोरिल्ला | ゴリラ | 大猩猩 | h 1.4-1.8 kg 70-180 color: black has: head arm leg N
+polar bear | oso polar/osos polares | ours polaire, ours blanc | Eisbär/Eisbären | urso polar/ursos polares | ध्रुवीय भालू | シロクマ, ホッキョクグマ | 北极熊 | s 1-1.5 l 1.8-2.5 kg 150-700 color: white has: head leg N
+moose/moose, elk | alce | élan, orignal | Elch/Elche | alce | मूस | ヘラジカ | 驼鹿 | s 1.4-2.1 l 2.4-3.1 kg 200-700 color: brown has: head leg N
+reindeer/reindeer | reno | renne | Rentier/Rentiere | rena | बारहसिंगा | トナカイ | 驯鹿 | s 0.85-1.5 l 1.6-2.1 kg 60-300 color: brown gray has: head leg N
+seal | foca | phoque | Robbe/Robben, Seehund/Seehunde | foca | सील | アザラシ | 海豹 | l 1.2-1.9 kg 50-170 color: gray has: head tail N
+ostrich/ostriches | avestruz | autruche | Strauß/Strauße | avestruz | शुतुरमुर्ग | ダチョウ | 鸵鸟 | h 2.1-2.8 kg 100-150 t 15-20 color: black white has: head leg wing N
+flamingo | flamenco | flamant rose/flamants roses | Flamingo/Flamingos | flamingo | राजहंस | フラミンゴ | 火烈鸟 | h 1.2-1.45 kg 2-4 color: pink has: head leg wing N
+jellyfish/jellyfish | medusa | méduse | Qualle/Quallen | água-viva/águas-vivas, medusa | जेलीफ़िश | クラゲ | 水母 | d 0.02-0.5 color: pink N
+starfish/starfish | estrella de mar/estrellas de mar | étoile de mer/étoiles de mer | Seestern/Seesterne | estrela-do-mar/estrelas-do-mar | तारामछली/तारामछलियाँ | ヒトデ | 海星 | d 0.1-0.3 color: orange N
+squid/squid | calamar | calmar | Tintenfisch/Tintenfische | lula | स्क्विड | イカ | 鱿鱼 | l 0.2-0.6 color: pink N
+lizard | lagarto, lagartija | lézard | Eidechse/Eidechsen | lagarto | छिपकली/छिपकलियाँ | トカゲ | 蜥蜴 | l 0.1-0.3 color: green has: head leg tail N
+dragonfly/dragonflies | libélula | libellule | Libelle/Libellen | libélula | व्याध पतंग | トンボ | 蜻蜓 | l 0.03-0.08 g 0.05-0.11 v 3-8 color: blue has: wing head N
+ladybug, ladybird | mariquita | coccinelle | Marienkäfer/Marienkäfer | joaninha | सोनपंखी | テントウムシ | 瓢虫 | l 0.005-0.008 color: red has: wing head N
+beetle | escarabajo | scarabée | Käfer/Käfer | besouro | भृंग | カブトムシ, 甲虫 | 甲虫 | l 0.005-0.05 color: black has: wing head N
+hamster | hámster/hámsteres | hamster | Hamster/Hamster | hamster | हैम्स्टर | ハムスター | 仓鼠 | l 0.05-0.18 kg 0.02-0.15 color: brown has: head leg N
+gem, diamond, jewel | gema, diamante, joya | gemme, diamant, joyau/joyaux | Edelstein/Edelsteine, Diamant/Diamanten, Juwel/Juwelen | gema, diamante, joia | रत्न, हीरा/हीरे | 宝石, ダイヤモンド | 宝石, 钻石 | d 0.005-0.02 made: stone color: blue P
+treasure chest, treasure | cofre del tesoro/cofres del tesoro, tesoro | coffre au trésor/coffres au trésor, trésor | Schatztruhe/Schatztruhen, Schatz/Schätze | baú do tesouro/baús do tesouro, tesouro | ख़ज़ाने का संदूक, ख़ज़ाना | 宝箱, 宝物 | 宝箱, 宝藏 | l 0.5-0.9 w 0.3-0.5 h 0.35-0.6 made: wood color: brown P
+lantern | farol/faroles, farolillo | lanterne | Lampion/Lampions | lanterna | लालटेन | 提灯, ランタン | 灯笼 | h 0.2-0.4 d 0.12-0.25 color: yellow P
+torch/torches | antorcha | torche, flambeau/flambeaux | Fackel/Fackeln | tocha | मशाल/मशालें | たいまつ | 火把 | h 0.4-0.7 d 0.03-0.05 made: wood color: brown P
+tank | tanque | char d'assaut/chars d'assaut, tank | Panzer/Panzer | tanque de guerra/tanques de guerra | टैंक | 戦車 | 坦克 | l 6.5-8 w 3.3-3.8 h 2.2-2.6 kg 40000-70000 t 15-20 made: metal color: green sound: engine_noise V
+hamburger, burger | hamburguesa | hamburger | Hamburger/Hamburger, Burger/Burger | hambúrguer/hambúrgueres | बर्गर | ハンバーガー | 汉堡 | d 0.09-0.12 h 0.05-0.09 color: brown P
+donut, doughnut | dónut/dónuts, rosquilla | beignet, donut | Donut/Donuts | rosquinha, donut | डोनट | ドーナツ | 甜甜圈 | d 0.07-0.1 color: brown P
+ice cream | helado | glace à l'italienne/glaces à l'italienne | Eiswaffel/Eiswaffeln, Eistüte/Eistüten | sorvete, gelado | आइसक्रीम | アイスクリーム | 冰淇淋 | h 0.12-0.2 d 0.05-0.07 color: white P

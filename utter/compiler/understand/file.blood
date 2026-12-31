@@ -1,0 +1,298 @@
+/// Whole files: finds the sentences that are not understood, says what they could mean, and puts in what is sure.
+namespace utter.understand
+
+/// A sentence that is not understood, or the beginning of a block, and what it could mean.
+pub struct Free {
+    pub line: u64
+    /// its first and last character, counted from the start of the file; with its full stop
+    pub a: u64
+    pub b: u64
+    pub text: str
+    pub means: Vec<str>
+    /// Is the first meaning sure?
+    pub sure: bool
+}
+/// A change of a text: these characters become something else.
+struct Edit {
+    a: u64
+    b: u64
+    new: str
+}
+/// What was found out about one file.
+pub struct Review {
+    pub list: Vec<Free>
+    /// the text with everything put in that is sure
+    pub text: str
+}
+/// More than this and a file is not looked at in one go.
+const ROUNDS: u64 = 200
+
+/// Puts the changes into a text.
+fn applied(cs: Vec<u32>, edits: Vec<Edit>) -> str {
+    let out = ""
+    let at: u64 = 0
+    for e in edits {
+        out.push(utter.syntax.text_of(cs.view_of()[at..e.a]))
+        out.push(e.new)
+        at = e.b
+    }
+    out.push(utter.syntax.text_of(cs.view_of()[at..]))
+    out
+}
+/// Where a character of the changed text stood before; nothing inside of a change.
+fn before(edits: Vec<Edit>, i: u64) -> Option<u64> {
+    let old: u64 = 0
+    let new: u64 = 0
+    for e in edits {
+        let same = e.a - old
+        if i < new + same { return .Some(old + (i - new)) }
+        new += same
+        let n = utter.syntax.chars(e.new).len()
+        if i < new + n { return .None }
+        new += n
+        old = e.b
+    }
+    .Some(old + (i - new))
+}
+fn add_edit(mut edits: Vec<Edit>, move e: Edit) {
+    let i = edits.len()
+    while i > 0 && edits[i - 1].a > e.a { i -= 1 }
+    edits.push(move e)
+    let k = edits.len() - 1
+    while k > i {
+        edits.swap(k, k - 1)
+        k -= 1
+    }
+}
+
+/// What is known where a sentence stands, for reading it.
+struct Place {
+    scope: Vec<str>
+    about: u64
+}
+/// One look at all sentences of a file.
+struct Look {
+    l: view utter.syntax.Lang
+    p: view utter.Program
+    s: view utter.Sheet
+    phrases: view utter.syntax.Phrases
+    own: view Vec<Rule>
+    u: view Understanding
+    /// "say 1", which stands in for the actions of a block
+    filler: str
+}
+/// Is there something new that is sure? Then what follows is looked at again, with it.
+fn Look.enough(k: Look, out: Vec<Free>) -> bool {
+    let n = out.len()
+    n > 0 && out[n - 1].sure && introduces(out[n - 1].means[0], k.l, k.p.names, k.phrases)
+}
+/// The names and the kind of thing that the beginning of a block gives to what is inside.
+fn inside(t: utter.syntax.Trees, n: u64, mut p: Place) {
+    let op = t.op(n)
+    if op == "each" || op == "start" { p.about = t.id(t.kid(n, 0)) + 2 }
+    if t.introduces(n) is .Some(x) && op != "let" { p.scope.push(x) }
+    for k in t.nodes[n].kids { if t.op(k) == "seq" { for x in t.nodes[k].kids { inside(t, x, mut p) } } }
+}
+/// Reads a text of its own, as a sentence or, in a block, as actions; what it gives to actions inside.
+fn Look.opens(k: Look, text: str, at: Place, block: bool) -> Option<Place> {
+    let .Ok(s) = try utter.Sheet.of(text, k.l) else { return .None }
+    if s.parts.len() != 1 { return .None }
+    let r = utter.syntax.Reader.new(k.l, s.src, k.p.names, k.phrases, s.parts[0])
+    let w = utter.syntax.Work.new(utter.syntax.Trees.new(), false)
+    let out = Place { scope: at.scope.clone(), about: at.about }
+    if !block && (try r.sentence(mut w)) is .Ok(n) {
+        inside(w.trees, n, mut out)
+        return .Some(move out)
+    }
+    let all: Vec<u64> = []
+    let scope = at.scope.clone()
+    if (try r.statement(mut w, mut all, mut scope)) is .Err(_) || all.is_empty() { return .None }
+    inside(w.trees, all[0], mut out)
+    .Some(move out)
+}
+fn Look.desk(k: Look, known: Known) -> Desk from { k, known } { Desk { l: k.l, p: k.p, known, own: k.own, phrases: k.phrases } }
+fn Look.known(k: Look, at: Place) -> Known {
+    let v = Known.of(k.p)
+    v.scope = at.scope.clone()
+    v.about = at.about
+    v
+}
+/// Looks at sentences that stand together. `block`: they are the actions of a block.
+fn Look.parts(k: Look, parts: Vec<utter.syntax.Part>, move at: Place, block: bool, mut out: Vec<Free>) {
+    let actions: Vec<u64> = []
+    let w = utter.syntax.Work.new(utter.syntax.Trees.new(), false)
+    for part in parts {
+        let r = utter.syntax.Reader.new(k.l, k.s.src, k.p.names, k.phrases, part)
+        if !block && (try r.sentence(mut w)) is .Ok(_) { continue }
+        match try r.statement(mut w, mut actions, mut at.scope) {
+            .Ok(_) => continue
+            // several exact meanings: that is said elsewhere
+            .Err(e) => if e is .Ambiguous { .. } { continue }
+        }
+        if part.kids.is_empty() {
+            for piece in k.pieces(part.a, part.b) {
+                k.one(piece.0, piece.1, at, block, mut out)
+                if k.enough(out) { return }
+            }
+            continue
+        }
+        let head = k.s.src.show(part.a, part.b)
+        let inner = k.opens("$head ${k.filler}", at, block)
+        if inner is .None {
+            // the beginning itself is worded freely
+            let text = "$head ${k.filler}"
+            let .Ok(s) = try utter.Sheet.of(text, k.l) else { continue }
+            let known = k.known(at)
+            let found = k.u.propose(k.desk(known), s.src, 0, s.src.cs.len(), block)
+            let f = Free { line: k.s.src.line(part.a), a: part.a, b: part.b, text: head.clone(), means: [], sure: false }
+            for x in found {
+                let .Some(h) = k.without_filler(x.text) else { continue }
+                if f.means.is_empty() {
+                    inner = k.opens("$h ${k.filler}", at, block)
+                    f.sure = x.sure
+                }
+                f.means.push(move h)
+            }
+            out.push(move f)
+        }
+        let .Some(p) = move inner else { continue }
+        k.parts(part.kids, move p, true, mut out)
+    }
+}
+/// The beginning of a block, from a sentence that ends with the stand-in.
+fn Look.without_filler(k: Look, text: str) -> Option<str> {
+    let c = utter.syntax.chars(k.filler)
+    let t = utter.syntax.chars(text)
+    if t.len() < c.len() + 2 { return .None }
+    let from = t.len() - c.len()
+    for i in 0..c.len() { if utter.syntax.lower(t[from + i]) != utter.syntax.lower(c[i]) { return .None } }
+    while from > 0 && utter.syntax.is_space(t[from - 1]) { from -= 1 }
+    if from == 0 { return .None }
+    let last = utter.syntax.normal(t[from - 1])
+    if last == ':' { return .Some(utter.syntax.text_of(t.view_of()[..from])) }
+    if last == ',' { from -= 1 }
+    .Some("${utter.syntax.text_of(t.view_of()[..from])}:")
+}
+/// The lines of a stretch, and its sentences that end with "!" or "?".
+fn Look.pieces(k: Look, a: u64, b: u64) -> Vec<(u64, u64)> {
+    let cs = k.s.src.cs
+    let out: Vec<(u64, u64)> = []
+    let from = a
+    let i = a
+    while i <= b {
+        let cut = i == b || k.s.src.raw[i] == '\n' || (cs[i] == '!' || cs[i] == '?' || cs[i] == '！' || cs[i] == '？') && (i + 1 >= b || utter.syntax.is_space(cs[i + 1]) || cs[i] > 127)
+        if cut {
+            let to = i
+            while from < to && utter.syntax.is_space(cs[from]) { from += 1 }
+            while to > from && utter.syntax.is_space(cs[to - 1]) { to -= 1 }
+            if to > from { out.push((from, to)) }
+            from = i + 1
+        }
+        i += 1
+    }
+    out
+}
+fn Look.one(k: Look, a: u64, b: u64, at: Place, block: bool, mut out: Vec<Free>) {
+    let cs = k.s.src.cs
+    // with its full stop
+    let end = b
+    if end < cs.len() && (cs[end] == '.' || cs[end] == utter.syntax.STOP || cs[end] == '!' || cs[end] == '?' || cs[end] == '！' || cs[end] == '？') { end += 1 }
+    let known = k.known(at)
+    let f = Free { line: k.s.src.line(a), a, b: end, text: k.s.src.show(a, b), means: [], sure: false }
+    let found = k.u.propose(k.desk(known), k.s.src, a, b, block)
+    if found.len() > 0 { f.sure = found[0].sure }
+    for x in found { f.means.push(x.text.clone()) }
+    out.push(move f)
+}
+
+/// Does a text introduce a name?
+fn introduces(text: str, l: utter.syntax.Lang, names: utter.syntax.Names, phrases: utter.syntax.Phrases) -> bool {
+    let .Ok(s) = try utter.Sheet.of(text, l) else { return false }
+    let w = utter.syntax.Work.new(utter.syntax.Trees.new(), false)
+    for p in s.parts {
+        if utter.syntax.Reader.new(l, s.src, names, phrases, p).heading(mut w) is .Some(_) { return true }
+    }
+    false
+}
+/// Looks at one file among those of a program: `which` of `files`. What is sure is put in first, because later sentences may
+/// need the names that it introduces; then a likely meaning of a sentence that introduces something, so that others can be
+/// understood, but nothing that hangs on it is sure.
+pub fn Understanding.review(u: Understanding, langs: Vec<utter.syntax.Lang>, files: Vec<utter.Input>, which: u64) -> Review {
+    let l = langs[files[which].lang]
+    let cs = utter.syntax.author_chars(files[which].text)
+    let edits: Vec<Edit> = []
+    let sure: Vec<Edit> = []
+    let list: Vec<Free> = []
+    let doubtful = false
+    let round: u64 = 0
+    while round < ROUNDS {
+        round += 1
+        let texts: Vec<utter.Input> = []
+        for i in 0..files.len() {
+            let text = if i == which { applied(cs, edits) } else { files[i].text.clone() }
+            texts.push(utter.Input { name: files[i].name.clone(), text: move text, lang: files[i].lang, wording: files[i].wording.clone() })
+        }
+        let p = utter.Program.new()
+        if (try p.read(langs, texts)) is .Ok(_) { break }
+        let .Ok(s) = try utter.Sheet.of(texts[which].text, l) else { break }
+        let phrases = utter.syntax.Phrases.of(p.names, l)
+        let own = own_wordings(u.words, l, p.names)
+        let t = utter.syntax.Trees.new()
+        let one = t.num(1.0)
+        let say = t.node("say", [one])
+        let filler = utter.syntax.Writer { l: l, names: p.names, parens: false, quoted: false, blocks: false }.any(t, say, [])
+        let found: Vec<Free> = []
+        Look { l: l, p: p, s: s, phrases: phrases, own: own, u: u, filler: move filler }.parts(s.parts, Place { scope: [], about: NONE }, false, mut found)
+        let fresh = false
+        let left: Vec<Free> = []
+        let last = edits.clone()
+        for f in move found {
+            // places as they are in the file
+            let .Some(a) = before(last, f.a) else { continue }
+            let b = before(last, f.b - 1) ?? a
+            f.a = a
+            f.b = b + 1
+            f.line = utter.syntax.line_at(cs, a)
+            if doubtful { f.sure = false }
+            if f.sure {
+                let new = indented(cs, a, f.means[0])
+                sure.push(Edit { a, b: b + 1, new: new.clone() })
+                add_edit(mut edits, Edit { a, b: b + 1, new: move new })
+                list.push(move f)
+                fresh = true
+            } else {
+                left.push(move f)
+            }
+        }
+        if fresh { continue }
+        // one at a time: the first one that brings in something new
+        for f in left {
+            if fresh || f.means.is_empty() || !introduces(f.means[0], l, p.names, phrases) { continue }
+            add_edit(mut edits, Edit { a: f.a, b: f.b, new: indented(cs, f.a, f.means[0]) })
+            list.push(f.clone())
+            fresh = true
+            doubtful = true
+        }
+        // what was put in although it is not sure stays a question
+        for f in move left {
+            let there = false
+            for x in list { there = there || x.a == f.a }
+            if !there && !fresh { list.push(move f) }
+        }
+        if !fresh { break }
+    }
+    list.sort_by { x, y => x.a.cmp(y.a) }
+    sure.sort_by { x, y => x.a.cmp(y.a) }
+    Review { text: applied(cs, sure), list: move list }
+}
+/// A text whose further lines begin below the first.
+pub fn indented(cs: Vec<u32>, at: u64, text: str) -> str {
+    let a = at
+    while a > 0 && cs[a - 1] != '\n' { a -= 1 }
+    let space = ""
+    while a < at && utter.syntax.is_space(cs[a]) {
+        std.text.push_scalar(mut space, cs[a])
+        a += 1
+    }
+    text.replace("\n", "\n$space")
+}

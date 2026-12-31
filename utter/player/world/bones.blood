@@ -370,7 +370,8 @@ pub fn weigh_bones(index: i64, argument: u64) {
             for k in 1..n {
                 let a = mine.get(0)
                 let b = mine.get(k)
-                if a.at.minus(b.at).length() > 0.6 * least(w.bones.get(a.bone.to_u64()).radius, w.bones.get(b.bone.to_u64()).radius) { doubt = true }
+                if a.at.minus(b.at).length() > 0.6 * least(w.bones.get(a.bone.to_u64()).radius,
+                    w.bones.get(b.bone.to_u64()).radius) { doubt = true }
             }
             if !doubt { continue }
             // The thinnest limb says what is uneven: for a chest, the gap beside the arm would be nothing

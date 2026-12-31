@@ -1,0 +1,1035 @@
+/// What somebody wishes for: read from any words in any order, and changed by what is said later.
+namespace utter.wish
+
+/// A kind of thing in a wish.
+struct Item {
+    /// its place in the table of things
+    thing: u64
+    /// Is it the one that the player steers?
+    mine: bool
+    count: Option<f64>
+    /// 1 a few, 2 many
+    much: u64
+    /// how much more or fewer than usual, after "more" and "fewer"
+    share: f64
+    colors: Vec<str>
+    size: f64
+    pace: f64
+    shines: bool
+    does: Vec<str>
+    /// the thing that it circles around
+    around: Option<u64>
+}
+/// "chase", "flee", "collect" or "beware": what `a` does with `b`; for the player's own rules `a` does not count.
+struct Rule {
+    what: str
+    a: u64
+    b: u64
+}
+/// Words that nothing could be made of.
+struct Lost {
+    text: str
+    /// what comes closest
+    near: Option<str>
+}
+pub struct Wish {
+    places: Vec<str>
+    wide: f64
+    hour: Option<f64>
+    weather: Vec<str>
+    moods: Vec<str>
+    items: Vec<Item>
+    rules: Vec<Rule>
+    gone: Vec<u64>
+    camera: str
+    /// the thing that the camera follows
+    after: Option<u64>
+    keys: bool
+    goal: Option<f64>
+    limit: Option<f64>
+    survive: Option<f64>
+    /// how bright, 1 is usual
+    light: f64
+    pace: f64
+    /// what the last words added or changed, in short words that are the same in all languages
+    facts: Vec<str>
+    lost: Vec<Lost>
+    /// the item that was spoken of last
+    last: Option<u64>
+}
+pub fn Wish.new() -> Wish {
+    Wish {
+        places: [], wide: 1.0, hour: .None, weather: [], moods: [], items: [], rules: [], gone: [], camera: "", after: .None, keys: false, goal: .None
+        limit: .None, survive: .None, light: 1.0, pace: 1.0, facts: [], lost: [], last: .None
+    }
+}
+fn Wish.fact(mut w: Wish, s: str) { if !w.facts.contains(s) { w.facts.push(s.clone()) } }
+fn put(mut v: Vec<str>, s: str) { if !v.contains(s) { v.push(s.clone()) } }
+/// The part after the first dot: "hour.23" gives "23".
+fn after_dot(s: str) -> str {
+    let i: u64 = 0
+    while i < s.len() && s.byte(i) != '.' { i += 1 }
+    if i >= s.len() { "" } else { s[i + 1..].clone() }
+}
+/// A noun of a clause.
+struct Noun {
+    /// its piece
+    p: u64
+    /// the thing, or a place
+    thing: Option<u64>
+    /// stands behind "in", "with", "between": it seldom does anything itself
+    aside: bool
+    item: u64
+}
+const NOWHERE: u64 = 0xffffffff
+
+/// One clause at work.
+struct Clause {
+    e: view Ear
+    things: view utter.Things
+    a: u64
+    b: u64
+    /// the whole sentence that it stands in
+    from: u64
+    to: u64
+    nouns: Vec<Noun>
+    /// Is this said about something that is already there?
+    later: bool
+}
+fn Wish.name(w: Wish, c: Clause, item: u64) -> str { c.things.names(w.items[item].thing, "en")[0][0].clone() }
+
+/// Reads a text and puts what it says into the wish.
+pub fn Wish.take(mut w: Wish, e: Ear, things: utter.Things, text: str, later: bool) {
+    w.facts.clear()
+    w.lost.clear()
+    let (clear, seams) = e.parted(text)
+    let h = e.hear(clear)
+    let from: u64 = 0
+    let n = h.list.len()
+    // "18:30"
+    for i in 0..n {
+        if i + 2 < n && h.list[i + 1].is(.Mark) && h.list[i + 1].senses[0].name == ":" && h.list[i].number() is .Some(x) && h.list[i + 2].number() is .Some(y) {
+            if h.t.span(h.list[i].a, h.list[i].b).1 + 1 != h.t.span(h.list[i + 2].a, h.list[i + 2].b).0 || x.0 > 24.0 || y.0 >= 60.0 { continue }
+            w.at_hour(x.0 + y.0 / 60.0)
+            for k in i..i + 3 {
+                h.list[k].used = true
+                h.list[k].senses = [Sense { sort: .Idea, name: "fill", i: 0, v: 0.0, cost: 0.0 }]
+            }
+        }
+    }
+    let start: u64 = 0
+    for i in 0..n + 1 {
+        let mark = i == n || h.list[i].is(.Mark) && is_break(h.list[i].senses[0].name)
+        if !mark { continue }
+        if i > from {
+            let to = i
+            while to < n && !(h.list[to].is(.Mark) && ends(h.list[to].senses[0].name)) { to += 1 }
+            let c = Clause { e: e, things: things, a: from, b: i, from: start, to, nouns: [], later }
+            w.clause(mut c, h.t, mut h.list)
+        }
+        if i < n && ends(h.list[i].senses[0].name) { start = i + 1 }
+        from = i + 1
+    }
+    w.settle(Clause { e: e, things: things, a: 0, b: 0, from: 0, to: 0, nouns: [], later })
+    w.leftover(e, h, seams)
+}
+fn ends(s: str) -> bool { match s { "." | "!" | "?" | "。" | "।" | "…" | ";" | "；" => true, _ => false } }
+fn is_break(s: str) -> bool {
+    match s { "," | "." | ";" | ":" | "!" | "?" | "、" | "，" | "；" | "：" | "(" | ")" | "。" | "।" | "…" | "–" | "—" => true, _ => false }
+}
+fn Wish.at_hour(mut w: Wish, h: f64) {
+    w.hour = .Some(h)
+    w.fact("hour:${utter.syntax.decimal(h)}")
+}
+/// Words between which an adjective still finds its noun.
+fn Piece.soft(p: Piece) -> bool {
+    if p.is(.Number) || p.color() is .Some(_) { return true }
+    for name in ["fill", "size.", "pace.", "colorful", "amount.", "mood.", "one", "cmp.", "shine", "people"] { if p.has(name) { return true } }
+    false
+}
+/// The noun that a word at `p` belongs to.
+fn Clause.noun_for(c: Clause, list: Vec<Piece>, p: u64, number: bool) -> Option<u64> {
+    let next: Option<u64> = .None
+    let prev: Option<u64> = .None
+    for i in 0..c.nouns.len() {
+        if c.nouns[i].p < p { prev = .Some(i) }
+        if c.nouns[i].p > p && next is .None { next = .Some(i) }
+    }
+    let near_next = false
+    if next is .Some(i) {
+        near_next = true
+        for k in p + 1..c.nouns[i].p { near_next = near_next && list[k].soft() }
+    }
+    let near_prev = false
+    if prev is .Some(i) {
+        near_prev = true
+        for k in c.nouns[i].p + 1..p { near_prev = near_prev && list[k].soft() }
+    }
+    if number || c.e.before {
+        if near_next { return next }
+        if prev is .Some(_) { return prev }
+        return next
+    }
+    if near_prev { return prev }
+    if near_next { return next }
+    if prev is .Some(_) { return prev }
+    next
+}
+/// The item that a word without a noun is about.
+fn Wish.context(w: Wish) -> Option<u64> {
+    if w.last is .Some(i) && i < w.items.len() { return .Some(i) }
+    if w.items.is_empty() { .None } else { .Some(w.items.len() - 1) }
+}
+fn Wish.find(w: Wish, thing: u64, mine: bool) -> Option<u64> {
+    for i in 0..w.items.len() { if w.items[i].thing == thing && w.items[i].mine == mine { return .Some(i) } }
+    .None
+}
+fn Wish.mention(mut w: Wish, c: Clause, thing: u64, mine: bool) -> u64 {
+    if w.find(thing, mine) is .Some(i) { return i }
+    w.items.push(Item { thing, mine, count: .None, much: 0, share: 1.0, colors: [], size: 1.0, pace: 1.0, shines: false, does: [], around: .None })
+    let i = w.items.len() - 1
+    w.fact("thing:${w.name(c, i)}")
+    i
+}
+fn Wish.clause(mut w: Wish, mut c: Clause, t: utter.understand.Lattice, mut list: Vec<Piece>) {
+    let (a, b) = (c.a, c.b)
+    c.choose(t, mut list)
+    // the camera has clauses of its own
+    if w.view(c, mut list) { return }
+    let clock = false
+    for i in a..b { clock = clock || i + 1 < b && list[i].number() is .Some(_) && list[i + 1].has("oclock") }
+    for i in a..b {
+        if clock && list[i].has("hour.") { list[i].used = true }
+        if !clock && list[i].idea("hour.") is .Some(h) {
+            w.at_hour(std.num.parse_f64(after_dot(h)) ?? 12.0)
+            list[i].used = true
+        }
+        if list[i].has("fill") || list[i].has("on") || list[i].has("around") || list[i].has("when") || list[i].has("it") { list[i].used = true }
+        if i + 1 < b && list[i].number() is .Some(x) && list[i + 1].has("oclock") && x.0 <= 24.0 {
+            let late = i + 2 < b && list[i + 2].has("pm") && x.0 < 12.0
+            for k in a..b {
+                if list[k].idea("hour.") is .Some(h) && x.0 < 12.0 { late = late || (std.num.parse_f64(after_dot(h)) ?? 0.0) >= 13.0 }
+            }
+            w.at_hour(if late { x.0 + 12.0 } else { x.0 })
+            list[i].used = true
+            list[i + 1].used = true
+        }
+        for x in ["undo", "keys", "key.space"] { if list[i].has(x) { list[i].used = true } }
+        if list[i].has("water") {
+            list[i].used = true
+            if w.places.is_empty() {
+                w.places.push("lake")
+                w.fact("place:lake")
+            }
+        }
+        if list[i].has("keys") {
+            w.keys = true
+            w.fact("keys")
+        }
+    }
+    w.find_nouns(mut c, t, mut list)
+    w.numbers(mut c, t, mut list)
+    w.looks(c, mut list)
+    w.world(c, mut list)
+    w.play(mut c, t, mut list)
+    w.deeds(c, t, mut list)
+    // whoever is spoken of now is meant by "it" later
+    let k = c.nouns.len()
+    while k > 0 {
+        k -= 1
+        if c.nouns[k].item != NOWHERE && (!c.nouns[k].aside || w.last is .None) { w.last = .Some(c.nouns[k].item) }
+    }
+}
+/// Settles which of its meanings each word has here: the likeliest comes first.
+fn Clause.choose(c: Clause, t: utter.understand.Lattice, mut list: Vec<Piece>) {
+    let noun = false
+    let verb = false
+    for i in c.a..c.b {
+        let deed = list[i].has("does.") || list[i].has("act.")
+        let thing = list[i].thing() is .Some(_)
+        let first: Option<Sort> = .None
+        if thing && list[i].senses.len() > 1 {
+            let idea = false
+            for s in list[i].senses { idea = idea || s.sort == .Idea }
+            if idea {
+                let counted = i > c.a && (list[i - 1].number() is .Some(_) || list[i - 1].has("amount.") || one_before(t, list, c.a, i))
+                let some = i > c.a && list[i - 1].has("amount.")
+                if i > c.a && list[i - 1].number() is .Some(x) { some = some || x.0 > 1.0 }
+                if list[i].has("place.") { first = .Some(if some { .Thing } else { .Idea }) }
+                else if deed { first = if noun && !verb && !counted { .Some(.Idea) } else { .Some(.Thing) } }
+                else if list[i].color() is .Some(_) {
+                    let near = false
+                    for k in c.a..c.b { near = near || k != i && list[k].thing() is .Some(_) && list[k].color() is .None }
+                    first = .Some(if near && !counted { .Idea } else { .Thing })
+                } else if list[i].has("weather.") || list[i].has("hour.") {
+                    let turning = false
+                    for k in c.a..c.b { turning = turning || list[k].has("does.circle") }
+                    let described = i > c.a && (list[i - 1].has("size.") || list[i - 1].has("pace.") || list[i - 1].color() is .Some(_))
+                    first = .Some(if counted || turning || described { .Thing } else { .Idea })
+                } else { first = .Some(.Thing) }
+            }
+        }
+        if first is .Some(x) {
+            let keep: Vec<Sense> = []
+            for s in list[i].senses { if s.sort == x || s.sort == .Number { keep.push(s.clone()) } }
+            list[i].senses = move keep
+        }
+        noun = noun || list[i].thing() is .Some(_) || list[i].has("me")
+        verb = verb || list[i].has("does.") || list[i].has("act.")
+    }
+}
+/// Does "a" or "one" stand right before the piece `i`, with nothing but adjectives between?
+fn one_before(t: utter.understand.Lattice, list: Vec<Piece>, a: u64, i: u64) -> bool {
+    let k = i
+    while k > a {
+        k -= 1
+        for q in list[k].a..list[k].b { for x in t.numbers(q) { if x.1 == 1.0 && x.2 == 0 { return true } } }
+        if !list[k].soft() { return false }
+    }
+    false
+}
+/// "from above", "the camera follows the taxi": gives whether the whole clause was about that.
+fn Wish.view(mut w: Wish, c: Clause, mut list: Vec<Piece>) -> bool {
+    let whole = false
+    let kind = ""
+    for i in c.a..c.b { whole = whole || list[i].has("camera") }
+    for i in c.a..c.b {
+        if list[i].idea("cam.") is .Some(x) {
+            kind = after_dot(x)
+            list[i].used = true
+        }
+    }
+    if !whole && kind.is_empty() { return false }
+    if whole {
+        let noun: Option<u64> = .None
+        let round = false
+        for i in c.a..c.b {
+            if list[i].thing() is .Some(x) { noun = .Some(x) }
+            round = round || list[i].has("does.circle") || list[i].has("does.spin") || list[i].has("around")
+        }
+        if kind.is_empty() && noun is .Some(_) { kind = "follow" }
+        if kind.is_empty() && round { kind = "circle" }
+        if kind.is_empty() { return false }
+        for i in c.a..c.b { if !list[i].is(.Strange) { list[i].used = true } }
+        if kind == "follow" && noun is .Some(x) {
+            w.after = .Some(x)
+            if w.find(x, false) is .None && w.find(x, true) is .None { let _ = w.mention(c, x, false) }
+        }
+    }
+    w.camera = kind.clone()
+    w.fact("camera:$kind")
+    whole
+}
+fn Wish.find_nouns(mut w: Wish, mut c: Clause, t: utter.understand.Lattice, mut list: Vec<Piece>) {
+    let none = false
+    for i in c.a..c.b { none = none || list[i].has("without") }
+    let mine = false
+    for i in c.a..c.b { mine = mine || list[i].has("me") }
+    for i in c.a..c.b {
+        let aside = if c.e.last { i + 1 < c.b && list[i + 1].has("on") } else { i > c.a && behind_on(list, c.a, i) }
+        if list[i].idea("place.") is .Some(x) && !list[i].is(.Thing) {
+            let p = after_dot(x)
+            list[i].used = true
+            // "from the sky it rains frogs" does not happen in the sky
+            if none || p == "sky" && c.any(list, "does.fall") || p == "sky" && c.any(list, "weather.") { continue }
+            if !w.places.contains(p) {
+                if c.later && !w.places.is_empty() { w.places.clear() }
+                w.places.push(p.clone())
+                w.fact("place:$p")
+            }
+            c.nouns.push(Noun { p: i, thing: .None, aside: true, item: NOWHERE })
+            continue
+        }
+        let thing: Option<u64> = list[i].thing()
+        let many = false
+        let alone = c.e.l.code == "fr" && c.a + 1 == c.b && t.after(list[i].a) == "personne"
+        if list[i].has("nobody") || alone {
+            list[i].used = true
+            if c.things.find("person", "en") is .Some(p) { w.remove(c, p) }
+            continue
+        }
+        if thing is .None && list[i].has("people") {
+            thing = c.things.find("person", "en")
+            many = !counted(list, c.a, i)
+        }
+        // "四人": the counting word says who
+        if thing is .None && c.e.l.code == "ja" && t.after(list[i].b - 1) == "人" && t.after(list[i].b) != "の" && list[i].number() is .Some(x) {
+            if c.things.find("person", "en") is .Some(p) {
+                let q = w.mention(c, p, false)
+                w.items[q].count = .Some(x.0)
+                w.fact("count:person:${utter.syntax.decimal(x.0)}")
+                list[i].used = true
+                c.nouns.push(Noun { p: i, thing: .Some(p), aside: false, item: q })
+                continue
+            }
+        }
+        if thing is .None && list[i].has("lights") {
+            thing = c.things.find("lamp", "en")
+            many = true
+        }
+        let .Some(x) = thing else { continue }
+        list[i].used = true
+        if none && (c.e.last || c.e.l.code == "zh" || was_without(list, c.a, i)) {
+            w.remove(c, x)
+            for k in c.a..c.b { if list[k].has("without") { list[k].used = true } }
+            continue
+        }
+        let n = Noun { p: i, thing: .Some(x), aside, item: NOWHERE }
+        c.nouns.push(move n)
+        let k = c.nouns.len() - 1
+        // the player's own thing is found later, see "play"
+        if !mine {
+            let item = if w.find(x, false) is .None && w.find(x, true) is .Some(q) && !counted(list, c.a, i) { q } else { w.mention(c, x, false) }
+            c.nouns[k].item = item
+            if w.items[item].count is .None && one_before(t, list, c.a, i) { w.items[item].count = .Some(1.0) }
+            if many {
+                w.items[item].much = 2
+                w.fact("many:${w.name(c, item)}")
+            }
+        }
+    }
+}
+fn counted(list: Vec<Piece>, a: u64, i: u64) -> bool {
+    let k = i
+    while k > a {
+        k -= 1
+        if list[k].number() is .Some(x) && x.0 != 1.0 || list[k].has("amount.") { return true }
+        if !list[k].soft() { return false }
+    }
+    false
+}
+fn behind_on(list: Vec<Piece>, a: u64, i: u64) -> bool {
+    let k = i
+    while k > a {
+        k -= 1
+        if list[k].has("on") || list[k].has("around") { return true }
+        if !list[k].soft() { return false }
+    }
+    false
+}
+fn was_without(list: Vec<Piece>, a: u64, i: u64) -> bool {
+    for k in a..i { if list[k].has("without") { return true } }
+    false
+}
+fn Wish.remove(mut w: Wish, c: Clause, thing: u64) {
+    let name = c.things.names(thing, "en")[0][0].clone()
+    let i: u64 = 0
+    let found = false
+    while i < w.items.len() {
+        if w.items[i].thing == thing {
+            w.drop_item(i)
+            found = true
+        } else { i += 1 }
+    }
+    // "without the boats" may mean the sailboats
+    if !found {
+        i = 0
+        while i < w.items.len() {
+            let other = c.things.names(w.items[i].thing, "en")[0][0].clone()
+            if kin(name, other) {
+                w.drop_item(i)
+                w.fact("without:$other")
+                found = true
+            } else { i += 1 }
+        }
+        if found { return }
+    }
+    if !w.gone.contains(thing) { w.gone.push(thing) }
+    w.fact("without:$name")
+}
+/// Do two names mean nearly the same? People say "boat" for a sailboat and "car" for a taxi.
+fn kin(a: str, b: str) -> bool {
+    let groups: [[str; 4]; 4] = [
+        ["boat", "ship", "sailboat", "canoe"], ["car", "taxi", "police car", "van"], ["street lamp", "lamp", "lantern", "candle"],
+        ["building", "house", "skyscraper", "apartment building"],
+    ]
+    for g in groups {
+        let (x, y) = (false, false)
+        for n in g {
+            x = x || n == a
+            y = y || n == b
+        }
+        if x && y { return true }
+    }
+    false
+}
+fn Wish.drop_item(mut w: Wish, i: u64) {
+    let thing = w.items[i].thing
+    let _ = try w.items.remove(i)
+    w.last = .None
+    let rules: Vec<Rule> = []
+    for r in w.rules { if r.a != thing && r.b != thing { rules.push(r.clone()) } }
+    w.rules = move rules
+    for x in mut w.items { if x.around is .Some(q) && q == thing { x.around = .None } }
+}
+/// "Four chairs", "many people", "5 more cows", "not so many butterflies".
+fn Wish.numbers(mut w: Wish, mut c: Clause, t: utter.understand.Lattice, mut list: Vec<Piece>) {
+    let more: Option<u64> = .None
+    for i in c.a..c.b {
+        if list[i].has("cmp.more") { more = .Some(i) }
+        // "पाँच और गायें" are five more cows
+        if c.e.l.code == "hi" && i > c.a && list[i].is_and && list[i - 1].number() is .Some(_) { more = .Some(i) }
+    }
+    for i in c.a..c.b {
+        if list[i].used { continue }
+        if list[i].has("cmp.fewer") || list[i].has("cmp.more") || list[i].has("amount.") { list[i].drop(.Number) }
+        let much: u64 = if list[i].has("amount.many") { 2 } else if list[i].has("amount.few") { 1 } else { 0 }
+        let fewer = list[i].has("cmp.fewer")
+        let plus = list[i].has("cmp.more")
+        let number = list[i].number()
+        if much == 0 && !fewer && !plus && number is .None { continue }
+        if number is .Some(x) && x.1 != 0 { continue }
+        // "a little fog"
+        if much == 1 && next_is(list, i, c.b, "weather.") {
+            list[i].used = true
+            continue
+        }
+        // "one" is seldom a number
+        if number is .Some(x) && x.0 == 1.0 && !(i + 1 < c.b && list[i + 1].thing() is .Some(_)) && more is .None {
+            list[i].used = true
+            continue
+        }
+        // "points" and what nobody knows have their own numbers
+        if number is .Some(_) && i + 1 < c.b && (list[i + 1].has("points") || list[i + 1].is(.Strange)) { continue }
+        let k = c.noun_for(list, i, true)
+        // "車5台": the number may stand behind
+        if number is .Some(_) && c.e.l.code == "ja" && t.after(list[i].b) != "の" && !belongs(t, list[i].b) {
+            for j in 0..c.nouns.len() { if c.nouns[j].p < i { k = .Some(j) } }
+        }
+        let item: Option<u64> = .None
+        if k is .Some(j) {
+            if c.nouns[j].thing is .Some(_) {
+                if c.nouns[j].item == NOWHERE { continue }
+                item = .Some(c.nouns[j].item)
+            }
+        }
+        if item is .None && c.nouns.is_empty() && number is .Some(_) && c.plain(list, i) { item = w.context() }
+        let .Some(q) = item else { continue }
+        list[i].used = true
+        let name = w.name(c, q)
+        if number is .Some(x) {
+            if more is .Some(m) {
+                w.items[q].count = .Some((w.items[q].count ?? 0.0) + x.0)
+                list[m].used = true
+                w.fact("plus:$name:${utter.syntax.decimal(x.0)}")
+            } else {
+                w.items[q].count = .Some(x.0)
+                if x.0 != 1.0 { w.fact("count:$name:${utter.syntax.decimal(x.0)}") }
+            }
+        } else if plus {
+            w.items[q].share *= 1.8
+            w.fact("more:$name")
+        } else if fewer {
+            w.items[q].share *= 0.5
+            w.fact("fewer:$name")
+        } else {
+            w.items[q].much = much
+            w.items[q].count = .None
+            w.fact(if much == 2 { "many:$name" } else { "few:$name" })
+        }
+    }
+}
+fn Piece.drop(mut p: Piece, sort: Sort) {
+    let keep: Vec<Sense> = []
+    for s in p.senses { if s.sort != sort { keep.push(s.clone()) } }
+    p.senses = move keep
+}
+/// Is there nothing in the clause but a number and small words?
+fn Clause.plain(c: Clause, list: Vec<Piece>, p: u64) -> bool {
+    for i in c.a..c.b { if i != p && !list[i].soft() && !list[i].has("it") && !list[i].has("on") || list[i].has("when") { return false } }
+    true
+}
+/// Is the next word that says something of this kind?
+fn next_is(list: Vec<Piece>, i: u64, b: u64, name: str) -> bool {
+    let k = i + 1
+    while k < b {
+        if list[k].has(name) { return true }
+        if !list[k].has("fill") { return false }
+        k += 1
+    }
+    false
+}
+/// After the number and its counting word, does "の" lead on to the thing?
+fn belongs(t: utter.understand.Lattice, i: u64) -> bool { t.after(i + 1) == "の" }
+/// Colors, sizes, speeds.
+fn Wish.looks(mut w: Wish, c: Clause, mut list: Vec<Piece>) {
+    let deed = false
+    for i in c.a..c.b { deed = deed || list[i].has("does.") }
+    for i in c.a..c.b {
+        if list[i].used { continue }
+        let p = list[i]
+        let what = ""
+        if p.color() is .Some(x) { what = "color.$x" } else if p.has("colorful") { what = "colorful" } else if p.idea("size.") is .Some(x) { what = x.clone() } else if p.idea("pace.") is .Some(x) { what = x.clone() } else if p.idea("cmp.") is .Some(x) { what = x.clone() } else { continue }
+        if c.e.before && what.starts_with("size.") && next_is(list, i, c.b, "weather.") {
+            list[i].used = true
+            continue
+        }
+        if what == "cmp.more" || what == "cmp.fewer" || what == "cmp.darker" || what == "cmp.brighter" { continue }
+        let item: Option<u64> = .None
+        let place = false
+        if c.noun_for(list, i, false) is .Some(j) {
+            if c.nouns[j].thing is .None {
+                place = true
+                // "a big city"; but "over a gray city" says nothing about the balloon
+                if what == "size.big" || what == "size.small" {
+                    w.wide = if what == "size.big" { 1.5 } else { 0.6 }
+                    list[i].used = true
+                }
+            } else if c.nouns[j].item != NOWHERE { item = .Some(c.nouns[j].item) } else { continue }
+        } else { item = w.context() }
+        if place { continue }
+        let .Some(q) = item else {
+            if what == "pace.slow" || what == "pace.fast" {
+                w.pace = if what == "pace.slow" { 0.6 } else { 1.7 }
+                list[i].used = true
+            }
+            continue
+        }
+        list[i].used = true
+        w.change_look(c, q, what, mut list, i)
+    }
+}
+fn Wish.change_look(mut w: Wish, c: Clause, q: u64, what: str, mut list: Vec<Piece>, i: u64) {
+    let name = w.name(c, q)
+    if what.starts_with("color.") || what == "colorful" {
+        let color = if what == "colorful" { "colorful" } else { after_dot(what) }
+        // "red and orange" are two colors, but a new wish begins anew
+        let second = i > c.a && had_color(list, c.a, i)
+        if !second { w.items[q].colors.clear() }
+        put(mut w.items[q].colors, color)
+        w.fact("color:$name:$color")
+        return
+    }
+    let twice = false
+    for k in c.a..c.b {
+        if list[k].has("cmp.twice") {
+            twice = true
+            list[k].used = true
+        }
+    }
+    let up = if twice { 2.0 } else { 1.5 }
+    match what {
+        "size.big" => w.items[q].size = 1.6
+        "size.tall" => w.items[q].size = 1.5
+        "size.small" => w.items[q].size = 0.6
+        "pace.fast" => w.items[q].pace = 1.7
+        "pace.slow" => w.items[q].pace = 0.5
+        "cmp.bigger" => w.items[q].size *= up
+        "cmp.smaller" => w.items[q].size /= up
+        "cmp.faster" => w.items[q].pace *= up
+        "cmp.slower" => w.items[q].pace /= up
+        _ => return
+    }
+    let word = after_dot(what)
+    w.fact("${if word == "tall" { "big" } else { word }}:$name")
+}
+fn had_color(list: Vec<Piece>, a: u64, i: u64) -> bool {
+    let k = i
+    while k > a {
+        k -= 1
+        if list[k].color() is .Some(_) { return true }
+        if !list[k].soft() { return false }
+    }
+    false
+}
+/// "Lass es Frösche regnen", "カエルの雨": what comes down instead of water.
+fn Clause.raining(c: Clause, list: Vec<Piece>, p: u64) -> Option<u64> {
+    for n in c.nouns {
+        if n.item == NOWHERE || n.aside { continue }
+        if list[p].has("does.fall") { return .Some(n.item) }
+        if c.e.before && !c.e.l.spaced && n.p < p {
+            let near = true
+            for k in n.p + 1..p { near = near && list[k].has("fill") }
+            if near { return .Some(n.item) }
+        }
+        if c.e.l.code == "hi" && n.p < p && p - n.p <= 2 { return .Some(n.item) }
+    }
+    .None
+}
+fn Wish.falls(mut w: Wish, c: Clause, q: u64) {
+    put(mut w.items[q].does, "fall")
+    w.fact("does:${w.name(c, q)}:fall")
+    if w.items[q].count is .None && w.items[q].much == 0 {
+        w.items[q].much = 2
+        w.fact("many:${w.name(c, q)}")
+    }
+}
+/// Weather, mood and light.
+fn Wish.world(mut w: Wish, c: Clause, mut list: Vec<Piece>) {
+    let none = false
+    for i in c.a..c.b { none = none || list[i].has("without") }
+    for i in c.a..c.b {
+        if list[i].used { continue }
+        if list[i].has("weather.rain") && c.raining(list, i) is .Some(q) && w.context() is .Some(_) {
+            list[i].used = true
+            w.falls(c, q)
+            continue
+        }
+        if list[i].idea("weather.") is .Some(x) {
+            let k = after_dot(x)
+            list[i].used = true
+            if none {
+                let rest: Vec<str> = []
+                for y in w.weather { if y != k { rest.push(y.clone()) } }
+                w.weather = move rest
+                w.fact("without:$k")
+                for j in c.a..c.b { if list[j].has("without") { list[j].used = true } }
+                continue
+            }
+            if k == "clear" { w.weather.clear() }
+            put(mut w.weather, k)
+            w.fact("weather:$k")
+        } else if list[i].idea("mood.") is .Some(x) {
+            let k = after_dot(x)
+            // "a dark castle" is about the castle
+            if (k == "dark" || k == "bright" || k == "lonely") && c.noun_for(list, i, false) is .Some(j) && c.nouns[j].thing is .Some(_) && c.nouns[j].item != NOWHERE {
+                let q = c.nouns[j].item
+                list[i].used = true
+                if k == "lonely" { w.items[q].count = .Some(1.0) } else {
+                    w.items[q].colors = [if k == "dark" { "black" } else { "white" }]
+                    w.fact("color:${w.name(c, q)}:$k")
+                    continue
+                }
+            }
+            list[i].used = true
+            put(mut w.moods, k)
+            w.fact("mood:$k")
+        } else if list[i].has("cmp.darker") || list[i].has("cmp.brighter") {
+            let dark = list[i].has("cmp.darker")
+            w.light *= if dark { 0.55 } else { 1.8 }
+            list[i].used = true
+            w.fact(if dark { "darker" } else { "brighter" })
+        }
+    }
+}
+/// The nearest noun before `p` that does something itself; one that stands aside only if there is no other.
+fn Clause.doer(c: Clause, p: u64) -> Option<u64> {
+    let aside: Option<u64> = .None
+    let i = c.nouns.len()
+    while i > 0 {
+        i -= 1
+        if c.nouns[i].p > p || c.nouns[i].thing is .None { continue }
+        if !c.nouns[i].aside { return .Some(i) }
+        if aside is .None { aside = .Some(i) }
+    }
+    aside
+}
+fn Clause.next(c: Clause, p: u64) -> Option<u64> {
+    for i in 0..c.nouns.len() { if c.nouns[i].p > p && c.nouns[i].thing is .Some(_) { return .Some(i) } }
+    .None
+}
+fn Clause.any(c: Clause, list: Vec<Piece>, name: str) -> bool {
+    for i in c.a..c.b { if list[i].has(name) { return true } }
+    false
+}
+fn Clause.sentence_has(c: Clause, list: Vec<Piece>, name: str) -> bool {
+    for i in c.from..c.to { if list[i].has(name) { return true } }
+    false
+}
+fn Wish.mine(w: Wish) -> Option<u64> {
+    for i in 0..w.items.len() { if w.items[i].mine { return .Some(i) } }
+    .None
+}
+fn Wish.rule(mut w: Wish, what: str, a: u64, b: u64) {
+    for r in w.rules { if r.what == what && r.a == a && r.b == b { return } }
+    w.rules.push(Rule { what: what.clone(), a, b })
+}
+/// The player and the rules of the game.
+fn Wish.play(mut w: Wish, mut c: Clause, t: utter.understand.Lattice, mut list: Vec<Piece>) {
+    let me = false
+    for i in c.a..c.b { me = me || list[i].has("me") || list[i].has("steer") }
+    // "I am a mouse", "I fly an airplane": the first thing that does something is the player
+    let deals = c.any(list, "act.collect") || c.any(list, "act.beware") || c.any(list, "act.touch") || c.any(list, "act.chase") || c.any(list, "act.flee") || c.any(list, "lose") || c.any(list, "survive")
+    let named: u64 = 0
+    for n in c.nouns { if n.thing is .Some(_) { named += 1 } }
+    if me && w.mine() is .None && named > 0 && (!deals || named > 1 && !c.any(list, "when")) {
+        let who: Option<u64> = .None
+        for pass in 0..2u64 {
+            for i in 0..c.nouns.len() {
+                let object = c.e.l.code == "ja" && t.after(list[c.nouns[i].p].b) == "を"
+                if who is .None && c.nouns[i].thing is .Some(_) && !object && (pass == 1 || !c.nouns[i].aside) { who = .Some(i) }
+            }
+        }
+        if who is .Some(i) && c.nouns[i].thing is .Some(x) { c.nouns[i].item = w.become(c, x) }
+    }
+    for i in c.a..c.b { if list[i].has("me") || list[i].has("steer") { list[i].used = true } }
+    for i in 0..c.nouns.len() {
+        if c.nouns[i].item != NOWHERE { continue }
+        let .Some(x) = c.nouns[i].thing else { continue }
+        c.nouns[i].item = if w.find(x, false) is .None && w.find(x, true) is .Some(q) { q } else { w.mention(c, x, false) }
+    }
+    w.score(c, t, mut list)
+    for i in c.a..c.b {
+        if list[i].used { continue }
+        let what = ""
+        if list[i].has("act.collect") { what = "collect" } else if list[i].has("act.beware") { what = "beware" } else if list[i].has("act.touch") {
+            let how = c.outcome(list, i)
+            if c.any(list, "not") || how == 2 { what = "beware" } else if how == 1 { what = "collect" }
+        }
+        if what.is_empty() { continue }
+        if what == "collect" && c.any(list, "not") { what = "beware" }
+        let hit = c.targets(w, list, i)
+        // "watch out: cats"
+        if hit.is_empty() { continue }
+        list[i].used = true
+        for k in c.a..c.b { if list[k].has("not") && what == "beware" { list[k].used = true } }
+        for k in c.from..c.to { if list[k].has("lose") && what == "beware" || (list[k].has("points") || list[k].has("win")) && what == "collect" { list[k].used = true } }
+        for q in hit {
+            let thing = w.items[q].thing
+            w.rule(what, 0, thing)
+            w.fact("${if what == "beware" { "avoid" } else { "collect" }}:${w.name(c, q)}")
+        }
+    }
+}
+/// What a touch brings: 1 points, 2 the end, 0 nobody said.
+fn Clause.outcome(c: Clause, list: Vec<Piece>, p: u64) -> u64 {
+    for far in 1..c.to - c.from + 1 {
+        for i in [p + far, if p >= far { p - far } else { c.to }] {
+            if i < c.from || i >= c.to { continue }
+            if list[i].has("lose") { return 2 }
+            if list[i].has("points") || list[i].has("win") || list[i].number() is .Some(x) && c.e.l.code == "zh" && x.1 == 6 { return 1 }
+        }
+    }
+    0
+}
+/// Makes this thing the player.
+fn Wish.become(mut w: Wish, c: Clause, thing: u64) -> u64 {
+    let i = w.find(thing, true) ?? w.find(thing, false) ?? w.mention(c, thing, true)
+    if !w.items[i].mine {
+        w.items[i].mine = true
+        w.items[i].count = .None
+        w.items[i].much = 0
+    }
+    w.fact("me:${w.name(c, i)}")
+    i
+}
+/// Which things a deed of the player is about.
+fn Clause.targets(c: Clause, w: Wish, list: Vec<Piece>, p: u64) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let mine = w.mine() ?? NOWHERE
+    // the next deed ends the search
+    let (from, to) = (c.a, c.b)
+    for i in c.a..c.b {
+        if i == p || !(list[i].has("act.") || list[i].has("does.")) { continue }
+        if i < p { from = i }
+        if i > p && to == c.b { to = i }
+    }
+    let ahead: Vec<u64> = []
+    let behind: Vec<u64> = []
+    for n in c.nouns {
+        if n.thing is .None || n.item == mine || n.item == NOWHERE { continue }
+        if n.p > p && n.p < to { ahead.push(n.item) }
+        if n.p < p && n.p >= from { behind.push(n.item) }
+    }
+    if !ahead.is_empty() && !c.e.last {
+        for k in 0..ahead.len() { if k == 0 || list[p].has("act.beware") || c.joined(list, ahead[k - 1], ahead[k]) { out.push(ahead[k]) } else { break } }
+        return move out
+    }
+    let k = behind.len()
+    while k > 0 {
+        k -= 1
+        if k + 1 == behind.len() || c.joined(list, behind[k], behind[k + 1]) { out.push(behind[k]) } else { break }
+    }
+    if out.is_empty() && !ahead.is_empty() { out.push(ahead[0]) }
+    if out.is_empty() && c.nouns.is_empty() && c.any(list, "it") && w.context() is .Some(q) && q != mine { out.push(q) }
+    move out
+}
+/// "Apples and pears": is there nothing but small words between two things?
+fn Clause.joined(c: Clause, list: Vec<Piece>, a: u64, b: u64) -> bool {
+    let (x, y) = (c.b, c.b)
+    for n in c.nouns {
+        if n.item == a { x = n.p }
+        if n.item == b { y = n.p }
+    }
+    for k in x + 1..y { if !list[k].has("fill") { return false } }
+    // Japanese and Hindi say "and" between them
+    if c.e.last {
+        let and = false
+        for k in x + 1..y { and = and || list[k].is_and }
+        return and
+    }
+    x < y
+}
+/// Points, time limits, holding out.
+fn Wish.score(mut w: Wish, c: Clause, t: utter.understand.Lattice, mut list: Vec<Piece>) {
+    for i in c.a..c.b {
+        if list[i].used { continue }
+        if list[i].number() is .Some(x) {
+            let whole = c.e.l.code == "zh" && t.after(list[i].b - 1) == "分"
+            if whole || i + 1 < c.b && list[i + 1].has("points") {
+                let each = c.sentence_has(list, "when") && !c.sentence_has(list, "win")
+                if x.0 > 1.0 && each { continue }
+                if x.0 > 1.0 {
+                    w.goal = .Some(x.0)
+                    w.fact("goal:${utter.syntax.decimal(x.0)}")
+                    for k in c.from..c.to { if list[k].has("win") { list[k].used = true } }
+                }
+                list[i].used = true
+                if !whole { list[i + 1].used = true }
+                continue
+            }
+            let seconds = match x.1 { 5 => x.0, 6 => x.0 * 60.0, _ => 0.0 }
+            if seconds <= 0.0 { continue }
+            list[i].used = true
+            let text = utter.syntax.decimal(seconds)
+            let hold = false
+            for k in c.from..c.to {
+                hold = hold || list[k].has("survive")
+                if list[k].has("survive") || list[k].has("limit") || list[k].has("win") { list[k].used = true }
+            }
+            if hold {
+                w.survive = .Some(seconds)
+                w.fact("survive:$text")
+            } else {
+                w.limit = .Some(seconds)
+                w.fact("limit:$text")
+            }
+        }
+    }
+}
+/// Who does what.
+fn Wish.deeds(mut w: Wish, c: Clause, t: utter.understand.Lattice, mut list: Vec<Piece>) {
+    for i in c.a..c.b {
+        if list[i].used { continue }
+        if list[i].has("shine") {
+            let who = c.noun_for(list, i, false)
+            let q = w.context()
+            if who is .Some(k) && c.nouns[k].item != NOWHERE { q = .Some(c.nouns[k].item) }
+            let .Some(j) = q else { continue }
+            list[i].used = true
+            w.items[j].shines = true
+            w.fact("shine:${w.name(c, j)}")
+            continue
+        }
+        if list[i].has("act.chase") || list[i].has("act.flee") {
+            w.pursue(c, t, mut list, i)
+            continue
+        }
+        let .Some(d) = list[i].idea("does.") else { continue }
+        let verb = after_dot(d)
+        if verb == "spin" && c.any(list, "around") { verb = "circle" }
+        let who: Option<u64> = .None
+        // "空を飛ぶ鳥", "उड़ते पक्षी", "游泳的鱼": the thing follows at once
+        let right = false
+        if c.next(i) is .Some(k) {
+            let gap = c.nouns[k].p - i
+            right = gap == 1 && (c.e.last || c.e.before) && c.e.l.code != "zh"
+            if c.e.l.code == "zh" && t.after(list[i].b) == "的" { right = true }
+            if right || c.doer(i) is .None { who = .Some(k) }
+        }
+        if who is .None { who = c.doer(i) }
+        let q: Option<u64> = .None
+        if who is .Some(k) { if c.nouns[k].item != NOWHERE { q = .Some(c.nouns[k].item) } } else if c.any(list, "me") { q = w.mine() } else { q = w.context() }
+        let .Some(j) = q else {
+            if verb == "fall" {
+                list[i].used = true
+                put(mut w.weather, "rain")
+                w.fact("weather:rain")
+            }
+            continue
+        }
+        list[i].used = true
+        if verb == "fall" {
+            w.falls(c, j)
+            continue
+        }
+        put(mut w.items[j].does, verb)
+        w.fact(match verb { "swarm" | "apart" => "$verb:${w.name(c, j)}", _ => "does:${w.name(c, j)}:$verb" })
+        if verb == "circle" {
+            for n in c.nouns {
+                if n.item == NOWHERE || n.item == j { continue }
+                w.items[j].around = n.thing
+            }
+        }
+    }
+}
+/// "A cat chases mice", "ネズミを追いかける猫": who runs after whom.
+fn Wish.pursue(mut w: Wish, c: Clause, t: utter.understand.Lattice, mut list: Vec<Piece>, p: u64) {
+    let flee = list[p].has("act.flee")
+    let ahead: Vec<u64> = []
+    let behind: Vec<u64> = []
+    for n in c.nouns {
+        if n.thing is .None || n.item == NOWHERE { continue }
+        if n.p > p { ahead.push(n.item) } else { behind.push(n.item) }
+    }
+    let a: Option<u64> = .None
+    let b: Option<u64> = .None
+    let nb = behind.len()
+    if c.e.last {
+        // the one before the verb is chased, unless it is marked as the one who does it
+        if nb > 0 && !ahead.is_empty() {
+            b = .Some(behind[nb - 1])
+            a = .Some(ahead[0])
+        } else if nb > 1 {
+            b = .Some(behind[nb - 1])
+            a = .Some(behind[nb - 2])
+        } else if nb == 1 { b = .Some(behind[0]) }
+    } else if c.e.l.code == "zh" && ahead.len() > 1 && nb == 0 {
+        b = .Some(ahead[0])
+        a = .Some(ahead[1])
+    } else {
+        if nb > 0 { a = .Some(behind[nb - 1]) }
+        if !ahead.is_empty() { b = .Some(ahead[0]) } else if nb > 1 {
+            // "eine Katze, die Mäuse jagt"
+            b = .Some(behind[nb - 1])
+            a = .Some(behind[nb - 2])
+        }
+    }
+    let me = false
+    for i in c.a..c.b { me = me || list[i].has("me") }
+    let missing = w.context()
+    if me && w.mine() is .Some(m) { missing = .Some(m) }
+    if a is .None && b is .None { return }
+    if a is .None && missing != b { a = missing }
+    if b is .None && missing != a { b = missing }
+    // "ein Hund, der Katzen jagt": the thing named first is the one who does it
+    if c.e.l.code == "de" && nb == 1 && ahead.is_empty() && !me && b is .Some(x) && a is .Some(y) && p + 1 == c.b && c.a > c.from {
+        a = .Some(x)
+        b = .Some(y)
+    }
+    let .Some(x) = a else { return }
+    list[p].used = true
+    let y = b ?? NOWHERE
+    if y == NOWHERE {
+        if flee { put(mut w.items[x].does, "run") }
+        w.fact("does:${w.name(c, x)}:${if flee { "flee" } else { "chase" }}")
+        return
+    }
+    let (i, j) = (w.items[x].thing, w.items[y].thing)
+    w.rule(if flee { "flee" } else { "chase" }, i, j)
+    w.fact("${if flee { "flee" } else { "chase" }}:${w.name(c, x)}:${w.name(c, y)}")
+}
+/// A wish with something to collect or to avoid is a game, and somebody plays it.
+fn Wish.settle(mut w: Wish, c: Clause) {
+    if w.mine() is .Some(_) || w.keys == false && w.rules.is_empty() { return }
+    let game = w.keys
+    for r in w.rules { game = game || r.what == "collect" || r.what == "beware" }
+    if !game { return }
+    let who: Option<u64> = .None
+    for i in 0..w.items.len() {
+        let target = false
+        for r in w.rules { target = target || r.b == w.items[i].thing && (r.what == "collect" || r.what == "beware") }
+        if !target && who is .None { who = .Some(w.items[i].thing) }
+    }
+    if who is .Some(x) { let _ = w.become(c, x) }
+}
+/// What was said and not used is told word for word.
+fn Wish.leftover(mut w: Wish, e: Ear, h: Heard, seams: Vec<Seam>) {
+    let last: u64 = NOWHERE
+    for i in 0..h.list.len() {
+        let p = h.list[i]
+        if p.is(.Number) && p.number() is .Some(x) && x.0 == 1.0 && x.1 == 0 { continue }
+        if p.used || p.is(.Mark) || p.has("one") || p.has("fill") || p.has("place.") && p.used { continue }
+        let (a, b) = h.t.span(p.a, p.b)
+        let text = utter.syntax.text_of(h.cs.view_of()[a..b])
+        for s in seams { if a >= s.a && b <= s.b { text = s.text.clone() } }
+        let near: Option<str> = p.idea("near.")
+        if near is .None && !p.senses.is_empty() && p.senses[0].sort == .Idea { near = .Some(p.senses[0].name.clone()) }
+        // words that stand together are told together
+        if last != NOWHERE && last + 1 == i && near is .None && !w.lost.is_empty() && w.lost[w.lost.len() - 1].near is .None {
+            let k = w.lost.len() - 1
+            if w.lost[k].text != text { w.lost[k].text.push(if e.l.spaced { " $text" } else { text.clone() }) }
+        } else if w.lost.is_empty() || w.lost[w.lost.len() - 1].text != text { w.lost.push(Lost { text: move text, near: move near }) }
+        last = i
+    }
+}

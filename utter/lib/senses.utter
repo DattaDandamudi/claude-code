@@ -1,0 +1,101 @@
+[ What somebody can see and hear, and what stays in memory: walls hide, distance dampens, and what is not seen again is forgotten. ]
+
+[ Walls: boxes with sides along x, y and z, each as its lowest and its highest corner. The blocks of houses in the town of "There is a city" count without being built. ]
+There is a list called low corners of walls that starts as an empty list of positions.
+There is a list called high corners of walls that starts as an empty list of positions.
+To "build a wall from (a) to (b)":
+    Add (the smaller of (the x of a) and (the x of b), the smaller of (the y of a) and (the y of b), the smaller of (the z of a) and (the z of b)) to low corners of walls.
+    Add (the larger of (the x of a) and (the x of b), the larger of (the y of a) and (the y of b), the larger of (the z of a) and (the z of b)) to high corners of walls.
+[ The part of a straight way from 0 to 1 that lies between two planes: where it begins and where it ends. ]
+To find "the entry from (here) by (way) between (low) and (high)":
+    If the absolute value of way is less than 0.000001, the answer is either, when here is between low and high, 0 or else 2.
+    The answer is the smaller of ((low minus here) divided by way) and ((high minus here) divided by way).
+To find "the exit from (here) by (way) between (low) and (high)":
+    If the absolute value of way is less than 0.000001, the answer is either, when here is between low and high, 1 or else -1.
+    The answer is the larger of ((low minus here) divided by way) and ((high minus here) divided by way).
+To decide whether "the box from (low) to (high) lies between (eye) and (place)":
+    Let way be place minus eye.
+    Let first be the larger of 0 and (the entry from (the x of eye) by (the x of way) between (the x of low) and (the x of high)).
+    First becomes the larger of first and (the entry from (the y of eye) by (the y of way) between (the y of low) and (the y of high)).
+    First becomes the larger of first and (the entry from (the z of eye) by (the z of way) between (the z of low) and (the z of high)).
+    Let last be the smaller of 1 and (the exit from (the x of eye) by (the x of way) between (the x of low) and (the x of high)).
+    Last becomes the smaller of last and (the exit from (the y of eye) by (the y of way) between (the y of low) and (the y of high)).
+    Last becomes the smaller of last and (the exit from (the z of eye) by (the z of way) between (the z of low) and (the z of high)).
+    The answer is whether first is less than last.
+To decide whether "a wall hides (place) from (eye)":
+    For each n from 1 to the length of low corners of walls:
+        If the box from (item n of low corners of walls) to (item n of high corners of walls) lies between eye and place, the answer is yes.
+    The answer is no.
+[ Houses stand from 13 to 87 meters between two streets. Good for distances up to 100 meters; parks count as houses. ]
+To decide whether "houses hide (place) from (eye)":
+    Let column be the whole part of ((the x of eye) divided by 100).
+    Let row be the whole part of ((the z of eye) divided by 100).
+    Let other column be the whole part of ((the x of place) divided by 100).
+    Let other row be the whole part of ((the z of place) divided by 100).
+    Let a be (column times 100, 0, row times 100).
+    Let b be (other column times 100, 0, row times 100).
+    Let c be (column times 100, 0, other row times 100).
+    Let d be (other column times 100, 0, other row times 100).
+    If the box from (a plus (13, -1, 13)) to (a plus (87, 30, 87)) lies between eye and place, the answer is yes.
+    If the box from (b plus (13, -1, 13)) to (b plus (87, 30, 87)) lies between eye and place, the answer is yes.
+    If the box from (c plus (13, -1, 13)) to (c plus (87, 30, 87)) lies between eye and place, the answer is yes.
+    The answer is whether the box from (d plus (13, -1, 13)) to (d plus (87, 30, 87)) lies between eye and place.
+
+[ How far eyes see at an hour of the day: 80 meters by daylight, 18 under street lamps, and between them at dawn and dusk. ]
+To find "how far eyes see at (hour) o'clock", use the blend from 18 to 80 by (the larger of 0 and (the smaller of 1 and (3.5 minus (the absolute value of (hour minus 13)) divided by 2))).
+[ In front of the eyes: within a distance and inside an opening of so many degrees around the heading. What is closer than 1 meter is noticed all around. ]
+To decide whether "(place) lies before (eye) with heading (heading), (far) meters far and (wide) degrees wide":
+    Let way be (the x of place minus the x of eye, 0, the z of place minus the z of eye).
+    Let distance be the length of way.
+    If distance is greater than far, the answer is no.
+    If distance is less than 1, the answer is yes.
+    The answer is whether ((the x of way) times (the sine of heading) plus (the z of way) times (the cosine of heading)) is at least distance times (the cosine of (wide times pi divided by 360)).
+
+[ Hearing: a talk has 60 decibels at 1 meter, a shout 85, a car horn 105; every doubling of the distance takes 6 away, a wall 20. A street has about 45 itself. ]
+To find "the loudness of (decibels) after (distance) meters", use decibels minus 8.685889638 times (the natural logarithm of (the larger of 1 and distance)).
+
+[ Memory: every mind keeps 8 things; each is a number for what it is, the place, when it was noticed, how sure that was, and how much it matters. ]
+There is a list called memories that starts as an empty list of numbers.
+There is a list called remembered places that starts as an empty list of positions.
+[ After this many seconds without a new look, somebody is half as sure. ]
+There is a number called half life of memories that starts at 60.
+To "give (count) minds a memory":
+    (count times 32) times: add 0 to memories.
+    (count times 8) times: add (0, 0, 0) to remembered places.
+[ The shelf of a mind where a thing is kept, 0 if it knows nothing of it. ]
+To find "the shelf of mind (n) for (what)":
+    For each k from ((n minus 1) times 8 plus 1) to (n times 8):
+        If (item (k times 4 minus 3) of memories) is what, the answer is k.
+    The answer is 0.
+To find "how sure shelf (k) is at (seconds)":
+    If k is 0, the answer is 0.
+    If (item (k times 4 minus 3) of memories) is 0, the answer is 0.
+    The answer is (item (k times 4 minus 1) of memories) times (0.5 to the power of ((seconds minus (item (k times 4 minus 2) of memories)) divided by half life of memories)).
+To find "how sure mind (n) is of (what) at (seconds)", use how sure shelf (the shelf of mind n for what) is at seconds.
+To find "where mind (n) remembers (what)", use item (the larger of 1 and (the shelf of mind n for what)) of remembered places.
+[ Something new takes the shelf of what matters least by now: how sure somebody still is, times how much it matters. ]
+To "let mind (n) keep (what) at (place), (sure) sure, mattering (weight), at (seconds)":
+    Let shelf be the shelf of mind n for what.
+    If shelf is greater than 0:
+        [ Hearsay does not replace what one knows better. ]
+        If (how sure shelf shelf is at seconds) is greater than sure, finish here.
+    Otherwise:
+        Let least be 1000000.
+        For each k from ((n minus 1) times 8 plus 1) to (n times 8):
+            Let worth be (how sure shelf k is at seconds) times (item (k times 4) of memories).
+            If worth is less than least:
+                Least becomes worth.
+                Shelf becomes k.
+        If least is greater than sure times weight, finish here.
+    Item (shelf times 4 minus 3) of memories becomes what.
+    Item (shelf times 4 minus 2) of memories becomes seconds.
+    Item (shelf times 4 minus 1) of memories becomes sure.
+    Item (shelf times 4) of memories becomes weight.
+    Item shelf of remembered places becomes place.
+To "let mind (n) forget (what)":
+    Let shelf be the shelf of mind n for what.
+    If shelf is greater than 0, item (shelf times 4 minus 3) of memories becomes 0.
+[ Who is told something believes it less than who saw it. ]
+To "let mind (n) tell mind (m) of (what) at (seconds)":
+    Let shelf be the shelf of mind n for what.
+    If shelf is greater than 0, let mind m keep what at (item shelf of remembered places), ((how sure shelf shelf is at seconds) times 0.7) sure, mattering (item (shelf times 4) of memories), at seconds.

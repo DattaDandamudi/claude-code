@@ -1,0 +1,33 @@
+[ Is a hydrant as large as a real one, and does it have all its bolts? The distance formulas are measured from outside. ]
+This program uses the library "street".
+
+To find "the top of the hydrant for (v)":
+    Let y be 900.
+    While the hydrant top at (9, y, 0) for v is greater than 0.02:
+        Decrease y by the larger of 0.02 and (0.5 times the hydrant top at (9, y, 0) for v).
+    The answer is y.
+[ How often a circle around the height goes into metal. ]
+To find "the bolts of the hydrant on the circle of radius (radius) at height (y)":
+    Let count be 0.
+    Let before be the hydrant body at (0, y, radius) for 0.
+    For each k from 1 to 2880:
+        Let turn be k divided by 2880 times 6.283185307.
+        Let now be the hydrant body at (radius times the sine of turn, y, radius times the cosine of turn) for 0.
+        If now is less than 0 and before is at least 0, increase count by 1.
+        Before becomes now.
+    The answer is count.
+To find "the half width of the hydrant at height (y)":
+    Let x be 400.
+    While the hydrant body at (x, y, 0) for 0 is greater than 0.02:
+        Decrease x by the larger of 0.02 and (0.5 times the hydrant body at (x, y, 0) for 0).
+    The answer is x.
+
+[ 760 millimeters above the ground, without the hole in the middle of its nut ]
+After 0.1 seconds, it must be true that the top of the hydrant for 0 is between 750 and 770.
+After 0.1 seconds, it must be true that the top of the hydrant for 7 is between 750 and 770.
+[ foot flange 304 wide, barrel between 150 and 200 ]
+After 0.1 seconds, it must be true that the half width of the hydrant at height 10 is between 150 and 155.
+After 0.1 seconds, it must be true that the half width of the hydrant at height 250 is between 75 and 100.
+[ eight nuts on the foot, eight bolt heads on the breakaway flange ]
+After 0.1 seconds, it must be true that the bolts of the hydrant on the circle of radius 130 at height 34 is 8.
+After 0.1 seconds, it must be true that the bolts of the hydrant on the circle of radius 132 at height 133 is 8.

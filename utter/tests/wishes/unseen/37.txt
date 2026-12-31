@@ -1,0 +1,18 @@
+facts place:farm thing:cow thing:sheep thing:tractor thing:barn color:barn:red hour:17-20.5
+en farm with cows, sheep, a tractor and a red barn, golden hour
+es granja con vacas, ovejas, un tractor y un granero rojo, hora dorada
+fr ferme avec des vaches, des moutons, un tracteur et une grange rouge, heure dorée
+de Bauernhof mit Kühen, Schafen, einem Traktor und einer roten Scheune, goldene Stunde
+pt quinta com vacas, ovelhas, um trator e um celeiro vermelho, hora dourada
+hi गायों, भेड़ों, एक ट्रैक्टर और एक लाल खलिहान वाला खेत, सुनहरी शाम
+ja 牛、羊、トラクター、赤い納屋のある農場、夕日の時間
+zh 农场，有奶牛、绵羊、一台拖拉机和一座红色谷仓，黄金时刻
+then plus:cow:5
+en 5 more cows
+es 5 vacas más
+fr 5 vaches de plus
+de 5 Kühe mehr
+pt mais 5 vacas
+hi 5 गायें और
+ja 牛をあと5頭
+zh 再加5头奶牛

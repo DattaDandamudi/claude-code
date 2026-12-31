@@ -1,0 +1,18 @@
+facts place:underwater color:fish:colorful thing:fish thing:shark big:shark slow:shark
+en an aquarium with colorful fish and a shark, the shark should be big and slow
+es un acuario con peces de colores y un tiburón, el tiburón debe ser grande y lento
+fr un aquarium avec des poissons colorés et un requin, le requin doit être grand et lent
+de ein Aquarium mit bunten Fischen und einem Hai, der Hai soll groß und langsam sein
+pt um aquário com peixes coloridos e um tubarão, o tubarão deve ser grande e lento
+hi रंग-बिरंगी मछलियों और एक शार्क वाला एक्वेरियम, शार्क बड़ी और धीमी हो
+ja カラフルな魚とサメのいる水族館、サメは大きくてゆっくり
+zh 有彩色的鱼和一条鲨鱼的水族馆，鲨鱼要又大又慢
+then more:fish smaller:shark
+en more fish, the shark smaller
+es más peces, el tiburón más pequeño
+fr plus de poissons, le requin plus petit
+de mehr Fische, der Hai kleiner
+pt mais peixes, o tubarão mais pequeno
+hi और मछलियाँ, शार्क थोड़ी छोटी
+ja 魚をもっと、サメは小さく
+zh 鱼多一点，鲨鱼小一点

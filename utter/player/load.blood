@@ -6,8 +6,8 @@ const SEEK: u64 = 8
 const PROTECT: u64 = 10
 const READ_AT: u64 = 17
 /// The jumps leave the end of their page free for two tiny functions that ask the processor what it can do.
-const ASK_AT: u64 = 0x04000f00
-const STATE_AT: u64 = 0x04000f40
+const ASK_AT: u64 = contract.JUMPS_AT + 0xf00
+const STATE_AT: u64 = contract.JUMPS_AT + 0xf40
 /// cpuid for page edi, part esi: what comes back in ebx, and in the upper half what comes back in ecx
 const ASK_CODE: [u8; 18] = [
     0x53, 0x89, 0xf8, 0x89, 0xf1, 0x0f, 0xa2, 0x89, 0xd8, 0x48, 0xc1, 0xe1, 0x20, 0x48, 0x09, 0xc8, 0x5b, 0xc3,

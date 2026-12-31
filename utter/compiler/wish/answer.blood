@@ -1,0 +1,190 @@
+/// The answer to a wish: what was made, what was filled in, and what was not understood.
+namespace utter.wish
+
+fn Reply.show(r: Reply, l: utter.syntax.Lang, program: str) -> str {
+    let s = "${r.file}\n"
+    s.push(section(utter.say("Made").to(l), r.made))
+    s.push(section(utter.say("Changed").to(l), r.changed))
+    s.push(section(utter.say("Filled in, because nobody said it").to(l), r.filled))
+    let lost: Vec<str> = []
+    for x in r.lost { lost.push("“${x.0}”${nearest_text(x.1, l)}") }
+    s.push(section(utter.say("Not understood").to(l), lost))
+    let cannot: Vec<str> = []
+    for x in r.cannot { cannot.push("${x.0}${nearest_text(x.1, l)}") }
+    s.push(section(utter.say("Understood, but not possible yet").to(l), cannot))
+    if !r.question.is_empty() {
+        s.push("\n${r.question}\n")
+        for i in 0..r.choices.len() { s.push("  ${i + 1}  ${r.choices[i]}\n") }
+    }
+    if !program.is_empty() { s.push("\n${utter.say_with("To see it: {}", [.Own("utter run ${r.file}")]).to(l)}\n") }
+    s
+}
+fn nearest_text(near: str, l: utter.syntax.Lang) -> str {
+    if near.is_empty() { "" } else { " – ${utter.say_with("the nearest that can be made: {}", [.Own(near.clone())]).to(l)}" }
+}
+fn section(head: str, lines: Vec<str>) -> str {
+    if lines.is_empty() { return "" }
+    let s = "\n$head\n"
+    for x in lines { s.push("  $x\n") }
+    s
+}
+fn Voice.word(v: Voice, key: str) -> str { v.labels.get_cloned(key) ?? "" }
+fn Voice.say(v: Voice, text: str) -> str { utter.say(text).to(v.ear.l) }
+/// "3 camels", "ラクダ 3"
+fn Kit.many(k: Kit, v: Voice, thing: u64, n: u64) -> str {
+    let forms = k.things.names(thing, v.ear.l.code)[0]
+    if v.ear.l.spaced { "$n ${forms[if n == 1 { 0 } else { 1 }]}" } else { "${forms[0]} $n" }
+}
+fn Kit.kind(k: Kit, v: Voice, thing: u64) -> str {
+    let forms = k.things.names(thing, v.ear.l.code)[0]
+    forms[0].clone()
+}
+/// A length with a unit that fits: "46 cm", "4.2 m".
+fn Voice.length(v: Voice, m: f64) -> str {
+    let (x, unit) = if m < 0.01 { (m * 1000.0, "mm") } else if m < 1.0 { (m * 100.0, "cm") } else { (m, "m") }
+    "${utter.number_in(if x >= 100.0 { std.f64.floor(x + 0.5) } else { std.f64.floor(x * 10.0 + 0.5) / 10.0 }, v.ear.l)} $unit"
+}
+fn Voice.time(v: Voice, h: f64) -> str {
+    let hour = std.f64.floor(h + 0.0001)
+    "${clock(hour)}:${clock(std.f64.floor((h - hour) * 60.0 + 0.5))}"
+}
+/// "nearest" as a word of the language.
+fn Kit.nearest(k: Kit, v: Voice, key: str) -> str {
+    let near = k.plan.near.get_cloned(key) ?? ""
+    if near.is_empty() { return "" }
+    if near.starts_with("thing.") {
+        if k.things.find(near["thing.".len()..].clone(), "en") is .Some(i) { return k.kind(v, i) }
+    }
+    if v.labels.get_cloned(near) is .Some(x) { return x }
+    if k.things.find(near.replace("_", " "), "en") is .Some(i) { return k.kind(v, i) }
+    ""
+}
+fn Kit.places(k: Kit, v: Voice, w: Wish, made: Made) -> str {
+    let all: Vec<str> = []
+    for p in w.places { all.push(v.word("place.$p")) }
+    if all.is_empty() { all.push(if made.place == "none" { v.word("place.meadow") } else { v.word("place.${made.place}") }) }
+    std.text.join(all, ", ")
+}
+fn labels(v: Voice, head: str, list: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for x in list { out.push(v.word("$head.$x")) }
+    out
+}
+fn Part.line(p: Part, k: Kit, v: Voice) -> str {
+    let s = k.many(v, p.thing, p.count)
+    if p.mine { s.push(" (${v.say("you")})") }
+    let does: Vec<str> = []
+    for d in p.does { does.push(v.word(d)) }
+    if !does.is_empty() { s.push(": ${std.text.join(does, ", ")}") }
+    s
+}
+fn Wish.rule_lines(w: Wish, k: Kit, v: Voice) -> Vec<str> {
+    let out: Vec<str> = []
+    for r in w.rules {
+        let b = k.kind(v, r.b)
+        match r.what {
+            "chase" => out.push("${k.kind(v, r.a)} → $b: ${v.word("act.chase")}")
+            "flee" => out.push("${k.kind(v, r.a)} ← $b: ${v.word("act.flee")}")
+            "collect" => out.push("$b: ${v.say("one point each")}")
+            _ => out.push("$b: ${v.say("back to the start")}")
+        }
+    }
+    let l = v.ear.l
+    if w.goal is .Some(n) { out.push(utter.say_with("won with {} points", [utter.With.num(n)]).to(l)) }
+    if w.limit is .Some(n) { out.push(utter.say_with("time: {} seconds", [utter.With.num(n)]).to(l)) }
+    if w.survive is .Some(n) { out.push(utter.say_with("won after {} seconds", [utter.With.num(n)]).to(l)) }
+    out
+}
+fn Kit.reply(k: Kit, v: Voice, w: Wish, made: Made, file: str) -> Reply {
+    let r = Reply { file: file.clone(), made: [], changed: [], filled: [], lost: [], cannot: [], question: "", choices: [] }
+    let head: Vec<str> = []
+    if made.place_said { head.push(k.places(v, w, made)) }
+    if made.hour_said { head.push(v.time(made.hour)) }
+    head.append_cloned(labels(v, "weather", w.weather))
+    head.append_cloned(labels(v, "mood", w.moods))
+    if !head.is_empty() { r.made.push(std.text.join(head, ", ")) }
+    for p in made.parts { if !p.extra { r.made.push(p.line(k, v)) } }
+    r.made.append_cloned(w.rule_lines(k, v))
+    if !w.camera.is_empty() { r.made.push("${v.word("camera")}: ${v.word("cam.${w.camera}")}") }
+    if w.mine() is .Some(_) {
+        let jumps = false
+        for i in w.items { jumps = jumps || i.mine && i.does.contains("jump") }
+        r.made.push(if jumps { v.say("Keys: the arrows, and space to jump") } else { v.say("Keys: the arrows") })
+    }
+    // what nobody said
+    let world: Vec<str> = []
+    if !made.place_said { world.push(k.places(v, w, made)) }
+    if !made.hour_said { world.push(v.time(made.hour)) }
+    if !world.is_empty() { r.filled.push(std.text.join(world, ", ")) }
+    for p in made.parts { r.filled.push(k.filled(v, p)) }
+    k.lost(v, w, made, mut r)
+    r
+}
+/// The numbers of one kind that nobody said.
+fn Kit.filled(k: Kit, v: Voice, p: Part) -> str {
+    let s = if p.extra || !p.counted { k.many(v, p.thing, p.count) } else { k.kind(v, p.thing) }
+    let l = v.ear.l
+    let facts: Vec<str> = []
+    facts.push(utter.say_with("{} long", [.Own(v.length(p.size[0]))]).to(l))
+    facts.push(utter.say_with("{} high", [.Own(v.length(p.size[2]))]).to(l))
+    if p.speed > 0.0 { facts.push("${utter.number_in(p.speed, l)} m/s") }
+    if p.plain { facts.push(v.say("only a block of its size")) }
+    if p.model { facts.push(v.say("not its true size")) }
+    s.push(": ${std.text.join(facts, ", ")}")
+    s
+}
+fn Kit.lost(k: Kit, v: Voice, w: Wish, made: Made, mut r: Reply) {
+    for x in w.lost { r.lost.push((x.text.clone(), if x.near is .Some(n) { k.nearest(v, n) } else { "" })) }
+    for c in made.cannot { r.cannot.push((v.word(c), k.nearest(v, c))) }
+}
+/// What is different now.
+fn Kit.changes(k: Kit, v: Voice, before: Wish, was: Made, w: Wish, made: Made, file: str) -> Reply {
+    let r = Reply { file: file.clone(), made: [], changed: [], filled: [], lost: [], cannot: [], question: "", choices: [] }
+    let (a, b) = (k.places(v, before, was), k.places(v, w, made))
+    if a != b { r.changed.push("$a → $b") }
+    if std.f64.abs(was.hour - made.hour) > 0.001 { r.changed.push("${v.time(was.hour)} → ${v.time(made.hour)}") }
+    for (head, x, y) in [("weather", before.weather.clone(), w.weather.clone()), ("mood", before.moods.clone(), w.moods.clone())] {
+        let (m, n) = (std.text.join(labels(v, head, x), ", "), std.text.join(labels(v, head, y), ", "))
+        if m != n { r.changed.push("${if m.is_empty() { "–" } else { m }} → ${if n.is_empty() { "–" } else { n }}") }
+    }
+    if std.f64.abs(before.light - w.light) > 0.001 {
+        r.changed.push("${v.say("light")}: ${percent(before.light)} → ${percent(w.light)}")
+    }
+    for p in made.parts {
+        let old: Option<u64> = .None
+        for i in 0..was.parts.len() { if was.parts[i].thing == p.thing { old = .Some(i) } }
+        let .Some(i) = old else {
+            r.changed.push("+ ${p.line(k, v)}")
+            r.filled.push(k.filled(v, p))
+            continue
+        }
+        let q = was.parts[i]
+        let name = k.kind(v, p.thing)
+        if q.count != p.count { r.changed.push("$name: ${q.count} → ${p.count}") }
+        if std.f64.abs(q.size[0] - p.size[0]) > 0.0001 { r.changed.push("$name: ${v.length(q.size[0])} → ${v.length(p.size[0])}") }
+        if std.f64.abs(q.speed - p.speed) > 0.001 { r.changed.push("$name: ${utter.number_in(q.speed, v.ear.l)} → ${utter.number_in(p.speed, v.ear.l)} m/s") }
+        if q.mine != p.mine { r.changed.push("$name (${v.say("you")})") }
+        if q.does != p.does { r.changed.push(p.line(k, v)) }
+    }
+    for q in was.parts {
+        let there = false
+        for p in made.parts { there = there || p.thing == q.thing }
+        if !there { r.changed.push("– ${k.many(v, q.thing, q.count)}") }
+    }
+    for x in w.items {
+        for y in before.items { if x.thing == y.thing && x.mine == y.mine && x.colors != y.colors { r.changed.push("${k.kind(v, x.thing)}: ${std.text.join(k.colors(v, x.colors), ", ")}") } }
+    }
+    let (m, n) = (before.rule_lines(k, v), w.rule_lines(k, v))
+    for x in n { if !m.contains(x) { r.changed.push("+ $x") } }
+    for x in m { if !n.contains(x) { r.changed.push("– $x") } }
+    if before.camera != w.camera && !w.camera.is_empty() { r.changed.push("${v.word("camera")}: ${v.word("cam.${w.camera}")}") }
+    if r.changed.is_empty() { r.changed.push(v.say("nothing")) }
+    k.lost(v, w, made, mut r)
+    r
+}
+fn percent(x: f64) -> str { "${utter.syntax.decimal(std.f64.floor(x * 100.0 + 0.5))} %" }
+fn Kit.colors(k: Kit, v: Voice, list: Vec<str>) -> Vec<str> {
+    let out: Vec<str> = []
+    for c in list { out.push(if c == "colorful" { v.word("colorful") } else { k.things.word(c, v.ear.l.code) }) }
+    out
+}

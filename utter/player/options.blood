@@ -4,7 +4,7 @@ namespace player
 const OPTIONS_HELP: str = "options:
   --out NAME      picture file; with several frames, NAME_0001.png and so on (default out.png)
   --size WxH      picture size (default 1280x720)
-  --at SECONDS    run the game this long before the first picture
+  --at SECONDS    the time of the game in the first picture; it runs until then
   --frames N      number of pictures, 60 per second of game time (default 1)
   --quality N     samples per pixel (default 8; 1 is made for speed: see --live)
   --live          pictures in real time: each one builds on those before it (the same as --quality 1)
@@ -14,6 +14,8 @@ const OPTIONS_HELP: str = "options:
   --test          run the program's checks and budgets, no pictures
   --bench         time frames and ticks
   --hash          print the state of the world after --at seconds
+  --save FILE     write everything the world remembers after --at seconds into a file
+  --from FILE     go on from a saved world, also one from another version of the program
   --detail PX     allowed geometric error in pixels (default 1; 0 draws every triangle)
   --threads N     threads to use (default: all)
 "
@@ -21,6 +23,8 @@ struct Options {
     out: str
     keys: str
     sound: str
+    save: str
+    from: str
     wide: u64
     high: u64
     frames: u64
@@ -63,7 +67,7 @@ fn number_of(words: Vec<str>, mut i: u64, low: f64, high: f64) -> f64 needs { st
 /// `words` without the name of the program.
 fn Options.read(words: Vec<str>) -> Options needs { std.Unsafe, Machine } {
     let o = Options {
-        out: "out.png", keys: "", sound: "", wide: 1280, high: 720, frames: 1, quality: 8, threads: count_processors(), at: 0.0, detail: 1.0
+        out: "out.png", keys: "", sound: "", save: "", from: "", wide: 1280, high: 720, frames: 1, quality: 8, threads: count_processors(), at: 0.0, detail: 1.0
         stream: false, test_run: false, bench: false, hash: false, drawn: false
     }
     let i: u64 = 0
@@ -89,6 +93,8 @@ fn Options.read(words: Vec<str>) -> Options needs { std.Unsafe, Machine } {
             "--stream" => o.stream = true
             "--keys" => o.keys = value_of(words, mut i)
             "--sound" => o.sound = value_of(words, mut i)
+            "--save" => o.save = value_of(words, mut i)
+            "--from" => o.from = value_of(words, mut i)
             "--test" => o.test_run = true
             "--bench" => o.bench = true
             "--hash" => o.hash = true

@@ -34,8 +34,8 @@ fn compiler() -> str needs { std.sys.Host, std.test.Asserts } fails { std.sys.Io
     let path = "${project()?}/build/utter"
     std.test.assert_msg(
         there(path), "there is no compiler at $path. In the folder of the project, make it with
-    blood build player/main.blood -o build/player
-    blood build compiler/main.blood -o build/first
+    blood build player/main.blood -o build/player --release --lto thin
+    blood build compiler/main.blood -o build/first --release
     UTTER_SHARE=. build/first pack . -o build/utter
 or name another one: UTTER=path blood test"
     )

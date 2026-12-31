@@ -211,21 +211,6 @@ fn write_piece(file: u64, name: str, n: u64) -> bool needs { std.Unsafe, Machine
     put_big(SCRATCH + 8 + n, crc_of(SCRATCH + 4, n + 4))
     write_file(file, SCRATCH, n + 12)
 }
-/// Opens a file for writing, or says why that is not possible.
-fn open_named(path: str) -> i64 needs { std.Unsafe, Machine } {
-    let n = put_short(path)
-    put_u8(SCRATCH + n, 0)
-    let file = open_file(SCRATCH, true, false)
-    if file < 0 { complain("$path: ${text_at(message(error_message(file)))}\n") }
-    file
-}
-/// A text that ends with a zero byte.
-@overflow(wrap)
-fn text_at(at: u64) -> str needs { std.Unsafe } {
-    let v: Vec<u8> = []
-    for i in 0..length_at(at) { v.push(u8_at(at + i)) }
-    std.text.from_utf8_lossy(v)
-}
 /// Writes a picture with 4 bytes a pixel, red first; the fourth byte is not used.
 @overflow(wrap)
 fn write_png(path: str, pixels: u64, wide: u64, high: u64, stride: u64) -> bool needs { std.Unsafe, Machine, Files } {

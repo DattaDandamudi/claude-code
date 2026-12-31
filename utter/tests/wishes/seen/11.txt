@@ -1,0 +1,9 @@
+facts me:frog does:frog:jump place:road avoid:car
+en pls make a game where a frog jumps over the road and the cars mustnt hit it
+es porfa haz un juego donde una rana salta por la carretera y los coches no la pueden tocar
+fr stp fais un jeu où une grenouille saute sur la route et les voitures ne doivent pas la toucher
+de bitte mach ein spiel wo ein frosch über die straße hüpft und die autos dürfen ihn nicht treffen
+pt por favor faz um jogo onde um sapo salta pela estrada e os carros não podem acertar nele
+hi प्लीज़ एक गेम बनाओ जहाँ मेंढक सड़क पर कूदता है और गाड़ियाँ उसे न छुएँ
+ja カエルが道路を跳んで渡って、車に当たっちゃだめなゲームを作って
+zh 请做个游戏，青蛙跳过马路，不能被汽车撞到

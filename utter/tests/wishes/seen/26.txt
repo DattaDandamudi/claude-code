@@ -1,0 +1,10 @@
+facts place:harbor hour:19-22 thing:crane thing:ship weather:fog x:reflect
+also thing:light many:light
+en harbor at dusk, cranes, container ships, a little fog, lights reflected in the water
+es puerto al anochecer, grúas, barcos portacontenedores, un poco de niebla, luces reflejadas en el agua
+fr port au crépuscule, grues, porte-conteneurs, un peu de brouillard, lumières qui se reflètent dans l'eau
+de Hafen in der Abenddämmerung, Kräne, Containerschiffe, etwas Nebel, Lichter spiegeln sich im Wasser
+pt porto ao crepúsculo, gruas, navios porta-contentores, um pouco de nevoeiro, luzes refletidas na água
+hi साँझ का बंदरगाह, क्रेनें, कंटेनर जहाज़, थोड़ा कोहरा, पानी में झलकती रोशनियाँ
+ja 夕暮れの港、クレーン、コンテナ船、少し霧、水面に映る明かり
+zh 黄昏的港口，起重机，集装箱船，一点雾，灯光倒映在水里

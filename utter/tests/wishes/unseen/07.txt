@@ -1,0 +1,9 @@
+facts place:village weather:snow place:mountains x:smoke x:window
+en a snowy village in the mountains, smoke from the chimneys, warm light in the windows
+es un pueblo nevado en las montañas, humo de las chimeneas, luz cálida en las ventanas
+fr un village enneigé dans les montagnes, de la fumée des cheminées, une lumière chaude aux fenêtres
+de ein verschneites Dorf in den Bergen, Rauch aus den Schornsteinen, warmes Licht in den Fenstern
+pt uma aldeia com neve nas montanhas, fumo das chaminés, luz quente nas janelas
+hi पहाड़ों में बर्फ़ीला गाँव, चिमनियों से धुआँ, खिड़कियों में गरम रोशनी
+ja 山の中の雪の村、煙突から煙、窓には暖かい明かり
+zh 山里下雪的村庄，烟囱冒着烟，窗户里有温暖的灯光

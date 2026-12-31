@@ -1,0 +1,893 @@
+/// From a wish to a program: exact sentences, put together from grammar/making.txt with the numbers of real things.
+namespace utter.wish
+
+/// grammar/making.txt, read.
+pub struct Plan {
+    blocks: Map<str, str>
+    /// for each thing the block of its shape
+    shapes: Map<str, str>
+    /// "alone", "air" and so on, with the things in them
+    lists: Map<str, Set<str>>
+    sizes: Map<str, [f64; 4]>
+    homes: Map<str, str>
+    /// how many there usually are of things that nobody counts
+    usual: Map<str, f64>
+    /// words for programs, in the order of the languages
+    pub words: Vec<Vec<str>>
+    near: Map<str, str>
+}
+/// The words of a line of the table.
+fn fields(s: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for w in s.split(" ") { if !w.is_empty() { out.push(w.clone()) } }
+    out
+}
+fn two(line: str, mark: str) -> (str, str) {
+    let i: u64 = 0
+    while i < line.len() && !(line.is_char_boundary(i) && line[i..].starts_with(mark)) { i += 1 }
+    if i >= line.len() { return (line.clone(), "") }
+    (line[..i].trim(), line[i + mark.len()..].trim())
+}
+pub fn Plan.read(text: str) -> Plan {
+    let p = Plan { blocks: Map.new(), shapes: Map.new(), lists: Map.new(), sizes: Map.new(), homes: Map.new(), usual: Map.new(), words: [], near: Map.new() }
+    let head = ""
+    let body = ""
+    for line in text.lines() {
+        if line.starts_with("#") || line.is_empty() { continue }
+        if line.starts_with("[") {
+            if !head.is_empty() { p.blocks.insert(head.clone(), body.clone()) }
+            head = line[1..line.len() - 1].clone()
+            body = ""
+            continue
+        }
+        if line.starts_with("= ") {
+            let (shape, all) = two(line[2..].clone(), ":")
+            for w in fields(all) { p.shapes.insert(w.clone(), shape.clone()) }
+            continue
+        }
+        let (key, rest) = two(line, ":")
+        let list = fields(rest)
+        match key {
+            "size" => {
+                let n: [f64; 4] = [1.0, 1.0, 1.0, 0.0]
+                for i in 0..4u64 { if i + 1 < list.len() { n[i] = std.num.parse_f64(list[i + 1]) ?? 1.0 } }
+                p.sizes.insert(list[0].clone(), n)
+                continue
+            }
+            "home" => {
+                for i in 1..list.len() { p.homes.insert(list[i].clone(), list[0].clone()) }
+                continue
+            }
+            "usual" => {
+                p.usual.insert(list[0].clone(), std.num.parse_f64(list[1]) ?? 5.0)
+                continue
+            }
+            "near" => {
+                p.near.insert(list[0].clone(), list[1].clone())
+                continue
+            }
+            "alone" | "air" | "under" | "float" | "wheels" => {
+                let s: Set<str> = Set.new()
+                for w in list { let _ = s.insert(w.clone()) }
+                p.lists.insert(move key, move s)
+                continue
+            }
+            _ => ()
+        }
+        if head.is_empty() {
+            if line.starts_with("~ ") {
+                let row: Vec<str> = []
+                let all = line[2..].clone()
+                for c in all.split(" | ") { row.push(c.trim()) }
+                p.words.push(move row)
+            }
+            continue
+        }
+        body.push("$line\n")
+    }
+    if !head.is_empty() { p.blocks.insert(head.clone(), body.clone()) }
+    p
+}
+fn Plan.in_list(p: Plan, list: str, name: str) -> bool { if p.lists.get_view(list) is .Some(s) { s.contains(name) } else { false } }
+
+/// The numbers and words for the gaps of a block.
+struct Gaps {
+    text: Map<str, str>
+    num: Map<str, f64>
+}
+fn Gaps.new() -> Gaps { Gaps { text: Map.new(), num: Map.new() } }
+fn Gaps.set(mut g: Gaps, k: str, v: f64) { g.num.insert(k.clone(), v) }
+fn Gaps.put(mut g: Gaps, k: str, v: str) { g.text.insert(k.clone(), v.clone()) }
+/// A number as programs write it: at most four digits that count after the point.
+fn neat(v: f64) -> str {
+    let size = std.f64.abs(v)
+    let k: f64 = if size >= 100.0 { 10.0 } else if size >= 1.0 { 100.0 } else { 10000.0 }
+    let r = std.f64.floor(v * k + 0.5) / k
+    if r == 0.0 { "0" } else { utter.syntax.decimal(r) }
+}
+/// Sums and products with names of numbers: "h*0.5+0.1".
+struct Sum {
+    s: str
+    at: u64
+}
+fn Sum.peek(q: Sum) -> u8 { if q.at < q.s.len() { q.s.byte(q.at) } else { 0 } }
+fn Sum.all(mut q: Sum, g: Gaps) -> f64 {
+    let v = q.part(g)
+    while q.peek() == '+' || q.peek() == '-' {
+        let plus = q.peek() == '+'
+        q.at += 1
+        let x = q.part(g)
+        v = if plus { v + x } else { v - x }
+    }
+    v
+}
+fn Sum.part(mut q: Sum, g: Gaps) -> f64 {
+    let v = q.one(g)
+    while q.peek() == '*' || q.peek() == '/' {
+        let times = q.peek() == '*'
+        q.at += 1
+        let x = q.one(g)
+        v = if times { v * x } else if x == 0.0 { v } else { v / x }
+    }
+    v
+}
+fn Sum.one(mut q: Sum, g: Gaps) -> f64 {
+    if q.peek() == '-' {
+        q.at += 1
+        return -q.one(g)
+    }
+    if q.peek() == '(' {
+        q.at += 1
+        let v = q.all(g)
+        q.at += 1
+        return v
+    }
+    let a = q.at
+    while q.peek() == '.' || q.peek() >= '0' && q.peek() <= '9' || q.peek() >= 'a' && q.peek() <= 'z' { q.at += 1 }
+    let w = q.s[a..q.at].clone()
+    if g.num.get_cloned(w) is .Some(v) { return v }
+    std.num.parse_f64(w) ?? 0.0
+}
+/// Fills the gaps of a block.
+fn Gaps.fill(g: Gaps, text: str) -> str {
+    let out = ""
+    let i: u64 = 0
+    while i < text.len() {
+        let a = i
+        while i < text.len() && text.byte(i) != '{' { i += 1 }
+        out.push(text[a..i])
+        if i >= text.len() { break }
+        let b = i + 1
+        while i < text.len() && text.byte(i) != '}' { i += 1 }
+        let key = text[b..i].clone()
+        i += 1
+        if key.starts_with("x.") { out.push(key["x.".len()..]) } else if g.text.get_cloned(key) is .Some(v) { out.push(v) } else {
+            let q = Sum { s: move key, at: 0 }
+            out.push(neat(q.all(g)))
+        }
+    }
+    out
+}
+
+/// What was made of one kind of thing, for the answer.
+pub struct Part {
+    pub thing: u64
+    pub count: u64
+    /// Was the number said?
+    pub counted: bool
+    pub mine: bool
+    /// Did nobody ask for it?
+    pub extra: bool
+    /// "does.fly" and so on
+    pub does: Vec<str>
+    /// Did somebody say so?
+    pub does_said: bool
+    /// length, width, height
+    pub size: [f64; 3]
+    pub speed: f64
+    /// Is it only a block of its size?
+    pub plain: bool
+    /// smaller or nearer than in truth
+    pub model: bool
+}
+pub struct Made {
+    /// the program in English
+    pub text: str
+    pub parts: Vec<Part>
+    pub place: str
+    pub place_said: bool
+    pub hour: f64
+    pub hour_said: bool
+    pub camera: str
+    pub goal: Option<f64>
+    /// things that were understood, but that nothing could be made of
+    pub cannot: Vec<str>
+}
+/// Where things are in a place.
+struct Site {
+    r: f64
+    eye: [f64; 3]
+    look: [f64; 3]
+    land: [f64; 3]
+    sea: [f64; 3]
+    has_sea: bool
+    clear: f64
+    far: f64
+    up: f64
+    dark: bool
+    inside: bool
+    white: bool
+    light: f64
+    /// things that are there anyway: name and number
+    with: Vec<(str, f64)>
+    text: str
+    hilly: bool
+}
+fn three(list: Vec<str>) -> [f64; 3] {
+    let n: [f64; 3] = [0.0, 0.0, 0.0]
+    for i in 0..3u64 { if i + 1 < list.len() { n[i] = std.num.parse_f64(list[i + 1]) ?? 0.0 } }
+    n
+}
+fn Site.add(mut s: Site, block: str, main: bool) {
+    for line in block.lines() {
+        if !line.starts_with("~ ") {
+            let height = line.starts_with("The height") || line.starts_with("The color of the ground")
+            if main || !height && !s.text.contains(line) { s.text.push("$line\n") }
+            if height && main && line.starts_with("The height") { s.hilly = true }
+            continue
+        }
+        let w = fields(line[2..].clone())
+        let n = three(w)
+        match w[0] {
+            "with" => s.with.push((w[1].clone(), std.num.parse_f64(w[2]) ?? 1.0))
+            "white" => s.white = true
+            "dark" => s.dark = true
+            "light" => s.light = n[0]
+            _ => ()
+        }
+        if !main { continue }
+        match w[0] {
+            "r" => {
+                s.r = n[0]
+                s.land = [0.0, 0.0, n[0]]
+                s.far = n[0]
+            }
+            "eye" => s.eye = n
+            "look" => s.look = n
+            "land" => s.land = n
+            "sea" => {
+                s.sea = n
+                s.has_sea = true
+            }
+            "clear" => s.clear = n[0]
+            "far" => s.far = n[0]
+            "up" => s.up = n[0]
+            "inside" => s.inside = true
+            _ => ()
+        }
+    }
+}
+fn key_of(name: str) -> str { name.replace(" ", "_") }
+fn rgb(name: str) -> str {
+    let c = utter.understand.tint(name) ?? [0.5, 0.5, 0.5]
+    "(${neat(c[0])}, ${neat(c[1])}, ${neat(c[2])})"
+}
+/// The middle of a range by its factors: a tree of 5 to 30 meters is 12 meters high.
+fn typical(m: utter.Measure) -> f64 { std.f64.sqrt(m.low * m.high) }
+
+/// How large something is, how high up, how fast.
+struct Body {
+    l: f64
+    w: f64
+    h: f64
+    y: f64
+    v: f64
+    model: bool
+}
+fn utter.Thing.usual(t: utter.Thing, what: u8) -> f64 { if t.size(what) is .Some(m) { typical(m) } else { 0.0 } }
+fn body_of(p: Plan, things: utter.Things, i: u64) -> Body {
+    let t = things.list[i]
+    let name = key_of(t.names[0][0][0])
+    let shape = p.shapes.get_cloned(name) ?? ""
+    let b = Body { l: t.usual('l'), w: t.usual('w'), h: t.usual('h'), y: 0.0, v: t.usual('v'), model: false }
+    let (d, s, wings) = (t.usual('d'), t.usual('s'), t.usual('g'))
+    if b.h == 0.0 { b.h = s }
+    if d > 0.0 {
+        if b.l == 0.0 { b.l = d }
+        if b.w == 0.0 { b.w = d }
+        if b.h == 0.0 { b.h = d }
+    }
+    if wings > 0.0 {
+        if b.w == 0.0 { b.w = wings }
+        if b.l == 0.0 { b.l = wings / 1.6 }
+    }
+    if b.l == 0.0 && b.h > 0.0 { b.l = b.h * 0.4 }
+    if b.l == 0.0 { b.l = b.w }
+    if b.l == 0.0 { b.l = 1.0 }
+    if b.h == 0.0 { b.h = b.l * (if shape == "quadruped" { 0.6 } else { 0.4 }) }
+    if b.w == 0.0 { b.w = std.num.min(b.l, b.h) * 0.6 }
+    if shape == "insect" && wings > 0.0 { b.l = wings / 1.3 }
+    if b.v == 0.0 { b.v = std.num.max(0.25, std.num.min(t.usual('t') * 0.3, 8.0)) }
+    if t.usual('t') == 0.0 && t.usual('v') == 0.0 { b.v = std.num.max(0.3, std.num.min(b.l * 1.2, 4.0)) }
+    if p.sizes.get_cloned(name) is .Some(n) {
+        b = Body { l: n[0], w: n[1], h: n[2], y: n[3], v: b.v, model: t.source == 'D' || n[0] < b.l * 0.5 || n[0] > b.l * 2.0 }
+    }
+    // nothing in a small world is as fast as a jet
+    b.v = std.num.min(b.v, 26.0)
+    b
+}
+/// Kinds of shapes that move by themselves.
+fn lively(shape: str) -> str {
+    match shape {
+        "quadruped" | "biped" | "crawler" | "snake" => "wander"
+        "bird" | "insect" | "airplane" => "fly"
+        "fish" => "swim"
+        "car" | "van" | "bicycle" => "drive"
+        "boat" | "sailboat" => "sail"
+        "balloon" => "float"
+        _ => ""
+    }
+}
+
+/// Makes the program.
+pub fn Wish.build(w: Wish, p: Plan, things: utter.Things) -> Made {
+    let out = Made {
+        text: "", parts: [], place: "", place_said: !w.places.is_empty(), hour: w.hour ?? 13.0, hour_said: w.hour is .Some(_), camera: w.camera.clone(), goal: w.goal, cannot: []
+    }
+    let items = w.items.clone()
+    // a game needs somebody to play
+    let game = w.keys
+    for r in w.rules { game = game || r.what == "collect" || r.what == "beware" }
+    if game && w.mine() is .None && things.find("person", "en") is .Some(i) {
+        items.push(Item { thing: i, mine: true, count: .None, much: 0, share: 1.0, colors: [], size: 1.0, pace: 1.0, shines: false, does: [], around: .None })
+    }
+    // the player first, then in the order of the table: the same wish in any words gives the same program
+    std.slice.sort_by(mut items, { a, b => if a.mine != b.mine { if a.mine { .Less } else { .Greater } } else if a.thing < b.thing { .Less } else if a.thing > b.thing { .Greater } else { .Equal } })
+    let place = if w.places.is_empty() { "" } else { w.places[0].clone() }
+    let more: Vec<str> = []
+    for x in w.places { if x != place { more.push(x.clone()) } }
+    // a city or a harbor says more about the ground than a road in it
+    for x in w.places { if x == "city" && (place == "road" || place == "park" || place == "market" || place == "highway") || place == "sky" && x != "sky" {
+        put(mut more, place)
+        place = x.clone()
+    } }
+    if place.is_empty() {
+        for it in items { if place.is_empty() { place = p.homes.get_cloned(key_of(things.names(it.thing, "en")[0][0])) ?? "" } }
+        if place.is_empty() { place = "none" }
+    }
+    let site = Site {
+        r: 30.0, eye: [0.0, 3.0, -20.0], look: [0.0, 1.0, 0.0], land: [0.0, 0.0, 30.0], sea: [0.0, 0.0, 0.0], has_sea: false, clear: 10.0, far: 30.0, up: 0.0, dark: false, inside: false, white: false, light: 1.0
+        with: [], text: "", hilly: false
+    }
+    site.add(p.blocks.get_cloned("place.$place") ?? "", true)
+    // of other places only their things
+    for x in more { if x != place && x != "road" && x != "sky" {
+        let others = withs(p.blocks.get_cloned("place.$x") ?? "")
+        for o in others { site.with.push((o.0.clone(), o.1 * 0.5)) }
+    } }
+    let stars = false
+    for it in items { stars = stars || things.names(it.thing, "en")[0][0] == "star" }
+    if w.hour is .None && (stars || place == "space") { out.hour = 23.0 }
+    let scary = w.moods.contains("scary")
+    if w.hour is .None && scary { out.hour = 23.0 }
+    if w.hour is .None && w.moods.contains("cozy") { out.hour = 19.3 }
+    out.place = place.clone()
+    let world = Gaps.new()
+    let light = w.light
+    world.set("r", site.r)
+    site.text = world.fill(site.text)
+    for x in w.weather {
+        if x == "wind" {
+            out.cannot.push("weather.wind")
+            continue
+        }
+        let text = p.blocks.get_cloned("weather.$x") ?? ""
+        world.set("f", site.r * 3.2 + 30.0)
+        site.add(world.fill(text), false)
+    }
+    if scary && !w.weather.contains("fog") {
+        world.set("f", site.r * 4.0 + 20.0)
+        site.add(world.fill(p.blocks.get_cloned("weather.fog") ?? ""), false)
+    }
+    if w.moods.contains("dark") { light *= 0.55 }
+    if w.moods.contains("bright") { light *= 1.5 }
+    if scary { light *= 0.8 }
+    light *= site.light
+    let text = once(site.text, "The clouds cover")
+    text = once(text, "The streets are")
+    text = once(text, "There is fog")
+    text = once(text, "The fog is")
+    if place != "city" { text = without_line(text, "The streets are") }
+    if site.white {
+        text = without_line(text, "The color of the ground")
+        text.push("The color of the ground is (0.78, 0.81, 0.86) times (0.9 plus 0.15 times the noise at (the point times 0.4)).\n")
+    }
+    let hour = std.f64.floor(out.hour + 0.0001)
+    let minute = std.f64.floor((out.hour - hour) * 60.0 + 0.5)
+    let world_text = "The time of day is ${clock(hour)}:${clock(minute)}.\n"
+    if std.f64.abs(light - 1.0) > 0.01 { world_text.push("The exposure is ${neat(light)}.\n") }
+    world_text.push(text)
+    let b = Builder { p: p, things: things, w: w, site: move site, out: move out, place: place.clone(), hero: .None, slot: 0.0, texts: [], tail: "", extra: false, wheeled: false, spots: Map.new() }
+    b.all(move items)
+    let Builder { out, texts, tail, .. } = move b
+    let done = move out
+    done.text = world_text
+    for x in texts { done.text.push("\n$x") }
+    done.text.push("\n$tail")
+    done
+}
+fn withs(block: str) -> Vec<(str, f64)> {
+    let out: Vec<(str, f64)> = []
+    for line in block.lines() {
+        if !line.starts_with("~ with ") { continue }
+        let w = fields(line[2..].clone())
+        out.push((w[1].clone(), std.num.parse_f64(w[2]) ?? 1.0))
+    }
+    out
+}
+fn clock(v: f64) -> str { if v < 10.0 { "0${utter.syntax.decimal(v)}" } else { utter.syntax.decimal(v) } }
+/// Keeps only the last line that begins so.
+fn once(text: str, head: str) -> str {
+    let last = ""
+    for l in text.lines() { if l.starts_with(head) { last = l.clone() } }
+    if last.is_empty() { return text.clone() }
+    let out = without_line(text, head)
+    out.push("$last\n")
+    out
+}
+fn without_line(text: str, head: str) -> str {
+    let out = ""
+    for l in text.lines() { if !l.starts_with(head) { out.push("$l\n") } }
+    out
+}
+struct Builder {
+    p: view Plan
+    things: view utter.Things
+    w: view Wish
+    site: Site
+    out: Made
+    place: str
+    hero: Option<Body>
+    /// where the next thing that comes alone stands
+    slot: f64
+    texts: Vec<str>
+    tail: str
+    /// Is this something that nobody asked for?
+    extra: bool
+    /// Do wheels have their formula already?
+    wheeled: bool
+    /// where things that come alone are, by thing: x, z, height above the ground, half their length
+    spots: Map<u64, [f64; 4]>
+}
+fn Builder.block(b: Builder, name: str) -> str { b.p.blocks.get_cloned(name) ?? "" }
+fn Builder.name(b: Builder, i: u64) -> str { b.things.names(i, "en")[0][0].clone() }
+fn Builder.shape(b: Builder, i: u64) -> str { b.p.shapes.get_cloned(key_of(b.name(i))) ?? "" }
+/// In the air, under water, on water or on the ground?
+fn Builder.medium(b: Builder, it: Item) -> str {
+    let name = key_of(b.name(it.thing))
+    if it.does.contains("fly") && !it.mine || b.p.in_list("air", name) { return "air" }
+    if b.place == "underwater" && (b.p.in_list("under", name) || it.does.contains("swim")) { return "air" }
+    if b.site.has_sea && (b.p.in_list("float", name) || b.p.in_list("under", name) || it.does.contains("swim")) { return "sea" }
+    if b.place == "space" || b.place == "sky" { return "air" }
+    "land"
+}
+fn Builder.all(mut b: Builder, move items: Vec<Item>) {
+    // how large the stage is: a mouse does not need a whole field
+    let most: f64 = 0.0
+    let tall: f64 = 0.0
+    for it in items {
+        let x = body_of(b.p, b.things, it.thing)
+        let m = b.medium(it)
+        if m == "air" && x.y > 20.0 { continue }
+        most = std.num.max(most, std.num.max(x.l, x.w) * it.size)
+        if m != "air" && x.y == 0.0 { tall = std.num.max(tall, x.h * it.size) }
+        if it.mine { b.hero = .Some(x) }
+    }
+    let k: f64 = 1.0
+    if most > 0.0 && b.place != "city" && !b.site.inside {
+        let reach = std.num.max(1.6, std.num.min(b.site.land[2], most * 24.0))
+        k = reach / b.site.land[2]
+        b.site.land[2] = reach
+        if b.site.has_sea { k = 1.0 }
+    }
+    let e = b.site.eye
+    let l = b.site.look
+    let far = std.f64.sqrt((e[0] - l[0]) * (e[0] - l[0]) + (e[1] - l[1]) * (e[1] - l[1]) + (e[2] - l[2]) * (e[2] - l[2]))
+    if !b.site.has_sea { k = std.num.max(k, std.num.min(tall * 1.7 / far, 6.0)) }
+    if k != 1.0 {
+        for i in 0..3u64 { b.site.look[i] = l[i] * k }
+        for i in 0..3u64 { b.site.eye[i] = b.site.look[i] + (e[i] - l[i]) * k }
+    }
+    // things that nobody asked for, but that belong to the place
+    let extra: Vec<(u64, f64)> = []
+    for (n, count) in b.site.with {
+        let .Some(i) = b.things.find(n.replace("_", " "), "en") else { continue }
+        if b.w.gone.contains(i) { continue }
+        let there = false
+        for it in mut items {
+            if it.thing != i { continue }
+            there = true
+            if it.count is .None && it.much == 0 && !it.mine { it.share *= count / 5.0 }
+        }
+        for x in extra { there = there || x.0 == i }
+        if !there { extra.push((i, count)) }
+    }
+    b.places(items)
+    for i in 0..items.len() { b.item(items, i) }
+    for (i, count) in extra {
+        let it = Item { thing: i, mine: false, count: .Some(count), much: 0, share: 1.0, colors: [], size: 1.0, pace: 1.0, shines: false, does: [], around: .None }
+        let all: Vec<Item> = [move it]
+        b.extra = true
+        b.item(all, 0)
+        b.extra = false
+    }
+    b.game(items)
+    b.camera(items)
+}
+/// How many there are.
+fn Builder.count(b: Builder, it: Item, chaser: bool) -> f64 {
+    if it.mine { return 1.0 }
+    let name = key_of(b.name(it.thing))
+    let base: f64 = 5.0
+    if b.p.in_list("alone", name) || chaser { base = 1.0 }
+    if b.place == "city" && (b.p.in_list("wheels", name) || name == "person") { base = 40.0 }
+    let small = body_of(b.p, b.things, it.thing).l < 6.0
+    if it.much == 2 { base = if small { 40.0 } else { 14.0 } }
+    if b.p.usual.get_cloned(name) is .Some(n) {
+        base = if it.much == 2 { n * 2.0 } else { n }
+        // "a field of wheat" is not one stalk
+        if n >= 100.0 && it.count is .Some(k) && k == 1.0 && it.share == 1.0 { return n }
+    }
+    if it.much == 1 { base = 3.0 }
+    if b.w.moods.contains("busy") && it.count is .None && it.much == 0 && base > 1.0 { base *= 2.0 }
+    let n = (it.count ?? base) * it.share
+    std.num.max(1.0, std.num.min(std.f64.floor(n + 0.5), 20000.0))
+}
+
+/// Finds a place for everything that comes alone.
+fn Builder.places(mut b: Builder, items: Vec<Item>) {
+    let right: f64 = 0.0
+    let left: f64 = 0.0
+    let first = true
+    for it in items {
+        if b.count(it, b.chases(it)) > 1.0 { continue }
+        let x = body_of(b.p, b.things, it.thing)
+        let m = b.medium(it)
+        let wide = std.num.max(x.l, x.w) * it.size * 0.5
+        let c = if m == "sea" { b.site.sea } else { b.site.land }
+        let at: f64 = 0.0
+        if first {
+            right = wide
+            left = wide
+            first = false
+        } else if right <= left {
+            at = right + wide * 1.3 + std.num.min(wide, 2.0) * 0.5
+            right = at + wide
+        } else {
+            at = 0.0 - left - wide * 1.3 - std.num.min(wide, 2.0) * 0.5
+            left = wide - at
+        }
+        let _ = b.spots.insert(it.thing, [c[0] + at, c[1], if m == "air" { x.y } else { x.h * it.size }, wide])
+    }
+}
+fn Builder.chases(b: Builder, it: Item) -> bool {
+    for r in b.w.rules { if r.what == "chase" && r.a == it.thing { return !it.mine } }
+    false
+}
+fn Builder.chased(b: Builder, it: Item) -> bool {
+    for r in b.w.rules { if r.what == "chase" && r.b == it.thing || r.what == "flee" && r.a == it.thing { return !it.mine } }
+    false
+}
+/// One kind of thing: what it is, looks like, where it is and what it does.
+fn Builder.item(mut b: Builder, items: Vec<Item>, i: u64) {
+    let it = items[i].clone()
+    let name = b.name(it.thing)
+    let key = key_of(name)
+    let shape = b.shape(it.thing)
+    let x = body_of(b.p, b.things, it.thing)
+    x.l *= it.size
+    x.w *= it.size
+    x.h *= it.size
+    let n = b.count(it, b.chases(it))
+    let m = b.medium(it)
+    let area = if m == "sea" { b.site.sea } else { b.site.land }
+    let g = Gaps.new()
+    g.put("a", name)
+    g.put("as", b.things.names(it.thing, "en")[0][1])
+    g.set("l", x.l)
+    g.set("w", x.w)
+    g.set("h", x.h)
+    g.set("n", n)
+    g.set("n2", if n <= 9.0 { 1.0 } else { n })
+    let r = area[2]
+    if b.place == "city" { r = b.site.r }
+    g.set("r", r)
+    g.set("cx", area[0])
+    g.set("cz", area[1])
+    g.set("near", b.site.clear)
+    g.set("far", std.num.max(b.site.far, b.site.clear + 4.0))
+    if b.site.has_sea && b.site.far == b.site.r {
+        g.set("near", 0.0)
+        g.set("far", b.site.land[2])
+    }
+    let spot = b.spots.get_cloned(it.thing) ?? [area[0], area[1], 0.0, 0.5]
+    g.set("p", spot[0])
+    g.set("q", spot[1])
+    let many = b.things.names(it.thing, "en")[0][1].clone()
+    // "A mouse/mice is a kind of thing." where the plural is not the usual one
+    let t = if many == utter.syntax.plural(name) { "A {a} is a kind of thing.\n" } else { "A {a}/{as} is a kind of thing.\n" }
+    t.push(if n == 1.0 { "There is 1 {a}.\n" } else { "There are {n} {as}.\n" })
+    let big = std.f64.sqrt(x.l * x.l + x.w * x.w + x.h * x.h) * 1.25
+    if shape == "bird" || shape == "insect" { big = x.l * 2.4 }
+    g.set("big", big)
+    t.push("A {a} is at most {big} meters big.\n")
+
+    // looks
+    let colors = it.colors.clone()
+    let own = b.things.list[it.thing].colors.clone()
+    if colors.is_empty() && (shape == "car" || shape == "van" || shape == "flower" || shape == "balloon" || shape == "biped") && n > 2.0 && own.len() < 2 && key != "taxi" && key != "police_car" { colors.push("colorful") }
+    if colors.is_empty() && own.len() > 1 && n > 2.0 && shape != "bird" { for k in 0..2u64 { colors.push(own[k].clone()) } }
+    if colors.is_empty() && !own.is_empty() { colors.push(own[0].clone()) }
+    if colors.is_empty() { colors.push(match shape { "biped" => "blue", "cloud" => "white", _ => "gray" }) }
+    if colors.contains("colorful") {
+        t.push(b.block("color.many"))
+        g.put("c", "its paint")
+    } else if colors.len() > 1 {
+        g.put("c", rgb(colors[0]))
+        g.put("d", rgb(colors[1]))
+        t.push(g.fill(b.block("color.either")))
+        g.put("c", "its paint")
+    } else { g.put("c", rgb(colors[0])) }
+    let measured = b.things.list[it.thing]
+    let round = measured.size('d') is .Some(_) && measured.size('h') is .None && measured.size('l') is .None
+    let looks = shape.clone()
+    let plain = false
+    if looks.is_empty() || b.block("shape.$looks").is_empty() {
+        looks = if round { "ball" } else if measured.size('d') is .Some(_) { "post" } else { "box" }
+        plain = !round
+    }
+    if (looks == "car" || looks == "van") && !b.wheeled {
+        b.wheeled = true
+        t.push(b.block("helper.wheel"))
+    }
+    t.push(b.block("shape.$looks"))
+    let hour = b.out.hour
+    let night = hour >= 18.5 || hour < 6.5
+    if (looks == "car" || looks == "van") && (night || it.shines) { t.push(b.block("glow.$looks")) } else if (it.shines || key == "firefly") && looks != "lamp" && looks != "glowing" && looks != "fire" {
+        t.push(b.block("glow.any"))
+    }
+
+    // what it does
+    let does = it.does.clone()
+    let said = !does.is_empty()
+    let still = it.mine
+    let chase = b.chases(it)
+    let chased = b.chased(it)
+    if does.is_empty() && !b.extra || b.extra && lively(shape) == "drive" {
+        let d = lively(shape)
+        if !d.is_empty() && !chase { does.push(move d) }
+    }
+    if key == "raindrop" || key == "snowflake" { does = ["fall"] }
+    if key == "firefly" && does.is_empty() { does.push("fly") }
+    if key == "star" || key == "sun" || key == "moon" || looks == "cloud" && !said { does = if looks == "cloud" { ["float"] } else if said && key != "star" { does.clone() } else { [] } }
+    let v = x.v * it.pace * b.w.pace
+    if does.contains("run") || chase { v = std.num.min(std.num.max(v * 2.5, 0.6), 7.0) }
+    if chased { v = std.num.min(std.num.max(v * 1.8, 0.45), 5.0) }
+    if does.contains("fall") { v = if key == "snowflake" { 1.1 } else if key == "leaf" { 0.9 } else { 7.0 } }
+    if b.place == "space" && does.contains("circle") { v = 2.5 * it.pace }
+    if b.w.moods.contains("quiet") && !said { v *= 0.6 }
+    if looks == "car" || looks == "van" { v = std.num.min(v, if b.place == "highway" { 26.0 } else { 13.0 }) }
+    g.set("v", v)
+    let y = x.y
+    if m == "air" && y == 0.0 { y = if does.contains("float") { std.num.max(x.h * 1.5, 1.6) } else if x.l > 3.0 { 25.0 } else if looks == "insect" { 1.3 } else { std.num.max(5.0, b.site.look[1] * 1.6) } }
+    if b.place == "underwater" { y = std.num.max(x.h, 3.4) }
+    if b.site.up > 10.0 { y = b.site.up }
+    if b.place == "space" { y = 0.0 }
+    // what the player shall get must be within reach
+    if b.hero is .Some(q) && !it.mine && m == "air" && b.w.about(it.thing) { y = if q.y > 0.0 { q.y } else { std.num.min(y, q.h * 0.8) } }
+    if does.contains("fall") { y = std.num.max(x.y, std.num.max(b.site.look[1] * 3.0, 9.0)) }
+    if m == "sea" && b.p.in_list("under", key) { y = x.h * -0.35 }
+    g.set("y", y)
+
+    // where it is
+    let wheels = b.p.in_list("wheels", key)
+    let ground = m == "land"
+    let circle = does.contains("circle")
+    if circle {
+        let c = if it.around is .Some(q) { b.spots.get_cloned(q) ?? [area[0], area[1], 0.0, 1.0] } else { [area[0], area[1], y, std.num.max(r * 0.25, x.l)] }
+        g.set("p", c[0])
+        g.set("q", c[1])
+        g.set("s", c[3] + x.l * 1.6 + (if b.place == "space" { 3.0 } else { 0.8 }))
+        g.set("y", if b.place == "space" { 0.0 } else if m == "air" { std.num.max(c[2] * 0.85, x.l) } else { 0.0 })
+    }
+    if key == "star" {
+        g.set("low", if b.place == "space" { -1.0 } else { 0.05 })
+        t.push(b.block("start.sky"))
+    } else if circle || does.contains("row") {
+        g.set("near", 0.0)
+        if does.contains("row") { g.set("s", std.num.max(r * 0.45, n * x.l * 0.32 + x.l)) }
+    } else if m == "air" {
+        t.push(b.block(if n == 1.0 && !does.contains("fall") { "start.height" } else { "start.air" }))
+    } else if it.around is .Some(q) && b.spots.get_cloned(q) is .Some(c) {
+        g.set("p", c[0])
+        g.set("q", c[1])
+        g.set("s", c[3] + x.l + 0.9)
+        t.push(b.block("start.ring"))
+    } else if ground && b.place == "city" && (wheels || n > 1.0 || it.mine) {
+        t.push(b.block("start.street"))
+        if !wheels { t.push(b.block("start.pavement")) }
+    } else if ground && (b.place == "road" || b.place == "highway") && wheels && !it.mine {
+        g.set("r", b.site.r)
+        t.push(b.block("start.lane"))
+    } else if b.extra && looks != "car" {
+        t.push(b.block("start.around"))
+    } else if n == 1.0 {
+        t.push(b.block("start.one"))
+    } else {
+        t.push(b.block("start.ground"))
+    }
+    let land = ground && !does.contains("fall") && b.place != "city"
+    if land && b.site.hilly && !circle && !does.contains("row") { t.push(b.block("start.hill")) }
+    if n > 4.0 && (looks == "tree" || looks == "conifer" || looks == "bush" || looks == "flower") { t.push(b.block("start.many_sizes")) }
+
+    // how it moves
+    if it.mine {
+        let up = m == "air"
+        g.set("j", std.f64.sqrt(2.0 * 9.81 * std.num.max(x.h * 1.6, 0.25)))
+        if up { g.set("v", std.num.min(v, 26.0)) } else { g.set("v", std.num.max(v * 1.6, x.l * 1.5)) }
+        t.push(b.block(if up { "me.air" } else { "me.ground" }))
+        if does.contains("jump") { t.push(b.block("me.jump")) }
+        t.push(b.block("me.stay"))
+    } else {
+        if chase {
+            for q in b.w.rules {
+                if q.what != "chase" || q.a != it.thing { continue }
+                g.put("b", b.name(q.b))
+                let other = body_of(b.p, b.things, q.b)
+                g.set("g", (x.l + other.l) * 0.5)
+                t.push(g.fill(b.block("does.chase")))
+            }
+        }
+        if chased {
+            for q in b.w.rules {
+                let from = if q.what == "chase" && q.b == it.thing { q.a } else if q.what == "flee" && q.a == it.thing { q.b } else { continue }
+                g.put("b", b.name(from))
+                t.push(g.fill(b.block("does.flee")))
+            }
+        }
+        for d in does {
+            let what = match d {
+                "walk" | "run" | "wander" => "wander"
+                "swim" | "sail" | "slide" => if m == "air" { "fly" } else { "wander" }
+                "drive" => if ground && (wheels && (b.place == "road" || b.place == "highway") || b.place == "city") { "drive" } else if m == "air" { "fly" } else { "wander" }
+                "stand" | "sit" | "sleep" => ""
+                "row" => "row"
+                _ => d.clone()
+            }
+            if what.is_empty() || what == "wander" && (does.contains("row") || chase || b.place == "city" && !wheels && false) || circle && what != "circle" { continue }
+            if what == "wander" && b.place == "city" { what = "drive" }
+            t.push(b.block("does.$what"))
+            if what == "drive" { t.push(b.block("wrap")) }
+        }
+    }
+    let moves = it.mine || chase || !does.is_empty()
+    if land && moves && b.site.hilly && !does.contains("jump") && !does.contains("bounce") && !(does.contains("stand") || does.contains("sit") || does.contains("sleep")) { t.push(b.block("on_ground")) }
+    if m == "land" && it.mine && b.site.hilly && does.contains("jump") { () }
+    b.texts.push(g.fill(t))
+    let shown: Vec<str> = []
+    for d in does { shown.push(match d { "sail" => "does.drive", "swim" => "does.swim", _ => "does.$d" }) }
+    if chase || chased { shown.clear() }
+    if b.extra { shown.clear() }
+    b.out.parts.push(
+        Part {
+            thing: it.thing, count: n.to_u64(), counted: it.count is .Some(_) && !b.extra, mine: it.mine, extra: b.extra, does: move shown, does_said: said, size: [x.l, x.w, x.h]
+            speed: if moves && !does.contains("stand") && !does.contains("sit") && !does.contains("sleep") { v } else { 0.0 }
+            plain, model: x.model
+        },
+    )
+}
+/// Is the player to get or to avoid it?
+fn Wish.about(w: Wish, thing: u64) -> bool {
+    for r in w.rules { if r.b == thing && (r.what == "collect" || r.what == "beware") { return true } }
+    false
+}
+/// Points, dangers, time.
+fn Builder.game(mut b: Builder, items: Vec<Item>) {
+    let me: Option<Item> = .None
+    for it in items { if it.mine { me = .Some(it.clone()) } }
+    let .Some(hero) = me else {
+        if b.w.goal is .Some(_) { b.out.cannot.push("points") }
+        if b.w.limit is .Some(_) || b.w.survive is .Some(_) { b.out.cannot.push("limit") }
+        return
+    }
+    let x = body_of(b.p, b.things, hero.thing)
+    let g = Gaps.new()
+    g.put("a", b.name(hero.thing))
+    let spot = b.spots.get_cloned(hero.thing) ?? [0.0, 0.0, 0.0, 0.0]
+    g.set("p", spot[0])
+    g.set("q", spot[1])
+    g.set("y0", if b.medium(hero) == "air" { x.y } else { 0.0 })
+    let r = std.num.max(b.site.land[2] * 0.8, 1.0)
+    g.set("r", r)
+    let gets: f64 = 0.0
+    let dangers = false
+    for q in b.w.rules {
+        if q.what == "collect" { gets += 1.0 }
+        if q.what == "beware" { dangers = true }
+    }
+    let timed = b.w.limit is .Some(_) || b.w.survive is .Some(_)
+    let t = ""
+    if gets > 0.0 || b.w.goal is .Some(_) { t.push(b.block("score")) }
+    if dangers { t.push(b.block("hits")) }
+    if timed { t.push(b.block("begin")) }
+    let total: f64 = 0.0
+    for q in b.w.rules {
+        if q.what != "collect" && q.what != "beware" { continue }
+        let other = body_of(b.p, b.things, q.b)
+        let size: f64 = 1.0
+        let count: f64 = 1.0
+        for it in items { if it.thing == q.b {
+            size = it.size
+            count = b.count(it, b.chases(it))
+        } }
+        g.put("b", b.name(q.b))
+        g.set("g", std.num.max((x.l * hero.size + std.num.max(other.l, other.w * 0.6) * size) * 0.55, 0.12))
+        if q.what == "beware" { t.push(g.fill(b.block("rule.beware"))) } else {
+            total += count
+            let again = timed || b.w.goal is .Some(k) && k > count
+            t.push(g.fill(b.block(if again { "rule.collect.again" } else { "rule.collect.once" })))
+        }
+    }
+    if dangers { t.push(b.block(if timed { "end.time" } else if gets > 0.0 || b.w.goal is .Some(_) { "end.score" } else { "end.plain" })) }
+    if b.w.goal is .Some(k) {
+        g.set("n", k)
+        t.push(g.fill(b.block("win.goal")))
+        if gets == 0.0 { b.out.cannot.push("points") }
+    } else if gets > 0.0 && !timed {
+        g.set("n", total)
+        t.push(g.fill(b.block("win.all")))
+    }
+    if b.w.limit is .Some(k) {
+        g.set("n", k)
+        t.push(g.fill(b.block(if gets > 0.0 || b.w.goal is .Some(_) { "win.limit" } else { "win.survive" })))
+    } else if b.w.survive is .Some(k) {
+        g.set("n", k)
+        t.push(g.fill(b.block("win.survive")))
+    }
+    b.tail.push(g.fill(t))
+}
+fn Builder.camera(mut b: Builder, items: Vec<Item>) {
+    let who: Option<Item> = .None
+    for it in items { if it.mine { who = .Some(it.clone()) } }
+    if b.w.after is .Some(k) { for it in items { if it.thing == k { who = .Some(it.clone()) } } }
+    let kind = b.w.camera.clone()
+    if kind.is_empty() { kind = if who is .Some(_) { "follow" } else { "stand" } }
+    if (kind == "follow" || kind == "first") && who is .None {
+        for it in items { if who is .None { who = .Some(it.clone()) } }
+        if who is .None { kind = "stand" }
+    }
+    let (e, l) = (b.site.eye, b.site.look)
+    let g = Gaps.new()
+    g.set("ex", e[0])
+    g.set("ey", e[1])
+    g.set("ez", e[2])
+    g.set("lx", l[0])
+    g.set("ly", l[1])
+    g.set("lz", l[2])
+    let far = std.f64.sqrt((e[0] - l[0]) * (e[0] - l[0]) + (e[2] - l[2]) * (e[2] - l[2]))
+    g.set("d", if kind == "above" { std.num.max(far * 1.5, 1.0) } else { far })
+    if who is .Some(it) {
+        let x = body_of(b.p, b.things, it.thing)
+        let size = std.num.max(x.l, x.h) * it.size
+        let most = size
+        for o in items { if !b.p.in_list("alone", key_of(b.name(o.thing))) && b.medium(o) != "air" { most = std.num.max(most, body_of(b.p, b.things, o.thing).l) } }
+        g.put("a", b.name(it.thing))
+        g.set("h", x.h * it.size)
+        let d = std.f64.sqrt(size * 5.0 * most * 1.8)
+        if kind == "above" { d = std.num.max(d * 3.0, far) }
+        g.set("d", d)
+        if kind == "above" || kind == "side" { kind.push(".me") }
+    }
+    b.out.camera = kind.clone()
+    b.tail.push(g.fill(b.block("camera.$kind")))
+}

@@ -1,0 +1,80 @@
+namespace player.world
+
+/// Grass on the upper side of the cube of models_tests.blood, 10 cm long. It is told to go sideways and into the cube, so
+/// it has to creep along the surface and hang over the edge. On the left half only every second strand grows.
+@c_fn("player_fine_growth")
+pub fn fine_growth(part: i64, from: u64, to: u64) {
+    provide { std.Unsafe } {
+        let _ = part
+        for k in 0..16u64 {
+            let a = from + k * 4
+            let there = player.f32_at(a + 256) > 0.9 && player.f32_at(a + 64) > 0.05 && (player.f32_at(a) > 0.0 ||
+                player.f32_at(a + 448) < 0.5)
+            put_place(to, k, point(1.0, -0.6, 0.0))
+            player.put_f32(to + 192 + k * 4, 0.1)
+            player.put_f32(to + 256 + k * 4, 0.0004 * (1.0 - 0.5 * player.f32_at(a + 384)))
+            player.put_f32(to + 320 + k * 4, if there { 1.0 } else { 0.0 })
+            player.put_f32(to + 384 + k * 4, 0.0)
+        }
+    }
+}
+pub shareable extern service FineGrowth {
+    @c_symbol("player_fine_growth") fn fine_growth() -> std.ffi.CFn<fn(i64, u64, u64)>
+}
+fn point_of(g: Strands, h: StrandChunk, k: u64, s: u64) -> Point needs { std.Unsafe } {
+    let i = h.first.to_u64() + k * 64 + s
+    let (a, b) = (g.place.get(i), g.rest.get(i))
+    h.low.plus(point((a & 65535).to_f32(), (a >> 16).to_f32(), (b & 65535).to_f32()).times(h.step))
+}
+test "strands grow evenly, keep their length and stay out of the shape, with any number of threads" {
+    provide { std.Unsafe, player.Machine, player.Helper, Work, FineShapes, FineGrowth } {
+        let _ = player.open_tables()
+        let host = fine_model(FINE_CUBE, 0.12, 0.004)
+        let d = detailed_mesh(host)
+        let near = row<Neighbor>(claim(std.mem.size_of<Neighbor>()))
+        near.set(0, Neighbor { model: host, box: Box3 { low: point(-0.1, -0.1, -0.1), high: point(0.1, 0.1, 0.1) } })
+        d.mesh.dress = row(claim(std.mem.size_of<Dress>()))
+        d.mesh.dress.set(0, dressed(d, host, near, 1))
+        let grass = host
+        grass.part = 7
+        grass.growth = FineGrowth.fine_growth().raw()
+        grass.density = 60000.0
+        grass.bones = 9
+        grass.follows = 5
+        let g = strands_of(grass, host, d.mesh, near, 1)
+
+        // 4 square decimeters, half of it half full; at the rim a few are lost
+        assert g.strands > 1700 && g.strands < 1900 && g.chunks == (g.strands + 63) / 64
+        let first_ones: [u32; 4] = [0; 4]
+        for c in 0..g.chunks {
+            let h = g.list.get(c)
+            for s in 0..h.strands.to_u64() {
+                let root = point_of(g, h, 0, s)
+                // Half a width deep, and right at the edge a little more
+                assert std.f32.abs(root.y - 0.1) < 0.0006
+                if s < 16 && root.x > 0.0 { first_ones[if root.z < -0.05 { 0 } else if root.z < 0.0 { 1 } else if root.z < 0.05 { 2 } else { 3 }] += 1 }
+                let long: f32 = 0.0
+                for k in 1..g.points {
+                    let a = point_of(g, h, k - 1, s)
+                    let b = point_of(g, h, k, s)
+                    long += b.minus(a).length()
+                    // Pieces may cut the edge of the cube a little
+                    assert fine_distance(FINE_CUBE, b) > -0.0001 && fine_distance(FINE_CUBE, a.plus(b).times(0.5)) > -0.002
+                    assert b.minus(h.around.middle()).length() <= h.around.r && b.minus(root).length() < h.reach + 0.0001
+                }
+                assert long > 0.092 && long < 0.108
+                let i = c * 64 + s
+                assert g.bones.get(i) == 5 && g.weights.get(i) == 255
+            }
+        }
+        // A quarter of 2 square decimeters with 6 strands on each square centimeter
+        for n in first_ones { assert n > 60 && n < 90 }
+
+        player.start_threads(4)
+        let o = strands_of(grass, host, d.mesh, near, 1)
+        assert o.strands == g.strands && o.points == g.points
+        assert same_bytes(o.place.at, g.place.at, g.chunks * 256 * g.points) && same_bytes(o.rest.at, g.rest.at,
+            g.chunks * 256 * g.points)
+        assert same_bytes(o.root_look.at, g.root_look.at, g.chunks * 256)
+    }
+}

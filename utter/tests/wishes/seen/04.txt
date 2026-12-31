@@ -1,0 +1,18 @@
+facts hour:18-20.5 place:sea thing:lighthouse few:sailboat does:seagull:fly
+en sunset at the sea, a lighthouse, a few sailboats, seagulls flying around
+es atardecer en el mar, un faro, unos pocos veleros, gaviotas volando alrededor
+fr coucher de soleil sur la mer, un phare, quelques voiliers, des mouettes qui volent autour
+de Sonnenuntergang am Meer, ein Leuchtturm, ein paar Segelboote, Möwen fliegen herum
+pt pôr do sol no mar, um farol, alguns veleiros, gaivotas a voar em volta
+hi समुद्र पर सूर्यास्त, एक प्रकाशस्तंभ, कुछ पालवाली नावें, चारों ओर उड़ते समुद्री पक्षी
+ja 海の夕焼け、灯台、ヨットが数隻、カモメが飛び回っている
+zh 海上日落，一座灯塔，几艘帆船，海鸥飞来飞去
+then without:sailboat
+en without the boats
+es sin los barcos
+fr sans les bateaux
+de ohne die Boote
+pt sem os barcos
+hi नावों के बिना
+ja 船はなしで
+zh 不要船

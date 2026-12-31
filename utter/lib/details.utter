@@ -1,0 +1,700 @@
+[ Fine details of real things: bolts, threads, washers, rivets, chains, letters, casting, paint, chips and drips.
+Every calculation takes a place and gives how far that place is from the surface: more than 0 outside, less than 0 inside. All lengths are in the unit of the place; the standard sizes are in millimeters.
+Put a detail somewhere by subtracting its place, turn it by one of the calculations below, repeat it by folding the place, and join it with "joined with" or "a smooth union of". ]
+This program uses the library "geometry".
+
+[ ---- joining, cutting and rounding ---- ]
+To find "(a) held within (b) with edges of (k)":
+    Let h be the larger of 0 and (k minus the absolute value of (a minus b)).
+    The answer is (the larger of a and b) plus h times h divided by (4 times k).
+To find "(a) joined to (b) with a fillet of (k)":
+    Let h be the larger of 0 and (k minus the absolute value of (a minus b)).
+    The answer is (the smaller of a and b) minus h times h divided by (4 times k).
+To find "(a) hollowed by (b) with edges of (k)":
+    Let h be the larger of 0 and (k minus the absolute value of (a plus b)).
+    The answer is (the larger of a and (minus b)) plus h times h divided by (4 times k).
+[ From 0 to 1, softly at both ends. ]
+To find "the ramp of (x) from (low) to (high)":
+    Let t be the larger of 0 and (the smaller of 1 and ((x minus low) divided by (high minus low))).
+    The answer is t times t times (3 minus 2 times t).
+[ 1 in the middle, falling softly to 0 within the width. ]
+To find "the bump of (x) over (width)":
+    Let t be the larger of 0 and (1 minus x times x divided by (width times width)).
+    The answer is t times t.
+
+[ ---- turning and folding places ---- ]
+To find "(p) with the x axis up", use (minus the y of p, the x of p, the z of p).
+To find "(p) with the z axis up", use (the x of p, the z of p, minus the y of p).
+To find "(p) turned about the height by (angle)":
+    Let s be the sine of angle.
+    Let c be the cosine of angle.
+    The answer is ((the x of p) times c minus (the z of p) times s, the y of p, (the x of p) times s plus (the z of p) times c).
+To find "(p) turned about the depth by (angle)":
+    Let s be the sine of angle.
+    Let c be the cosine of angle.
+    The answer is ((the x of p) times c minus (the y of p) times s, (the x of p) times s plus (the y of p) times c, the z of p).
+To find "(p) turned about the width by (angle)":
+    Let s be the sine of angle.
+    Let c be the cosine of angle.
+    The answer is (the x of p, (the y of p) times c minus (the z of p) times s, (the y of p) times s plus (the z of p) times c).
+[ All equal parts around the height become one, whose middle looks along z. So one bolt makes a whole circle of bolts. ]
+To find "(p) folded into (count) parts around the height":
+    Let out be the length of (the x of p, 0, the z of p).
+    Let part be 6.283185307 divided by count.
+    Let turn be the angle of (the x of p, 0, the z of p).
+    Let rest be turn minus part times the whole part of (turn divided by part plus 0.5).
+    The answer is (out times the sine of rest, the y of p, out times the cosine of rest).
+[ Which of these parts a place is in, counted from 0. ]
+To find "the part of (p) out of (count) around the height", use (the whole part of ((the angle of (the x of p, 0, the z of p)) times count divided by 6.283185307 plus 0.5)) modulo count.
+[ The same along a line: every step the same thing again, from the first number to the last. ]
+To find "(x) folded every (step) from (first) to (last)", use x minus step times the larger of first and (the smaller of last and (the whole part of (x divided by step plus 0.5))).
+
+[ ---- outlines ---- ]
+[ A flat outline with corners, as wide as said from side to side; for 5 sides from a corner to the side across. A side looks along z. ]
+To find "the outline with (count) sides at (x) and (z) as wide as (width)":
+    Let part be 6.283185307 divided by count.
+    Let turn be the angle of (x, 0, z).
+    Let rest be turn minus part times the whole part of (turn divided by part plus 0.5).
+    Let near be either, when count modulo 2 is 1, width divided by (1 plus 1 divided by the cosine of (part divided by 2)) or else width divided by 2.
+    The answer is (the length of (x, 0, z)) times (the cosine of rest) minus near.
+To find "the hexagon at (x) and (z) as wide as (width)":
+    Let u be the absolute value of x.
+    Let v be the absolute value of z.
+    The answer is (the larger of v and (u times 0.8660254 plus v times 0.5)) minus width divided by 2.
+[ A rectangle with round corners, seen from its middle. ]
+To find "the plate outline at (x) and (y) of (half width) by (half height) with corners of (r)":
+    Let u be (the absolute value of x) minus half width plus r.
+    Let v be (the absolute value of y) minus half height plus r.
+    The answer is (the length of (the larger of 0 and u, the larger of 0 and v, 0)) plus (the smaller of 0 and (the larger of u and v)) minus r.
+[ A round disc or ring around the height: out is how far the place is from the axis, up its height. ]
+To find "the disc at (out) and (up) of radius (radius) from (low) to (high) with edges of (r)":
+    Let u be out minus radius plus r.
+    Let v be (the absolute value of (up minus (low plus high) divided by 2)) minus (high minus low) divided by 2 plus r.
+    The answer is (the length of (the larger of 0 and u, the larger of 0 and v, 0)) plus (the smaller of 0 and (the larger of u and v)) minus r.
+To find "the hoop at (out) and (up) of radius (radius) and wire (wire)", use (the length of (out minus radius, up, 0)) minus wire divided by 2.
+[ A bar with round ends, from start to end. ]
+To find "the bar at (p) from (start) to (end) of radius (radius)":
+    Let way be end minus start.
+    Let from be p minus start.
+    Let t be the larger of 0 and (the smaller of 1 and ((the dot product of from and way) divided by (the dot product of way and way))).
+    The answer is (the length of (from minus way times t)) minus radius.
+To find "the egg at (p) of half sizes (r)":
+    Let u be p divided by r.
+    Let far be the length of u.
+    The answer is far times (far minus 1) divided by (the length of (u divided by r) plus 0.000001).
+
+[ ---- letters. Every letter is 1 high and stands around its middle; its lines have no thickness: subtract half of the wanted thickness. So the ends are round, like those of letters cut by a milling cutter. Letters A to Z have the numbers 1 to 26, digits 0 to 9 the numbers 30 to 39. ---- ]
+To find "the stroke at (q) from (a) to (b)":
+    Let way be b minus a.
+    Let from be q minus a.
+    Let t be the larger of 0 and (the smaller of 1 and ((the dot product of from and way) divided by (the dot product of way and way))).
+    The answer is the length of (from minus way times t).
+[ Part of a circle around c. It runs both ways from its middle, whose direction is counted in degrees from the right over the top, by half of its opening. ]
+To find "the arc at (q) around (c) of radius (r) toward (middle) opening (half)":
+    Let a be middle times 0.01745329252.
+    Let b be half times 0.01745329252.
+    Let from be q minus c.
+    Let along be (the x of from) times (the cosine of a) plus (the y of from) times (the sine of a).
+    Let aside be the absolute value of ((the y of from) times (the cosine of a) minus (the x of from) times (the sine of a)).
+    If aside times (the cosine of b) is greater than along times the sine of b, the answer is the length of (along minus r times the cosine of b, aside minus r times the sine of b, 0).
+    The answer is the absolute value of (the length of (along, aside, 0) minus r).
+[ A bow open to the left, as in B, D and P: from x0 it goes right to the middle of a half circle around c and back. ]
+To find "the bowl at (q) around (c) of radius (r) from (x0)":
+    Let from be q minus c.
+    If the x of from is greater than 0, the answer is the absolute value of (the length of from minus r).
+    The answer is the length of (the larger of 0 and (x0 minus the x of q), (the absolute value of (the y of from)) minus r, 0).
+[ The outline of O: an upright ring with straight sides. ]
+To find "the upright ring at (q) of radius (r)", use the absolute value of ((the length of (the x of q, the larger of 0 and (the absolute value of (the y of q) minus 0.5 plus r), 0)) minus r).
+To find "the letter (n) at (q)":
+    Let x be the x of q.
+    Let y be the y of q.
+    Let u be the absolute value of x.
+    Let v be the absolute value of y.
+    Let m be (u, y, 0).
+    Let w be (x, v, 0).
+    [ far away one line stands for all ]
+    Let far be the length of (the larger of 0 and (u minus 0.44), the larger of 0 and (v minus 0.52), 0).
+    If far is greater than 0.6, the answer is far.
+    If n is 1, the answer is (the stroke at m from (0, 0.5, 0) to (0.34, -0.5, 0)) joined with (the stroke at m from (0, -0.2, 0) to (0.238, -0.2, 0)).
+    If n is 2, the answer is ((the stroke at q from (-0.27, -0.5, 0) to (-0.27, 0.5, 0)) joined with (the bowl at q around (0.02, 0.255, 0) of radius 0.245 from -0.27)) joined with (the bowl at q around (0.03, -0.245, 0) of radius 0.255 from -0.27).
+    If n is 3:
+        If x is greater than 0 and v is less than 0.2, the answer is the length of (x minus 0.28, v minus 0.2, 0).
+        The answer is the upright ring at q of radius 0.28.
+    If n is 4:
+        If x is greater than 0, the answer is the upright ring at q of radius 0.28.
+        The answer is (the length of (the larger of 0 and (-0.27 minus x), v minus 0.5, 0)) joined with (the length of (x plus 0.27, the larger of 0 and (v minus 0.5), 0)).
+    If n is 5, the answer is ((the length of (x plus 0.25, the larger of 0 and (v minus 0.5), 0)) joined with (the stroke at w from (-0.25, 0.5, 0) to (0.25, 0.5, 0))) joined with (the stroke at q from (-0.25, 0.01, 0) to (0.17, 0.01, 0)).
+    If n is 6, the answer is ((the length of (x plus 0.24, the larger of 0 and (v minus 0.5), 0)) joined with (the stroke at q from (-0.24, 0.5, 0) to (0.25, 0.5, 0))) joined with (the stroke at q from (-0.24, 0.01, 0) to (0.17, 0.01, 0)).
+    If n is 7:
+        Let d be the upright ring at q of radius 0.28.
+        If x is greater than 0 and y is between -0.22 and 0.2, d becomes (the length of (x minus 0.28, y minus 0.2, 0)) joined with (the length of (x minus 0.28, y plus 0.22, 0)).
+        The answer is d joined with ((the stroke at q from (0.28, -0.22, 0) to (0.28, -0.02, 0)) joined with (the stroke at q from (0.28, -0.02, 0) to (0.05, -0.02, 0))).
+    If n is 8, the answer is (the length of (u minus 0.28, the larger of 0 and (v minus 0.5), 0)) joined with (the length of (the larger of 0 and (u minus 0.28), y minus 0.01, 0)).
+    If n is 9, the answer is the length of (x, the larger of 0 and (v minus 0.5), 0).
+    If n is 10:
+        If y is greater than -0.26, the answer is (the length of (x minus 0.2, the larger of 0 and (y minus 0.5), 0)) joined with (the length of (x plus 0.28, y plus 0.26, 0)).
+        The answer is the absolute value of (the length of (x plus 0.04, y plus 0.26, 0) minus 0.24).
+    If n is 11, the answer is ((the length of (x plus 0.26, the larger of 0 and (v minus 0.5), 0)) joined with (the stroke at q from (-0.26, -0.13, 0) to (0.27, 0.5, 0))) joined with (the stroke at q from (-0.055, 0.11, 0) to (0.3, -0.5, 0)).
+    If n is 12, the answer is (the length of (x plus 0.22, the larger of 0 and (v minus 0.5), 0)) joined with (the stroke at q from (-0.22, -0.5, 0) to (0.25, -0.5, 0)).
+    If n is 13, the answer is (the length of (u minus 0.35, the larger of 0 and (v minus 0.5), 0)) joined with (the stroke at m from (0.35, 0.5, 0) to (0, -0.18, 0)).
+    If n is 14, the answer is (the length of (u minus 0.28, the larger of 0 and (v minus 0.5), 0)) joined with (the stroke at q from (-0.28, 0.5, 0) to (0.28, -0.5, 0)).
+    If n is 15, the answer is the upright ring at q of radius 0.29.
+    If n is 16, the answer is (the length of (x plus 0.25, the larger of 0 and (v minus 0.5), 0)) joined with (the bowl at q around (0.01, 0.23, 0) of radius 0.27 from -0.25).
+    If n is 17, the answer is (the upright ring at q of radius 0.29) joined with (the stroke at q from (0.09, -0.29, 0) to (0.31, -0.54, 0)).
+    If n is 18, the answer is ((the length of (x plus 0.26, the larger of 0 and (v minus 0.5), 0)) joined with (the bowl at q around (0.01, 0.235, 0) of radius 0.265 from -0.26)) joined with (the stroke at q from (0.03, -0.03, 0) to (0.28, -0.5, 0)).
+    If n is 19:
+        Let t be either, when y is less than 0, (minus x, minus y, 0) or else (x, y, 0).
+        The answer is (the arc at t around (0, 0.25, 0) of radius 0.25 toward 145 opening 125) joined with (the arc at t around (0, -0.25, 0) of radius 0.25 toward 45 opening 45).
+    If n is 20, the answer is (the length of (x, the larger of 0 and (v minus 0.5), 0)) joined with (the length of (the larger of 0 and (u minus 0.31), y minus 0.5, 0)).
+    If n is 21:
+        If y is greater than -0.22, the answer is the length of (u minus 0.28, the larger of 0 and (y minus 0.5), 0).
+        The answer is the absolute value of (the length of (x, y plus 0.22, 0) minus 0.28).
+    If n is 22, the answer is the stroke at m from (0, -0.5, 0) to (0.33, 0.5, 0).
+    If n is 23, the answer is (the stroke at m from (0.23, -0.5, 0) to (0.44, 0.5, 0)) joined with (the stroke at m from (0.23, -0.5, 0) to (0, 0.3, 0)).
+    If n is 24, the answer is the stroke at (u, v, 0) from (0, 0, 0) to (0.31, 0.5, 0).
+    If n is 25, the answer is (the stroke at m from (0, -0.04, 0) to (0.32, 0.5, 0)) joined with (the stroke at q from (0, -0.5, 0) to (0, -0.04, 0)).
+    If n is 26, the answer is (the stroke at w from (-0.27, 0.5, 0) to (0.27, 0.5, 0)) joined with (the stroke at q from (-0.27, -0.5, 0) to (0.27, 0.5, 0)).
+    [ the digits ]
+    If n is 30, the answer is the upright ring at q of radius 0.26.
+    If n is 31, the answer is (the length of (x minus 0.05, the larger of 0 and (v minus 0.5), 0)) joined with (the stroke at q from (-0.17, 0.3, 0) to (0.05, 0.5, 0)).
+    If n is 32, the answer is ((the arc at q around (0, 0.24, 0) of radius 0.26 toward 67 opening 103) joined with (the stroke at q from (0.234, 0.127, 0) to (-0.27, -0.5, 0))) joined with (the stroke at q from (-0.27, -0.5, 0) to (0.28, -0.5, 0)).
+    If n is 33, the answer is ((the arc at (q minus (0, 0.25, 0)) around (0, 0, 0) of radius 0.24 toward 30 opening 120) joined with (the arc at q around (0, -0.24, 0) of radius 0.26 toward -30 opening 124)) joined with (the stroke at q from (-0.08, 0.015, 0) to (0.02, 0.015, 0)).
+    If n is 34, the answer is ((the stroke at q from (0.08, 0.5, 0) to (-0.28, -0.22, 0)) joined with (the stroke at q from (-0.28, -0.22, 0) to (0.3, -0.22, 0))) joined with (the stroke at q from (0.14, 0.1, 0) to (0.14, -0.5, 0)).
+    If n is 35, the answer is ((the stroke at q from (-0.2, 0.5, 0) to (0.23, 0.5, 0)) joined with (the stroke at q from (-0.2, 0.5, 0) to (-0.23, 0.03, 0))) joined with (the arc at q around (-0.02, -0.21, 0) of radius 0.29 toward -14 opening 145).
+    If n is 36, the answer is (the absolute value of (the length of (x, y plus 0.23, 0) minus 0.27)) joined with (the arc at q around (0.36, -0.1, 0) of radius 0.62 toward 142 opening 40).
+    If n is 37, the answer is (the stroke at q from (-0.27, 0.5, 0) to (0.27, 0.5, 0)) joined with (the stroke at q from (0.27, 0.5, 0) to (-0.08, -0.5, 0)).
+    If n is 38, the answer is (the absolute value of (the length of (x, y minus 0.26, 0) minus 0.24)) joined with (the absolute value of (the length of (x, y plus 0.24, 0) minus 0.26)).
+    If n is 39, the answer is (the absolute value of (the length of (x, y minus 0.23, 0) minus 0.27)) joined with (the arc at q around (-0.36, 0.1, 0) of radius 0.62 toward -38 opening 40).
+    [ point, hyphen, slash, colon ]
+    If n is 40, the answer is the length of (x, y plus 0.5, 0).
+    If n is 41, the answer is the length of (the larger of 0 and (u minus 0.17), y minus 0.01, 0).
+    If n is 42, the answer is the stroke at q from (-0.24, -0.55, 0) to (0.24, 0.55, 0).
+    If n is 43, the answer is the length of (x, v minus 0.26, 0).
+    [ no letter ]
+    The answer is 0.6.
+[ Words of up to 9 letters in one line, around their middle, with pitch from letter to letter; 0 leaves a gap. ]
+To find "the word (a), (b), (c), (d), (e), (f), (g), (h), (i) at (q) with (count) letters every (pitch)":
+    Let first be (1 minus count) divided by 2.
+    Let k be the larger of 0 and (the smaller of (count minus 1) and (the whole part of ((the x of q) divided by pitch minus first plus 0.5))).
+    Let s be (the x of q minus (k plus first) times pitch, the y of q, 0).
+    Let far be the length of (the larger of 0 and (the absolute value of (the x of s) minus 0.44), the larger of 0 and (the absolute value of (the y of s) minus 0.52), 0).
+    If far is greater than 0.6, the answer is far.
+    If k is 0, the answer is the letter a at s.
+    If k is 1, the answer is the letter b at s.
+    If k is 2, the answer is the letter c at s.
+    If k is 3, the answer is the letter d at s.
+    If k is 4, the answer is the letter e at s.
+    If k is 5, the answer is the letter f at s.
+    If k is 6, the answer is the letter g at s.
+    If k is 7, the answer is the letter h at s.
+    The answer is the letter i at s.
+[ A whole number written with a given count of digits, with zeros in front. ]
+To find "the number (value) at (q) with (count) digits every (pitch)":
+    Let first be (1 minus count) divided by 2.
+    Let k be the larger of 0 and (the smaller of (count minus 1) and (the whole part of ((the x of q) divided by pitch minus first plus 0.5))).
+    Let s be (the x of q minus (k plus first) times pitch, the y of q, 0).
+    Let digit be (the whole part of ((value plus 0.01) divided by (10 to the power of (count minus 1 minus k)))) modulo 10.
+    The answer is the letter (30 plus digit) at s.
+[ Letters that stand out of a surface with slanted sides, as they come out of a mold: line is how far the place is from the edge of the letter within the surface, up how high it is above the surface. ]
+To find "the raised mark with (line) at (up) standing (height)":
+    The answer is (line times 0.94 plus up times 0.34) held within (up minus height) with edges of (height times 0.6).
+
+[ ---- bolts, nuts and washers. Sizes of ISO 4014 (heads), ISO 4032 (nuts), ISO 7089 (washers) and ISO 261 (pitch); tables at https://www.roymech.co.uk/Useful_Tables/Screws/iso-hexagon-bolts-nuts-washers/ . d is the size of the thread: 16 for M16. The axis is the height; heads stand on height 0. ---- ]
+To find "the width across flats for thread (d)":
+    If d is less than 4.5, the answer is 7.
+    If d is less than 5.5, the answer is 8.
+    If d is less than 7, the answer is 10.
+    If d is less than 9, the answer is 13.
+    If d is less than 11, the answer is 16.
+    If d is less than 13, the answer is 18.
+    If d is less than 15, the answer is 21.
+    If d is less than 17, the answer is 24.
+    If d is less than 19, the answer is 27.
+    If d is less than 21, the answer is 30.
+    If d is less than 23, the answer is 34.
+    If d is less than 25, the answer is 36.
+    If d is less than 28, the answer is 41.
+    If d is less than 31, the answer is 46.
+    If d is less than 34, the answer is 50.
+    The answer is 55.
+To find "the head height for thread (d)", use 0.625 times d plus 0.3 times the bump of (d minus 6) over 4.
+To find "the nut height for thread (d)", use 0.9 times d minus 0.2 plus 0.6 times the bump of (d minus 16) over 6.
+To find "the pitch for thread (d)":
+    If d is less than 4.5, the answer is 0.7.
+    If d is less than 5.5, the answer is 0.8.
+    If d is less than 7, the answer is 1.
+    If d is less than 9, the answer is 1.25.
+    If d is less than 11, the answer is 1.5.
+    If d is less than 13, the answer is 1.75.
+    If d is less than 17, the answer is 2.
+    If d is less than 23, the answer is 2.5.
+    If d is less than 28, the answer is 3.
+    If d is less than 34, the answer is 3.5.
+    The answer is 4.
+[ The basic profile of ISO 68-1: flanks at 60 degrees, crests cut by an eighth of the triangle, roots by a quarter and rounded. ]
+To find "the thread at (p) of size (d) and pitch (pitch)":
+    Let out be the length of (the x of p, 0, the z of p).
+    Let top be out minus d divided by 2.
+    Let root be out minus d divided by 2 plus 0.6134 times pitch.
+    If top is greater than pitch, the answer is top.
+    Let turn be (the angle of (the x of p, 0, the z of p)) divided by 6.283185307.
+    Let way be (the y of p) divided by pitch minus turn.
+    Let off be (the absolute value of (way minus the whole part of way minus 0.5)) times pitch.
+    Let flank be (0.8660254 times (off minus pitch divided by 16) plus 0.5 times top).
+    The answer is ((flank held within top with edges of (0.08 times pitch)) joined to root with a fillet of (0.25 times pitch)) times 0.97.
+[ A threaded rod from low to high whose ends are cut at 45 degrees. ]
+To find "the threaded rod at (p) of size (d) from (low) to (high)":
+    Let y be the y of p.
+    Let out be the length of (the x of p, 0, the z of p).
+    Let ends be (the absolute value of (y minus (low plus high) divided by 2)) minus (high minus low) divided by 2.
+    If ends is greater than d, the answer is ends.
+    Let pitch be the pitch for thread d.
+    Let bevel be 0.7071068 times (ends plus out minus d divided by 2 plus 0.65 times pitch).
+    The answer is (the thread at p of size d and pitch pitch) held within (the larger of ends and bevel) with edges of (0.1 times pitch).
+[ The six-sided head with its 30 degree chamfer, the washer face below and the raised strength mark 8.8 of ISO 898-1 on top. ]
+To find "the bolt head at (p) for thread (d)":
+    Let y be the y of p.
+    Let wide be the width across flats for thread d.
+    Let high be the head height for thread d.
+    Let out be the length of (the x of p, 0, the z of p).
+    Let far be the larger of (out minus wide times 0.58) and (the absolute value of (y minus high divided by 2) minus high divided by 2).
+    If far is greater than wide times 0.3, the answer is far.
+    Let soft be 0.03 times wide.
+    Let six be the hexagon at (the x of p) and (the z of p) as wide as wide.
+    Let cone be 0.5 times (out minus 0.475 times wide) plus 0.8660254 times (y minus high).
+    Let d1 be six held within (the larger of cone and (y minus high)) with edges of soft.
+    d1 becomes d1 held within (0.04 times wide minus y) with edges of (0.5 times soft).
+    [ the washer face ]
+    d1 becomes d1 joined with (the disc at out and y of radius (0.475 times wide) from 0 to (0.1 times wide) with edges of (0.01 times wide)).
+    If y is greater than high minus soft and out is less than wide divided by 2:
+        Let size be 0.24 times wide.
+        Let mark be size times (the word 38, 40, 38, 0, 0, 0, 0, 0, 0 at ((the x of p) divided by size, (minus the z of p) divided by size minus 0.55, 0) with 3 letters every 0.46) minus 0.035 times wide.
+        d1 becomes d1 joined with (the raised mark with mark at (y minus high) standing (0.014 times wide)).
+    The answer is d1.
+[ A nut from height 0 up, chamfered on both sides, with its hole; put a threaded rod into it. ]
+To find "the nut at (p) for thread (d)":
+    Let y be the y of p.
+    Let wide be the width across flats for thread d.
+    Let high be the nut height for thread d.
+    Let out be the length of (the x of p, 0, the z of p).
+    Let up be the absolute value of (y minus high divided by 2).
+    Let far be the larger of (out minus wide times 0.58) and (up minus high divided by 2).
+    If far is greater than wide times 0.3, the answer is far.
+    Let six be the hexagon at (the x of p) and (the z of p) as wide as wide.
+    Let cone be 0.5 times (out minus 0.475 times wide) plus 0.8660254 times (up minus high divided by 2).
+    Let d1 be six held within (the larger of cone and (up minus high divided by 2)) with edges of (0.03 times wide).
+    Let sink be (0.54 times d minus out) times 0.8660254 plus 0.5 times (up minus high divided by 2).
+    The answer is the larger of d1 and (the larger of (0.46 times d minus out) and sink).
+To find "the washer at (p) for thread (d)":
+    Let out be the length of (the x of p, 0, the z of p).
+    Let wide be either, when d is less than 7, 2 times d or else 1.8 times d plus 1.5.
+    Let thick be 0.12 times d plus 0.9.
+    [ the punch rounds the upper edge ]
+    Let d1 be the disc at out and (the y of p) of radius (wide divided by 2) from 0 to thick with edges of (0.2 times thick).
+    The answer is the larger of d1 and (0.53 times d minus out).
+[ A split spring ring as in DIN 127. ]
+To find "the spring washer at (p) for thread (d)":
+    Let out be the length of (the x of p, 0, the z of p).
+    Let turn be (the angle of (the x of p, 0, the z of p)) divided by 6.283185307.
+    Let thick be 0.2 times d plus 0.3.
+    Let y be the y of p minus 0.25 times thick times turn minus 0.6 times thick.
+    Let ring be the plate outline at (out minus 0.67 times d) and y of (0.15 times d) by (thick divided by 2) with corners of (0.1 times thick).
+    Let slit be (the absolute value of ((the x of p) plus 0.5 times y)) minus 0.05 times d.
+    If the z of p is less than 0, the answer is the larger of ring and (minus slit).
+    The answer is ring.
+[ A whole bolt: the shank below the head goes down to minus length and is threaded over its lower part (ISO 4014: twice the size and 6). ]
+To find "the hexagon bolt at (p) for thread (d) and length (length)":
+    Let y be the y of p.
+    Let far be (the length of (the x of p, 0, the z of p)) minus d times 1.05.
+    If far is greater than d, the answer is far.
+    Let head be the bolt head at p for thread d.
+    Let bare be length minus 2 times d minus 6.
+    Let shank be (the threaded rod at p of size d from (minus length) to (minus (the larger of 0 and bare))).
+    If bare is greater than 0, shank becomes shank joined with (the disc at (the length of (the x of p, 0, the z of p)) and y of radius (d divided by 2) from (minus bare) to 0 with edges of 0.1).
+    The answer is head joined to shank with a fillet of (0.05 times d).
+[ A rivet with a round head, ISO 1051: the head is 1.6 times as wide and 0.6 times as high as its shank is thick. ]
+To find "the rivet head at (p) of size (d)":
+    Let r be 0.83 times d.
+    Let ball be (the length of (p plus (0, r minus 0.6 times d, 0))) minus r.
+    The answer is ball held within (minus the y of p minus 0.02 times d) with edges of (0.05 times d).
+[ A blind rivet: a flat dome with the hole of its pin. ]
+To find "the blind rivet at (p) of size (d)":
+    Let out be the length of (the x of p, 0, the z of p).
+    Let r be 1.3 times d.
+    Let dome be ((the length of (p plus (0, r minus 0.4 times d, 0))) minus r) held within (out minus d) with edges of (0.1 times d).
+    Let pin be the disc at out and (the y of p) of radius (0.3 times d) from (0.16 times d) to d with edges of (0.02 times d).
+    The answer is (dome hollowed by pin with edges of (0.06 times d)) held within (minus the y of p) with edges of (0.02 times d).
+
+[ ---- screws. Proportions of ISO 7045 (pan head), ISO 7046 (sunk head), ISO 4762 (cap head with a hexagon), ISO 10664 (star). The head stands on height 0, the shank goes down. A recess is measured from the top of the head and is taken out: (the pan head at p for thread 5) hollowed by (the star recess at (p minus (0, 3.8, 0)) for thread 5) with edges of 0.2. ---- ]
+To find "the pan head at (p) for thread (d)":
+    Let out be the length of (the x of p, 0, the z of p).
+    Let y be the y of p.
+    [ 1.93 times as wide and 0.76 times as high as the thread, with a flat dome ]
+    Let dome be (the length of (out, y plus 1.0 times d, 0)) minus 1.76 times d.
+    The answer is ((dome held within (out minus 0.965 times d) with edges of (0.3 times d)) held within (minus y) with edges of (0.03 times d)) times 0.97.
+To find "the sunk head at (p) for thread (d)":
+    [ its flat top lies on height 0 ]
+    Let out be the length of (the x of p, 0, the z of p).
+    Let y be the y of p.
+    The answer is ((0.7071068 times (out plus (the absolute value of y) minus 0.98 times d)) held within (out minus 0.93 times d) with edges of (0.03 times d)) held within (the larger of y and (minus y minus 0.55 times d)) with edges of (0.02 times d).
+To find "the cap head at (p) for thread (d)":
+    Let out be the length of (the x of p, 0, the z of p).
+    [ a knurled cylinder 1.5 times as wide as the thread and as high as the thread ]
+    Let turn be (the angle of (the x of p, 0, the z of p)) times 7.639437 times (the square root of d).
+    Let ridge be 0.035 times (the square root of d) times (the absolute value of ((the fractional part of turn) minus 0.5)) times 2.
+    The answer is the disc at (out plus ridge) and (the y of p) of radius (0.75 times d) from 0 to d with edges of (0.08 times d).
+To find "the cross recess at (p) for thread (d)":
+    Let a be the absolute value of the x of p.
+    Let b be the absolute value of the z of p.
+    Let deep be minus the y of p.
+    Let long be the larger of a and b.
+    Let thin be the smaller of a and b.
+    [ four wings that get narrower toward the bottom, and a wider middle ]
+    Let wing be the larger of (thin minus 0.13 times d plus 0.05 times deep) and ((long minus 0.55 times d plus 0.5 times deep) times 0.89).
+    Let core be (0.7071068 times (a plus b)) minus 0.24 times d plus 0.1 times deep.
+    The answer is (wing joined to core with a fillet of (0.06 times d)) held within (deep minus 0.6 times d) with edges of (0.05 times d).
+To find "the slot recess at (p) for thread (d)":
+    Let deep be minus the y of p.
+    The answer is ((the absolute value of the x of p) minus 0.14 times d) held within (deep minus 0.42 times d) with edges of (0.03 times d).
+To find "the hexagon recess at (p) for thread (d)":
+    Let deep be minus the y of p.
+    Let out be the length of (the x of p, 0, the z of p).
+    [ a cone at the bottom and a small bevel at the top ]
+    Let hole be (the hexagon at (the x of p) and (the z of p) as wide as (0.8 times d)) held within (0.87 times (deep minus 0.52 times d plus 0.35 times out)) with edges of (0.03 times d).
+    The answer is hole joined with ((out minus 0.45 times d plus deep) times 0.7071068).
+To find "the star recess at (p) for thread (d)":
+    Let deep be minus the y of p.
+    Let out be the length of (the x of p, 0, the z of p).
+    Let six be p folded into 6 parts around the height.
+    [ six round lobes, 0.92 times the thread from tip to tip, with round valleys between them ]
+    Let lobes be ((the length of (the x of six, 0, the z of six minus 0.365 times d)) minus 0.095 times d) joined to (out minus 0.335 times d) with a fillet of (0.09 times d).
+    The answer is lobes held within (0.87 times (deep minus 0.48 times d plus 0.3 times out)) with edges of (0.03 times d).
+[ Ready screws: with a cross, with a cross and flush, with a hexagon. ]
+To find "the pan screw at (p) for thread (d)":
+    Let far be (the length of p) minus 1.3 times d.
+    If far is greater than d, the answer is far.
+    The answer is (the pan head at p for thread d) hollowed by (the cross recess at (p minus (0, 0.76 times d, 0)) for thread d) with edges of (0.05 times d).
+To find "the sunk screw at (p) for thread (d)":
+    Let far be (the length of p) minus 1.1 times d.
+    If far is greater than d, the answer is far.
+    The answer is (the sunk head at p for thread d) hollowed by (the cross recess at p for thread d) with edges of (0.05 times d).
+To find "the cap screw at (p) for thread (d)":
+    Let far be (the length of p) minus 1.4 times d.
+    If far is greater than d, the answer is far.
+    The answer is (the cap head at p for thread d) hollowed by (the hexagon recess at (p minus (0, d, 0)) for thread d) with edges of (0.04 times d).
+
+[ ---- springs, knurls, sheets, hoses ---- ]
+[ A coil spring around the height, radius to the middle of its wire. ]
+To find "the coil spring at (p) of radius (radius) and wire (wire) with (turns) turns from (low) to (high)":
+    Let out be the length of (the x of p, 0, the z of p).
+    Let step be (high minus low minus wire) divided by turns.
+    Let at be (the y of p minus low minus wire divided by 2) divided by step minus (the angle of (the x of p, 0, the z of p)) divided by 6.283185307.
+    Let near be (at minus the whole part of (at plus 0.5)) times step.
+    Let flat be 6.283185307 times radius divided by (the length of (6.283185307 times radius, step, 0)).
+    Let coil be (the length of (out minus radius, near times flat, 0)) minus wire divided by 2.
+    The answer is coil held within (the larger of (low minus the y of p) and (the y of p minus high)) with edges of (0.2 times wire).
+[ Crossed knurling, 0 in the furrows to 1 on the tips: subtract it, times its depth. Both places run along the surface. ]
+To find "the knurling at (a) and (b) every (step)":
+    Let u be (a plus b) times 0.7071068 divided by step.
+    Let v be (a minus b) times 0.7071068 divided by step.
+    Let one be 1 minus 2 times (the absolute value of ((the fractional part of u) minus 0.5)).
+    Let two be 1 minus 2 times (the absolute value of ((the fractional part of v) minus 0.5)).
+    The answer is 1 minus (the smaller of 1 and (1.6 times (the larger of (1 minus one) and (1 minus two)))).
+[ Round holes in rows that stand between each other, as in perforated sheet: negative inside a hole. ]
+To find "the round holes at (x) and (y) of radius (radius) every (step)":
+    Let row be step times 0.8660254.
+    Let k be the whole part of (y divided by row plus 0.5).
+    Let u be x minus 0.5 times step times (k modulo 2).
+    Let one be the length of (u minus step times (the whole part of (u divided by step plus 0.5)), y minus k times row, 0).
+    Let j be either, when y is greater than k times row, k plus 1 or else k minus 1.
+    Let w be x minus 0.5 times step times ((j plus 2000) modulo 2).
+    Let two be the length of (w minus step times (the whole part of (w divided by step plus 0.5)), y minus j times row, 0).
+    The answer is (the smaller of one and two) minus radius.
+[ Woven wire in the plane of x and y, z is out of it. ]
+To find "the woven wire at (p) every (step) of wire (wire)":
+    Let i be the whole part of ((the x of p) divided by step plus 0.5).
+    Let j be the whole part of ((the y of p) divided by step plus 0.5).
+    Let bow be 0.52 times wire.
+    Let one be the length of (the x of p minus i times step, the z of p minus bow times (the cosine of (((the y of p) divided by step plus i) times 3.14159265)), 0).
+    Let two be the length of (the y of p minus j times step, the z of p plus bow times (the cosine of (((the x of p) divided by step plus j) times 3.14159265)), 0).
+    The answer is ((the smaller of one and two) minus wire divided by 2) times 0.85.
+[ A louver pressed out of sheet metal: d is the wall, q is seen from the middle of the slot on the outer face of the wall, z looks out. The hood opens downward. ]
+To find "(d) with a louver at (q) as wide as (wide) and as high as (high) in sheet of (thick)":
+    Let x be (the absolute value of the x of q) minus wide divided by 2.
+    Let y be the y of q.
+    Let z be the z of q.
+    Let far be the larger of x and ((the absolute value of y) minus high).
+    If far is greater than high, the answer is d.
+    [ the hood leans out by 0.55 of its height toward its lower edge; its ends are round ]
+    Let lean be 0.876 times (z minus 0.55 times (high divided by 2 minus y)).
+    Let hood be ((lean held within x with edges of (0.45 times high)) held within (minus z minus thick) with edges of 0.1) held within (minus y minus high divided by 2) with edges of (0.3 times thick).
+    Let room be ((lean plus thick) held within (x plus thick) with edges of (0.35 times high)) held within (0.7071068 times (minus y minus high divided by 2 minus z)) with edges of 0.1.
+    The answer is (d joined to hood with a fillet of (0.7 times thick)) hollowed by room with edges of (0.2 times thick).
+[ A rubber hose with fine rings; out is the distance from its middle line, along the way on it. ]
+To find "the ribbed hose at (out) and (along) of radius (radius) with rings every (step)":
+    Let wave be (the fractional part of (along divided by step)) minus 0.5.
+    The answer is (out minus radius plus 0.35 times step times (the bump of (the absolute value of wave minus 0.5) over 0.35)) times 0.85.
+[ A metal sleeve pressed onto the end of a hose: eight flats and two rolled rings. Its axis is the height. ]
+To find "the crimped sleeve at (p) of radius (radius) from (low) to (high)":
+    Let out be the length of (the x of p, 0, the z of p).
+    Let long be high minus low.
+    Let far be the disc at out and (the y of p) of radius (1.1 times radius) from low to high with edges of 0.5.
+    If far is greater than radius, the answer is far.
+    Let flats be p folded into 8 parts around the height.
+    Let mid be (the y of p minus low) divided by long.
+    Let pressed be (the ramp of mid from 0.18 to 0.26) times (1 minus the ramp of mid from 0.74 to 0.82).
+    Let body be (the blend from (out minus 1.06 times radius) to ((the z of flats) minus 0.97 times radius) by pressed).
+    body becomes body held within (the larger of (low minus the y of p) and (the y of p minus high)) with edges of (0.1 times radius).
+    The answer is (body plus 0.05 times radius times (the bump of (mid minus 0.09) over 0.04)) times 0.9.
+[ A cable tie around a bundle whose axis is the height: strap, head with its slot, and the end that was cut off slantwise. ]
+To find "the cable tie at (p) around radius (radius) as wide as (wide)":
+    Let out be the length of (the x of p, 0, the z of p).
+    Let y be the y of p.
+    Let thick be 0.28 times wide.
+    Let strap be the plate outline at (out minus radius minus thick divided by 2) and y of (thick divided by 2) by (wide divided by 2) with corners of (0.2 times thick).
+    [ fine teeth across the strap ]
+    strap becomes strap plus 0.06 times wide times (the absolute value of ((the fractional part of ((the angle of (the x of p, 0, the z of p)) times radius divided by (0.28 times wide))) minus 0.5)) times (the ramp of (0.32 times wide minus the absolute value of y) from 0 to (0.05 times wide)).
+    Let q be p minus (0, 0, radius plus 0.55 times wide).
+    Let box be ((the plate outline at (the x of q) and y of (0.62 times wide) by (0.8 times wide) with corners of (0.2 times wide)) held within ((the absolute value of (the z of q)) minus 0.55 times wide) with edges of (0.12 times wide)).
+    Let tail be (the plate outline at (the x of q) and y of (thick divided by 2) by (wide divided by 2) with corners of (0.2 times thick)) held within (the larger of (minus the z of q) and ((the z of q minus 1.3 times wide plus 0.35 times y) times 0.94)) with edges of 0.1.
+    The answer is (strap joined to box with a fillet of (0.1 times wide)) joined with tail.
+[ A butt hinge: the pin runs along the height, the leaves lie in x at depth 0 and are 2 thick, with three sunk screws on each side. ]
+To find "the hinge at (p) as high as (high) and as wide as (wide)":
+    Let x be the x of p.
+    Let y be the y of p.
+    Let z be the z of p.
+    Let far be the length of (the larger of 0 and ((the absolute value of x) minus wide divided by 2), the larger of 0 and ((the absolute value of y) minus high divided by 2 minus 4), z).
+    If far is greater than 20, the answer is far minus 7.
+    [ five knuckles, by turns on the left and on the right leaf, 0.5 apart ]
+    Let part be high divided by 5.
+    Let near be (the absolute value of (y folded every part from -2 to 2)) minus part divided by 2 plus 0.25.
+    Let pipe be ((the length of (x, 0, z)) minus 4.5) held within near with edges of 0.6.
+    Let pin be ((the length of (x, 0, z)) minus 2.6) held within ((the absolute value of y) minus high divided by 2 minus 1.5) with edges of 1.
+    Let leaf be (the plate outline at x and y of (wide divided by 2) by (high divided by 2) with corners of 3) held within ((the absolute value of (z plus 3)) minus 1) with edges of 0.4.
+    leaf becomes the larger of leaf and (0.4 minus (the absolute value of x)).
+    Let s be ((the absolute value of x) minus 0.3 times wide, z plus 2, y folded every (0.36 times high) from -1 to 1).
+    leaf becomes leaf hollowed by (0.7071068 times ((the length of (the x of s, 0, the z of s)) minus 4.3 minus the y of s)) with edges of 0.2.
+    The answer is (leaf joined with (pipe joined with pin)) joined with (the sunk screw at s for thread 4).
+
+[ ---- cloth and small things ---- ]
+[ One row of stitches. q: along the seam, up from the cloth, across. Each stitch dives into its hole at both ends; the thread is twisted. ]
+To find "the seam thread at (q) every (step) as thick as (thick)":
+    Let x be (the x of q) minus step times (the whole part of ((the x of q) divided by step plus 0.5)).
+    Let share be 2 times (the absolute value of x) divided by step.
+    Let high be 0.35 times thick minus 1.3 times thick times share times share times share times share.
+    Let turn be the angle of (the z of q, 0, the y of q minus high).
+    Let twist be 0.06 times thick times (the sine of (2 times turn plus 2.6 times (the x of q) divided by thick)).
+    The answer is ((the length of ((the larger of 0 and ((the absolute value of x) minus 0.43 times step)), the y of q minus high, the z of q)) minus thick divided by 2 minus twist) times 0.6.
+[ How the seam pulls the cloth down, from 0 to 1, with small folds that run away from every hole. ]
+To find "the pull of a seam at (along) and (off) every (step)":
+    Let near be 1 minus the ramp of (the absolute value of off) from 0 to (1.6 times step).
+    Let hole be (the bump of (((the fractional part of (along divided by step)) minus 0.5) times step) over (0.25 times step)) times (the bump of off over (0.25 times step)).
+    Let folds be 0.5 plus 0.5 times (the noise at (along divided by step times 1.3, off divided by step times 0.25, 4.5)).
+    The answer is the smaller of 1 and (near times (0.45 plus 0.35 times folds) plus 0.5 times hole).
+[ A zip: x across, y along, z out; metal teeth that take turns, on two tapes. step is from tooth to tooth of one side. ]
+To find "the zip teeth at (p) every (step)":
+    Let side be either, when the x of p is less than 0, -1 or else 1.
+    Let one be the zip half at (the x of p, the y of p, the z of p) every step.
+    Let two be the zip half at (minus the x of p, the y of p plus step divided by 2, the z of p) every step.
+    The answer is one joined with two.
+To find "the zip half at (p) every (step)":
+    Let y be (the y of p) minus step times (the whole part of ((the y of p) divided by step plus 0.5)).
+    Let x be (the x of p) minus 0.55 times step.
+    [ a tooth: a bar with a small knob in front that lies in the hollow of the next one ]
+    Let bar be (the plate outline at x and y of (0.9 times step) by (0.23 times step) with corners of (0.1 times step)) held within ((the absolute value of (the z of p)) minus 0.5 times step) with edges of (0.15 times step).
+    Let knob be (the length of (x plus 0.62 times step, y times 0.8, (the z of p) times 0.7)) minus 0.3 times step.
+    The answer is bar joined to knob with a fillet of (0.1 times step).
+[ A button with a rim and holes, lying flat with its middle at height 0, about as thick as a quarter of its radius. ]
+To find "the button at (p) of radius (radius) with (count) holes":
+    Let out be the length of (the x of p, 0, the z of p).
+    Let y be the y of p.
+    Let d1 be the disc at out and y of radius radius from (-0.13 times radius) to (0.15 times radius) with edges of (0.09 times radius).
+    Let bowl be (the length of (out, y minus 2.9 times radius, 0)) minus 2.83 times radius.
+    d1 becomes d1 hollowed by (bowl held within (out minus 0.72 times radius) with edges of (0.04 times radius)) with edges of (0.04 times radius).
+    Let hole be p folded into count parts around the height.
+    The answer is d1 hollowed by ((the length of (the x of hole, 0, the z of hole minus 0.27 times radius)) minus 0.115 times radius) with edges of (0.05 times radius).
+
+[ ---- more marks ---- ]
+[ Letters cut into a surface: take the answer out of the shape. ]
+To find "the sunk mark with (line) at (up) as deep as (deep)", use line held within (minus up minus deep) with edges of (0.4 times deep).
+[ Where the casting was fed: a ground, uneven spot with a broken edge. Height to subtract. ]
+To find "the sprue scar at (x) and (y) of radius (radius)":
+    Let far be (the length of (x, y, 0)) plus 0.12 times radius times (the noise at (x divided by radius times 2.5, y divided by radius times 2.5, 1.5)).
+    Let spot be 1 minus the ramp of far from (0.86 times radius) to radius.
+    The answer is spot times radius times (0.07 plus 0.03 times (the noise at (x divided by radius times 7, y divided by radius times 0.8, 6.5)) plus 0.05 times (the bump of (far minus 0.88 times radius) over (0.1 times radius))).
+[ Bare edges: inner is how deep a place lies that was moved into the thing by deep, against the surface direction: less than deep where there is an edge. 1 is worn bare. ]
+To find "the worn edge at (p) with (inner) for (deep)":
+    Let sharp be 1 plus inner divided by deep.
+    The answer is the ramp of (sharp plus 0.22 times (the noise at (p divided by (1.5 times deep))) plus 0.12 times (the noise at (p divided by (0.4 times deep)))) from 0.22 to 0.4.
+[ Digits of a display, made of seven bars. q as for letters: 1 high, seen from the middle; the bars are 0.13 wide. The answer is negative on a bar that is lit. ]
+To find "the display digit (n) at (q)":
+    Let x be the x of q minus 0.1 times the y of q.
+    Let y be the y of q.
+    [ which bars are lit: top 1, upper right 2, lower right 4, below 8, lower left 16, upper left 32, middle 64 ]
+    Let lit be either, when n is 0, 63 or else (either, when n is 1, 6 or else (either, when n is 2, 91 or else (either, when n is 3, 79 or else (either, when n is 4, 102 or else (either, when n is 5, 109 or else (either, when n is 6, 125 or else (either, when n is 7, 7 or else (either, when n is 8, 127 or else 111)))))))).
+    [ an upright bar: the right one or the left one, the upper or the lower one ]
+    Let bit be either, when y is greater than 0, (either, when x is greater than 0, 2 or else 32) or else (either, when x is greater than 0, 4 or else 16).
+    Let u be (the absolute value of x) minus 0.235.
+    Let v be (the absolute value of y) minus 0.235.
+    Let up be the larger of ((the absolute value of u) minus 0.055) and (0.7071068 times ((the absolute value of u) plus (the absolute value of v) minus 0.21)).
+    If (the whole part of (lit divided by bit)) modulo 2 is less than 0.5, up becomes 0.2.
+    Let k be the larger of -1 and (the smaller of 1 and (the whole part of (y divided by 0.47 plus 0.5))).
+    Let bit2 be either, when k is 1, 1 or else (either, when k is 0, 64 or else 8).
+    Let w be y minus 0.47 times k.
+    Let flat be the larger of ((the absolute value of w) minus 0.055) and (0.7071068 times ((the absolute value of w) plus (the absolute value of x) minus 0.21)).
+    If (the whole part of (lit divided by bit2)) modulo 2 is less than 0.5, flat becomes 0.2.
+    The answer is the smaller of up and flat.
+[ A number on such a display: value is a whole number, point tells after how many digits from the right the point stands (0: none). Its right end lies at 0. ]
+To find "the display number (value) at (q) with (count) digits and (point) after the point":
+    Let step be 0.72.
+    Let k be the larger of 0 and (the smaller of (count minus 1) and (the whole part of ((minus the x of q) divided by step))).
+    Let left be the whole part of (value divided by (10 to the power of k)).
+    Let place be (the x of q plus (k plus 0.5) times step, the y of q, 0).
+    Let d1 be either, when left is less than 1 and k is greater than point, 0.2 or else (the display digit (left modulo 10) at place).
+    If point is greater than 0, d1 becomes d1 joined with ((the length of (the x of q plus point times step plus 0.05, the y of q plus 0.47, 0)) minus 0.065).
+    The answer is d1.
+
+[ ---- chains. Links as in DIN 766: wire 4 millimeters, 16 from link to link, 13.7 wide; wire 5: 18.5 and 17. ---- ]
+[ One link around its middle, lying along x and flat in y. ]
+To find "the chain link at (q) as long as (pitch), as wide as (wide), of wire (wire)":
+    Let r be (wide minus wire) divided by 2.
+    Let half be pitch divided by 2 minus r plus wire divided by 2.
+    Let u be (the absolute value of (the x of q)) minus half.
+    Let ring be (the length of (the larger of 0 and u, the y of q, 0)) minus r.
+    [ where the wire was welded it is a little thicker ]
+    Let weld be 0.06 times wire times the bump of (the x of q) over (0.45 times wire) times (either, when the y of q is greater than 0, 1 or else 0).
+    The answer is (the length of (ring, the z of q, 0)) minus wire divided by 2 minus weld.
+[ A chain that hangs between two places like a real one, in a catenary y = c cosh(x / c): start and end are where the hollow of the first and of the last link touches what holds it. Together the links have to be longer than the distance of the two places. ]
+To find "the chain at (p) from (start) to (end) of (count) links (pitch) long, (wide) wide, of wire (wire)":
+    Let length be count times pitch.
+    Let way be end minus start.
+    Let flat be the length of (the x of way, 0, the z of way).
+    Let ahead be (the x of way, 0, the z of way) divided by flat.
+    Let from be p minus start.
+    Let x be the dot product of from and ahead.
+    Let y be the y of from.
+    Let side be (the z of ahead) times (the x of from) minus (the x of ahead) times (the z of from).
+    Let rise be the y of way.
+    [ how tightly it hangs: sinh(z) / z is known; three steps after Newton ]
+    Let need be (the square root of (length times length minus rise times rise)) divided by flat.
+    Let z be either, when need is less than 2.2, the square root of (6 times (need minus 1)) or else the natural logarithm of (2 times need times the natural logarithm of (2.6 times need)).
+    Let ez be the exponential of z.
+    z becomes z minus (0.5 times (ez minus 1 divided by ez) minus need times z) divided by (0.5 times (ez plus 1 divided by ez) minus need).
+    ez becomes the exponential of z.
+    z becomes z minus (0.5 times (ez minus 1 divided by ez) minus need times z) divided by (0.5 times (ez plus 1 divided by ez) minus need).
+    ez becomes the exponential of z.
+    z becomes z minus (0.5 times (ez minus 1 divided by ez) minus need times z) divided by (0.5 times (ez plus 1 divided by ez) minus need).
+    Let c be flat divided by (2 times z).
+    [ the lowest place of the curve ]
+    Let low be flat divided by 2 minus 0.5 times c times the natural logarithm of ((length plus rise) divided by (length minus rise)).
+    Let e0 be the exponential of (minus low divided by c).
+    Let s0 be 0.5 times c times (e0 minus 1 divided by e0).
+    Let y0 be 0.5 times c times (e0 plus 1 divided by e0).
+    [ nearest place: between the one below or above and the one beside ]
+    Let xs be the larger of 0 and (the smaller of flat and x).
+    Let ex be the exponential of ((xs minus low) divided by c).
+    Let sx be 0.5 times c times (ex minus 1 divided by ex).
+    Let up be y plus y0 minus 0.5 times c times (ex plus 1 divided by ex).
+    Let high be the larger of 1 and ((y plus y0) divided by c).
+    Let sy be c times the square root of (high times high minus 1).
+    If x is less than low, sy becomes minus sy.
+    sy becomes the larger of s0 and (the smaller of (s0 plus length) and sy).
+    Let along be the natural logarithm of ((sy plus the square root of (sy times sy plus c times c)) divided by c).
+    Let beside be x minus low minus c times along.
+    Let share be up times up divided by (up times up plus beside times beside plus 0.0001).
+    Let near be (the absolute value of (up times beside)) divided by the square root of (up times up plus beside times beside plus 0.0001).
+    [ far beyond the ends the nearest place is an end ]
+    Let past be the larger of (the larger of (minus x) and (x minus flat)) and 0.
+    Let far be 0.9 times (the length of (near, side, past)) minus 0.7 times wide.
+    If far is greater than wide, the answer is far.
+    Let s be sx plus (sy minus sx) times share minus s0.
+    Let k be the larger of 0 and (the smaller of (count minus 2) and (the whole part of (s divided by pitch minus 0.5))).
+    Let best be 1000.
+    For each i from 0 to 1:
+        Let st be (k plus i plus 0.5) times pitch plus s0.
+        Let root be the square root of (st times st plus c times c).
+        Let u be x minus low minus c times (the natural logarithm of ((st plus root) divided by c)).
+        Let v be y plus y0 minus root.
+        Let fx be (u times c plus v times st) divided by root.
+        Let fy be (v times c minus u times st) divided by root.
+        [ links stand crosswise; no two lie quite the same ]
+        Let odd be (k plus i) modulo 2.
+        Let lean be 0.785 plus 1.5708 times odd plus 0.22 times the sine of ((k plus i) times 2.4 plus flat).
+        Let cl be the cosine of lean.
+        Let sl be the sine of lean.
+        best becomes the smaller of best and (the chain link at (fx, fy times cl minus side times sl, fy times sl plus side times cl) as long as pitch, as wide as wide, of wire wire).
+    The answer is best.
+
+[ ---- surfaces of castings, sheets and old things. These give small heights: subtract them from a distance. Take them in only near the surface. ---- ]
+[ The grain that sand leaves on cast iron, as high as said at most; grain is how large the grains are. ]
+To find "the cast skin at (p) with grains of (grain)":
+    Let q be p divided by grain.
+    The answer is 0.62 times (the noise at q) plus 0.38 times (the noise at (q times 2.3 plus (7.7, 3.1, 5.3))).
+[ Where the two halves of the mold met: a low ridge, ground off here and there. off is the distance across it, along the way on it. ]
+To find "the parting line at (off) and (along) as wide as (width)", use (the bump of off over width) times (0.55 plus 0.45 times the noise at (along divided by (12 times width), 3.7, 1.9)).
+[ A weld bead of overlapping puddles: along the seam, off across it. ]
+To find "the weld bead at (along) and (off) as wide as (width)":
+    Let t be the larger of 0 and (1 minus 4 times off times off divided by (width times width)).
+    Let bent be (along minus 0.35 times width times t plus 0.06 times width times the noise at (along divided by width, 5.5, 2.5)) divided by (0.28 times width).
+    Let ripple be the fractional part of bent.
+    The answer is width times (0.2 times (the square root of t) plus 0.05 times t times ripple times (2 minus ripple)).
+[ A dent from a blow at the middle c of a place p: r wide, deep in the middle, with a low rim. ]
+To find "the dent at (p) around (c) of radius (r)":
+    Let t be (the length of (p minus c)) divided by r.
+    If t is greater than 1.6, the answer is 0.
+    The answer is 0.12 times (the bump of (t minus 1.05) over 0.5) minus the bump of t over 1.
+[ Paint laid on with a brush, as height in the unit of the place: fine furrows along the strokes and grains of dust that dried in. along and across are measured in millimeters. ]
+To find "the brushed skin at (along) and (across)":
+    Let wave be the noise at (along divided by 45, 2.5, across divided by 30).
+    Let furrows be 0.6 times (the noise at (along divided by 22, 7.5, across divided by 0.9 plus 3 times wave)) plus 0.4 times (the noise at (along divided by 13, 1.5, across divided by 0.4 plus 6 times wave)).
+    Let nib be the ramp of (the noise at (along divided by 0.9, 4.5, across divided by 0.9)) from 0.72 to 0.95.
+    The answer is 0.035 times furrows plus 0.09 times nib.
+[ Fine scratches from years of use, from 0 to 1; along and across in millimeters. They run in every direction but mostly along. ]
+To find "the scratches at (along) and (across)":
+    Let a be the absolute value of (the noise at (along divided by 17, across divided by 1.7 plus 0.3 times (along divided by 17), 3.5)).
+    Let b be the absolute value of (the noise at (along divided by 5.1 plus across divided by 7.3, across divided by 2.3 minus along divided by 3.7, 9.5)).
+    The answer is (the larger of (1 minus the ramp of a from 0 to 0.035) and (0.7 times (1 minus the ramp of b from 0 to 0.03))) times (the ramp of (the noise at (along divided by 9, across divided by 9, 5.5)) from 0 to 0.4).
+[ A net of cracks, as in old rubber, dry mud and brittle paint: 1 in the middle of a crack, 0 beside it. size is how wide the fields between the cracks are, width how wide a crack is. ]
+To find "the cracks at (p) with fields of (size) and width (width)":
+    Let q be p divided by size.
+    Let bent be q plus (the noise at (q times 1.7), the noise at (q times 1.7 plus (5, 2, 8)), the noise at (q times 1.7 plus (1, 9, 4))) times 0.28.
+    Let a be the absolute value of (the noise at (bent times 0.9)).
+    Let b be the absolute value of (the noise at (bent times 1.3 plus (7, 3, 1))).
+    Let near be (the smaller of a and b) times 0.62 times size.
+    The answer is (1 minus the ramp of near from (0.25 times width) to width) times (the ramp of (the noise at (q times 0.31)) from -0.35 to 0.1).
+[ Paint that ran down before it dried: at is the place across, down how far below the upper edge. ]
+To find "the paint runs at (at) and (down) every (step) no longer than (long)":
+    Let cell be the whole part of (at divided by step).
+    Let luck be the fractional part of (43758.5 times the sine of (cell times 12.99 plus 4.1)).
+    Let luck2 be the fractional part of (24634.6 times the sine of (cell times 39.35 plus 1.7)).
+    Let reach be long times luck times luck.
+    Let x be at minus (cell plus 0.3 plus 0.4 times luck2) times step.
+    Let w be 0.07 times step times (1 plus 0.8 times the bump of (down minus reach) over (0.3 times step)).
+    Let ends be (the ramp of (reach minus down) from (-0.12 times step) to 0) times (the ramp of down from 0 to (0.3 times step)).
+    The answer is (the bump of x over (2 times w)) times ends times (0.55 plus 0.75 times the bump of (down minus reach) over (0.3 times step)).
+[ Where paint has come off: more than 0 where it is gone, about as far from the edge of the chip as said, in the unit of p. worn goes from 0, nothing gone, to 1, everything gone. Chips have straight, broken edges. ]
+To find "the chips at (p) worn by (worn) as large as (size)":
+    Let q be p divided by size.
+    Let big be 0.6 times (the noise at (q times 0.45)) plus 0.4 times (the absolute value of (the noise at (q plus (3.3, 7.1, 1.7)))).
+    Let fine be (the noise at (q times 3.1)) times 0.13 plus (the noise at (q times 7.7)) times 0.05.
+    The answer is (big plus fine minus 0.78 plus 1.5 times worn) times 0.45 times size.
+
+[ ---- looks of old iron and dirt; p in millimeters, n is the direction of the surface, room how far away the surface is 10 millimeters further out: less than 10 in corners. Colors are amounts of light, not of a screen. ---- ]
+To find "the rust color at (p)":
+    Let a be the noise at (p divided by 7).
+    Let b be the noise at (p divided by 1.7 plus (9, 4, 2)).
+    Let c be the noise at (p divided by 0.6 plus (3, 1, 7)).
+    Let share be the ramp of (0.55 times a plus 0.4 times b plus 0.2 times c) from -0.35 to 0.75.
+    [ dark brown scale, on it lighter powder ]
+    The answer is the blend from (0.046, 0.019, 0.012) to (0.185, 0.066, 0.022) by share.
+[ What gathers in corners and on what lies flat, less where rain runs. ]
+To find "the dirt at (p) facing (n) with (room)":
+    Let closed be 1 minus the ramp of room from 2 to 9.5.
+    Let flat be the ramp of (the y of n) from 0.55 to 0.98.
+    Let patchy be 0.6 plus 0.5 times (the noise at (p divided by 26)) plus 0.25 times (the noise at (p divided by 6)).
+    The answer is the larger of 0 and (the smaller of 1 and ((0.8 times closed plus 0.34 times flat) times patchy)).
+[ Streaks that water draws down from edges and nuts, from 0 to 1: at across, down below the edge. ]
+To find "the streaks at (at) and (down) as long as (long)":
+    Let a be the noise at (at divided by 9, down divided by 160, 2.5).
+    Let b be the noise at (at divided by 2.6, down divided by 90, 8.5).
+    The answer is (the ramp of (a plus 0.5 times b) from 0.05 to 0.75) times (1 minus the ramp of down from (0.2 times long) to long) times (the ramp of down from -1 to 3).

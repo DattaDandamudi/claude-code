@@ -1,0 +1,10 @@
+facts mood:quiet thing:cloud x:wheat weather:wind without:person
+also slow:cloud thing:wheat place:meadow place:farm does:cloud:float
+en I need a calm scene for my presentation: slow clouds, a field of wheat in the wind, no people
+es Necesito una escena tranquila para mi presentación: nubes lentas, un campo de trigo al viento, sin gente
+fr J'ai besoin d'une scène calme pour ma présentation : des nuages lents, un champ de blé dans le vent, personne
+de Ich brauche eine ruhige Szene für meine Präsentation: langsame Wolken, ein Weizenfeld im Wind, keine Menschen
+pt Preciso de uma cena calma para a minha apresentação: nuvens lentas, um campo de trigo ao vento, sem pessoas
+hi मुझे अपनी प्रस्तुति के लिए एक शांत दृश्य चाहिए: धीमे बादल, हवा में गेहूँ का खेत, कोई लोग नहीं
+ja プレゼン用に落ち着いた風景がほしい：ゆっくり流れる雲、風に揺れる麦畑、人はなし
+zh 我需要一个安静的场景用于演示：慢慢飘的云，风中的麦田，没有人

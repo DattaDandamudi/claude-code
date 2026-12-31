@@ -1,0 +1,1176 @@
+/// The search: for a kind of part and a stretch of words, the cheapest trees that could be meant.
+///
+/// What nothing explains costs something, and so do missing words, typing mistakes and guesses of a frame. Results are
+/// kept for each stretch, so that every part of a sentence is looked at once.
+namespace utter.understand
+
+/// One way to understand a stretch of words.
+@derive(Copy)
+struct Cand {
+    n: u64
+    cost: f64
+    /// how much of the cost is guessing
+    guess: f64
+    /// the kind of thing it is about: 0 none, 1 some thing ("it"), otherwise the number of a kind and 2
+    about: u64
+    /// kinds of values it can have, as bits (see syntax/sense.blood)
+    kinds: u8
+    level: u8
+}
+@derive(Copy)
+struct Span {
+    from: u64
+    to: u64
+}
+/// Something short that is known before the search begins.
+@derive(Copy)
+struct Leaf {
+    ty: u8
+    end: u64
+    c: Cand
+}
+/// Where the words of one part of a rule stand.
+@derive(Copy)
+struct Spot {
+    a: u64
+    b: u64
+    cost: f64
+}
+/// A rule whose words all occur in the sentence.
+struct Active {
+    /// its place among the rules of the language, or after them among those of the program
+    rule: u64
+    spots: Vec<Vec<Spot>>
+    /// where each part can begin, as bits
+    where_: Vec<u64>
+    /// what it costs to pass over the words before each place
+    past: Vec<f64>
+    /// places of words that add nothing here
+    beside: u64
+    /// parts of an unordered rule: words first, then short slots, then long ones
+    order: Vec<u64>
+}
+/// What a slot holds, and what was filled before it.
+@derive(Copy)
+struct Got {
+    slot: u64
+    ty: u8
+    at: u64
+    c: Cand
+    before: u64
+}
+@derive(Copy)
+struct Way {
+    at: u64
+    used: u64
+    cost: f64
+    guess: f64
+    about: u64
+    got: u64
+    begun: bool
+}
+const NONE: u64 = 0
+const IT: u64 = 1
+const NOWHERE: u64 = 18446744073709551615
+/// Nothing dearer than this is looked at.
+const LIMIT: f64 = 2.4
+/// How many results of a stretch are kept.
+const KEEP: u64 = 5
+/// The most words, or characters where words are not set apart, that a sentence may have.
+pub const LONGEST: u64 = 64
+
+// Kinds of values, the same bits as in syntax/sense.blood.
+const N: u8 = 1
+const P: u8 = 2
+const T: u8 = 4
+const L: u8 = 8
+const B: u8 = 16
+const Y: u8 = 32
+const ANY: u8 = 63
+
+/// What the program says about its names.
+pub struct Known {
+    /// kinds of values that each shared value holds
+    globs: Vec<u8>
+    /// the same for each property
+    props: Vec<u8>
+    /// the properties of each kind of thing
+    owns: Vec<Vec<u64>>
+    kinds: u64
+    /// names of the actions before, inside a block
+    scope: Vec<str>
+    /// the kind that a block is about, as in `Cand.about`
+    about: u64
+}
+struct Memo {
+    trees: utter.syntax.Trees
+    cands: Vec<Cand>
+    cells: Map<u64, Span>
+    got: Vec<Got>
+}
+struct Field {
+    x: view Lexicon
+    nouns: view Map<str, u64>
+    l: view utter.syntax.Lang
+    t: view Lattice
+    names: view utter.syntax.Names
+    known: view Known
+    rules: view Vec<Rule>
+    own: view Vec<Rule>
+    active: Vec<Active>
+    leaves: Vec<Vec<Leaf>>
+}
+fn Cand.of(n: u64, cost: f64, kinds: u8) -> Cand { Cand { n, cost, guess: 0.0, about: NONE, kinds, level: utter.syntax.TIGHT } }
+fn bits(a: u64, b: u64) -> u64 {
+    let n = b - a
+    if n >= 64 { return 18446744073709551615 }
+    ((1u64 << n) - 1) << a
+}
+/// Are both about the same? Gives what they are about together.
+fn agree(a: u64, b: u64) -> Option<u64> {
+    if a == b || b == NONE { return .Some(a) }
+    if a == NONE { return .Some(b) }
+    if a == IT { return .Some(b) }
+    if b == IT { .Some(a) } else { .None }
+}
+
+// ---- short things
+const DIRECTIONS: [str; 6] = ["right", "left", "up", "down", "forward", "backward"]
+struct Tint {
+    name: str
+    rgb: [f64; 3]
+}
+/// What color words stand for.
+const TINTS: [Tint; 17] = [
+    Tint { name: "red", rgb: [0.8, 0.1, 0.1] }, Tint { name: "green", rgb: [0.2, 0.6, 0.2] }, Tint { name: "blue", rgb: [0.1, 0.3, 0.8] },
+    Tint { name: "yellow", rgb: [0.95, 0.8, 0.15] }, Tint { name: "orange", rgb: [0.95, 0.5, 0.1] }, Tint { name: "white", rgb: [0.95, 0.95, 0.95] },
+    Tint { name: "black", rgb: [0.03, 0.03, 0.03] }, Tint { name: "gray", rgb: [0.5, 0.5, 0.5] }, Tint { name: "brown", rgb: [0.4, 0.25, 0.13] },
+    Tint { name: "pink", rgb: [0.95, 0.5, 0.65] }, Tint { name: "purple", rgb: [0.5, 0.2, 0.7] }, Tint { name: "turquoise", rgb: [0.15, 0.7, 0.7] },
+    Tint { name: "beige", rgb: [0.85, 0.77, 0.6] }, Tint { name: "darkblue", rgb: [0.05, 0.1, 0.35] },
+    Tint { name: "darkgreen", rgb: [0.05, 0.25, 0.08] }, Tint { name: "darkred", rgb: [0.4, 0.04, 0.04] }, Tint { name: "lightblue", rgb: [0.5, 0.75, 0.95] },
+]
+/// The color of this name.
+pub fn tint(name: str) -> Option<[f64; 3]> {
+    for t in TINTS { if t.name == name { return .Some(t.rgb) } }
+    .None
+}
+struct Daypart {
+    name: str
+    hour: f64
+}
+const DAYPARTS: [Daypart; 6] = [
+    Daypart { name: "night", hour: 23.0 }, Daypart { name: "midnight", hour: 0.0 }, Daypart { name: "morning", hour: 8.0 },
+    Daypart { name: "noon", hour: 12.0 }, Daypart { name: "afternoon", hour: 15.0 }, Daypart { name: "evening", hour: 19.0 },
+]
+
+fn Memo.vec3(mut m: Memo, a: f64, b: f64, c: f64) -> u64 {
+    let x = m.trees.num(a)
+    let y = m.trees.num(b)
+    let z = m.trees.num(c)
+    m.trees.node("vec", [x, y, z])
+}
+fn put(mut v: Vec<Leaf>, ty: u8, end: u64, c: Cand) { v.push(Leaf { ty, end, c }) }
+/// Numbers with units.
+fn Field.amount_leaves(f: Field, mut m: Memo, i: u64, mut out: Vec<Leaf>) {
+    for a in f.t.amounts[i] {
+        let v = m.trees.num(a.v)
+        let c = Cand.of(v, a.cost, N)
+        if a.unit > 0 { c.n = m.trees.node(UNITS[a.unit], [v]) }
+        // "a" before a word counts things, but seldom is the number 1
+        let whole = c
+        if a.unit == 0 && f.t.empty[i] && a.end == i + 1 && a.end < f.t.toks.len() && f.t.toks[a.end].piece == .Word {
+            c.cost += 0.4
+            c.guess = 0.2
+        }
+        put(mut out, 'n', a.end, c)
+        match a.unit {
+            0 => {
+                // "half" is seldom the number 0.5
+                let part = a.v > 0.0 && a.v < 1.0 && f.t.toks[i].piece == .Word
+                put(mut out, '$', a.end, if part { Cand { cost: c.cost + 0.4, guess: 0.2, ..c } } else { c })
+                if a.v >= 0.0 && std.f64.floor(a.v) == a.v { put(mut out, 'N', a.end, whole) }
+                // a length without a unit is one in meters
+                put(mut out, 'M', a.end, Cand { cost: c.cost + 0.08, ..c })
+                if a.v > 0.0 && a.v <= 1.0 {
+                    let p = m.trees.num(a.v * 100.0)
+                    put(mut out, '%', a.end, Cand { n: m.trees.node("pct", [p]), cost: c.cost + 0.03, ..c })
+                }
+            }
+            1 | 2 | 3 | 4 => {
+                put(mut out, '$', a.end, c)
+                put(mut out, 'M', a.end, c)
+            }
+            5 | 6 | 7 => {
+                put(mut out, '$', a.end, c)
+                put(mut out, 'T', a.end, c)
+            }
+            8 => {
+                put(mut out, '$', a.end, c)
+                put(mut out, 'A', a.end, c)
+            }
+            10 => {
+                put(mut out, '$', a.end, c)
+                put(mut out, '%', a.end, c)
+            }
+            11 => put(mut out, 'B', a.end, c)
+            _ => put(mut out, '$', a.end, c)
+        }
+    }
+}
+/// Times of day: "18:00", "eight o'clock in the evening", "at night".
+fn Field.clock_leaves(f: Field, mut m: Memo, i: u64, mut out: Vec<Leaf>) {
+    let n = f.t.toks.len()
+    let parts: Vec<(u32, f64)> = []
+    for d in DAYPARTS { parts.push((f.x.id(d.name), d.hour)) }
+    for p in parts {
+        let .Some(h) = f.t.is_at(i, p.0) else { continue }
+        put(mut out, 'h', h.end, Cand.of(m.trees.num(p.1), h.cost, N))
+    }
+    let oclock = f.x.id("oclock")
+    let am = f.x.id("am")
+    let pm = f.x.id("pm")
+    // the part of the day may come first
+    let late: Option<bool> = .None
+    let from = i
+    if f.t.is_at(i, pm) is .Some(h) {
+        late = .Some(true)
+        from = h.end
+    } else if f.t.is_at(i, am) is .Some(h) {
+        late = .Some(false)
+        from = h.end
+    }
+    if from >= n { return }
+    // without a word for time a number alone is seldom one
+    let spoken = false
+    for k in 0..n { spoken = spoken || f.t.is_at(k, f.x.id("time")) is .Some(_) }
+    for a in f.t.amounts[from] {
+        if a.unit != 0 || a.v < 0.0 || a.v > 24.0 { continue }
+        let end = a.end
+        let v = a.v
+        let sure = false
+        if end + 1 < n && f.t.toks[end].sign(':') && f.t.toks[end + 1].piece == .Digits {
+            let .Some(d) = f.t.digits(end + 1, false) else { continue }
+            v += d.1 / 60.0
+            end = d.0
+            sure = true
+        }
+        if f.t.is_at(end, oclock) is .Some(h) {
+            end = h.end
+            sure = true
+            // 8点30分
+            if !f.l.spaced && end < n {
+                for b in f.t.amounts[end] {
+                    if b.unit == 0 && b.v < 60.0 && b.v >= 1.0 {
+                        let e = b.end
+                        if e < n && (f.t.toks[e].text == "分") { e += 1 }
+                        put(mut out, 'h', e, Cand.of(m.trees.num((if late is .Some(true) && v < 12.0 { v + 12.0 } else { v }) + b.v / 60.0), 0.0, N))
+                    }
+                }
+            }
+        }
+        let after = late
+        if late is .None {
+            // "of the", "in the" may stand between
+            for skip in 0..3u64 {
+                if end + skip >= n || f.t.over(end, end + skip) > 0.15 { break }
+                if f.t.is_at(end + skip, pm) is .Some(h) {
+                    after = .Some(true)
+                    end = h.end
+                    break
+                }
+                if f.t.is_at(end + skip, am) is .Some(h) {
+                    after = .Some(false)
+                    end = h.end
+                    break
+                }
+            }
+        }
+        if after is .Some(true) && v < 12.0 { v += 12.0 }
+        if v >= 24.0 { v -= 24.0 }
+        put(mut out, 'h', end, if sure || after is .Some(_) { Cand.of(m.trees.num(v), 0.0, N) } else { Cand { guess: 0.3, ..Cand.of(m.trees.num(v), 0.5, N) } })
+    }
+}
+fn Field.name_leaves(f: Field, mut m: Memo, i: u64, mut out: Vec<Leaf>) {
+    let all: Vec<Named> = f.t.names[i].clone()
+    for h in all {
+        match h.class {
+            .Kind => {
+                let c = Cand.of(m.trees.sym("kind#", h.idx), h.cost, ANY)
+                put(mut out, 'k', h.end, c)
+                put(mut out, 'Q', h.end, c)
+                put(mut out, 'o', h.end, Cand { about: h.idx + 2, ..c })
+            }
+            .Prop => put(mut out, 'p', h.end, Cand.of(m.trees.sym("prop#", h.idx), h.cost, if h.idx < f.known.props.len() { f.known.props[h.idx] } else { ANY }))
+            .Glob => {
+                let c = Cand.of(m.trees.sym("glob#", h.idx), h.cost, if h.idx < f.known.globs.len() { f.known.globs[h.idx] } else { ANY })
+                put(mut out, 'l', h.end, c)
+                put(mut out, '$', h.end, c)
+            }
+            .Func => put(mut out, 'f', h.end, Cand.of(m.trees.sym("func#", h.idx), h.cost, ANY))
+            .Part => put(mut out, 'j', h.end, Cand.of(m.trees.sym("part#", h.idx), h.cost, ANY))
+            .Bone => put(mut out, 'b', h.end, Cand.of(m.trees.sym("bone#", h.idx), h.cost, ANY))
+        }
+    }
+}
+/// Colors, materials, directions, keys, and words that stand for something mentioned before.
+fn Field.word_leaves(f: Field, mut m: Memo, i: u64, mut out: Vec<Leaf>) {
+    for t in TINTS {
+        if f.t.is_at(i, f.x.id(t.name)) is .Some(h) {
+            put(mut out, 'R', h.end, Cand.of(m.vec3(t.rgb[0], t.rgb[1], t.rgb[2]), h.cost, P))
+        }
+    }
+    for k in 0..utter.syntax.MATERIALS.len() {
+        let name = utter.syntax.MATERIALS[k]
+        let best = f.t.is_at(i, f.x.id("mat.$name"))
+        let other = f.t.is_at(i, f.x.id(name))
+        if best is .None { best = other }
+        if best is .Some(h) { put(mut out, 'm', h.end, Cand.of(m.trees.sym("material#", k), h.cost, ANY)) }
+    }
+    for k in 0..DIRECTIONS.len() {
+        if f.t.is_at(i, f.x.id(DIRECTIONS[k])) is .Some(h) { put(mut out, 'd', h.end, Cand.of(m.trees.sym("toward", k), h.cost, ANY)) }
+    }
+    for k in 1..6u64 {
+        if f.t.is_at(i, f.x.id("nth$k")) is .Some(h) { put(mut out, 'O', h.end, Cand.of(m.trees.num(k.to_f64()), h.cost, N)) }
+    }
+    if f.t.toks[i].piece == .Digits && f.t.touch(i) && f.t.toks[i + 1].piece == .Word && f.t.toks[i + 1].low.len() <= 2 {
+        if f.t.digits(i, false) is .Some(d) && d.0 == i + 1 { put(mut out, 'O', i + 2, Cand.of(m.trees.num(d.1), 0.05, N)) }
+    }
+    let it = f.x.id("it")
+    let its = f.x.id("its")
+    for w in [it, its] {
+        if f.t.is_at(i, w) is .Some(h) && h.cost < TYPO { put(mut out, 'o', h.end, Cand { about: IT, ..Cand.of(0, h.cost + 0.01, ANY) }) }
+    }
+    // "one" can be a number, and "le" before a word is an article
+    let article = f.l.spaced && f.t.empty[i] && i + 1 < f.t.toks.len() && f.t.toks[i + 1].piece == .Word
+    let price: f64 = if f.t.amounts[i].is_empty() { 0.1 } else { 0.35 }
+    for w in [it, f.x.id("eachone")] {
+        if article && w == it { continue }
+        if f.t.is_at(i, w) is .Some(h) && h.cost < TYPO { put(mut out, '$', h.end, Cand.of(m.trees.text("param?", "\u{1}"), price, ANY)) }
+    }
+    if f.t.is_at(i, f.x.id("number")) is .Some(h) && h.cost < TYPO { put(mut out, '$', h.end, Cand.of(m.trees.text("param?", "\u{1}"), 0.2, N)) }
+}
+fn Field.key_leaves(f: Field, mut m: Memo, i: u64, mut out: Vec<Leaf>) {
+    let n = f.t.toks.len()
+    let w = f.t.toks[i]
+    let space = f.x.id("spacebar")
+    if f.t.is_at(i, space) is .Some(h) && h.cost < TYPO { put(mut out, 'q', h.end, Cand.of(m.trees.text("text", "space"), 0.0, T)) }
+    if w.piece == .Quote {
+        let low = utter.syntax.chars(w.text)
+        put(mut out, 'q', i + 1, Cand.of(m.trees.text("text", if low.len() == 1 { upper(w.text) } else { w.text }), 0.0, T))
+        return
+    }
+    if (w.piece == .Word || w.piece == .Digits) && w.low.len() == 1 && (w.low[0] >= 'a' && w.low[0] <= 'z' || utter.syntax.is_digit(w.low[0])) {
+        // a large letter, or the only one there is
+        let large = w.text != utter.syntax.text_of(w.low)
+        put(mut out, 'q', i + 1, Cand.of(m.trees.text("text", upper(w.text)), if large { 0.0 } else { 0.15 }, T))
+    }
+    let arrow = f.x.id("arrow")
+    for k in 0..4u64 {
+        let d = f.x.id(DIRECTIONS[k])
+        if f.t.is_at(i, d) is .Some(h) {
+            for skip in 0..2u64 {
+                if h.end + skip < n && f.t.over(h.end, h.end + skip) < 0.3 && f.t.is_at(h.end + skip, arrow) is .Some(g) {
+                    put(mut out, 'q', g.end, Cand.of(m.trees.text("text", DIRECTIONS[k]), 0.0, T))
+                    break
+                }
+            }
+        }
+        if f.t.is_at(i, arrow) is .Some(h) {
+            for skip in 0..2u64 {
+                if h.end + skip < n && f.t.over(h.end, h.end + skip) < 0.3 && f.t.is_at(h.end + skip, d) is .Some(g) {
+                    put(mut out, 'q', g.end, Cand.of(m.trees.text("text", DIRECTIONS[k]), 0.0, T))
+                    break
+                }
+            }
+        }
+    }
+}
+fn upper(s: str) -> str {
+    let out = ""
+    for c in utter.syntax.chars(s) { std.text.push_scalar(mut out, if c >= 'a' && c <= 'z' { c - 32 } else { c }) }
+    out
+}
+/// New words: in quotes, or unknown ones, one or a few together. Also the names of loops and of the actions before.
+fn Field.new_leaves(f: Field, mut m: Memo, i: u64, mut out: Vec<Leaf>) {
+    let n = f.t.toks.len()
+    let w = f.t.toks[i]
+    if w.piece == .Quote {
+        let text = m.trees.text("text", w.text)
+        put(mut out, 's', i + 1, Cand.of(text, 0.0, T))
+        put(mut out, '$', i + 1, Cand.of(text, 0.0, T))
+        let new = m.trees.text("new", w.text)
+        let types: Vec<u8> = ['w', 'u', 'Q']
+        for ty in types { put(mut out, ty, i + 1, Cand.of(new, 0.0, ANY)) }
+        return
+    }
+    if w.piece != .Word { return }
+    for name in f.known.scope {
+        let units = units_of(f.l.long(utter.syntax.chars(name)))
+        if i + units.len() > n { continue }
+        let same = true
+        for j in 0..units.len() { same = same && units[j] == f.t.toks[i + j].low }
+        if same { put(mut out, '$', i + units.len(), Cand.of(m.trees.text("param?", name), 0.0, ANY)) }
+    }
+    let called = f.x.id("called")
+    let marked = false
+    // where the word for "called" stands behind the name
+    let behind = f.l.code == "hi" || f.l.code == "ja" || f.l.code == "zh"
+    for back in 1..4u64 {
+        if back > i || f.l.code == "hi" || f.l.code == "ja" { break }
+        if f.t.is_at(i - back, called) is .Some(h) && h.end <= i && f.t.over(h.end, i) < 0.1 { marked = true }
+        if back == 1 && !behind && f.t.is_at(i - 1, f.x.id("variable")) is .Some(_) { marked = true }
+    }
+    // "has a speed of 3": a name for a property may be a word with a meaning
+    let owned = false
+    for back in 1..3u64 {
+        if back > i || back == 2 && !f.t.empty[i - 1] { break }
+        if f.t.is_at(i - back, f.x.id("own")) is .Some(h) && h.end == i - back + 1 && h.cost < TYPO { owned = true }
+    }
+    // "give each ball a weight of 2"
+    if i > 0 && f.t.empty[i - 1] {
+        for k in 0..i { if f.t.is_at(k, f.x.id("own")) is .Some(h) && h.cost < TYPO { owned = true } }
+    }
+    // how many of the words are unknown
+    let strange: u64 = 0
+    // and how many are articles or numbers
+    let empty: u64 = 0
+    let text = ""
+    let most: u64 = if f.l.spaced { 3 } else { 6 }
+    for j in i..std.num.min(n, i + most) {
+        let t = f.t.toks[j]
+        if t.piece != .Word || f.l.spaced && f.l.apart.contains(t.low) { break }
+        if f.t.strange[j] { strange += 1 }
+        if f.l.spaced && j > i { text.push(" ") }
+        text.push(t.text)
+        let count = j + 1 - i
+        let known = count - strange
+        if f.t.empty[j] { empty += 1 }
+        let marked = marked || behind && f.t.is_at(j + 1, called) is .Some(_)
+        let one = f.l.spaced && count == 1 && t.low.len() == 1
+        let taken = false
+        for h in f.t.names[i] { taken = taken || h.end == j + 1 }
+        let cost: f64 = if known == 0 { 0.08 } else if one { 0.1 } else if marked { 0.1 + 0.1 * known.to_f64() } else if strange > 0 { 0.1 + 0.25 * known.to_f64() } else { 1.3 }
+        if !f.l.spaced && known > 0 && !marked { cost = 0.4 + 0.4 * known.to_f64() }
+        cost += 0.6 * empty.to_f64()
+        // a name that nearly fits is likelier than a new one
+        if taken { cost += 0.5 }
+        let new = m.trees.text("new", text)
+        // one word that has a meaning
+        let word = f.l.spaced && count == 1 && known == 1
+        if !f.l.spaced && strange == 0 { for h in f.t.means[i] { word = word || h.end == j + 1 && h.cost < 0.1 } }
+        put(mut out, 'w', j + 1, Cand.of(new, if owned && word { std.num.min(cost, 0.3) } else { cost }, ANY))
+        put(mut out, 'u', j + 1, Cand.of(new, cost, ANY))
+        // the name of a real thing, though "buildings" also begins like "build"
+        let noun = known > 0 && f.nouns.contains(std.text.lower(text))
+        put(mut out, 'Q', j + 1, Cand.of(new, if noun { 0.12 } else if one { 1.5 } else if strange == count { cost + 0.05 } else if count == 1 && f.t.matter(f.x, i) { 0.3 } else { cost + 0.35 }, ANY))
+        // a word that stands twice may be the name of a loop
+        let again = one
+        for k in 0..n { again = again || k != i && f.t.toks[k].low == w.low }
+        if count == 1 && again || !f.l.spaced && known == 0 { put(mut out, '$', j + 1, Cand.of(m.trees.text("param?", text), 0.12, ANY)) }
+    }
+}
+fn Field.positions(f: Field, mut m: Memo, i: u64, mut out: Vec<Leaf>) {
+    // three numbers with commas between them, in parentheses or not
+    let open = f.t.toks[i].sign('(')
+    let at = if open { i + 1 } else { i }
+    let v: Vec<f64> = []
+    while v.len() < 3 && at < f.t.toks.len() {
+        let found = false
+        for a in f.t.amounts[at] {
+            if a.unit > 4 && a.unit != 0 { continue }
+            v.push(a.v * (utter.syntax.unit(UNITS[a.unit]) ?? 1.0))
+            at = a.end
+            found = true
+            break
+        }
+        if !found { return }
+        if v.len() < 3 {
+            if at >= f.t.toks.len() || !(f.t.toks[at].sign(',') || f.t.toks[at].sign(';')) { return }
+            at += 1
+        }
+    }
+    if v.len() != 3 { return }
+    if open {
+        if at >= f.t.toks.len() || !f.t.toks[at].sign(')') { return }
+        at += 1
+    }
+    let c = Cand.of(m.vec3(v[0], v[1], v[2]), if open { 0.0 } else { 0.1 }, P)
+    put(mut out, '$', at, c)
+    put(mut out, 'R', at, c)
+}
+
+/// Prepares everything that does not depend on where a part stands.
+fn Field.prepare(mut f: Field, mut m: Memo) {
+    let n = f.t.toks.len()
+    for i in 0..n {
+        let out: Vec<Leaf> = []
+        f.amount_leaves(mut m, i, mut out)
+        f.clock_leaves(mut m, i, mut out)
+        f.name_leaves(mut m, i, mut out)
+        f.word_leaves(mut m, i, mut out)
+        f.key_leaves(mut m, i, mut out)
+        f.new_leaves(mut m, i, mut out)
+        f.positions(mut m, i, mut out)
+        f.leaves.push(move out)
+    }
+    let always: Vec<u32> = [f.x.id("of"), f.x.id("its")]
+    let spots: Map<u32, Vec<Spot>> = Map.new()
+    for i in 0..n { for h in f.t.means[i] { spots.push_entry(h.what, Spot { a: i, b: h.end, cost: h.cost }) } }
+    for i in 0..f.rules.len() + f.own.len() {
+        let r = if i < f.rules.len() { f.rules[i] } else { f.own[i - f.rules.len()] }
+        if f.occurs(r, i, spots, always) is .Some(a) { f.active.push(move a) }
+    }
+}
+/// Do all words of a rule occur? Then, where?
+fn Field.occurs(f: Field, r: Rule, number: u64, spots: Map<u32, Vec<Spot>>, always: Vec<u32>) -> Option<Active> {
+    let n = f.t.toks.len()
+    let a = Active { rule: number, spots: [], where_: [], past: [], beside: 0, order: [] }
+    for e in r.els {
+        let found: Vec<Spot> = []
+        let mask: u64 = 0
+        if e.ty == 0 {
+            for w in e.words {
+                if w.is_empty() { continue }
+                for i in 0..n {
+                    if i + w.len() > n { break }
+                    let same = true
+                    for j in 0..w.len() {
+                        if f.t.toks[i + j].low != w[j] || f.t.toks[i + j].piece == .Quote {
+                            same = false
+                            break
+                        }
+                    }
+                    if same { found.push(Spot { a: i, b: i + w.len(), cost: 0.0 }) }
+                    if !same && w.len() == 1 && w[0].len() >= 4 && f.t.strange[i] && f.t.toks[i].low.len() >= 3 && f.l.spaced {
+                        if distance(f.t.toks[i].low, w[0], 1) == 1 { found.push(Spot { a: i, b: i + 1, cost: TYPO }) }
+                    }
+                }
+            }
+            let price: f64 = if r.ordered { 0.08 } else { 0.0 }
+            for what in e.any {
+                for s in spots.get_view(what) ?? [] {
+                    let old = false
+                    for x in mut found {
+                        if x.a == s.a && x.b == s.b {
+                            x.cost = std.num.min(x.cost, s.cost + price)
+                            old = true
+                        }
+                    }
+                    if !old { found.push(Spot { cost: s.cost + price, ..s }) }
+                }
+            }
+            if found.is_empty() && e.miss >= MUST { return .None }
+            for s in found { mask = mask | (1u64 << s.a) }
+        } else {
+            for i in 0..n {
+                for v in f.leaves[i] { if v.ty == e.ty { mask = mask | (1u64 << i) } }
+            }
+            if is_leaf(e.ty) {
+                if mask == 0 && e.miss >= MUST { return .None }
+            } else {
+                mask = bits(0, n)
+            }
+        }
+        a.where_.push(mask)
+        a.spots.push(move found)
+    }
+    a.past.push(0.0)
+    if r.ordered {
+        a.past = f.t.past.clone()
+        return .Some(move a)
+    }
+    let cost: Vec<f64> = []
+    for i in 0..n { cost.push(f.t.over(i, i + 1)) }
+    let extra = r.extra.clone()
+    extra.append_cloned(always)
+    for what in extra {
+        for s in spots.get_view(what) ?? [] {
+            if s.cost >= TYPO { continue }
+            a.beside = a.beside | bits(s.a, s.b)
+            for j in s.a..s.b { cost[j] = std.num.min(cost[j], 0.03) }
+        }
+    }
+    let sum: f64 = 0.0
+    for c in cost {
+        sum += c
+        a.past.push(sum)
+    }
+    for step in 0..3u64 {
+        for i in 0..r.els.len() {
+            let mine: u64 = if r.els[i].ty == 0 { 0 } else if is_leaf(r.els[i].ty) { 1 } else { 2 }
+            if mine == step { a.order.push(i) }
+        }
+    }
+    .Some(move a)
+}
+/// Is it known before the search begins?
+fn is_leaf(ty: u8) -> bool {
+    match ty {
+        'n' | 'N' | 'M' | 'T' | 'A' | '%' | 'B' | 'h' | 'R' | 'm' | 'q' | 's' | 'w' | 'u' | 'k' | 'K' | 'Q' | 'W' | 'j' | 'b' | 'l' | 'p' | 'o' | 'd' | 'O' | 'f' | '$' => true
+        _ => false
+    }
+}
+
+/// Values of any strength are one sort.
+fn sort_of(ty: u8) -> u8 { if ty >= '0' && ty <= '9' || ty == 't' { 'e' } else { ty } }
+
+// ---- stretches
+/// Everything of a sort that a stretch of words can mean, cheapest first.
+fn Field.read(f: Field, mut m: Memo, ty: u8, a: u64, b: u64) -> Span {
+    if a >= b { return Span { from: 0, to: 0 } }
+    let key = (ty.to_u64() * 128 + a) * 128 + b
+    if m.cells.get_cloned(key) is .Some(s) { return s }
+    // while it is being looked at, it is nothing
+    m.cells.insert(key, Span { from: 0, to: 0 })
+    let out: Vec<Cand> = []
+    match ty {
+        'e' | '0' => f.values(mut m, a, b, mut out)
+        't' | '1' | '2' | '3' | '4' | '5' | '6' | '7' => {
+            let level: u8 = if ty == 't' || ty > '5' { utter.syntax.TIGHT } else { ty - '0' }
+            let s = f.read(mut m, 'e', a, b)
+            for i in s.from..s.to { if m.cands[i].level >= level { out.push(m.cands[i]) } }
+        }
+        'v' => {
+            let s = f.read(mut m, 'e', a, b)
+            for i in s.from..s.to { if m.cands[i].kinds & P != 0 && m.cands[i].kinds != ANY { out.push(m.cands[i]) } }
+        }
+        'L' => {
+            let s = f.read(mut m, 'e', a, b)
+            for i in s.from..s.to { if m.cands[i].kinds & L != 0 && m.cands[i].kinds != ANY { out.push(m.cands[i]) } }
+        }
+        'c' => f.conditions(mut m, a, b, mut out)
+        'S' => f.actions(mut m, a, b, mut out)
+        'X' => f.by_rules(mut m, 'a', a, b, mut out)
+        'P' => f.by_rules(mut m, 'P', a, b, mut out)
+        'a' => f.listed(mut m, a, b, mut out)
+        _ => for v in f.leaves[a] { if v.ty == ty && v.end == b { out.push(v.c) } }
+    }
+    f.keep(m.trees, mut out)
+    let from = m.cands.len()
+    for c in out { m.cands.push(c) }
+    let s = Span { from, to: m.cands.len() }
+    m.cells.insert(key, s)
+    s
+}
+/// Sorts, leaves out what stands twice, and keeps the best.
+fn Field.keep(f: Field, t: utter.syntax.Trees, mut v: Vec<Cand>) {
+    if v.len() < 2 { return }
+    v.sort_by { a, b => cheaper(a.cost, b.cost) }
+    let out: Vec<Cand> = []
+    let loose: u64 = 0
+    let tight: u64 = 0
+    for c in v {
+        if c.cost > v[0].cost + 1.2 { break }
+        let full = if c.level >= utter.syntax.TIGHT { tight >= KEEP } else { loose >= KEEP }
+        if full { continue }
+        let old = false
+        for x in out { old = old || x.about == c.about && x.level == c.level && t.same(x.n, c.n) }
+        if old { continue }
+        if c.level >= utter.syntax.TIGHT { tight += 1 } else { loose += 1 }
+        out.push(c)
+    }
+    v = move out
+}
+/// Is the stretch in parentheses?
+fn Field.wrapped(f: Field, a: u64, b: u64) -> bool { b > a + 2 && f.t.toks[a].sign('(') && f.t.close[a] == b - 1 }
+fn Field.values(f: Field, mut m: Memo, a: u64, b: u64, mut out: Vec<Cand>) {
+    for v in f.leaves[a] { if v.ty == '$' && v.end == b { out.push(v.c) } }
+    if f.wrapped(a, b) {
+        let s = f.read(mut m, 'e', a + 1, b - 1)
+        for i in s.from..s.to { out.push(Cand { level: utter.syntax.TIGHT, ..m.cands[i] }) }
+        f.vector(mut m, a + 1, b - 1, mut out)
+    }
+    // a property of the thing
+    let s = f.read(mut m, 'P', a, b)
+    for i in s.from..s.to {
+        let c = m.cands[i]
+        out.push(Cand { n: m.trees.node("its", [c.n]), ..c })
+    }
+    f.by_rules(mut m, 'e', a, b, mut out)
+}
+/// "(its speed, 0, 0)"
+fn Field.vector(f: Field, mut m: Memo, a: u64, b: u64, mut out: Vec<Cand>) {
+    let cuts: Vec<u64> = []
+    for i in a..b { if f.t.toks[i].sign(',') || f.t.toks[i].sign(';') { cuts.push(i) } }
+    if cuts.len() != 2 { return }
+    let c = Cand.of(0, 0.0, P)
+    let kids: Vec<u64> = []
+    let from = a
+    for k in 0..3u64 {
+        let to = if k < 2 { cuts[k] } else { b }
+        let s = f.read(mut m, 'e', from, to)
+        if s.from == s.to { return }
+        let x = m.cands[s.from]
+        let .Some(about) = agree(c.about, x.about) else { return }
+        c.about = about
+        c.cost += x.cost
+        c.guess += x.guess
+        kids.push(x.n)
+        from = to + 1
+    }
+    c.n = m.trees.node("vec", move kids)
+    out.push(c)
+}
+/// Two parts with a word between them that joins them.
+fn Field.joined(f: Field, mut m: Memo, ty: u8, op: str, what: u32, a: u64, b: u64, mut out: Vec<Cand>) {
+    for i in a + 1..b {
+        let .Some(h) = f.t.is_at(i, what) else { continue }
+        if h.end >= b || h.cost >= TYPO { continue }
+        let left = f.read(mut m, ty, a, i)
+        if left.from == left.to { continue }
+        for skip in 0..2u64 {
+            let from = h.end + skip
+            if from >= b || f.t.over(h.end, from) > 0.1 { break }
+            let right = f.read(mut m, ty, from, b)
+            for p in left.from..std.num.min(left.to, left.from + 3) {
+                for q in right.from..std.num.min(right.to, right.from + 3) {
+                    let x = m.cands[p]
+                    let y = m.cands[q]
+                    let .Some(about) = agree(x.about, y.about) else { continue }
+                    let n = m.trees.node(op, [x.n, y.n])
+                    out.push(Cand { n, cost: x.cost + y.cost + f.t.over(h.end, from), guess: x.guess + y.guess, about, kinds: Y, level: 0 })
+                }
+            }
+        }
+    }
+}
+fn Field.conditions(f: Field, mut m: Memo, a: u64, b: u64, mut out: Vec<Cand>) {
+    f.by_rules(mut m, 'c', a, b, mut out)
+    f.joined(mut m, 'c', "and", f.x.id("and"), a, b, mut out)
+    f.joined(mut m, 'c', "or", f.x.id("or"), a, b, mut out)
+    if f.wrapped(a, b) {
+        let s = f.read(mut m, 'c', a + 1, b - 1)
+        for i in s.from..s.to { out.push(m.cands[i]) }
+    }
+}
+/// Where the next action begins after words like "and then"; the same place if there are none.
+fn Field.after_joint(f: Field, i: u64, b: u64) -> u64 {
+    let at = i
+    let and = f.x.id("and")
+    let then = f.x.id("then")
+    while at < b {
+        if f.t.toks[at].sign(',') || f.t.toks[at].sign(';') || f.t.toks[at].sign('.') || f.t.toks[at].sign('、') {
+            at += 1
+            continue
+        }
+        let end = at
+        for w in [then, and] { if f.t.is_at(at, w) is .Some(h) && h.cost < TYPO { end = std.num.max(end, h.end) } }
+        if end == at { break }
+        at = end
+    }
+    at
+}
+/// One action or several; always as a group.
+fn Field.actions(f: Field, mut m: Memo, a: u64, b: u64, mut out: Vec<Cand>) {
+    let one = f.read(mut m, 'X', a, b)
+    for i in one.from..one.to {
+        let c = m.cands[i]
+        out.push(if m.trees.nodes[c.n].op == "seq" { c } else { Cand { n: m.trees.node("seq", [c.n]), ..c } })
+    }
+    for i in a + 1..b {
+        let next = f.after_joint(i, b)
+        if next == i || next >= b { continue }
+        let left = f.read(mut m, 'X', a, i)
+        if left.from == left.to { continue }
+        let right = f.read(mut m, 'S', next, b)
+        for p in left.from..std.num.min(left.to, left.from + 3) {
+            for q in right.from..std.num.min(right.to, right.from + 3) {
+                let x = m.cands[p]
+                let y = m.cands[q]
+                let .Some(about) = agree(x.about, y.about) else { continue }
+                let kids: Vec<u64> = if m.trees.nodes[x.n].op == "seq" { m.trees.nodes[x.n].kids.clone() } else { [x.n] }
+                kids.append_cloned(m.trees.nodes[y.n].kids)
+                out.push(Cand { n: m.trees.node("seq", move kids), cost: x.cost + y.cost, guess: x.guess + y.guess, about, kinds: 0, level: 0 })
+            }
+        }
+    }
+    if f.wrapped(a, b) {
+        let s = f.read(mut m, 'S', a + 1, b - 1)
+        for i in s.from..s.to { out.push(m.cands[i]) }
+    }
+}
+/// Values one after the other, with commas and "and".
+fn Field.listed(f: Field, mut m: Memo, a: u64, b: u64, mut out: Vec<Cand>) {
+    let s = f.read(mut m, 'e', a, b)
+    for i in s.from..s.to {
+        let c = m.cands[i]
+        out.push(Cand { n: m.trees.node("many", [c.n]), ..c })
+    }
+    for i in a + 1..b {
+        let next = f.after_joint(i, b)
+        if next == i || next >= b { continue }
+        let left = f.read(mut m, 'e', a, i)
+        if left.from == left.to { continue }
+        let right = f.read(mut m, 'a', next, b)
+        if right.from == right.to { continue }
+        let x = m.cands[left.from]
+        let y = m.cands[right.from]
+        let .Some(about) = agree(x.about, y.about) else { continue }
+        let kids: Vec<u64> = [x.n]
+        kids.append_cloned(m.trees.nodes[y.n].kids)
+        out.push(Cand { n: m.trees.node("many", move kids), cost: x.cost + y.cost, guess: x.guess + y.guess, about, kinds: ANY, level: 0 })
+    }
+}
+fn Field.rule(f: Field, i: u64) -> view Rule { if i < f.rules.len() { f.rules[i] } else { f.own[i - f.rules.len()] } }
+/// Everything that the rules of a class make of a stretch.
+fn Field.by_rules(f: Field, mut m: Memo, class: u8, a: u64, b: u64, mut out: Vec<Cand>) {
+    let here = bits(a, b)
+    for k in 0..f.active.len() {
+        let r = f.rule(f.active[k].rule)
+        if r.class != class { continue }
+        let good = true
+        for i in 0..r.els.len() {
+            if r.els[i].miss >= MUST && f.active[k].where_[i] & here == 0 {
+                good = false
+                break
+            }
+        }
+        if !good { continue }
+        f.by_rule(mut m, r, f.active[k], a, b, false, mut out)
+    }
+}
+fn Field.by_rule(f: Field, mut m: Memo, r: Rule, act: Active, a: u64, b: u64, loose: bool, mut out: Vec<Cand>) {
+    if r.ordered { return f.in_order(mut m, r, act, a, b, loose, mut out) }
+    let first = Way { at: 0, used: 0, cost: act.past[b] - act.past[a] + r.price, guess: r.price, about: NONE, got: NOWHERE, begun: false }
+    f.any_order(mut m, r, act, a, b, loose, first, mut out)
+}
+/// Fills one slot.
+fn Memo.fill(mut m: Memo, w: Way, e: El, at: u64, c: Cand) -> Option<Way> {
+    let .Some(about) = agree(w.about, c.about) else { return .None }
+    let out = w
+    out.about = about
+    out.cost += c.cost
+    out.guess += c.guess
+    if e.slot < 9 {
+        m.got.push(Got { slot: e.slot, ty: e.ty, at, c, before: w.got })
+        out.got = m.got.len() - 1
+    }
+    .Some(out)
+}
+/// Keeps the best ways for each place.
+fn thin(move v: Vec<Way>) -> Vec<Way> {
+    if v.len() < 2 { return move v }
+    v.sort_by { a, b => cheaper(a.cost, b.cost) }
+    let out: Vec<Way> = []
+    for w in v {
+        let same: u64 = 0
+        for o in out { if o.at == w.at && o.begun == w.begun { same += 1 } }
+        if same < 4 { out.push(w) }
+        if out.len() >= 40 { break }
+    }
+    out
+}
+/// Follows a wording of the grammar in its order.
+fn Field.in_order(f: Field, mut m: Memo, r: Rule, act: Active, a: u64, b: u64, loose: bool, mut out: Vec<Cand>) {
+    let ways: Vec<Way> = [Way { at: a, used: 0, cost: 0.0, guess: 0.0, about: NONE, got: NOWHERE, begun: loose }]
+    let many = r.els.len()
+    for i in 0..many {
+        let e = r.els[i]
+        let next: Vec<Way> = []
+        for w in ways {
+            if e.miss < MUST { next.push(Way { cost: w.cost + e.miss, ..w }) }
+            if e.ty == 0 {
+                for s in act.spots[i] {
+                    if s.a < w.at || s.b > b || !w.begun && s.a != a { continue }
+                    let cost = w.cost + f.t.over(w.at, s.a) + s.cost
+                    if cost <= LIMIT { next.push(Way { at: s.b, cost, begun: true, ..w }) }
+                }
+                continue
+            }
+            let until = if w.begun { b } else { a + 1 }
+            for s in w.at..until {
+                let cost = w.cost + f.t.over(w.at, s)
+                if cost > LIMIT { break }
+                if act.where_[i] & (1u64 << s) == 0 { continue }
+                let from = Way { at: s, cost, begun: true, ..w }
+                if is_leaf(e.ty) {
+                    for v in f.leaves[s] {
+                        if v.ty != e.ty || v.end > b { continue }
+                        if m.fill(from, e, s, v.c) is .Some(x) && x.cost <= LIMIT { next.push(Way { at: v.end, ..x }) }
+                    }
+                    continue
+                }
+                // the last part goes on to the end
+                let to = if i + 1 == many && !loose { b } else { s + 1 }
+                while to <= b {
+                    let cell = f.read(mut m, e.ty, s, to)
+                    for c in cell.from..cell.to {
+                        let c = m.cands[c]
+                        if from.cost + c.cost > LIMIT { break }
+                        if m.fill(from, e, s, c) is .Some(x) { next.push(Way { at: to, ..x }) }
+                    }
+                    to += 1
+                }
+            }
+        }
+        ways = thin(move next)
+        if ways.is_empty() { return }
+    }
+    for w in ways {
+        if !loose && w.at != b { continue }
+        let cost = w.cost + f.t.over(w.at, b)
+        if cost <= LIMIT { f.finish(mut m, r, act, Way { cost, ..w }, mut out) }
+    }
+}
+/// Is this meaning right beside a stretch?
+fn Field.beside(f: Field, what: u32, i: u64, j: u64) -> bool {
+    for k in 0..f.t.toks.len() {
+        let .Some(h) = f.t.is_at(k, what) else { continue }
+        if h.end <= i && f.close_by(h.end, i) || k >= j && f.close_by(j, k) { return true }
+    }
+    false
+}
+fn Field.close_by(f: Field, a: u64, b: u64) -> bool {
+    if b > a + 3 || f.t.over(a, b) > 0.15 { return false }
+    for i in a..b { if f.t.toks[i].sign(',') || f.t.toks[i].sign(';') { return false } }
+    true
+}
+/// Finds the parts of a frame wherever they stand.
+fn Field.any_order(f: Field, mut m: Memo, r: Rule, act: Active, a: u64, b: u64, loose: bool, w: Way, mut out: Vec<Cand>) {
+    if w.at == act.order.len() {
+        if w.cost > LIMIT { return }
+        // the ends must belong to it, or else a shorter stretch says the same
+        let all = w.used | act.beside
+        if !loose && (all & (1u64 << a) == 0 || all & (1u64 << (b - 1)) == 0) { return }
+        return f.finish(mut m, r, act, w, mut out)
+    }
+    let i = act.order[w.at]
+    let e = r.els[i]
+    let last = w.at + 1 == act.order.len()
+    if e.miss < MUST { f.any_order(mut m, r, act, a, b, loose, Way { at: w.at + 1, cost: w.cost + e.miss, ..w }, mut out) }
+    if e.ty == 0 {
+        for s in act.spots[i] {
+            if s.a < a || s.b > b || w.used & bits(s.a, s.b) != 0 { continue }
+            let cost = w.cost + s.cost - (act.past[s.b] - act.past[s.a])
+            f.any_order(mut m, r, act, a, b, loose, Way { at: w.at + 1, cost, used: w.used | bits(s.a, s.b), ..w }, mut out)
+        }
+        return
+    }
+    let from = a
+    // parts of the same sort stand in the order in which they are listed
+    let g = w.got
+    while g != NOWHERE {
+        if sort_of(m.got[g].ty) == sort_of(e.ty) && e.mark == NOTHING { from = std.num.max(from, m.got[g].at + 1) }
+        g = m.got[g].before
+    }
+    for s in from..b {
+        if act.where_[i] & (1u64 << s) == 0 || w.used & (1u64 << s) != 0 { continue }
+        if is_leaf(e.ty) {
+            for v in f.leaves[s] {
+                if v.ty == e.ty && v.end <= b { f.placed(mut m, r, act, a, b, loose, w, e, s, v.end, v.c, mut out) }
+            }
+            continue
+        }
+        for to in s + 1..b + 1 {
+            if w.used & (1u64 << (to - 1)) != 0 { break }
+            if last && w.cost - (act.past[to] - act.past[s]) > LIMIT { continue }
+            let cell = f.read(mut m, e.ty, s, to)
+            for c in cell.from..cell.to {
+                let c = m.cands[c]
+                f.placed(mut m, r, act, a, b, loose, w, e, s, to, c, mut out)
+            }
+        }
+    }
+}
+fn Field.placed(
+    f: Field, mut m: Memo, r: Rule, act: Active, a: u64, b: u64, loose: bool, w: Way, e: El, s: u64, to: u64, c: Cand, mut out: Vec<Cand>,
+) {
+    if w.used & bits(s, to) != 0 { return }
+    let .Some(x) = m.fill(w, e, s, c) else { return }
+    x.cost -= act.past[to] - act.past[s]
+    x.used = x.used | bits(s, to)
+    x.at += 1
+    if e.mark != NOTHING && !f.beside(e.mark, s, to) {
+        x.cost += 0.5
+        x.guess += 0.3
+    }
+    f.any_order(mut m, r, act, a, b, loose, x, mut out)
+}
+
+// ---- trees
+/// Makes the tree of a rule from what its slots hold.
+fn Field.finish(f: Field, mut m: Memo, r: Rule, act: Active, w: Way, mut out: Vec<Cand>) {
+    let slots: Vec<Cand> = Vec.filled(9, Cand.of(NOWHERE, 0.0, ANY))
+    let g = w.got
+    while g != NOWHERE {
+        slots[m.got[g].slot] = m.got[g].c
+        g = m.got[g].before
+    }
+    let c = Cand { n: 0, cost: w.cost, guess: w.guess, about: w.about, kinds: ANY, level: r.level }
+    if r.class == 'P' {
+        c.n = slots[0].n
+        c.kinds = slots[0].kinds
+        let .Some(about) = agree(c.about, IT) else { return }
+        c.about = about
+        return out.push(c)
+    }
+    if f.swapped(m, r, w.got) { c.cost += 0.4 }
+    let .Some(made) = f.make(mut m, r.tpl, slots, mut c) else { return }
+    c.n = made.0
+    c.kinds = made.1
+    if r.after != NOTHING && w.got != NOWHERE {
+        // "total divided by 3, rounded down": what stands behind a value holds for all of it
+        let at = m.got[w.got].at
+        let words = act_first(act, r)
+        if words > at { c.level = 1 } else if slots[0].level < utter.syntax.TIGHT { return }
+    }
+    out.push(c)
+}
+/// "When a ball falls below the ground": what stands right behind "when" is the condition, and not what is done.
+fn Field.swapped(f: Field, m: Memo, r: Rule, got: u64) -> bool {
+    if r.tpl.op != "if" && r.tpl.op != "ifelse" { return false }
+    let cond = NOWHERE
+    let act = NOWHERE
+    let g = got
+    while g != NOWHERE {
+        if m.got[g].ty == 'c' { cond = m.got[g].at }
+        if m.got[g].ty == 'S' && m.got[g].slot == 1 { act = m.got[g].at }
+        g = m.got[g].before
+    }
+    if act == NOWHERE || cond == NOWHERE || act > cond { return false }
+    let marks: Vec<u32> = [f.x.id("if"), f.x.id("when")]
+    let before = false
+    let between = false
+    for w in marks {
+        for k in 0..cond {
+            if f.t.is_at(k, w) is .Some(h) && h.cost < TYPO { if k < act { before = true } else { between = true } }
+        }
+    }
+    before && !between
+}
+/// What needs a thing that it is about.
+fn needs_thing(op: str) -> bool {
+    match op {
+        "its" | "facing" | "set" | "add" | "sub" | "addps" | "move" | "vanish" | "appear" | "near" | "countnear" | "avgnear" | "nearest"
+        | "distnear" | "sumnear" | "others" | "pushnear" => true
+        _ => false
+    }
+}
+/// The opposite of a number.
+fn Memo.opposite(mut m: Memo, n: u64) -> u64 {
+    let op = m.trees.op(n)
+    if op == "num" { return m.trees.num(-m.trees.nodes[n].num) }
+    if utter.syntax.unit(op) is .Some(_) {
+        let k = m.opposite(m.trees.kid(n, 0))
+        return m.trees.node(op, [k])
+    }
+    m.trees.node("neg", [n])
+}
+fn Memo.half(mut m: Memo, n: u64) -> u64 {
+    let op = m.trees.op(n)
+    if op == "num" { return m.trees.num(m.trees.nodes[n].num / 2.0) }
+    if utter.syntax.unit(op) is .Some(_) {
+        let k = m.half(m.trees.kid(n, 0))
+        return m.trees.node(op, [k])
+    }
+    let two = m.trees.num(2.0)
+    m.trees.node("over", [n, two])
+}
+/// Gives the node and the kinds of values it can have; nothing if the parts do not fit.
+fn Field.make(f: Field, mut m: Memo, t: Tpl, slots: Vec<Cand>, mut c: Cand) -> Option<(u64, u8)> {
+    if t.slot > 0 {
+        let s = slots[t.slot - 1]
+        if s.n == NOWHERE { return .None }
+        return .Some((s.n, s.kinds))
+    }
+    match t.op {
+        "num" => return .Some((m.trees.num(t.num), N))
+        "prop#" | "func#" => {
+            let i = t.num.to_u64()
+            return .Some((m.trees.sym(t.op, i), if t.op == "prop#" && i < f.known.props.len() { f.known.props[i] } else { ANY }))
+        }
+        "new" => return .Some((m.trees.text("new", "\u{1}"), ANY))
+        "@" => {
+            if c.about == IT && f.known.kinds == 1 { c.about = 2 }
+            if c.about < 2 { return .None }
+            let k = c.about - 2
+            c.about = NONE
+            return .Some((m.trees.sym("kind#", k), ANY))
+        }
+        _ => ()
+    }
+    let kids: Vec<u64> = []
+    let kinds: Vec<u8> = []
+    for k in t.kids {
+        if k.slot > 0 && slots[k.slot - 1].n == NOWHERE {
+            // who is meant was left out: "if even, ..."
+            kids.push(m.trees.text("param?", "\u{1}"))
+            kinds.push(ANY)
+            continue
+        }
+        let .Some(x) = f.make(mut m, k, slots, mut c) else { return .None }
+        kids.push(x.0)
+        kinds.push(x.1)
+    }
+    match t.op {
+        "negof" => return .Some((m.opposite(kids[0]), kinds[0]))
+        "halved" => return .Some((m.half(kids[0]), kinds[0]))
+        "along" => {
+            let .Some(about) = agree(c.about, IT) else { return .None }
+            c.about = about
+            if kinds[1] & N == 0 { return .None }
+            let d = m.trees.id(kids[0])
+            let v = if d % 2 == 1 { m.opposite(kids[1]) } else { kids[1] }
+            if d >= 4 {
+                let facing = m.trees.node("facing", [])
+                return .Some((m.trees.node("times", [facing, v]), P))
+            }
+            let zero = m.trees.num(0.0)
+            return .Some((m.trees.node("vec", if d < 2 { [v, zero, zero] } else { [zero, v, zero] }), P))
+        }
+        "call" | "list" => {
+            // what stands in a list becomes the parts of the node
+            let flat: Vec<u64> = []
+            for k in kids { if m.trees.nodes[k].op == "many" { flat.append_cloned(m.trees.nodes[k].kids) } else { flat.push(k) } }
+            kids = move flat
+            if t.op == "list" { return .Some((m.trees.node("list", move kids), L)) }
+        }
+        "each" | "start" => {
+            // the actions are about this kind
+            let k = kids[0]
+            if m.trees.nodes[k].op == "kind#" && c.about != NONE {
+                let .Some(_) = agree(c.about, m.trees.id(k) + 2) else { return .None }
+                c.about = NONE
+            }
+        }
+        "set" | "add" | "sub" | "addps" | "gset" | "gadd" | "gsub" => {
+            if kinds[0] & kinds[1] == 0 { return .None }
+            if t.op != "set" && t.op != "gset" && kinds[0] & 3 == 0 { return .None }
+            // "at a speed of 2 meters per second" rises, and not the speed
+            let unit: view str = m.trees.nodes[kids[1]].op
+            if t.op == "addps" && (unit == "m" || unit == "km" || unit == "cm") { c.cost += 0.1 }
+        }
+        "append" | "remove" | "drop" | "empty" => {
+            if kinds[kinds.len() - 1] & (L | B) == 0 { return .None }
+        }
+        "foreach" => if kinds[1] & (L | B) == 0 { return .None }
+        _ => ()
+    }
+    if needs_thing(t.op) {
+        let .Some(about) = agree(c.about, IT) else { return .None }
+        c.about = about
+    }
+    let n = m.trees.node(t.op, move kids)
+    // the kinds of values, by the same table as in the reader
+    let gives = ANY
+    if utter.syntax.rule_of(t.op) is .Some(x) {
+        let numbers = true
+        for i in 0..kinds.len() {
+            numbers = numbers && kinds[i] == N
+            if i < 3 && x.takes[i] != 0 && x.takes[i] & kinds[i] == 0 { return .None }
+        }
+        gives = if x.gives == 3 && numbers { N } else { x.gives }
+    } else if t.op == "its" {
+        gives = kinds[0]
+    } else if t.op == "facing" {
+        gives = P
+    }
+    .Some((n, gives))
+}
+fn cheaper(a: f64, b: f64) -> std.Ordering { if a < b { .Less } else if a > b { .Greater } else { .Equal } }
+/// Where the first word of a rule stands.
+fn act_first(act: Active, r: Rule) -> u64 {
+    let first: u64 = NOWHERE
+    for i in 0..r.els.len() { if r.els[i].ty == 0 { for s in act.spots[i] { first = std.num.min(first, s.a) } } }
+    first
+}

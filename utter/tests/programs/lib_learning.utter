@@ -1,0 +1,81 @@
+[ A dog learns to catch balls that bounce through a yard, and has to beat chance and two written rules on games it has never seen. ]
+This program uses the library "learning".
+The seed is 3.
+[ The yard is 20 by 20 meters. The dog can speed up by 12 meters per second each second and slides on; balls are as fast as it is. Ten times a second it decides.
+  Who: 0 chance, 1 runs straight to the ball, 2 runs to where the ball will be, 3 the net. ]
+There is a list called spots that starts as an empty list of positions.
+There is a list called throws that starts as an empty list of positions.
+[ While it learns, being near counts a little, too; in the tests only caught balls count. ]
+There is a number called care for nearness that starts at 0.
+To "lay out (count) games":
+    Empty spots.
+    Empty throws.
+    [ A dog's start and 12 balls for each game. ]
+    (count times 13) times:
+        Add (a random number between -9 and 9, 0, a random number between -9 and 9) to spots.
+        Let a be a random number between 0 and 6.2832.
+        Add ((the sine of a, 0, the cosine of a) times a random number between 3 and 7) to throws.
+To find "the score of (who) in game (game) with net (net)":
+    Let base be (game minus 1) times 13 plus 1.
+    Let dog be item base of spots.
+    Let speed be (0, 0, 0).
+    Let caught be 0.
+    Let ball be item (base plus 1) of spots.
+    Let fly be item (base plus 1) of throws.
+    Let far be 0.
+    Let push be (0, 0, 0).
+    For each step from 0 to 299:
+        If step modulo 3 is 0:
+            Let way be ball minus dog.
+            If who is 0:
+                Let a be a random number between 0 and 6.2832.
+                If step modulo 15 is 0, push becomes (the sine of a, 0, the cosine of a).
+            If who is 1, push becomes the direction of way.
+            If who is 2, push becomes the direction of (way plus (fly minus speed) times ((the length of way) divided by 7)).
+            If who is 3:
+                Let answers be what net net answers to (a list of ((the x of way) divided by 5), ((the z of way) divided by 5), ((the x of fly) divided by 5), ((the z of fly) divided by 5), ((the x of speed) divided by 5), ((the z of speed) divided by 5), ((the x of ball) divided by 10) and ((the z of ball) divided by 10)).
+                Push becomes (item 1 of answers, 0, item 2 of answers).
+                If the length of push is greater than 1, push becomes the direction of push.
+        Speed becomes speed plus (push times 12 minus speed times 1.7) divided by 30.
+        Dog becomes dog plus speed divided by 30.
+        Ball becomes ball plus fly divided by 30.
+        If the absolute value of the x of ball is greater than 10, fly becomes (minus (the x of ball) divided by 10 times the absolute value of the x of fly, 0, the z of fly).
+        If the absolute value of the z of ball is greater than 10, fly becomes (the x of fly, 0, minus (the z of ball) divided by 10 times the absolute value of the z of fly).
+        Let gap be the distance between dog and ball.
+        Far becomes far plus gap.
+        If gap is less than 0.6:
+            Caught increases by 1.
+            If caught is greater than 11, the answer is 12.
+            Ball becomes item (base plus 1 plus caught) of spots.
+            Fly becomes item (base plus 1 plus caught) of throws.
+    The answer is caught minus far divided by 300 times care for nearness.
+To find "the mean score of (who) over (count) games with net (net)":
+    Let sum be 0.
+    For each game from 1 to count: sum becomes sum plus the score of who in game game with net net.
+    The answer is sum divided by count.
+To "show (name) as (who) with net (net)":
+    Say "  " followed by name followed by ": " followed by ((the mean score of who over 500 games with net net) with 2 decimals).
+When the program starts:
+    Let net be a new net with 8 inputs, 12 cells and 2 answers.
+    [ The same 500 games for everybody; learning happens on others. ]
+    Lay out 500 games.
+    Let test spots be spots.
+    Let test throws be throws.
+    Say "balls caught in 10 seconds, mean of 500 games:".
+    Show "chance" as 0 with net net.
+    Show "straight to the ball" as 1 with net net.
+    Show "to where the ball will be" as 2 with net net.
+    Show "net before learning" as 3 with net net.
+    Start learning from net with 24 pairs.
+    For each round from 1 to 200:
+        Care for nearness becomes 0.02.
+        Lay out 8 games.
+        48 times: tell the score (the mean score of 3 over 8 games with net (the net to try)).
+        If round modulo 50 is 0:
+            Care for nearness becomes 0.
+            Spots becomes test spots.
+            Throws becomes test throws.
+            Show ("net after " followed by round followed by " rounds") as 3 with net net so far.
+    [ Kept as a text and read back, it plays almost the same. ]
+    Let kept be the net written as (net (net so far) as a text).
+    Show "net from its text" as 3 with net kept.

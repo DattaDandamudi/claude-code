@@ -38,6 +38,11 @@ pub struct Fault {
     pub span: Option<(u64, u64)>
     /// words that could stand at the start of `span`
     pub want: Vec<str>
+    /// what the sentence could mean, as exact sentences, best first (see understand/); is the first one sure?
+    pub means: Vec<str>
+    pub sure: bool
+    /// the characters that one of `means` would replace
+    pub whole: Option<(u64, u64)>
 }
 /// Everything that is wrong with some files.
 pub struct Faults { pub list: Vec<Fault> }
@@ -45,7 +50,7 @@ pub struct Faults { pub list: Vec<Fault> }
 pub struct Problem { pub text: str }
 
 pub fn Fault.new(file: str, line: u64, text: str) -> Fault {
-    Fault { file: file.clone(), line, text: text.clone(), span: .None, want: [] }
+    Fault { file: file.clone(), line, text: text.clone(), span: .None, want: [], means: [], sure: false, whole: .None }
 }
 pub fn Fault.show(f: Fault) -> str { "${f.file}:${f.line}: ${f.text}" }
 fn Faults.one(move f: Fault) -> Faults { Faults { list: [move f] } }

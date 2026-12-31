@@ -1,0 +1,177 @@
+namespace player
+
+/// A row of the table that the compiler would write.
+struct Row { owner: str, name: str, t: u64, many: u64, at: [u64; 3] }
+fn row(owner: str, name: str, t: u64, many: u64, at: [u64; 3]) -> Row { Row { owner: owner.clone(), name: name.clone(), t, many, at } }
+fn lasting_name(s: str) -> u64 needs { std.Unsafe, Machine } {
+    if s.is_empty() { return 0 }
+    let at = keep(s.len() + 1)
+    put_u8(at + put_bytes(at, s), 0)
+    at
+}
+/// A program that remembers these rows.
+fn remember(rows: [Row]) needs { std.Unsafe, Machine } {
+    let at = keep(32 + rows.len() * STATE_ROW)
+    put_u64(G_GAME + PARTS, at)
+    put_u64(G_GAME + PART_COUNT, 0)
+    put_u64(at, at + 16)
+    put_u64(at + 16, rows.len())
+    put_u64(at + 24, 0)
+    for i in 0..rows.len() {
+        let to = at + 32 + i * STATE_ROW
+        put_u64(to, lasting_name(rows[i].owner))
+        put_u64(to + ROW_NAME, lasting_name(rows[i].name))
+        put_u64(to + ROW_TYPE, rows[i].t)
+        put_u64(to + ROW_MANY, rows[i].many)
+        for k in 0..3u64 { put_u64(to + ROW_AT + k * 8, rows[i].at[k]) }
+    }
+}
+/// Memory with these numbers in 4 bytes each.
+fn column(v: [f64]) -> u64 needs { std.Unsafe, Machine } {
+    let at = keep(v.len() * 4)
+    for i in 0..v.len() { put_f32(at + i * 4, v[i].to_f32()) }
+    at
+}
+fn column_is(at: u64, v: [f64]) -> bool needs { std.Unsafe } {
+    for i in 0..v.len() { if f32_at(at + i * 4) != v[i].to_f32() { return false } }
+    true
+}
+fn shared(v: u64) -> u64 needs { std.Unsafe, Machine } {
+    let at = keep(24)
+    put_u64(at, v)
+    at
+}
+fn shared_text(s: str) -> u64 needs { std.Unsafe, Machine } { shared(text_own(text_from(s), s.len())) }
+const TEXTS_OF_LISTS: u64 = 6 | 4 << 4 | (5 | 4 << 4) << 8
+/// A table from texts to lists of texts, with one entry that came and went.
+fn some_table(count: u64) -> u64 needs { std.Unsafe, Machine } {
+    let t = table_make(TEXTS_OF_LISTS, 2, true)
+    for i in 0..count {
+        let l = list_make(TEXT, 0, true)
+        for k in 0..i % 4 {
+            let to = grow(l)
+            put_u64(to, u64_at(shared_text("item $k of $i, long enough to stand alone")))
+        }
+        let e = entry(t, text_from("key $i"), true, 0)
+        free_value(u64_at(e), LIST | TEXT << 4)
+        put_u64(e, l)
+    }
+    drop_entry(t, text_from("key 1"))
+    t
+}
+
+test "a world comes back from its bytes, whatever kinds of values it has" {
+    provide { std.Unsafe, Machine } {
+        ready()
+        let fuel = column([1.0, 2.5, -3.0])
+        let place: [u64; 3] = [column([1.0, 2.0, 3.0]), column([4.0, 5.0, 6.0]), column([7.0, 8.0, 9.0])]
+        let score = shared(12.5f64.to_bits())
+        let name = shared_text("Größe und mehr als sechzehn")
+        let table = some_table(9)
+        let numbers = list_make(POSITION, 0, true)
+        for i in 0..6u64 { put_f64(grow(numbers) + 8, i.to_f64()) }
+        let rows = [
+            row("car", ".position", POSITION, 3, place), row("car", "fuel", NUMBER, 3, [fuel, 0, 0]), row("", "score", NUMBER, 1, [score, 0, 0]),
+            row("", "name", TEXT, 1, [name, 0, 0]), row("", "groups", TEXTS_OF_LISTS, 1, [table, 0, 0]),
+            row("", "way", LIST | POSITION << 4, 1, [numbers, 0, 0]),
+        ]
+        remember(rows)
+        put_u64(G_TICKS, 77)
+        put_u64(G_RANDOM, 99)
+        put_u8(G_KEYS + 65, 1)
+        let b = Bytes.new()
+        write_state(mut b, true)
+        let words = letters(show(table, TEXTS_OF_LISTS))
+
+        // Everything changes.
+        put_f32(fuel + 4, 100.0)
+        put_f32(place[2], 100.0)
+        put_u64(score, 0)
+        assign(name, text_from("x"), TEXT)
+        drop_entry(table, text_from("key 5"))
+        let _ = entry(table, text_from("new"), true, 0)
+        put_u64(numbers, 2)
+        put_u64(G_TICKS, 500)
+        put_u64(G_RANDOM, 1)
+        put_u8(G_KEYS + 65, 0)
+
+        let t = take_state(b.at, b.used, true)
+        assert t.wrong is .None && t.told.is_empty()
+        assert column_is(fuel, [1.0, 2.5, -3.0]) && column_is(place[2], [7.0, 8.0, 9.0]) && f64_at(score) == 12.5
+        assert letters(u64_at(name)) == "Größe und mehr als sechzehn"
+        assert letters(show(table, TEXTS_OF_LISTS)) == words && words.contains("item 2 of 3") && !words.contains("key 1")
+        assert u64_at(numbers) == 6 && f64_at(u64_at(numbers + ITEMS) + 5 * 24 + 8) == 5.0
+        assert u64_at(G_TICKS) == 77 && f64_at(G_TIME) == 77.0 / 60.0 && u64_at(G_RANDOM) == 99 && u8_at(G_KEYS + 65) == 1
+        // The same world makes the same bytes, also when the table was put together in another way.
+        let again = Bytes.new()
+        write_state(mut again, true)
+        assert again.used == b.used && same_bytes(again.at, b.at, b.used)
+    }
+}
+test "a world fits into another version of the program, and what does not fit is told" {
+    provide { std.Unsafe, Machine } {
+        ready()
+        remember([
+            row("car", ".there", NUMBER, 3, [column([1.0, 0.0, 1.0]), 0, 0]), row("car", "fuel", NUMBER, 3, [column([1.0, 2.0, 3.0]), 0, 0]),
+            row("car", "age", NUMBER, 3, [column([5.0, 5.0, 5.0]), 0, 0]), row("", "score", NUMBER, 1, [shared(7.0f64.to_bits()), 0, 0]),
+            row("", "lives", NUMBER, 1, [shared(3.0f64.to_bits()), 0, 0]),
+        ])
+        let b = Bytes.new()
+        write_state(mut b, true)
+        // Two things more, no age, a color, and the score is a text.
+        let fuel = column([9.0, 9.0, 9.0, 9.0, 9.0])
+        let there = column([1.0, 1.0, 1.0, 1.0, 1.0])
+        let color = column([4.0, 4.0, 4.0, 4.0, 4.0])
+        let score = shared_text("none")
+        let lives = shared(1.0f64.to_bits())
+        remember([
+            row("", "lives", NUMBER, 1, [lives, 0, 0]), row("", "score", TEXT, 1, [score, 0, 0]), row("car", "color", NUMBER, 5, [color, 0, 0]),
+            row("car", "fuel", NUMBER, 5, [fuel, 0, 0]), row("car", ".there", NUMBER, 5, [there, 0, 0]),
+        ])
+        let t = take_state(b.at, b.used, true)
+        assert t.wrong is .None
+        assert column_is(fuel, [1.0, 2.0, 3.0, 9.0, 9.0]) && column_is(there, [1.0, 0.0, 1.0, 1.0, 1.0]) && column_is(color, [4.0, 4.0])
+        assert f64_at(lives) == 3.0 && letters(u64_at(score)) == "none"
+        let all = std.text.join(t.told, "\n")
+        assert all == "3 of the kind car were saved and the program has 5; the last 2 begin as the program says
+\"age\" of car is gone from the program and was left out
+\"score\" was a number and is now a text, so it begins as the program says
+\"color\" of car is new and begins as the program says"
+        // Fewer things than were saved: nothing is written behind the end.
+        let few = column([9.0, 9.0, 8.0])
+        remember([row("car", "fuel", NUMBER, 2, [few, 0, 0])])
+        let _ = take_state(b.at, b.used, true)
+        assert column_is(few, [1.0, 2.0, 8.0])
+    }
+}
+test "bytes that are cut short or wrong are refused and never read past their end" (seed: u64) {
+    provide { std.Unsafe, Machine } {
+        ready()
+        let table = some_table(5)
+        let name = shared_text("a name")
+        let fuel = column([1.0, 2.0])
+        remember([
+            row("car", "fuel", NUMBER, 2, [fuel, 0, 0]), row("", "name", TEXT, 1, [name, 0, 0]), row("", "groups", TEXTS_OF_LISTS, 1, [table, 0, 0]),
+        ])
+        let b = Bytes.new()
+        write_state(mut b, true)
+        put_u64(G_RANDOM, seed)
+        assert take_state(b.at, 100, true).wrong is .Some(_) && take_state(b.at, b.used - 8, true).wrong is .Some(_)
+        // The bytes end where memory ends, so that one step too far would stop the test.
+        let pages = (b.used + 8191) / 4096
+        let block = fresh(pages * 4096)
+        assert system(PROTECT, block + (pages - 1) * 4096, 4096, 0, 0) == 0
+        let at = block + (pages - 1) * 4096 - b.used
+        for i in 0..200u64 {
+            copy_bytes(at, b.at, b.used)
+            let where = 24 + ((random() * (b.used - 24).to_f64()).to_u64() & 0xffff_ffff_ffff_fff8)
+            let wrong: u64 = match i % 4 { 0 => (random() * 100.0).to_u64(), 1 => 0xffff_ffff_ffff_fff0, 2 => b.used, _ => (random() * 1.0e18).to_u64() }
+            put_u64(at + where, wrong)
+            if u64_at(at + where) != u64_at(b.at + where) { assert take_state(at, b.used, true).wrong is .Some(_) }
+            // Even with the sum left out nothing worse happens than a wrong world.
+            let _ = take_state(at, b.used, false)
+        }
+        let t = take_state(b.at, b.used, true)
+        assert t.wrong is .None && f32_at(fuel) == 1.0 && letters(u64_at(name)) == "a name" && u64_at(table) == 4
+    }
+}

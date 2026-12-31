@@ -1,0 +1,424 @@
+/// "utter make": from a wish in anybody's words to a program that is there, and an answer that says what was done.
+namespace utter.wish
+
+/// What is needed to read a wish and to answer it in one language.
+struct Voice {
+    ear: Ear
+    /// for each meaning the word that answers use
+    labels: Map<str, str>
+}
+struct Kit {
+    s: view utter.Share
+    things: utter.Things
+    plan: Plan
+    words: str
+    meanings: str
+}
+fn Kit.new(s: utter.Share) -> Kit needs { std.sys.Fs } fails { utter.Problem } {
+    Kit {
+        s: s, things: utter.Things.read(s.store.text("grammar/things.txt")?), plan: Plan.read(s.store.text("grammar/making.txt")?)
+        words: s.store.text("grammar/wishes.txt")?, meanings: s.store.text("grammar/meanings.txt")?
+    }
+}
+fn labels_of(words: str, code: str) -> Map<str, str> {
+    let m: Map<str, str> = Map.new()
+    let on = false
+    for line in words.lines() {
+        if line.starts_with("@") {
+            on = line == "@$code"
+            continue
+        }
+        if !on || line.starts_with("#") { continue }
+        let (k, v) = two(line.clone(), " = ")
+        let (first, _) = two(v.clone(), ", ")
+        m.insert(k, first)
+    }
+    m
+}
+fn Kit.voice(k: Kit, lang: u64) -> Voice {
+    let l = k.s.langs[lang]
+    Voice { ear: Ear.new(k.words, k.meanings, k.things, l), labels: labels_of(k.words, l.code) }
+}
+/// The language of a wish: the one whose words cover most of it.
+fn Kit.language(k: Kit, text: str) -> u64 {
+    let best: u64 = 0
+    let least: f64 = 1.0e9
+    for i in 0..k.s.langs.len() {
+        let l = k.s.langs[i]
+        // another way of writing is another language
+        if !same_letters(text, l.code) { continue }
+        let e = Ear.new(k.words, k.meanings, k.things, l)
+        let (clear, _) = e.parted(text)
+        let h = e.hear(clear)
+        let bad: f64 = 0.0
+        for p in h.list {
+            if p.is(.Strange) { bad += 1.0 } else if !p.senses.is_empty() && !p.is(.Mark) { bad += p.senses[0].cost }
+        }
+        if bad < least - 1.0e-9 {
+            least = bad
+            best = i
+        }
+    }
+    best
+}
+fn same_letters(text: str, code: str) -> bool {
+    let (kana, han, hindi) = (false, false, false)
+    for c in utter.syntax.chars(text) {
+        kana = kana || c >= 0x3041 && c < 0x3100
+        han = han || c >= 0x4e00 && c < 0xa000
+        hindi = hindi || c >= 0x900 && c < 0x980
+    }
+    match code { "ja" => kana || han, "zh" => han && !kana, "hi" => hindi, _ => !kana && !han && !hindi }
+}
+
+/// Names in the program become words of the writer's language.
+fn Kit.rename(k: Kit, mut p: utter.Program, code: str) {
+    let c = utter.column(code)
+    let taken: Set<str> = Set.new()
+    for n in mut p.names.v {
+        if n.class == .Prop && n.idx < utter.syntax.PROPS.len() { continue }
+        let old = n.forms[0].clone()
+        let new: Vec<str> = []
+        for w in k.plan.words { if w[0] == old { new = [w[c].clone()] } }
+        if new.is_empty() && k.things.find(old, "en") is .Some(i) {
+            for forms in k.things.names(i, code) { if new.is_empty() && !taken.contains(forms[0]) { new = forms.clone() } }
+        }
+        if new.is_empty() || taken.contains(new[0]) { continue }
+        let _ = taken.insert(new[0].clone())
+        let low: Vec<Vec<u32>> = []
+        for f in new { low.push(utter.syntax.lowered(utter.syntax.chars(f))) }
+        n.low = move low
+        n.forms = move new
+    }
+}
+/// The finished program in the writer's language, with its meaning number.
+struct Text {
+    text: str
+    hash: u64
+}
+fn Kit.written(k: Kit, made: Made, lang: u64) -> Text fails { utter.Problem } {
+    let p = utter.Program.new()
+    p.read([k.s.langs[0].clone()], [utter.Input { name: "wish", text: made.text.clone(), lang: 0, wording: .None }]) catch {
+        utter.Faults { list } => {
+            let e = list[0]
+            let line = ""
+            let i: u64 = 0
+            for l in made.text.lines() {
+                i += 1
+                if i == e.line { line = l.clone() }
+            }
+            fail utter.Problem.new("internal: ${e.line}: ${e.text}\n$line")
+        }
+    }
+    k.rename(mut p, k.s.langs[lang].code)
+    Text { text: p.write(k.s.langs[lang], false)?, hash: p.hash() }
+}
+
+// ---- the steps of a conversation, in NAME.steps ----
+
+/// One thing that was said, and the program after it.
+struct Step {
+    /// "new", "more", "undo" or "file" for a program that was there before
+    kind: str
+    lang: str
+    said: str
+    program: str
+}
+fn steps_of(text: str) -> Vec<Step> {
+    let out: Vec<Step> = []
+    for line in text.lines() {
+        if line.starts_with("= ") {
+            let w = fields(line[2..].clone())
+            out.push(Step { kind: w[0].clone(), lang: w[1].clone(), said: "", program: "" })
+        } else if out.is_empty() { continue } else if line.starts_with("- ") {
+            let k = out.len() - 1
+            out[k].said.push("${line[2..]}\n")
+        } else if line.starts_with("| ") || line == "|" {
+            let k = out.len() - 1
+            out[k].program.push(if line == "|" { "\n" } else { "${line[2..]}\n" })
+        }
+    }
+    out
+}
+fn steps_text(all: Vec<Step>) -> str {
+    let s = "# Written by \"utter make\": every wish and the program after it, so that nothing is lost.\n"
+    for x in all {
+        s.push("\n= ${x.kind} ${x.lang}\n")
+        for l in x.said.lines() { s.push("- $l\n") }
+        for l in x.program.lines() { s.push(if l.is_empty() { "|\n" } else { "| $l\n" }) }
+    }
+    s
+}
+/// The steps that count now: "undo" takes the last one away.
+fn standing(all: Vec<Step>) -> Vec<Step> {
+    let out: Vec<Step> = []
+    for x in all { if x.kind == "undo" { if out.len() > 1 { let _ = out.try_pop() } } else { out.push(x.clone()) } }
+    out
+}
+/// The sentences of a text, each with the lines that belong to it.
+fn units(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for l in text.lines() {
+        if l.starts_with(" ") && !out.is_empty() {
+            let k = out.len() - 1
+            out[k].push("\n$l")
+        } else { out.push(l.clone()) }
+    }
+    out
+}
+/// What two lists have in common, in order: pairs of places.
+fn common(a: Vec<str>, b: Vec<str>) -> Vec<(u64, u64)> {
+    let (n, m) = (a.len(), b.len())
+    let best: Vec<u32> = Vec.filled((n + 1) * (m + 1), 0u32)
+    let i = n
+    while i > 0 {
+        i -= 1
+        let j = m
+        while j > 0 {
+            j -= 1
+            best[i * (m + 1) + j] = if a[i] == b[j] { best[(i + 1) * (m + 1) + j + 1] + 1 } else { std.num.max(best[(i + 1) * (m + 1) + j], best[i * (m + 1) + j + 1]) }
+        }
+    }
+    let out: Vec<(u64, u64)> = []
+    let (x, y): (u64, u64) = (0, 0)
+    while x < n && y < m {
+        if a[x] == b[y] {
+            out.push((x, y))
+            x += 1
+            y += 1
+        } else if best[(x + 1) * (m + 1) + y] >= best[x * (m + 1) + y + 1] { x += 1 } else { y += 1 }
+    }
+    out
+}
+/// Puts the way from `old` to `new` into a text that somebody may have changed since.
+fn merged(old: str, new: str, now: str) -> str {
+    if now == old || now.is_empty() { return new.clone() }
+    let (o, n, c) = (units(old), units(new), units(now))
+    let kept = common(o, c)
+    let same = common(o, n)
+    // which sentences of the file stay
+    let gone: Vec<bool> = Vec.filled(c.len(), false)
+    let at: Vec<u64> = Vec.filled(o.len(), c.len())
+    for (a, b) in kept { at[a] = b }
+    let stays: Vec<bool> = Vec.filled(o.len(), false)
+    for (a, _) in same { stays[a] = true }
+    for i in 0..o.len() { if !stays[i] && at[i] < c.len() { gone[at[i]] = true } }
+    // new sentences go behind the old one that they follow
+    let behind: Vec<Vec<str>> = []
+    for _ in 0..c.len() + 1 { behind.push([]) }
+    let (last, k): (u64, u64) = (0, 0)
+    for j in 0..n.len() {
+        if k < same.len() && same[k].1 == j {
+            if at[same[k].0] < c.len() { last = at[same[k].0] + 1 }
+            k += 1
+        } else { behind[last].push(n[j].clone()) }
+    }
+    let out = ""
+    for j in 0..c.len() + 1 {
+        for x in behind[j] { out.push("$x\n") }
+        if j < c.len() && !gone[j] { out.push("${c[j]}\n") }
+    }
+    out
+}
+
+// ---- the command ----
+
+/// What is said back.
+pub struct Reply {
+    file: str
+    made: Vec<str>
+    changed: Vec<str>
+    filled: Vec<str>
+    lost: Vec<(str, str)>
+    /// understood, but there is no way to make it yet
+    cannot: Vec<(str, str)>
+    question: str
+    choices: Vec<str>
+}
+fn exists(path: str) -> bool needs { std.sys.Fs } { (try std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))) is .Ok(_) }
+fn read_or(path: str) -> str needs { std.sys.Fs } { utter.from_disk(path) catch { utter.Problem { .. } => "" } }
+fn save(path: str, text: str) needs { std.sys.Fs } fails { utter.Problem } {
+    if (try utter.replace_file(path, std.bytes.of_str(text), 0o644)) is .Err(e) { fail utter.Problem.new("$path: ${utter.io_text(e.kind)}") }
+}
+fn without_end(s: str, end: str) -> str { if s.ends_with(end) { s[..s.len() - end.len()].clone() } else { s.clone() } }
+fn heard() -> str needs { std.sys.Stdio } {
+    let all: Vec<u8> = []
+    let more = std.bytes.Bytes.new()
+    loop {
+        more.clear()
+        let n = std.sys.Stdio.read_in(mut more) catch { std.sys.IoError { .. } => 0 }
+        if n == 0 { break }
+        for b in more.view_of() { all.push(b) }
+    }
+    std.text.from_utf8_lossy(all)
+}
+
+/// `args` are the words behind "make".
+pub fn command(s: utter.Share, args: Vec<str>, out: Option<str>, to: Option<u64>, from: Option<u64>, json: bool, needs_build: bool) -> u8
+    needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { utter.Problem } {
+    let k = Kit.new(s)?
+    let text = ""
+    let base = ""
+    if args.is_empty() { text = heard() } else if args.len() == 1 && exists(args[0]) && !args[0].ends_with(".utter") { text = utter.from_disk(args[0])? } else {
+        let name = without_end(args[0], ".utter")
+        if args.len() > 1 && exists("$name.utter") {
+            base = move name
+            text = std.text.join(args.view_of()[1..].to_vec(), " ")
+        } else { text = std.text.join(args, " ") }
+    }
+    if text.trim().is_empty() { fail utter.Problem.new(utter.say("Say what you want, in your own words.").to(s.langs[to ?? 0])) }
+    if base.is_empty() { k.anew(text, out, to, from, json, needs_build)? } else { k.further(base, text, to, from, json, needs_build)? }
+}
+fn Kit.reader(k: Kit, code: str) -> u64 {
+    for i in 0..k.s.langs.len() { if k.s.langs[i].code == code { return i } }
+    0
+}
+/// A name for a wish without one: its place, or the first thing in it.
+fn Kit.name_for(k: Kit, w: Wish, v: Voice) -> str {
+    let name = "game"
+    if w.mine() is .Some(i) { name = k.things.names(w.items[i].thing, v.ear.l.code)[0][0].clone() } else if !w.places.is_empty() { name = v.labels.get_cloned("place.${w.places[0]}") ?? "game" } else if !w.items.is_empty() {
+        name = k.things.names(w.items[0].thing, v.ear.l.code)[0][0].clone()
+    }
+    std.text.lower(name).replace(" ", "-").replace("'", "-").replace("/", "-")
+}
+fn Kit.anew(k: Kit, text: str, out: Option<str>, to: Option<u64>, from: Option<u64>, json: bool, build: bool) -> u8
+    needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { utter.Problem } {
+    let lang = from ?? k.language(text)
+    let v = k.voice(lang)
+    let w = Wish.new()
+    w.take(v.ear, k.things, text, false)
+    let name = without_end(out ?? k.name_for(w, v), ".utter")
+    // nothing that is there is ever overwritten
+    let free = name.clone()
+    let n: u64 = 2
+    while exists("$free.utter") {
+        free = "$name-$n"
+        n += 1
+    }
+    let made = w.build(k.plan, k.things)
+    let t = k.written(made, lang)?
+    save("$free.utter", t.text)?
+    save("$free.steps", steps_text([Step { kind: "new", lang: k.s.langs[lang].code.clone(), said: text.clone(), program: t.text.clone() }]))?
+    let answer = if to is .Some(x) && x != lang { k.voice(x) } else { v }
+    let r = k.reply(answer, w, made, "$free.utter")
+    k.finish(answer, r, w, "$free.utter", lang, t.hash, [], json, build)?
+}
+/// Something is said about a program that is there.
+fn Kit.further(k: Kit, base: str, text: str, to: Option<u64>, from: Option<u64>, json: bool, build: bool) -> u8
+    needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { utter.Problem } {
+    let file = "$base.utter"
+    let now = utter.from_disk(file)?
+    let steps = steps_of(read_or("$base.steps"))
+    if steps.is_empty() { fail utter.Problem.new("not yet") }
+    let old = standing(steps)
+    let first = k.reader(old[old.len() - 1].lang)
+    // short words like "ok" say little about the language: the one spoken before goes first
+    let lang = from ?? k.language_near(text, first)
+    let v = k.voice(lang)
+    let before = k.replay(old)
+    let was = before.build(k.plan, k.things)
+    let home = k.reader(old[0].lang)
+    let w = before.clone()
+    let back = v.undoes(text)
+    let new = steps.clone()
+    let program = ""
+    if back && old.len() > 1 {
+        let rest = old.clone()
+        let _ = rest.try_pop()
+        w = k.replay(rest)
+        program = merged(old[old.len() - 1].program, rest[rest.len() - 1].program, now)
+        w.lost.clear()
+    } else {
+        w.take(v.ear, k.things, text, true)
+        program = merged(old[old.len() - 1].program, k.written(w.build(k.plan, k.things), home)?.text, now)
+    }
+    let made = w.build(k.plan, k.things)
+    let t = k.written(made, home)?
+    new.push(Step { kind: if back { "undo" } else { "more" }, lang: k.s.langs[lang].code.clone(), said: text.clone(), program: t.text.clone() })
+    save(file, program)?
+    save("$base.steps", steps_text(new))?
+    let answer = if to is .Some(x) && x != lang { k.voice(x) } else { v }
+    let r = k.changes(answer, before, was, w, made, file)
+    let (a, b) = (units(now), units(program))
+    let same = common(a, b)
+    let edits: Vec<(str, str)> = []
+    let (i, j): (u64, u64) = (0, 0)
+    for q in 0..same.len() + 1 {
+        let (x, y) = if q < same.len() { same[q] } else { (a.len(), b.len()) }
+        if i < x || j < y { edits.push((std.text.join(a.view_of()[i..x].to_vec(), "\n"), std.text.join(b.view_of()[j..y].to_vec(), "\n"))) }
+        i = x + 1
+        j = y + 1
+    }
+    k.finish(answer, r, w, file, home, t.hash, edits, json, build)?
+}
+fn Kit.language_near(k: Kit, text: str, first: u64) -> u64 {
+    let best = k.language(text)
+    if best == first { return first }
+    let mine = k.strangers(text, first)
+    if mine <= k.strangers(text, best) { first } else { best }
+}
+/// How many words of a text are unknown in a language.
+fn Kit.strangers(k: Kit, text: str, lang: u64) -> u64 {
+    if !same_letters(text, k.s.langs[lang].code) { return 1000 }
+    let e = Ear.new(k.words, k.meanings, k.things, k.s.langs[lang])
+    let (clear, _) = e.parted(text)
+    let n: u64 = 0
+    for p in e.hear(clear).list { if p.is(.Strange) { n += 1 } }
+    n
+}
+fn Voice.undoes(v: Voice, text: str) -> bool {
+    let (clear, _) = v.ear.parted(text)
+    for p in v.ear.hear(clear).list { if p.has("undo") { return true } }
+    false
+}
+/// Everything that was said so far, one after the other.
+fn Kit.replay(k: Kit, all: Vec<Step>) -> Wish {
+    let w = Wish.new()
+    let start: u64 = 0
+    for i in 0..all.len() { if all[i].kind == "new" { start = i } }
+    for i in start..all.len() {
+        let v = k.voice(k.reader(all[i].lang))
+        w.take(v.ear, k.things, all[i].said, i > start)
+    }
+    w
+}
+/// Compiles, puts the program where "build" puts it, and prints the answer.
+fn Kit.finish(k: Kit, v: Voice, r: Reply, w: Wish, file: str, lang: u64, hash: u64, edits: Vec<(str, str)>, json: bool, build: bool) -> u8
+    needs { std.sys.Fs, std.sys.Stdio, std.tasks.Tasks } fails { utter.Problem } {
+    let l = v.ear.l
+    let program = ""
+    if build {
+        let loaded = k.s.read([file.clone()], .Some(lang), Map.new()) catch { utter.Faults { list } => fail utter.Problem.new(utter.Faults { list: move list }.show()) }
+        let c = k.s.compiled(loaded) catch { utter.Faults { list } => fail utter.Problem.new(utter.Faults { list: move list }.show()) }
+        if (try k.s.player()) is .Ok(player) {
+            let levels = utter.levels_for("native")
+            let steps: Option<utter.picture.Steps> = .Some(k.s.steps(levels)?)
+            let bytes = c.finish(move steps, player, levels) catch { utter.Say { text, with } => fail utter.Problem.new(utter.Say { text: move text, with: move with }.to(l)) }
+            let _ = try std.sys.Fs.make_dir_all("build")
+            program = "build/${utter.last_name(without_end(file, ".utter"))}"
+            utter.write_program(program, bytes)?
+        }
+    }
+    if json {
+        let lost: Vec<utter.J> = []
+        for x in r.lost { lost.push(utter.J.Map([("text", utter.text_j(x.0)), ("nearest", utter.text_j(x.1))])) }
+        let cannot: Vec<utter.J> = []
+        for x in r.cannot { cannot.push(utter.J.Map([("text", utter.text_j(x.0)), ("nearest", utter.text_j(x.1))])) }
+        let changes: Vec<utter.J> = []
+        for x in edits { changes.push(utter.J.Map([("old", utter.text_j(x.0)), ("new", utter.text_j(x.1))])) }
+        let all = utter.J.Map([
+            ("file", utter.text_j(file)), ("program", utter.text_j(program)), ("language", utter.text_j(l.code)), ("meaning", utter.text_j(utter.hex16(hash))), ("facts", list_j(w.facts))
+            ("made", list_j(r.made)), ("changed", list_j(r.changed)), ("filled_in", list_j(r.filled)), ("not_understood", .List(move lost)), ("not_possible", .List(move cannot)), ("sentences", .List(move changes))
+            ("question", utter.text_j(r.question)), ("choices", list_j(r.choices)),
+        ])
+        utter.print("${all.show()}\n")?
+        return 0
+    }
+    utter.print(r.show(l, program))?
+    0
+}
+fn list_j(v: Vec<str>) -> utter.J {
+    let out: Vec<utter.J> = []
+    for x in v { out.push(utter.text_j(x)) }
+    .List(move out)
+}

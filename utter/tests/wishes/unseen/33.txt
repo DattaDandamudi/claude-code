@@ -1,0 +1,18 @@
+facts count:balloon:1 color:balloon:red does:balloon:float color:city:gray place:city mood:lonely
+en a lonely red balloon floats over a gray city
+es un globo rojo solitario flota sobre una ciudad gris
+fr un ballon de baudruche rouge et solitaire flotte au-dessus d'une ville grise
+de ein einsamer roter Luftballon schwebt über einer grauen Stadt
+pt um balão vermelho solitário flutua sobre uma cidade cinzenta
+hi एक अकेला लाल गुब्बारा धूसर शहर के ऊपर तैरता है
+ja 灰色の街の上を漂う、ひとりぼっちの赤い風船
+zh 一只孤独的红气球飘在灰色的城市上空
+then bigger:balloon
+en make the balloon bigger
+es haz el globo más grande
+fr rends le ballon de baudruche plus grand
+de mach den Luftballon größer
+pt faz o balão maior
+hi गुब्बारे को बड़ा करो
+ja 風船をもっと大きくして
+zh 把气球变大一点

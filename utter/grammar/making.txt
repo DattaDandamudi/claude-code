@@ -1,0 +1,708 @@
+# What "utter make" builds programs from: exact English sentences with gaps. They are read, put together, and written in the
+# language of the wish. "[...]" begins a block. Gaps: {a} the thing and {as} many of them, {b} {bs} another thing, {x} a word of the
+# program; {l} {w} {h} length, width and height in meters, {v} meters per second, {r} how far the place reaches to each side,
+# {c} the color, {n} the number, {y} how high something starts. In gaps may stand sums and products such as {h*0.5+0.1}.
+
+# ---- words for the programs: en | es | fr | de | pt | hi | ja | zh
+~ paint | pintura | peinture | Lack | pintura | रंगत | 塗装 | 涂色
+~ wheel | rueda | roue | Rad | roda | पहिया | 車輪 | 车轮
+~ points | puntos | points | Punkte | pontos | अंक | 得点 | 得分
+~ told | dichos | annoncés | Angesagt | ditos | घोषित | 発表済み | 已报分
+~ begin | comienzo | début | Beginn | começo | शुरुआत | 開始 | 开局
+~ hits | golpes | chocs | Treffer | choques | टक्कर | 衝突 | 碰撞次数
+~ side | pared lateral | cloison | Seitenwand | parede lateral | किनारे की दीवार | 側壁 | 侧墙
+
+# ---- things that usually come alone, that fly, that swim, that float on water
+alone: sun moon lighthouse castle campfire king princess dragon tower volcano ufo treasure_chest helicopter spaceship rocket submarine slide swing basketball_hoop football_goal waterfall barn church fountain windmill statue bridge crane factory well basketball football volleyball beach_ball ball piano island robot snowman
+air: bird seagull pigeon eagle owl crow parrot bat butterfly bee fly dragonfly ladybug firefly airplane light_aircraft helicopter spaceship rocket ufo balloon hot_air_balloon kite dragon ghost cloud star sun moon planet asteroid snowflake raindrop leaf
+under: fish shark dolphin whale octopus squid jellyfish submarine starfish
+float: boat ship canoe sailboat duck swan
+wheels: car taxi police_car truck van bus ambulance fire_engine tractor motorcycle bicycle scooter tram
+# Things that nobody counts: how many are usual.
+usual: star 300
+usual: wheat 400
+usual: grass 400
+usual: raindrop 900
+usual: snowflake 900
+usual: firefly 40
+usual: leaf 60
+usual: flower 30
+usual: tree 12
+usual: hailstone 600
+# How things are made where their true size does not fit in a picture: length, width, height, and how high they are.
+size: star 0.7 0.7 0.7 60
+size: sun 9 9 9 0
+size: moon 4 4 4 40
+size: planet 2.2 2.2 2.2 0
+size: asteroid 1.2 1 0.9 12
+size: cloud 30 18 9 60
+size: raindrop 0.02 0.02 0.3 14
+size: snowflake 0.05 0.05 0.05 12
+size: firefly 0.05 0.05 0.03 2.5
+size: airplane 34 32 10 30
+size: spaceship 20 14 7 25
+size: rocket 6 6 40 20
+size: helicopter 12 10 3.6 25
+size: hot_air_balloon 16 16 20 40
+size: mountain 400 400 160 0
+size: island 60 60 6 0
+size: ship 90 14 22 0
+size: lantern 0.25 0.25 0.35 2.8
+size: balloon 0.28 0.28 0.33 1.7
+
+# ---- how things are shaped: which things look alike
+= quadruped: dog cat horse donkey cow pig goat rabbit mouse rat squirrel hedgehog fox wolf bear deer lion tiger elephant giraffe zebra monkey kangaroo camel crocodile turtle unicorn dinosaur panda koala polar_bear moose reindeer hamster lizard sheep dragon frog
+= biped: person child baby zombie monster alien ghost skeleton vampire witch wizard knight pirate ninja princess king soldier robot gorilla doll snowman statue
+= bird: chicken rooster duck bird pigeon eagle owl crow seagull penguin swan parrot ostrich flamingo bat
+= insect: butterfly bee fly dragonfly ladybug beetle firefly
+= crawler: ant spider crab snail scorpion
+= fish: fish shark dolphin whale seal squid octopus
+= snake: snake
+= tree: tree oak apple_tree palm_tree
+= conifer: fir_tree
+= bush: bush hedge grass
+= flower: flower rose sunflower tulip wheat
+= mushroom: mushroom
+= car: car taxi police_car
+= van: truck van bus ambulance fire_engine tractor train train_car tram garage tank container
+= bicycle: bicycle motorcycle scooter
+= airplane: airplane light_aircraft helicopter spaceship rocket
+= boat: boat ship canoe submarine
+= sailboat: sailboat
+= house: house church barn shed building apartment_building factory
+= tower: skyscraper tower lighthouse chimney castle
+= table: table desk table_tennis_table
+= chair: chair stool armchair bench sofa
+= lamp: lamp floor_lamp street_lamp candle torch traffic_light
+= glowing: sun star light_bulb lantern
+= balloon: balloon hot_air_balloon
+= cloud: cloud
+= leaf: leaf
+= fire: campfire
+= mountain: mountain hill island
+= crane: crane
+
+[shape.quadruped]
+The shape of a {a} is a smooth union of (a smooth union of (a ball of radius {h*0.26} scaled by (0.8, 0.85, {l/h*1.25}) moved by (0, {h*0.72}, 0)) and (a ball of radius {h*0.2} scaled by (0.8, 0.9, 1.25) moved by (0, {h*1.02}, {l*0.42})) by {h*0.14}) and (a cylinder of radius {h*0.07} and height {h*0.56} moved by ({w*0.24}, {h*0.29}, {l*0.24}) mirrored along (1, 0, 0) mirrored along (0, 0, 1)) by {h*0.08}.
+The color of a {a} is {c}.
+The roughness of a {a} is 0.85.
+
+[shape.biped]
+The shape of a {a} is a smooth union of (a smooth union of (a ball of radius {h*0.075} moved by (0, {h*0.92}, 0)) and (a ball of radius {h*0.12} scaled by (1, 1.75, 0.65) moved by (0, {h*0.65}, 0)) by {h*0.05}) and ((a cylinder of radius {h*0.042} and height {h*0.48} moved by ({h*0.06}, {h*0.24}, 0) joined with (a cylinder of radius {h*0.03} and height {h*0.36} moved by ({h*0.15}, {h*0.64}, 0))) mirrored along (1, 0, 0)) by {h*0.03}.
+The color of a {a} is either, when the y of the point is greater than {h*0.85}, (0.62, 0.42, 0.32) or else (either, when the y of the point is greater than {h*0.47}, {c} or else (0.05, 0.06, 0.1)).
+The roughness of a {a} is 0.8.
+
+[shape.bird]
+The shape of a {a} is a smooth union of (a ball of radius {l*0.16} scaled by (0.9, 0.9, 2.2)) and (a box of size ({l*1.7}, {l*0.03}, {l*0.32}) moved by (0, {l*0.03} plus 0.2 times the absolute value of the x of the point, {l*0.05})) by {l*0.12}.
+The color of a {a} is {c}.
+The roughness of a {a} is 0.8.
+
+[shape.insect]
+The shape of a {a} is a smooth union of (a ball of radius {l*0.1} scaled by (1, 1, 4)) and (a box of size ({l*1.3}, {l*0.03}, {l*0.75}) moved by (0, {l*0.03} plus 0.45 times the absolute value of the x of the point, 0)) by {l*0.05}.
+The color of a {a} is {c}.
+The roughness of a {a} is 0.6.
+
+[shape.crawler]
+The shape of a {a} is a smooth union of (a ball of radius {l*0.2} scaled by (0.8, 0.8, 1.2) moved by (0, {l*0.22}, {l*-0.22})) and (a ball of radius {l*0.15} moved by (0, {l*0.2}, {l*0.22})) by {l*0.12}.
+The color of a {a} is {c}.
+The roughness of a {a} is 0.4.
+
+[shape.fish]
+The shape of a {a} is a smooth union of (a ball of radius {l*0.16} scaled by (0.55, 1, 2.6)) and (a box of size ({l*0.02}, {l*0.34}, {l*0.16}) moved by (0, 0, {l*-0.45})) by {l*0.08}.
+The color of a {a} is {c}.
+The roughness of a {a} is 0.35.
+
+[shape.snake]
+The shape of a {a} is a ball of radius {l*0.045} scaled by (1, 1, 11) moved by ({l*0.06} times the sine of (the z of the point times {14/l}), {l*0.045}, 0).
+The color of a {a} is {c}.
+The roughness of a {a} is 0.5.
+
+[shape.tree]
+The shape of a {a} is (a cylinder of radius {h*0.03} and height {h*0.5} moved by (0, {h*0.25}, 0)) joined with ((a ball of radius {h*0.27} moved by (0, {h*0.7}, 0)) plus {h*0.09} times the rough noise at (the point times {9/h})).
+The color of a {a} is either, when the length of (the x of the point, 0, the z of the point) is less than {h*0.045} and the y of the point is less than {h*0.5}, (0.16, 0.1, 0.06) or else ({c} times (0.6 plus 0.5 times the noise at (the point times {20/h}))).
+The roughness of a {a} is 0.95.
+
+[shape.conifer]
+The shape of a {a} is (a cylinder of radius {h*0.025} and height {h*0.3} moved by (0, {h*0.15}, 0)) joined with (((the length of (the x of the point, 0, the z of the point)) minus ({h} minus the y of the point) times 0.24) times 0.9 plus {h*0.05} times the rough noise at (the point times {14/h}) cut by a box of size ({h*4}, {h*0.36}, {h*4})).
+The color of a {a} is either, when the y of the point is less than {h*0.18}, (0.14, 0.09, 0.06) or else ({c} times (0.6 plus 0.5 times the noise at (the point times {24/h}))).
+The roughness of a {a} is 0.95.
+
+[shape.bush]
+The shape of a {a} is (a ball of radius {h*0.55} scaled by (1.2, 0.9, 1.2) moved by (0, {h*0.4}, 0)) plus {h*0.12} times the rough noise at (the point times {8/h}).
+The color of a {a} is {c} times (0.6 plus 0.5 times the noise at (the point times {16/h})).
+The roughness of a {a} is 0.95.
+
+[shape.flower]
+The shape of a {a} is (a cylinder of radius {h*0.02} and height {h*0.85} moved by (0, {h*0.42}, 0)) joined with (a ball of radius {h*0.14} scaled by (1.3, 0.6, 1.3) moved by (0, {h*0.88}, 0)).
+The color of a {a} is either, when the y of the point is less than {h*0.79}, (0.12, 0.3, 0.06) or else {c}.
+The roughness of a {a} is 0.8.
+
+[shape.mushroom]
+The shape of a {a} is (a cylinder of radius {h*0.14} and height {h*0.7} moved by (0, {h*0.35}, 0)) joined with ((a ball of radius {h*0.45} scaled by (1, 0.75, 1) moved by (0, {h*0.62}, 0)) cut by a box of size ({h*2}, {h*1.2}, {h*2})).
+The color of a {a} is either, when the y of the point is less than {h*0.62}, (0.8, 0.74, 0.62) or else {c}.
+The roughness of a {a} is 0.6.
+
+[helper.wheel]
+To find the {x.wheel} of p and s, use the larger of (the length of (0, the y of p, the z of p)) minus the x of s and (the absolute value of the x of p) minus the y of s.
+[shape.car]
+The shape of a {a} is ((a smooth union of (a box of size ({w*0.95}, {h*0.28}, {l*0.95}) moved by (0, {h*0.4}, 0)) and (a box of size ({w*0.72}, {h*0.28}, {l*0.44}) moved by (0, {h*0.72}, {l*-0.07})) by {h*0.2}) minus {h*0.04}) joined with the {x.wheel} of ((the absolute value of the point) minus ({w*0.44}, {h*0.22}, {l*0.31})) and ({h*0.22}, {w*0.06}, 0).
+The color of a {a} is either, when the {x.wheel} of ((the absolute value of the point) minus ({w*0.44}, {h*0.22}, {l*0.31})) and ({h*0.22}, {w*0.06}, 0) is less than 0.02 or the y of the point is less than {h*0.2}, (0.02, 0.02, 0.022) or else (either, when the y of the point is between {h*0.65} and {h*0.84}, (0.01, 0.012, 0.015) or else {c}).
+The roughness of a {a} is either, when the y of the point is greater than {h*0.65}, 0.06 or else 0.28.
+[glow.car]
+The glow of a {a} is either, when the y of the point is between {h*0.36} and {h*0.48} and the absolute value of the x of the point is between {w*0.25} and {w*0.45}, (either, when the z of the point is greater than {l*0.46}, (9, 8, 6.4) or else (either, when the z of the point is less than {l*-0.46}, (5, 0.12, 0.05) or else (0, 0, 0))) or else (0, 0, 0).
+
+[shape.van]
+The shape of a {a} is ((a box of size ({w*0.9}, {h*0.74}, {l*0.94}) moved by (0, {h*0.56}, 0)) minus {h*0.04}) joined with the {x.wheel} of ((the absolute value of the point) minus ({w*0.42}, {h*0.15}, {l*0.32})) and ({h*0.15}, {w*0.06}, 0).
+The color of a {a} is either, when the {x.wheel} of ((the absolute value of the point) minus ({w*0.42}, {h*0.15}, {l*0.32})) and ({h*0.15}, {w*0.06}, 0) is less than 0.02, (0.02, 0.02, 0.022) or else (either, when the y of the point is between {h*0.6} and {h*0.82}, (0.01, 0.012, 0.015) or else {c}).
+The roughness of a {a} is 0.3.
+[glow.van]
+The glow of a {a} is either, when the y of the point is between {h*0.24} and {h*0.34} and the absolute value of the x of the point is between {w*0.25} and {w*0.45}, (either, when the z of the point is greater than {l*0.46}, (9, 8, 6.4) or else (either, when the z of the point is less than {l*-0.46}, (5, 0.12, 0.05) or else (0, 0, 0))) or else (either, when the y of the point is between {h*0.6} and {h*0.82}, (0.5, 0.42, 0.3) or else (0, 0, 0)).
+
+[shape.bicycle]
+The shape of a {a} is (((the length of (the x of the point, 0, (the length of (0, the y of the point minus {h*0.33}, (the absolute value of the z of the point) minus {l*0.31})) minus {h*0.3})) minus {h*0.03}) joined with (a box of size ({h*0.05}, {h*0.06}, {l*0.55}) moved by (0, {h*0.55}, 0))) joined with ((a box of size ({w*0.8}, {h*0.04}, {h*0.04}) moved by (0, {h*0.95}, {l*0.25})) joined with (a box of size ({h*0.05}, {h*0.5}, {h*0.05}) moved by (0, {h*0.7}, {l*0.27}))).
+The color of a {a} is either, when the y of the point is less than {h*0.5} or the y of the point is greater than {h*0.9}, (0.03, 0.03, 0.03) or else {c}.
+The roughness of a {a} is 0.35.
+
+[shape.airplane]
+The shape of a {a} is ((a ball of radius {l*0.06} scaled by (1, 1, 8)) joined with (a box of size ({w}, {l*0.012}, {l*0.13}) moved by (0, 0, {l*0.04}))) joined with ((a box of size ({w*0.35}, {l*0.01}, {l*0.08}) moved by (0, {l*0.02}, {l*-0.42})) joined with (a box of size ({l*0.012}, {l*0.14}, {l*0.09}) moved by (0, {l*0.09}, {l*-0.42}))).
+The color of a {a} is {c}.
+The roughness of a {a} is 0.3.
+
+[shape.boat]
+The shape of a {a} is ((a ball of radius {w*0.5} scaled by (1, {h*0.5/w}, {l/w}) moved by (0, {h*0.2}, 0)) cut by (a box of size ({w*2}, {h}, {l*2}) moved by (0, {h*0.75}, 0))) joined with (a box of size ({w*0.6}, {h*0.5}, {l*0.25}) moved by (0, {h*0.45}, {l*-0.2})).
+The color of a {a} is either, when the y of the point is less than {h*0.24}, {c} or else (0.8, 0.78, 0.72).
+The roughness of a {a} is 0.4.
+
+[shape.sailboat]
+The shape of a {a} is ((a ball of radius {w*0.5} scaled by (1, 0.7, {l/w}) moved by (0, {w*0.12}, 0)) cut by (a box of size ({w*2}, {w*2}, {l*2}) moved by (0, {w*1.25}, 0))) joined with ((a cylinder of radius {w*0.03} and height {h} moved by (0, {h*0.5}, 0)) joined with ((the larger of (the absolute value of the x of the point) minus {w*0.02} and (the larger of ({h*0.12} minus the y of the point) and ((the y of the point times 0.42 plus the absolute value of (the z of the point plus {l*0.12}) minus {h*0.4})))) times 0.8)).
+The color of a {a} is either, when the y of the point is less than {w*0.3}, (0.25, 0.14, 0.07) or else {c}.
+The roughness of a {a} is 0.6.
+
+[shape.house]
+The shape of a {a} is (a box of size ({w}, {h*0.65}, {l}) moved by (0, {h*0.325}, 0)) joined with ((the larger of (the absolute value of the z of the point) minus {l*0.53} and (the larger of ({h*0.64} minus the y of the point) and ((the absolute value of the x of the point) times {h*0.36/(w*0.55)} plus the y of the point minus {h}))) times 0.7).
+The color of a {a} is either, when the y of the point is greater than {h*0.65}, (0.3, 0.1, 0.06) or else {c}.
+The roughness of a {a} is 0.9.
+
+[shape.tower]
+The shape of a {a} is ((a cylinder of radius {w*0.42} and height {h} moved by (0, {h*0.5}, 0)) joined with (a cylinder of radius {w*0.5} and height {h*0.08} moved by (0, {h*0.86}, 0))) joined with ((the length of (the x of the point, 0, the z of the point) minus ({h*1.18} minus the y of the point) times {w*2.6/h}) times 0.4 cut by a box of size ({w*6}, {h*2}, {w*6})).
+The color of a {a} is either, when the y of the point is greater than {h}, (0.3, 0.1, 0.06) or else {c}.
+The roughness of a {a} is 0.9.
+
+[shape.table]
+The shape of a {a} is (a box of size ({w}, {h*0.05}, {l}) moved by (0, {h*0.97}, 0)) joined with (a box of size ({h*0.08}, {h*0.95}, {h*0.08}) moved by ({w*0.44}, {h*0.475}, {l*0.44}) mirrored along (1, 0, 0) mirrored along (0, 0, 1)).
+The color of a {a} is {c}.
+The roughness of a {a} is 0.6.
+
+[shape.chair]
+The shape of a {a} is ((a box of size ({w}, {h*0.05}, {l}) moved by (0, {h*0.5}, 0)) joined with (a box of size ({w}, {h*0.5}, {h*0.04}) moved by (0, {h*0.75}, {l*-0.46}))) joined with (a box of size ({h*0.05}, {h*0.5}, {h*0.05}) moved by ({w*0.44}, {h*0.25}, {l*0.44}) mirrored along (1, 0, 0) mirrored along (0, 0, 1)).
+The color of a {a} is {c}.
+The roughness of a {a} is 0.6.
+
+[shape.lamp]
+The shape of a {a} is (a cylinder of radius {h*0.015} and height {h} moved by (0, {h*0.5}, 0)) joined with ((a ball of radius {h*0.05} moved by (0, {h}, 0)) joined with (a cylinder of radius {h*0.05} and height {h*0.03} moved by (0, {h*0.015}, 0))).
+The color of a {a} is (0.08, 0.08, 0.08).
+The glow of a {a} is either, when the y of the point is greater than {h*0.95}, (12, 9, 5) or else (0, 0, 0).
+
+[shape.glowing]
+The shape of a {a} is a ball of radius {l*0.5}.
+The color of a {a} is {c}.
+The glow of a {a} is {c} times 8.
+
+[shape.balloon]
+The shape of a {a} is (a ball of radius {w*0.5} scaled by (1, 1.2, 1)) joined with (a cylinder of radius {w*0.01} and height {w*1.6} moved by (0, {w*-1.3}, 0)).
+The color of a {a} is {c}.
+The roughness of a {a} is 0.25.
+
+[shape.cloud]
+The shape of a {a} is (a ball of radius {l*0.3} scaled by (1.6, 0.6, 1)) plus {l*0.12} times the rough noise at (the point times {5/l}).
+The color of a {a} is (0.95, 0.95, 0.95).
+The roughness of a {a} is 1.
+
+[shape.leaf]
+The shape of a {a} is a ball of radius {l*0.5} scaled by (0.6, 0.06, 1).
+The color of a {a} is {c}.
+The roughness of a {a} is 0.7.
+
+[shape.fire]
+The shape of a {a} is (a cylinder of radius {h*0.5} and height {h*0.15} moved by (0, {h*0.07}, 0)) joined with ((a ball of radius {h*0.32} scaled by (1, 1.7, 1) moved by (0, {h*0.55}, 0)) plus {h*0.14} times the rough noise at ((the point minus (0, the time times {h*2.5}, 0)) times {4/h})).
+The color of a {a} is (0.05, 0.03, 0.02).
+The glow of a {a} is either, when the y of the point is greater than {h*0.16}, (14, 5, 1) or else (1, 0.2, 0.02).
+
+[shape.mountain]
+The shape of a {a} is ((the length of (the x of the point, 0, the z of the point) minus ({h} minus the y of the point) times {l*0.5/h}) times 0.5 plus {h*0.1} times the rough noise at (the point times {6/h})) cut by a box of size ({l*4}, 0.01, {l*4}).
+The color of a {a} is {c}.
+The roughness of a {a} is 0.95.
+
+[shape.ball]
+The shape of a {a} is a ball of radius {w*0.5}.
+The color of a {a} is {c}.
+The roughness of a {a} is 0.4.
+
+[shape.box]
+The shape of a {a} is a box of size ({w}, {h}, {l}) moved by (0, {h*0.5}, 0).
+The color of a {a} is {c}.
+The roughness of a {a} is 0.6.
+
+[shape.post]
+The shape of a {a} is a cylinder of radius {w*0.5} and height {h} moved by (0, {h*0.5}, 0).
+The color of a {a} is {c}.
+The roughness of a {a} is 0.6.
+
+[color.many]
+Each {a} has a {x.paint} that starts at (a random number between 0.05 and 0.9, a random number between 0.05 and 0.9, a random number between 0.05 and 0.9).
+[color.either]
+Each {a} has a {x.paint} that starts at {c}.
+At the start, for each {a}: if its number modulo 2 is 0, its {x.paint} becomes {d}.
+
+[shape.crane]
+The shape of a {a} is ((a box of size ({h*0.06}, {h*0.9}, {h*0.06}) moved by (0, {h*0.45}, 0)) joined with (a box of size ({h*0.05}, {h*0.05}, {l}) moved by (0, {h*0.88}, {l*0.28}))) joined with ((a box of size ({h*0.1}, {h*0.08}, {h*0.12}) moved by (0, {h*0.86}, {l*-0.18})) joined with (a cylinder of radius {h*0.006} and height {h*0.4} moved by (0, {h*0.68}, {l*0.62}))).
+The color of a {a} is {c}.
+The roughness of a {a} is 0.5.
+
+[glow.any]
+The glow of a {a} is {c} times 7.
+
+# ---- where things are at the start. {cx} {cz}: the middle of the place where they are, {r}: how far they go
+[start.ground]
+At the start, for each {a}:
+    Its heading becomes a random number between 0 and 6.283.
+    Its position becomes ({cx}, 0, {cz}) plus its direction times {r} times the square root of a random number between 0.02 and 1.
+    Its heading becomes a random number between 0 and 6.283.
+[start.around]
+At the start, for each {a}:
+    Its heading becomes a random number between 0 and 6.283.
+    Its position becomes ({cx}, 0, {cz}) plus its direction times ({near} plus {far-near} times the square root of a random number between 0 and 1).
+[start.one]
+At the start, for each {a}: its position becomes ({p}, 0, {q}).
+[start.line]
+At the start, for each {a}: its position becomes ({p} plus its number times {w*1.4+0.3}, 0, {q}).
+[start.ring]
+At the start, for each {a}:
+    Its heading becomes its number times {6.2832/n}.
+    Its position becomes ({p}, 0, {q}) plus its direction times {s}.
+    Its heading becomes its heading plus 3.1416.
+[start.air]
+At the start, for each {a}:
+    Its position becomes (a random number between {cx-r} and {cx+r}, a random number between {y*0.45} and {y*1.2}, a random number between {cz-r} and {cz+r}).
+    Its heading becomes a random number between 0 and 6.283.
+[start.height]
+At the start, for each {a}: its position becomes ({p}, {y}, {q}).
+[start.sky]
+At the start, for each {a}: its position becomes the direction of (a random number between -1 and 1, a random number between {low} and 1, a random number between -1 and 1) times 190.
+[start.street]
+At the start, for each {a}:
+    Its heading becomes the whole part of a random number between 0 and 4 times pi divided by 2.
+    Its position becomes (a random number between {r*-1} and {r}, 0, a random number between {r*-1} and {r}).
+    Its position becomes the nearest street to its position.
+[start.pavement]
+At the start, for each {a}: its position becomes its position plus (the z of its direction, 0, minus the x of its direction) times 6.
+[start.lane]
+At the start, for each {a}:
+    Its heading becomes its number modulo 2 times pi.
+    Its position becomes ((its number modulo 2 minus 0.5) times 4, 0, its number times {r*2/n} minus {r}).
+[start.hill]
+At the start, for each {a}: its position becomes (the x of its position, the ground height at its position, the z of its position).
+[start.many_sizes]
+At the start, for each {a}: its size becomes a random number between 0.7 and 1.
+
+# ---- what things do
+[wrap]
+Every tick, for each {a}: its position becomes (((the x of its position plus {r}) modulo {r*2}) minus {r}, the y of its position, ((the z of its position plus {r}) modulo {r*2}) minus {r}).
+[on_ground]
+Every tick, for each {a}: its position becomes (the x of its position, the ground height at its position, the z of its position).
+[does.wander]
+Every tick, for each {a}:
+    Its heading increases by the noise at (its number times 7.3, the time times 0.4, 0) times 0.05.
+    If the length of (its position minus ({cx}, the y of its position, {cz})) is greater than {r}, its heading becomes the angle of (({cx}, 0, {cz}) minus its position).
+    It moves by its direction times {v} per second.
+[does.drive]
+Every tick, for each {a}: it moves by its direction times {v} per second.
+[does.fly]
+Every tick, for each {a}:
+    Its heading increases by the noise at (its number times 7.3, the time times 0.3, 0) times 0.04.
+    If the length of (its position minus ({cx}, the y of its position, {cz})) is greater than {r}, its heading becomes the angle of (({cx}, 0, {cz}) minus its position).
+    It moves by its direction times {v} plus (0, {y*0.05} times the sine of (the time times 0.7 plus its number), 0) per second.
+[does.fall]
+Every tick, for each {a}:
+    It moves by (0, {v*-1}, 0) per second.
+    If the y of its position is less than 0, its position becomes (a random number between {cx-r} and {cx+r}, {y}, a random number between {cz-r} and {cz+r}).
+[does.bounce]
+Every tick, for each {a}:
+    Its velocity increases by (0, -9.81, 0) per second.
+    It moves by its velocity per second.
+    If the y of its position is less than {w*0.5} and the y of its velocity is less than 0:
+        Its position becomes (the x of its position, {w*0.5}, the z of its position).
+        Its velocity becomes (0, a random number between 3 and 6, 0).
+[does.jump]
+Every tick, for each {a}: its position becomes (the x of its position, {h*0.9+0.1} times the absolute value of the sine of (the time times 4 plus its number), the z of its position).
+[does.spin]
+Every tick, for each {a}: its heading increases by 1.5 per second.
+[does.circle]
+Every tick, for each {a}:
+    Its heading becomes the time times {v/s} divided by (1 plus its number times 0.6) plus its number times 2.4.
+    Its position becomes ({p}, {y}, {q}) plus its direction times ({s} plus its number times {s*0.45/n2}).
+    Its heading becomes its heading plus 1.5708.
+[does.row]
+Every tick, for each {a}:
+    Its heading becomes the time times {v/s} minus its number times {l*1.5/s}.
+    Its position becomes ({cx}, 0, {cz}) plus its direction times {s}.
+    Its heading becomes its heading plus 1.5708.
+[does.float]
+Every tick, for each {a}: it moves by (0.5 times the sine of (the time times 0.3 plus its number), 0.3 times the cosine of (the time times 0.5 plus its number), 0.5 times the cosine of (the time times 0.2 plus its number)) times {v} per second.
+[does.swarm]
+Every tick, for each {a}:
+    Its velocity becomes its velocity plus (the push from {as} within {l*3+0.2}) times {v*0.05}.
+    If there is another {a} within {l*5+0.5}, its velocity becomes the blend from its velocity to the average velocity of {as} within {l*5+0.5} by 0.05.
+    Its velocity increases by (({cx}, {y}, {cz}) minus its position) times {v*0.004/r}.
+    Its velocity increases by (the z of its position minus {cz}, 0, {cx} minus the x of its position) times {v*0.02/r}.
+    Its velocity becomes the direction of its velocity times {v}.
+    It moves by its velocity per second.
+    Its heading becomes the angle of its velocity.
+[does.apart]
+Every tick, for each {a}: its position increases by the push from {as} within {l*2} times {l*0.05}.
+[does.chase]
+Every tick, for each {a}: if there is a {b} within {r*4}:
+    Its heading becomes the angle of (the position of the nearest {b} within {r*4} minus its position).
+    If the distance to the nearest {b} within {r*4} is greater than {g}, it moves by its direction times {v} per second.
+[does.flee]
+Every tick, for each {a}:
+    If there is a {b} within {r*0.35}, its heading becomes the angle of (its position minus the position of the nearest {b} within {r*0.35}).
+
+# ---- where things live, when nobody says where they are
+home: underwater fish shark dolphin octopus squid jellyfish starfish crab
+home: sea sailboat ship whale boat submarine lighthouse
+home: space planet asteroid spaceship alien sun
+home: ice penguin polar_bear seal
+home: forest deer fox wolf bear owl squirrel hedgehog mushroom moose
+home: desert camel cactus scorpion
+home: city taxi bus police_car skyscraper
+home: road car truck motorcycle
+home: meadow cow sheep horse goat butterfly bee flower rabbit mouse cat dog kite tulip sunflower
+home: farm pig chicken rooster tractor barn
+home: room chair table sofa bed desk floor_lamp
+
+# ---- playing
+[me.ground]
+Every tick, for each {a}:
+    If the key "Left" is held, its heading increases by -2.5 per second.
+    If the key "Right" is held, its heading increases by 2.5 per second.
+    If the key "Up" is held, it moves by its direction times {v} per second.
+    If the key "Down" is held, it moves by its direction times {v*-0.5} per second.
+[me.air]
+Every tick, for each {a}:
+    If the key "Left" is held, its heading increases by -1.2 per second.
+    If the key "Right" is held, its heading increases by 1.2 per second.
+    If the key "Up" is held and the y of its position is less than {y*2}, it moves by (0, {v*0.3}, 0) per second.
+    If the key "Down" is held and the y of its position is greater than {h+1}, it moves by (0, {v*-0.3}, 0) per second.
+    It moves by its direction times {v} per second.
+[me.jump]
+Every tick, for each {a}:
+    Its velocity increases by (0, -9.81, 0) per second.
+    It moves by its velocity per second.
+    If the y of its position is less than 0:
+        Its position becomes (the x of its position, 0, the z of its position).
+        Its velocity becomes (0, 0, 0).
+        If the key "Space" is held, its velocity becomes (0, {j}, 0).
+[me.stay]
+Every tick, for each {a}: its position becomes (the larger of {r*-1} and (the smaller of {r} and the x of its position), the y of its position, the larger of {r*-1} and (the smaller of {r} and the z of its position)).
+[score]
+There is a number called {x.points} that starts at 0.
+There is a number called {x.told} that starts at 0.
+Every tick: if {x.points} is greater than {x.told}: say {x.points}; {x.told} becomes {x.points}.
+[hits]
+There is a number called {x.hits} that starts at 0.
+[begin]
+There is a number called {x.begin} that starts at 0.
+[rule.collect.again]
+Every tick, for each {b}: if there is a {a} within {g}: {x.points} increases by 1; its position becomes (a random number between {r*-1} and {r}, the y of its position, a random number between {r*-1} and {r}).
+[rule.collect.once]
+Every tick, for each {b}: if there is a {a} within {g}: {x.points} increases by 1; it disappears.
+[rule.beware]
+Every tick, for each {a}: if there is a {b} within {g}: {x.hits} increases by 1; its position becomes ({p}, {y0}, {q}).
+[end.score]
+Every tick: if {x.hits} is greater than 0: say "✕"; {x.hits} becomes 0; {x.points} becomes 0; {x.told} becomes 0.
+[end.plain]
+Every tick: if {x.hits} is greater than 0: say "✕"; {x.hits} becomes 0.
+[end.time]
+Every tick: if {x.hits} is greater than 0: say "✕"; {x.hits} becomes 0; {x.begin} becomes the time.
+[win.goal]
+Every tick: if {x.points} is at least {n}: say "★"; {x.points} becomes 0; {x.told} becomes 0.
+[win.all]
+Every tick: if {x.points} is at least {n} and {x.points} is greater than 0: say "★"; {x.points} becomes 0; {x.told} becomes 0.
+[win.limit]
+Every tick: if the time minus {x.begin} is at least {n}: say {x.points}; {x.points} becomes 0; {x.told} becomes 0; {x.begin} becomes the time.
+[win.survive]
+Every tick: if the time minus {x.begin} is at least {n}: say "★"; {x.begin} becomes the time.
+
+# ---- the camera
+[camera.stand]
+The camera is at ({ex}, {ey}, {ez}) and looks at ({lx}, {ly}, {lz}).
+[camera.follow]
+The camera is at (the position of the first {a}) plus (minus the sine of (the heading of the first {a}) times {d}, {h*0.8+d*0.35}, minus the cosine of (the heading of the first {a}) times {d}) and looks at (the position of the first {a}) plus (0, {h*0.7}, 0).
+[camera.first]
+The camera is at (the position of the first {a}) plus (0, {h*0.95}, 0) and looks at (the position of the first {a}) plus (the sine of (the heading of the first {a}), {h*0.95}, the cosine of (the heading of the first {a})).
+[camera.above]
+The camera is at ({lx}, {d}, {lz-d*0.02}) and looks at ({lx}, 0, {lz}).
+[camera.above.me]
+The camera is at (the position of the first {a}) plus (0, {d}, {d*-0.02}) and looks at the position of the first {a}.
+[camera.side]
+The camera is at ({lx-d}, {d*0.16+ly}, {lz}) and looks at ({lx}, {ly}, {lz}).
+[camera.side.me]
+The camera is at (the position of the first {a}) plus ({d*-1}, {d*0.2+h*0.5}, 0) and looks at (the position of the first {a}) plus (0, {h*0.5}, 0).
+[camera.circle]
+The camera is at ({lx} plus {d} times the sine of (the time times 0.12), {d*0.35+ly}, {lz} plus {d} times the cosine of (the time times 0.12)) and looks at ({lx}, {ly}, {lz}).
+
+# ---- places. "~ r": how far it reaches to each side; "~ eye" and "~ look": where the camera is and looks; "~ with": what is
+# there anyway, and how many; "~ land" and "~ sea": where things stand and where they float: middle and radius; "~ clear": free in the middle.
+[place.none]
+~ r 24
+~ eye 0 3.2 -17
+~ look 0 1 0
+The color of the ground is (0.2, 0.24, 0.13) times (0.8 plus 0.4 times the noise at (the point times 0.4)).
+[place.meadow]
+~ r 30
+~ eye 0 3 -19
+~ look 0 1.4 6
+~ with tree 14
+~ clear 26
+The height of the ground is 0.8 times the noise at (the point times 0.03).
+The color of the ground is (0.14, 0.25, 0.05) times (0.7 plus 0.5 times the noise at (the point times 0.5)).
+[place.park]
+~ r 28
+~ eye 0 3 -20
+~ look 0 1.6 4
+~ with tree 26
+~ clear 17
+The color of the ground is either, when the absolute value of (the x of the point minus 3 times the sine of (the z of the point times 0.12)) is less than 1.4, (0.42, 0.36, 0.26) or else ((0.13, 0.24, 0.05) times (0.7 plus 0.5 times the noise at (the point times 0.6))).
+[place.playground]
+~ r 14
+~ eye 0 3 -13
+~ look 0 1.2 2
+~ with tree 14
+~ clear 15
+The color of the ground is either, when the length of the point is less than 11, (0.52, 0.42, 0.27) or else ((0.13, 0.24, 0.05) times (0.7 plus 0.5 times the noise at (the point times 0.6))).
+[place.farm]
+~ r 30
+~ eye -6 3.4 -24
+~ look 2 2 8
+~ with barn 1
+~ with tree 10
+~ clear 26
+The color of the ground is either, when the z of the point is greater than 26, (0.4, 0.31, 0.1) or else ((0.16, 0.25, 0.06) times (0.7 plus 0.5 times the noise at (the point times 0.5))).
+[place.village]
+~ r 40
+~ eye 0 3 -26
+~ look 0 3 8
+~ with house 14
+~ with tree 18
+~ clear 20
+The color of the ground is either, when the length of the point is less than 13, (0.3, 0.28, 0.25) or else ((0.15, 0.23, 0.06) times (0.7 plus 0.5 times the noise at (the point times 0.5))).
+[place.market]
+~ r 14
+~ eye 0 2.6 -15
+~ look 0 2.4 6
+~ with house 14
+~ with lantern 24
+~ clear 20
+The color of the ground is (0.24, 0.22, 0.2) times (0.7 plus 0.5 times the noise at (the point times 2)).
+[place.city]
+~ r 90
+~ eye 0 2.4 -60
+~ look 0 9 0
+~ with car 160
+There is a city 700 meters wide with buildings up to 110 meters tall.
+[place.road]
+~ r 60
+~ eye -9 3.4 -20
+~ look 1 1 6
+~ with tree 24
+~ clear 14
+The color of the ground is either, when the absolute value of the x of the point is less than 4, (either, when the absolute value of the x of the point is less than 0.08 and (the z of the point modulo 6) is less than 3, (0.7, 0.7, 0.66) or else (0.06, 0.06, 0.065)) or else ((0.15, 0.23, 0.06) times (0.7 plus 0.5 times the noise at (the point times 0.5))).
+[place.highway]
+~ r 120
+~ eye -14 6 -40
+~ look 0 1 10
+~ with tree 40
+~ clear 22
+The color of the ground is either, when the absolute value of the x of the point is less than 8, (either, when (the absolute value of the x of the point) modulo 4 is less than 0.09 and (the z of the point modulo 12) is less than 6, (0.7, 0.7, 0.66) or else (0.07, 0.07, 0.075)) or else ((0.15, 0.23, 0.06) times (0.7 plus 0.5 times the noise at (the point times 0.5))).
+[place.forest]
+~ r 26
+~ eye 0 2 -20
+~ look 0 2.2 0
+~ with tree 90
+~ with fir_tree 110
+~ clear 8
+~ far 75
+The height of the ground is 0.9 times the noise at (the point times 0.06).
+The color of the ground is (0.1, 0.13, 0.04) times (0.6 plus 0.7 times the noise at (the point times 0.7)).
+[place.hill]
+~ r 40
+~ eye 0 12 -46
+~ look 0 4 0
+~ with tree 30
+~ clear 20
+The height of the ground is 7 times the noise at (the point times 0.022).
+The color of the ground is (0.15, 0.26, 0.06) times (0.7 plus 0.5 times the noise at (the point times 0.3)).
+[place.mountains]
+~ r 40
+~ eye 0 8 -60
+~ look 0 14 40
+~ with fir_tree 90
+~ clear 26
+~ far 160
+The height of the ground is the smaller of 1 and (the length of the point divided by 300) times 150 times (0.45 plus the rough noise at (the point times 0.006)).
+The color of the ground is either, when the y of the point is greater than 62, (0.85, 0.87, 0.9) or else ((0.24, 0.24, 0.2) times (0.7 plus 0.5 times the noise at (the point times 0.1))).
+[place.desert]
+~ r 40
+~ eye -4 3.6 -28
+~ look 0 2 4
+The height of the ground is 3 times the noise at (the point times 0.018) plus 0.05 times the sine of (the x of the point times 3 plus 4 times the noise at (the point times 0.2)).
+The color of the ground is (0.62, 0.44, 0.23) times (0.85 plus 0.25 times the noise at (the point times 0.3)).
+[place.ice]
+~ r 26
+~ eye 0 2.6 -18
+~ look 0 1 2
+The color of the ground is (0.62, 0.74, 0.82) times (0.85 plus 0.2 times the noise at (the point times 0.25)).
+[place.sea]
+~ r 60
+~ eye -8 6 -52
+~ look 6 5 10
+~ land 26 34 9
+~ sea 0 0 50
+There is water at height 0.
+The height of the ground is 9 minus 0.7 times (the length of (the point minus (26, 0, 34))) plus 1.4 times the noise at (the point times 0.2).
+The color of the ground is (0.24, 0.22, 0.19) times (0.7 plus 0.5 times the noise at (the point times 0.6)).
+[place.beach]
+~ r 24
+~ eye -9 3 -24
+~ look 3 1 6
+~ land 0 -8 9
+~ sea 0 46 26
+~ with palm_tree 9
+~ clear 12
+There is water at height 0.
+The height of the ground is the smaller of 1.4 and ((8 minus the z of the point) times 0.09).
+The color of the ground is (0.66, 0.54, 0.36) times (0.85 plus 0.25 times the noise at (the point times 0.8)).
+[place.island]
+~ r 60
+~ eye 0 26 -95
+~ look 0 6 0
+~ land 0 0 24
+~ sea 0 -70 26
+~ with palm_tree 26
+There is water at height 0.
+The height of the ground is 5 minus 0.13 times (the length of (the x of the point, 0, the z of the point)) plus 1.5 times the noise at (the point times 0.05).
+The color of the ground is either, when the y of the point is less than 1.1, (0.64, 0.54, 0.36) or else ((0.13, 0.24, 0.05) times (0.7 plus 0.5 times the noise at (the point times 0.4))).
+[place.harbor]
+~ r 60
+~ eye -34 9 -58
+~ look 12 9 30
+~ land 0 -22 24
+~ sea 0 60 40
+~ with container 30
+There is water at height 0.
+The height of the ground is either, when the z of the point is less than 8, 2 or else -8.
+The color of the ground is (0.24, 0.24, 0.23) times (0.75 plus 0.4 times the noise at (the point times 0.7)).
+[place.lake]
+~ r 24
+~ eye 0 3 -30
+~ look 0 1.4 4
+~ land 0 -22 7
+~ sea 0 4 13
+~ with tree 40
+~ clear 32
+~ far 70
+There is water at height 0.
+The height of the ground is the smaller of 1 and ((the length of (the x of the point, 0, the z of the point) minus 20) times 0.16) plus 0.2 times the noise at (the point times 0.1).
+The color of the ground is (0.13, 0.22, 0.06) times (0.7 plus 0.5 times the noise at (the point times 0.5)).
+[place.river]
+~ r 26
+~ eye 0 3.4 -26
+~ look 0 1 4
+~ land 12 0 5
+~ sea 0 0 4
+~ with tree 40
+~ clear 16
+~ far 70
+There is water at height 0.
+The height of the ground is the smaller of 1 and ((the absolute value of (the x of the point minus 4 times the sine of (the z of the point times 0.06)) minus 6) times 0.3).
+The color of the ground is (0.13, 0.22, 0.06) times (0.7 plus 0.5 times the noise at (the point times 0.5)).
+[place.space]
+~ r 30
+~ eye 0 14 -42
+~ look 0 0 0
+~ with star 500
+~ dark
+[place.sky]
+~ r 60
+~ eye 0 26 -60
+~ look 0 28 0
+~ up 26
+[place.underwater]
+~ r 14
+~ eye 0 3 -16
+~ look 0 3.4 0
+~ up 3
+There is fog with a visibility of 45 meters.
+The fog is 40 meters deep.
+The height of the ground is 0.6 times the noise at (the point times 0.2).
+The color of the ground is (0.3, 0.42, 0.42) times (0.8 plus 0.3 times the noise at (the point times 0.9)).
+[place.room]
+~ r 3.4
+~ eye 0 1.7 -3.6
+~ look 0 0.9 1
+~ inside
+The color of the ground is either, when (the x of the point modulo 0.4) is less than 0.012, (0.1, 0.06, 0.03) or else ((0.36, 0.22, 0.12) times (0.8 plus 0.3 times the noise at (the point times (9, 1, 1.4)))).
+A {x.side} is a kind of thing.
+There are 3 {x.sides}.
+The shape of a {x.side} is a box of size (8.4, 2.6, 0.2) moved by (0, 1.3, 4.2).
+The color of a {x.side} is (0.72, 0.68, 0.6).
+At the start, for each {x.side}: its heading becomes (its number minus 1) times pi divided by 2.
+[place.hall]
+~ r 13
+~ eye 0 3.6 -13
+~ look 0 1.4 2
+~ inside
+The color of the ground is (0.32, 0.32, 0.31) times (0.8 plus 0.3 times the noise at (the point times 0.7)).
+A {x.side} is a kind of thing.
+There are 3 {x.sides}.
+The shape of a {x.side} is a box of size (32.4, 7, 0.4) moved by (0, 3.5, 16).
+The color of a {x.side} is (0.5, 0.52, 0.52).
+At the start, for each {x.side}: its heading becomes (its number minus 1) times pi divided by 2.
+
+# ---- weather and mood
+[weather.rain]
+The clouds cover 90 percent of the sky.
+The streets are 100 percent wet.
+~ with raindrop 900
+[weather.snow]
+The clouds cover 85 percent of the sky.
+~ with snowflake 900
+~ white
+[weather.storm]
+The clouds cover 100 percent of the sky.
+The streets are 100 percent wet.
+~ with raindrop 1400
+~ light 0.6
+[weather.fog]
+There is fog with a visibility of {f} meters.
+[weather.clear]
+The clouds cover 5 percent of the sky.
+[weather.clouds]
+The clouds cover 80 percent of the sky.
+
+# ---- the nearest thing that can be made for a word that cannot
+near: x.maze wall
+near: x.reflect weather.rain
+near: x.turn does.wander
+near: x.meet act.touch
+near: x.christmas weather.snow
+near: act.shoot act.touch
+near: x.weapon act.touch
+near: x.level points
+near: weather.wind does.float
+near: x.talk points
+near: x.build thing.house
+near: win points
+near: place.market place.village
+near: place.hall place.room

@@ -1,0 +1,18 @@
+facts camera:above me:car color:car:red count:car:5 x:laps limit:120
+en Create a top-down racing game. The player drives a red car with the arrow keys. 5 opponent cars. First to 3 laps wins. Time limit 2 minutes.
+es Crea un juego de carreras visto desde arriba. El jugador conduce un coche rojo con las flechas. 5 coches rivales. Gana el primero en dar 3 vueltas. Tiempo límite: 2 minutos.
+fr Crée un jeu de course vu de dessus. Le joueur conduit une voiture rouge avec les flèches. 5 voitures adverses. Le premier à faire 3 tours gagne. Limite de temps : 2 minutes.
+de Erstelle ein Rennspiel von oben. Der Spieler fährt mit den Pfeiltasten ein rotes Auto. 5 gegnerische Autos. Wer zuerst 3 Runden schafft, gewinnt. Zeitlimit 2 Minuten.
+pt Cria um jogo de corrida visto de cima. O jogador conduz um carro vermelho com as setas. 5 carros adversários. Ganha o primeiro a dar 3 voltas. Limite de tempo: 2 minutos.
+hi ऊपर से दिखने वाला रेसिंग गेम बनाओ। खिलाड़ी तीर वाली कुंजियों से लाल कार चलाता है। 5 विरोधी कारें। जो पहले 3 चक्कर पूरे करे वह जीतता है। समय सीमा 2 मिनट।
+ja 上から見たレースゲームを作って。プレイヤーは矢印キーで赤い車を運転する。相手の車は5台。先に3周した方が勝ち。制限時間2分。
+zh 做一个俯视角赛车游戏。玩家用方向键开一辆红色的车。5辆对手的车。先跑完3圈的获胜。时间限制2分钟。
+then color:car:green faster:car
+en the car should be green and faster
+es el coche debe ser verde y más rápido
+fr la voiture doit être verte et plus rapide
+de das Auto soll grün und schneller sein
+pt o carro deve ser verde e mais rápido
+hi कार हरी और तेज़ होनी चाहिए
+ja 車は緑でもっと速く
+zh 车要绿色的，再快一点

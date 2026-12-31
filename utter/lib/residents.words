@@ -1,0 +1,72 @@
+library residents
+  es habitantes
+  fr habitants
+  de Bewohner
+  pt moradores
+  hi निवासी
+  ja 住人
+  zh 居民
+the steps from (place) to (other)
+  es los pasos de (place) a (other)
+  fr les pas de (place) à (other)
+  de die Schritte von (place) nach (other)
+  pt os passos de (place) a (other)
+  hi (place) से (other) तक के क़दम
+  ja (place)から(other)までの歩み
+  zh 从(place)到(other)的脚程
+the door beside (place)
+  es la puerta junto a (place)
+  fr la porte à côté de (place)
+  de die Tür neben (place)
+  pt a porta ao lado de (place)
+  hi (place) के बगल का दरवाज़ा
+  ja (place)の横の戸口
+  zh (place)旁边的门
+the circle beside (goal)
+  es el corro junto a (goal)
+  fr le cercle à côté de (goal)
+  de der Kreis neben (goal)
+  pt a roda ao lado de (goal)
+  hi (goal) के बगल का घेरा
+  ja (goal)の横の輪
+  zh (goal)旁边的圈子
+the place in the circle beside (goal) for taste (taste)
+  es el lugar en el corro junto a (goal) para el gusto (taste)
+  fr la place dans le cercle à côté de (goal) pour le goût (taste)
+  de der Platz im Kreis neben (goal) für die Vorliebe (taste)
+  pt o lugar na roda ao lado de (goal) para o gosto (taste)
+  hi पसंद (taste) के लिए (goal) के बगल के घेरे में जगह
+  ja 好み(taste)に合う(goal)の横の輪の中の場所
+  zh 偏好为(taste)的人在(goal)旁边圈子里的位置
+the turn from (angle) to (other)
+  es el giro de (angle) a (other)
+  fr la rotation de (angle) à (other)
+  de die Drehung von (angle) nach (other)
+  pt o giro de (angle) a (other)
+  hi (angle) से (other) तक का घुमाव
+  ja (angle)から(other)への回転
+  zh 从(angle)到(other)的转角
+send resident (n) to (place) for task (task)
+  es manda al habitante (n) a (place) con la tarea (task)
+  fr envoie l'habitant (n) à (place) avec la tâche (task)
+  de schicke Bewohner (n) nach (place) mit Aufgabe (task)
+  pt manda o morador (n) a (place) com a tarefa (task)
+  hi निवासी (n) को (place) पर काम (task) के लिए भेजो
+  ja 住人(n)を(place)へ用事(task)で送る
+  zh 派居民(n)去(place)办事(task)
+place resident (n) at (place) for task (task)
+  es coloca al habitante (n) en (place) con la tarea (task)
+  fr place l'habitant (n) en (place) avec la tâche (task)
+  de stelle Bewohner (n) an (place) mit Aufgabe (task)
+  pt coloca o morador (n) em (place) com a tarefa (task)
+  hi निवासी (n) को (place) पर काम (task) के साथ रखो
+  ja 住人(n)を(place)に用事(task)で置く
+  zh 把居民(n)放在(place)办事(task)
+resident (n) is there
+  es el habitante (n) ha llegado
+  fr l'habitant (n) est arrivé
+  de Bewohner (n) angekommen ist
+  pt o morador (n) chegou
+  hi निवासी (n) पहुँच गया है
+  ja 住人(n)が着いている
+  zh 居民(n)已经到了

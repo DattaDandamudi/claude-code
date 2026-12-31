@@ -24,6 +24,11 @@ const CLOUD_TURNS: u64 = 4096
 const CLOUD_RISES: u64 = 512
 const PROBES_WIDE: u64 = 64
 const PROBE_ROWS: u64 = 640
+/// Beside the light of the sky as it is used: what it goes over to, and its mean as it is used, in bytes.
+const AMBIENT_TO: u64 = 112
+const MEAN_NOW: u64 = 224
+/// Rows that one thread works on at a time.
+const PROBE_GROUP: u64 = 4
 /// Six numbers for each place where light is gathered, once as they are and once as they become.
 const PROBES: [str; 6] = ["sky", "sky_way", "wall", "wall_way", "mark", "rounds"]
 const PROBE_BYTES: u64 = PROBES_WIDE * PROBE_ROWS * 4
@@ -104,6 +109,9 @@ struct Painter {
     cloud_clock: u64
     /// how many times a few lines of a piece have been made since the start
     cloud_next: u64
+    /// the time of the last picture, and how long ago that was, in seconds
+    clock: f64
+    passed: f64
     samples: u64
     ambient: u64
     spills: [Sheet; 6]
@@ -179,12 +187,12 @@ fn Painter.run_part(p: Painter, name: str, wide: u64, high: u64, rows: u64, from
     put_u64(STEP_WIDE, wide)
     put_u64(STEP_HIGH, high)
     put_u64(STEP_ROWS, rows)
-    let start = now_ms()
+    let start = worked_ms()
     parallel(Steps.piece().raw(), from, to)
     let at = p.spent + step_number(name) * 8
-    put_f64(at, f64_at(at) + now_ms() - start)
+    put_f64(at, f64_at(at) + worked_ms() - start)
 }
-/// Which steps have taken time, times `k`; those under a tenth of a millisecond are left out.
+/// How long the processor worked on each step, all threads together, times `k`; those under a tenth of a millisecond are left out.
 fn Painter.steps_spent(p: Painter, k: f64) -> str needs { std.Unsafe } {
     let line = ""
     for i in 0..contract.STEPS.len() {
@@ -248,7 +256,7 @@ fn Painter.new(wide: u64, high: u64, small_wide: u64, small_high: u64) -> Painte
         fog: blank(FOG_WIDE * FOG_HIGH * (FOG_DEEP + 1) * 12), fog_left: blank(FOG_WIDE * FOG_HIGH * (FOG_DEEP + 1) * 4),
         air: blank(256 * 65 * 12), many: blank(32 * 33 * 12), sky: blank(192 * 105 * 12), mirror: blank(384 * 97 * 12),
         clouds: [blank(CLOUD_PLACES * 20), blank(ROUGH_PLACES * 20), blank(CLOUD_PLACES * 40)],
-        cloud_clock: blank((CLOUD_RISES + 1) * 8 + 64), cloud_next: 0,
+        cloud_clock: blank((CLOUD_RISES + 1) * 8 + 64), cloud_next: 0, clock: 0.0, passed: 0.0,
         probes: blank(PROBE_BYTES * 12), probes_from: [1 << 40, 0],
         samples: blank(1040 * 12), ambient: blank(256), folded: blank(spills[0].stride * (spills[0].high + 1) * 4), spills,
         screen: blank(full.stride * (high + 1) * 4), full, small, turn: 0, joined_count: 0, exposure: 1.0, was_exposed: 1.0, clear: false,
@@ -322,7 +330,12 @@ fn Painter.sky_at(mut p: Painter, time: f64, hour: f32, cover: f32, e: Eye) need
     p.number("clouds", cover)
     let step = std.f64.floor(time / 10.0) * 10.0
     p.number("sky_clock", time.to_f32())
-    if step == p.sun.time { return }
+    p.passed = if p.joined_count == 0 { 0.0 } else { std.f64.max(time - p.clock, 0.0) }
+    p.clock = time
+    if step == p.sun.time {
+        p.settle_sky(std.f64.min(p.passed / 2.0, 1.0).to_f32())
+        return
+    }
     let h = hour.to_f64() + step / 3600.0
     h -= 24.0 * std.f64.floor(h / 24.0)
     let t = (h - 6.0) / 14.0
@@ -364,18 +377,40 @@ fn Painter.sky_at(mut p: Painter, time: f64, hour: f32, cover: f32, e: Eye) need
     p.three("key_light", light)
     p.number("moon", if moon { 1.0 } else { 0.0 })
     p.sun = Sun { time: step, toward: s, key, key_light: light, mean_sky: p.sun.mean_sky, night, moon }
-    // The light of the sky is part of the light of the clouds, and the clouds are part of the sky.
+    // The light of the sky is part of the light of the clouds, and the clouds are part of the sky: first the open sky
+    // lights rough clouds, then the sky with these lights the clouds that are seen.
     if p.joined_count == 0 {
         p.number("clouds", 0.0)
         p.whole_sky()
+        p.settle_sky(1.0)
         p.number("clouds", cover)
-        p.new_clouds(e, time, cover)
+        p.new_clouds(.None, time, cover)
+        p.whole_sky()
+        p.settle_sky(1.0)
+        p.new_clouds(.Some(e), time, cover)
+        p.whole_sky()
+        p.settle_sky(1.0)
+    } else {
+        p.whole_sky()
     }
-    p.whole_sky()
+}
+/// The light of the sky goes over to what `whole_sky` found, not at once, so that nobody sees when it is worked out.
+@overflow(wrap)
+fn Painter.settle_sky(mut p: Painter, much: f32) needs { std.Unsafe, Machine } {
+    for i in 0..27u64 {
+        let old = f32_at(p.ambient + i * 4)
+        put_f32(p.ambient + i * 4, old + (f32_at(p.ambient + AMBIENT_TO + i * 4) - old) * much)
+    }
+    let mean: [f32; 3] = [0.0; 3]
+    for c in 0..3u64 {
+        let old = f32_at(p.ambient + MEAN_NOW + c * 4)
+        mean[c] = old + (p.sun.mean_sky[c] - old) * much
+        put_f32(p.ambient + MEAN_NOW + c * 4, mean[c])
+    }
+    p.three("mean_sky", mean)
 }
 /// The light of the whole sky and of the bright ground on a surface, as 9 numbers for each color.
 fn Painter.whole_sky(mut p: Painter) needs { std.Unsafe, Machine, Steps } {
-    p.three("mean_sky", p.sun.mean_sky)
     p.rows("to", p.samples, 1024)
     p.run("sky_samples", 64, 16, 1)
     let mean: [f64; 3] = [0.0; 3]
@@ -408,10 +443,9 @@ fn Painter.whole_sky(mut p: Painter) needs { std.Unsafe, Machine, Steps } {
         p.sun.mean_sky[c] = mean[c].to_f32()
         for j in 0..9u64 {
             let spread: f64 = if j == 0 { 1.0 } else if j < 4 { 0.6666666667 } else { 0.25 }
-            put_f32(p.ambient + (c * 9 + j) * 4, (sums[c * 9 + j] * 4.0 * (TURN * 0.5) / 1024.0 * spread).to_f32())
+            put_f32(p.ambient + AMBIENT_TO + (c * 9 + j) * 4, (sums[c * 9 + j] * 4.0 * (TURN * 0.5) / 1024.0 * spread).to_f32())
         }
     }
-    p.three("mean_sky", p.sun.mean_sky)
 }
 
 // ---------------------------------------------------------------- one round
@@ -457,9 +491,9 @@ fn Painter.cloud_part(p: Painter, wide: u64, high: u64, first: u64, fill: bool) 
     p.whole("cloud_first", first)
     p.whole("cloud_fill", if fill { 1 } else { 0 })
 }
-/// The clouds of a fresh start: rough all around, fine where the eye looks.
+/// The clouds of a fresh start: rough all around, fine where the eye looks, if there is one.
 @overflow(wrap)
-fn Painter.new_clouds(mut p: Painter, e: Eye, time: f64, cover: f32) needs { std.Unsafe, Machine, Steps } {
+fn Painter.new_clouds(mut p: Painter, eye: Option<Eye>, time: f64, cover: f32) needs { std.Unsafe, Machine, Steps } {
     p.cloud_next = 0
     for i in 0..CLOUD_RISES + 1 {
         put_f32(p.cloud_clock + i * 4, time.to_f32())
@@ -472,10 +506,12 @@ fn Painter.new_clouds(mut p: Painter, e: Eye, time: f64, cover: f32) needs { std
     p.sky_table("to", "to_cover", "to_far", p.clouds[0], 0, CLOUD_PLACES)
     p.cloud_part(CLOUD_TURNS, CLOUD_RISES, 0, true)
     p.run("cloud_table", CLOUD_TURNS, CLOUD_RISES, 8)
-    let (first, count, from, upto) = sky_in_view(e)
-    for i in 0..count {
-        p.cloud_part(CLOUD_TURNS, CLOUD_RISES, (first + i) % CLOUD_PIECES * CLOUD_PIECE, false)
-        p.run_part("cloud_table", CLOUD_PIECE, CLOUD_RISES, 2, from / 2, (upto + 1) / 2)
+    if eye is .Some(e) {
+        let (first, count, from, upto) = sky_in_view(e)
+        for i in 0..count {
+            p.cloud_part(CLOUD_TURNS, CLOUD_RISES, (first + i) % CLOUD_PIECES * CLOUD_PIECE, false)
+            p.run_part("cloud_table", CLOUD_PIECE, CLOUD_RISES, 2, from / 2, (upto + 1) / 2)
+        }
     }
     p.sky_table("to", "to_cover", "to_far", p.clouds[2], 0, CLOUD_PLACES * 2)
     p.run("cloud_soft", CLOUD_TURNS, CLOUD_RISES, 8)
@@ -570,7 +606,10 @@ fn Painter.round(mut p: Painter, e: Eye, still: bool, wish: f32) needs { std.Uns
     let t = (p.turn % 1024).to_f64()
     p.number("turn", t.to_f32())
     p.number("fog_turn", (t * 0.7548777 + 0.5 - std.f64.floor(t * 0.7548777 + 0.5)).to_f32())
-    if p.joined_count != 0 { p.more_clouds() }
+    // As many as make a table last about 17 seconds, however long one picture takes; none while time stands still.
+    let more = std.f64.min(std.f64.floor(p.passed * 60.0 + 0.5), 48.0).to_u64()
+    for i in 0..more { p.more_clouds() }
+    p.passed = 0.0
     p.rows("to", p.mirror, 384 * 97)
     if p.turn == 0 || p.joined_count == 0 {
         p.run("mirror_table", 384, 96, 4)
@@ -615,7 +654,8 @@ fn Painter.round(mut p: Painter, e: Eye, still: bool, wish: f32) needs { std.Uns
     p.turn += 1
     p.joined_count += 1
 }
-/// The light in the open: an eighth of it is worked out anew for each picture, and where the grid moves on, what is new.
+/// The light in the open. Each round makes every place a little more certain, so later ones may be further apart: all of
+/// it for each of the first 16 pictures, then an eighth, then a fortieth. Where the grid moves on, what is new comes at once.
 @overflow(wrap)
 fn Painter.look_around(mut p: Painter, e: Eye) needs { std.Unsafe, Machine, Steps } {
     let from: [i64; 2] = [first_probe(e.at[0], e.ahead[0]), first_probe(e.at[2], e.ahead[2])]
@@ -626,22 +666,25 @@ fn Painter.look_around(mut p: Painter, e: Eye) needs { std.Unsafe, Machine, Step
     let all = p.joined_count < 16
     if all || moved {
         p.whole("only_new", if all { 0 } else { 1 })
-        p.probe_rows(0, PROBE_ROWS / 8)
+        p.probe_rows(0, PROBE_ROWS / PROBE_GROUP)
     }
     if !all {
         p.whole("only_new", 0)
-        let part = p.turn % 8
-        p.probe_rows(part * PROBE_ROWS / 64, (part + 1) * PROBE_ROWS / 64)
+        let parts: u64 = if p.joined_count < 128 { 8 } else { 40 }
+        let groups = PROBE_ROWS / PROBE_GROUP / parts
+        let part = p.turn % parts
+        p.probe_rows(part * groups, (part + 1) * groups)
     }
 }
 /// The grid reaches 58 meters behind the eye and 198 ahead, and moves 16 meters at a time.
 fn first_probe(at: f32, ahead: f32) -> i64 { std.f32.floor((at + ahead * 70.0) / 16.0 + 0.5).to_i64() * 4 - 32 }
-/// Groups of eight rows; the others go on seeing what was there before until all are done.
+/// Groups of rows; the others go on seeing what was there before until all are done.
 @overflow(wrap)
 fn Painter.probe_rows(p: Painter, from: u64, to: u64) needs { std.Unsafe, Machine, Steps } {
-    p.run_part("probes", PROBES_WIDE, PROBE_ROWS, 8, from, to)
-    let first = from * 8 * PROBES_WIDE * 4
-    for i in 0..6u64 { copy_bytes(p.probes + i * PROBE_BYTES + first, p.probes + (i + 6) * PROBE_BYTES + first, (to - from) * 8 * PROBES_WIDE * 4) }
+    p.run_part("probes", PROBES_WIDE, PROBE_ROWS, PROBE_GROUP, from, to)
+    let first = from * PROBE_GROUP * PROBES_WIDE * 4
+    let bytes = (to - from) * PROBE_GROUP * PROBES_WIDE * 4
+    for i in 0..6u64 { copy_bytes(p.probes + i * PROBE_BYTES + first, p.probes + (i + 6) * PROBE_BYTES + first, bytes) }
 }
 fn Painter.light(p: Painter) needs { std.Unsafe, Machine, Steps } {
     p.run("light", p.small.wide, p.small.high, 8)

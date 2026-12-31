@@ -81,15 +81,29 @@ pub fn World.build() -> World needs { std.Unsafe, player.Machine, Work } {
     let kind_geo = row<i32>(claim(kinds * 4))
     for k in 0..kinds {
         kind_geo.set(k, -1)
-        if player.u64_at(kind_facts(k) + KIND_SHAPE) == 0 { continue }
+        // Kinds with parts are made below
+        if player.u64_at(kind_facts(k) + KIND_SHAPE) == 0 || kind_row(k).parts != 0 { continue }
         kind_geo.set(k, plans.count.to_i32())
         let p = plan(OF_KIND, 0)
         p.w = player.f32_at(kind_facts(k) + KIND_REACH)
         p.k = k
         plans.push(p)
     }
-    let w = make_meshes(plans, houses.row(), ground, most(half + 1500.0, 3000.0))
+    let meshes = make_meshes(plans, houses.row(), ground, most(half + 1500.0, 3000.0))
+    let first_model = meshes.count
+    let with_parts = player.u64_at(player.G_GAME + KIND_ROWS) != 0
+    let models = Pile.new<Model>()
+    let kind_models = row<KindModel>(if with_parts { claim(kinds * std.mem.size_of<KindModel>()) } else { 0 })
+    if with_parts { for k in 0..kinds { kind_models.set(k, build_kind(k, mut meshes, mut models)) } }
+    let w = pool_of(meshes.row(), meshes.count)
+    meshes.release()
+    models.release()
     w.kind_geo = kind_geo.at
+    if with_parts {
+        w.kind_models = kind_models.at
+        w.know_parts()
+        find_limbs(mut w, first_model)
+    }
     let things = Pile.new<Thing>()
     things.push(thing(ground, point(0.0, 0.0, 0.0), 0.0, 1.0, 0))
     if wet { things.push(thing(ground + 1, point(0.0, fact(WATER_AT), 0.0), 0.0, 1.0, 0)) }
@@ -98,8 +112,8 @@ pub fn World.build() -> World needs { std.Unsafe, player.Machine, Work } {
     houses.release()
     place_still(mut w, mut things)
     things.release()
-    w.refresh()
     w.memory = new_memory()
+    w.refresh()
     w
 }
 fn Plan.number(p: Plan, k: u64) -> Plan { Plan { what: p.what, w: p.w, d: p.d, h: p.h, k: k, seed: p.seed } }
@@ -108,17 +122,28 @@ fn plan(what: u64, seed: u32) -> Plan { Plan { what: what, w: 0.0, d: 0.0, h: 0.
 // ---------------------------------------------------------------- the meshes
 /// Makes all meshes. The ground and the shapes of the program use all threads inside; the others are made side by side.
 @overflow(wrap)
-fn make_meshes(plans: Pile<Plan>, houses: Row<House>, ground: u64, far: f32) -> World needs { std.Unsafe, player.Machine, Work } {
+fn make_meshes(plans: Pile<Plan>, houses: Row<House>, ground: u64, far: f32) -> Pile<Mesh>
+    needs { std.Unsafe, player.Machine, Work }
+{
     let n = plans.count
     let work = row<Making>(claim(std.mem.size_of<Making>()))
-    let meshes = row<Mesh>(claim(n * std.mem.size_of<Mesh>()))
-    work.set(0, Making { plans: plans.row(), houses: houses, meshes: meshes, far: far })
+    let meshes = Pile.new<Mesh>()
+    meshes.reserve(n)
+    meshes.count = n
+    work.set(0, Making { plans: plans.row(), houses: houses, meshes: meshes.row(), far: far })
     player.parallel(Work.make_mesh().raw(), work.at, n)
     for i in ground..n { if alone(plans.get(i).what) { make_one(work.get(0), i) } }
-    let w = pool_of(meshes, n)
-    meshes.release()
     work.release()
-    w
+    meshes
+}
+/// The rows about the parts of all kinds.
+fn World.know_parts(mut w: World) needs { std.Unsafe, player.Machine } {
+    let parts = part_rows()
+    // What is baked into the corners is enough unless a look changes from thing to thing or with time (1) or glows (2)
+    for i in 0..parts.count { parts.changes.set(i, parts.changes.get(i) & 3) }
+    w.part_made = parts.made.at
+    w.part_changes = parts.changes.at
+    w.part_fine = parts.fine.at
 }
 fn alone(what: u64) -> bool { what == THE_GROUND || what == OF_KIND }
 @c_fn("player_make_mesh")
@@ -186,6 +211,8 @@ fn make_room(mut w: World, n: u64) needs { std.Unsafe, player.Machine } {
     w.inst_ent = longer(w.inst_ent, have, room)
     w.inst_rnd = longer(w.inst_rnd, have, room)
     w.inst_geo = longer(w.inst_geo, have, room)
+    w.inst_part = longer(w.inst_part, have, room)
+    if w.cluster_limbs != 0 { w.inst_bones = longer(w.inst_bones, have * 2, room * 2) }
     w.ball_x = longer(w.ball_x, have, room)
     w.ball_y = longer(w.ball_y, have, room)
     w.ball_z = longer(w.ball_z, have, room)
@@ -221,6 +248,8 @@ fn place_still(mut w: World, mut things: Pile<Thing>) needs { std.Unsafe, player
         row<u32>(w.inst_ent).set(i, 0)
         row<u32>(w.inst_rnd).set(i, t.random >> 1)
         row<u32>(w.inst_geo).set(i, t.geo)
+        row<u32>(w.inst_part).set(i, NONE)
+        if w.inst_bones != 0 { row<u64>(w.inst_bones).set(i, 0) }
     }
     w.still = things.count
     w.things = things.count
@@ -230,15 +259,17 @@ fn place_still(mut w: World, mut things: Pile<Thing>) needs { std.Unsafe, player
 /// The balls around things from..to where they stand.
 @overflow(wrap)
 fn find_balls(w: World, from: u64, to: u64) needs { std.Unsafe } {
-    for i in from..to {
-        let b = row<Geo>(w.geos).get(row<u32>(w.inst_geo).get(i).to_u64()).around
-        let k = row<f32>(w.inst_scale).get(i)
-        let p = turned(b.middle().times(k), row<f32>(w.inst_sin).get(i), row<f32>(w.inst_cos).get(i))
-        row<f32>(w.ball_x).set(i, p.x + row<f32>(w.inst_at_x).get(i))
-        row<f32>(w.ball_y).set(i, p.y + row<f32>(w.inst_at_y).get(i))
-        row<f32>(w.ball_z).set(i, p.z + row<f32>(w.inst_at_z).get(i))
-        row<f32>(w.ball_r).set(i, b.r * k)
-    }
+    for i in from..to { put_thing_ball(w, i, row<Geo>(w.geos).get(row<u32>(w.inst_geo).get(i).to_u64()).around) }
+}
+/// The ball around thing i, from the ball around it in the space of its mesh.
+@overflow(wrap) @inline
+fn put_thing_ball(w: World, i: u64, b: Ball) needs { std.Unsafe } {
+    let k = row<f32>(w.inst_scale).get(i)
+    let p = turned(b.middle().times(k), row<f32>(w.inst_sin).get(i), row<f32>(w.inst_cos).get(i))
+    row<f32>(w.ball_x).set(i, p.x + row<f32>(w.inst_at_x).get(i))
+    row<f32>(w.ball_y).set(i, p.y + row<f32>(w.inst_at_y).get(i))
+    row<f32>(w.ball_z).set(i, p.z + row<f32>(w.inst_at_z).get(i))
+    row<f32>(w.ball_r).set(i, b.r * k)
 }
 /// From the space of a mesh to the world, without its place, and back.
 @inline(always)
@@ -248,10 +279,10 @@ pub fn turned_back(d: Point, s: f32, c: f32) -> Point { point(d.x * c - d.z * s,
 
 /// Brings the things of the program to where they are now. The rows was_* keep where each was at the last call.
 @overflow(wrap)
-pub fn World.refresh(mut w: World) needs { std.Unsafe, player.Machine } {
+pub fn World.refresh(mut w: World) needs { std.Unsafe, player.Machine, Work } {
     let kinds = player.u32_at(player.G_GAME + KIND_COUNT).to_u64()
     let most: u64 = w.still
-    for k in 0..kinds { most += player.u64_at(kind_facts(k)) }
+    for k in 0..kinds { most += player.u64_at(kind_facts(k)) * w.pieces_of(k) }
     make_room(mut w, most + 16)
     let before = w.things - w.still
     // Where they were, and who they were. Both lists are in the order of kinds and numbers.
@@ -261,11 +292,15 @@ pub fn World.refresh(mut w: World) needs { std.Unsafe, player.Machine } {
     let was: [u64; 6] = [w.was_at_x, w.was_at_y, w.was_at_z, w.was_sin, w.was_cos, w.was_scale]
     let old_kind = row<u32>(old + before * 24)
     let old_number = row<u32>(old + before * 28)
+    let slots = w.room_for_bones(kinds)
     let at: u64 = 0
     let o = w.still
     for k in 0..kinds {
         let geo = row<i32>(w.kind_geo).get(k)
-        if geo < 0 { continue }
+        let pieces = w.pieces_of(k)
+        let parts = w.has_parts(k)
+        if geo < 0 && !parts { continue }
+        let model = if parts { row<KindModel>(w.kind_models).get(k) } else { KindModel.none() }
         let facts = kind_facts(k)
         let count = player.u64_at(facts)
         let x = row<f32>(player.u64_at(facts + KIND_X))
@@ -283,20 +318,52 @@ pub fn World.refresh(mut w: World) needs { std.Unsafe, player.Machine } {
                 if !(alive.get(i + l) > 0.0) { continue }
                 let number = (i + l).to_u32()
                 let now: [f32; 6] = [x.get(i + l), y.get(i + l), z.get(i + l), s[l], c[l], size.get(i + l)]
-                for r in 0..6u64 { row<f32>(rows[r]).set(o, now[r]) }
-                row<u32>(w.inst_kind).set(o, k.to_u32())
-                row<u32>(w.inst_ent).set(o, number)
-                row<u32>(w.inst_rnd).set(o, 0)
-                row<u32>(w.inst_geo).set(o, geo.to_u32())
                 while at < before && (old_kind.get(at).to_u64() < k || (old_kind.get(at).to_u64() == k && old_number.get(at) < number)) { at += 1 }
                 let known = at < before && old_kind.get(at).to_u64() == k && old_number.get(at) == number
-                for r in 0..6u64 { row<f32>(was[r]).set(o, if known { row<f32>(old + r * before * 4).get(at) } else { now[r] }) }
-                o += 1
+                // Each part is a thing of its own; they all stand and move together
+                let first = if parts { model.variant_of(i + l) * pieces } else { 0 }
+                for piece in 0..pieces {
+                    let mesh = if parts { model.meshes.get(first + piece) } else { geo.to_u32() }
+                    if mesh == NONE { continue }
+                    for r in 0..6u64 {
+                        row<f32>(rows[r]).set(o, now[r])
+                        row<f32>(was[r]).set(o, if known { row<f32>(old + r * before * 4).get(at) } else { now[r] })
+                    }
+                    row<u32>(w.inst_kind).set(o, k.to_u32())
+                    row<u32>(w.inst_ent).set(o, number)
+                    row<u32>(w.inst_rnd).set(o, 0)
+                    row<u32>(w.inst_geo).set(o, mesh)
+                    let material = row<Geo>(w.geos).get(mesh.to_u64()).material
+                    row<u32>(w.inst_part).set(o, if parts { material - ENTITY.to_u32() } else { NONE })
+                    if w.inst_bones != 0 {
+                        let moves = parts && row<u64>(w.geo_joints).get(mesh.to_u64()) != 0
+                        let bones = slots.get(k) + (i + l) * bones_bytes(model.bones.to_u64()) + BONES_HEAD
+                        row<u64>(w.inst_bones).set(o, if moves { bones } else { 0 })
+                    }
+                    o += 1
+                }
             }
             i += 8
         }
     }
     w.things = o
     find_balls(w, w.still, o)
+    if slots.at != 0 { w.pose(kinds, slots) }
+    slots.release()
     release(old)
+}
+/// Whether a kind has parts with meshes of their own (models.blood), and how many things one of its things becomes at most.
+@overflow(wrap)
+fn World.has_parts(w: World, kind: u64) -> bool needs { std.Unsafe } {
+    w.kind_models != 0 && row<KindModel>(w.kind_models).get(kind).parts != 0
+}
+@overflow(wrap)
+fn World.pieces_of(w: World, kind: u64) -> u64 needs { std.Unsafe } {
+    if w.has_parts(kind) { row<KindModel>(w.kind_models).get(kind).parts.to_u64() } else { 1 }
+}
+fn KindModel.none() -> KindModel {
+    KindModel {
+        variants: 1, parts: 0, meshes: row(0), bones: 0, rest: row(0), order: row(0), first_bone: 0, reach: 0.0,
+        variants_at: 0, pose: 0, strands: row(0),
+    }
 }

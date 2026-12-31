@@ -1248,6 +1248,264 @@ size budget broken: the program is {} MB, but it may have only {} MB
   hi आकार की सीमा टूटी: प्रोग्राम {} MB का है, पर केवल {} MB हो सकता है
   ja 大きさの上限を超えました。プログラムは {} MB ですが、許されるのは {} MB までです
   zh 超出大小预算：程序为 {} MB，但最多只能有 {} MB
+# Freely worded sentences
+This means:
+  es Esto significa:
+  fr Cela veut dire :
+  de Das heißt:
+  pt Isto significa:
+  hi इसका मतलब है:
+  ja これは次の意味です：
+  zh 意思是：
+Did you mean:
+  es Quizá querías decir:
+  fr Vouliez-vous dire :
+  de Meintest du:
+  pt Você quis dizer:
+  hi क्या आपका मतलब यह था:
+  ja もしかして：
+  zh 你的意思是不是：
+Nothing that I know is close to this.
+  es No conozco nada parecido a esto.
+  fr Je ne connais rien qui s'en approche.
+  de Ich kenne nichts, was dem nahekommt.
+  pt Não conheço nada parecido com isto.
+  hi इससे मिलती-जुलती कोई बात मुझे नहीं पता।
+  ja これに近いものは見つかりません。
+  zh 我不知道有什么与此相近。
+Every sentence is exact.
+  es Todas las frases son exactas.
+  fr Toutes les phrases sont exactes.
+  de Alle Sätze sind genau.
+  pt Todas as frases são exatas.
+  hi सारे वाक्य सटीक हैं।
+  ja すべての文は正確です。
+  zh 所有句子都是准确的。
+Clear: {}. Left for you to decide: {}.
+  es Claras: {}. Por decidir: {}.
+  fr Claires : {}. À vous de décider : {}.
+  de Klar: {}. Für dich zu entscheiden: {}.
+  pt Claras: {}. Para você decidir: {}.
+  hi साफ़: {}। आपके फ़ैसले के लिए: {}।
+  ja 明らかな文：{}。決めていただく文：{}。
+  zh 明确：{}。留给你决定：{}。
+Written in: {}. Left for you to decide: {}.
+  es Escritas: {}. Por decidir: {}.
+  fr Écrites : {}. À vous de décider : {}.
+  de Eingetragen: {}. Für dich zu entscheiden: {}.
+  pt Escritas: {}. Para você decidir: {}.
+  hi लिखे गए: {}। आपके फ़ैसले के लिए: {}।
+  ja 書き込んだ文：{}。決めていただく文：{}。
+  zh 已写入：{}。留给你决定：{}。
+# Knowledge about real things
+height
+  es altura
+  fr hauteur
+  de Höhe
+  pt altura
+  hi ऊँचाई
+  ja 高さ
+  zh 高度
+width
+  es anchura
+  fr largeur
+  de Breite
+  pt largura
+  hi चौड़ाई
+  ja 幅
+  zh 宽度
+length or depth
+  es longitud o fondo
+  fr longueur ou profondeur
+  de Länge oder Tiefe
+  pt comprimento ou profundidade
+  hi लंबाई या गहराई
+  ja 長さ・奥行き
+  zh 长度或深度
+diameter
+  es diámetro
+  fr diamètre
+  de Durchmesser
+  pt diâmetro
+  hi व्यास
+  ja 直径
+  zh 直径
+height at the shoulder
+  es altura hasta el hombro
+  fr hauteur au garrot
+  de Schulterhöhe
+  pt altura até o ombro
+  hi कंधे तक की ऊँचाई
+  ja 肩までの高さ
+  zh 肩高
+wingspan
+  es envergadura
+  fr envergure
+  de Spannweite
+  pt envergadura
+  hi पंखों का फैलाव
+  ja 翼を広げた幅
+  zh 翼展
+weight
+  es peso
+  fr poids
+  de Gewicht
+  pt peso
+  hi वज़न
+  ja 重さ
+  zh 重量
+usual speed
+  es velocidad habitual
+  fr vitesse habituelle
+  de übliches Tempo
+  pt velocidade habitual
+  hi आम रफ़्तार
+  ja ふつうの速さ
+  zh 通常速度
+top speed
+  es velocidad máxima
+  fr vitesse maximale
+  de Höchsttempo
+  pt velocidade máxima
+  hi सबसे तेज़ रफ़्तार
+  ja 最高速度
+  zh 最高速度
+made of
+  es hecho de
+  fr fait de
+  de besteht aus
+  pt feito de
+  hi किससे बना
+  ja 材料
+  zh 材料
+color
+  es color
+  fr couleur
+  de Farbe
+  pt cor
+  hi रंग
+  ja 色
+  zh 颜色
+has
+  es tiene
+  fr possède
+  de hat
+  pt tem
+  hi इसमें है
+  ja 持っているもの
+  zh 具有
+sound
+  es sonido
+  fr son
+  de Geräusch
+  pt som
+  hi आवाज़
+  ja 音
+  zh 声音
+known from
+  es según
+  fr d'après
+  de bekannt aus
+  pt segundo
+  hi स्रोत
+  ja 出どころ
+  zh 来源
+standards and the rules of sports
+  es normas y reglas del deporte
+  fr normes et règles du sport
+  de Normen und Regeln des Sports
+  pt normas e regras do esporte
+  hi मानक और खेलों के नियम
+  ja 規格と競技のルール
+  zh 标准和体育规则
+building practice
+  es práctica de la construcción
+  fr pratique du bâtiment
+  de Baupraxis
+  pt prática da construção
+  hi निर्माण का चलन
+  ja 建築の慣行
+  zh 建筑惯例
+natural history
+  es historia natural
+  fr histoire naturelle
+  de Naturkunde
+  pt história natural
+  hi प्राकृतिक इतिहास
+  ja 博物学
+  zh 博物学
+data of vehicles
+  es datos de vehículos
+  fr données de véhicules
+  de Fahrzeugdaten
+  pt dados de veículos
+  hi वाहनों के आँकड़े
+  ja 乗り物のデータ
+  zh 车辆数据
+astronomy
+  es astronomía
+  fr astronomie
+  de Astronomie
+  pt astronomia
+  hi खगोल विज्ञान
+  ja 天文学
+  zh 天文学
+stories
+  es cuentos
+  fr contes
+  de Geschichten
+  pt histórias
+  hi कहानियाँ
+  ja 物語
+  zh 故事
+what is commonly sold
+  es lo que se vende habitualmente
+  fr ce qui se vend couramment
+  de was üblicherweise verkauft wird
+  pt o que se vende normalmente
+  hi जो आम तौर पर बिकता है
+  ja ふつうに売られているもの
+  zh 市面上常见的商品
+I know nothing about "{}"
+  es No sé nada sobre "{}"
+  fr Je ne sais rien sur « {} »
+  de Über „{}“ weiß ich nichts
+  pt Não sei nada sobre "{}"
+  hi "{}" के बारे में मुझे कुछ नहीं पता
+  ja 「{}」については何も知りません
+  zh 关于“{}”我什么都不知道
+"{}" is {} high; usual is {}
+  es "{}" mide {} de alto; lo habitual es {}
+  fr « {} » a une hauteur de {} ; d'habitude c'est {}
+  de „{}“ ist {} hoch; üblich ist {}
+  pt "{}" tem {} de altura; o habitual é {}
+  hi "{}" की ऊँचाई {} है; आम तौर पर {} होती है
+  ja 「{}」の高さは{}です。ふつうは{}です
+  zh “{}”高{}；通常是{}
+"{}" is {} wide; usual is {}
+  es "{}" mide {} de ancho; lo habitual es {}
+  fr « {} » a une largeur de {} ; d'habitude c'est {}
+  de „{}“ ist {} breit; üblich ist {}
+  pt "{}" tem {} de largura; o habitual é {}
+  hi "{}" की चौड़ाई {} है; आम तौर पर {} होती है
+  ja 「{}」の幅は{}です。ふつうは{}です
+  zh “{}”宽{}；通常是{}
+"{}" is {} long; usual is {}
+  es "{}" mide {} de largo; lo habitual es {}
+  fr « {} » a une longueur de {} ; d'habitude c'est {}
+  de „{}“ ist {} lang; üblich ist {}
+  pt "{}" tem {} de comprimento; o habitual é {}
+  hi "{}" की लंबाई {} है; आम तौर पर {} होती है
+  ja 「{}」の長さは{}です。ふつうは{}です
+  zh “{}”长{}；通常是{}
+"{}" is {} across; usual is {}
+  es "{}" mide {} de diámetro; lo habitual es {}
+  fr « {} » a un diamètre de {} ; d'habitude c'est {}
+  de „{}“ hat {} Durchmesser; üblich ist {}
+  pt "{}" tem {} de diâmetro; o habitual é {}
+  hi "{}" का व्यास {} है; आम तौर पर {} होता है
+  ja 「{}」の直径は{}です。ふつうは{}です
+  zh “{}”直径{}；通常是{}
 # While a program runs: # and @ are filled in.
 there is no item #; the items are numbered 1 to @
   es no hay elemento #; los elementos van del 1 al @
@@ -1465,3 +1723,187 @@ the system refused
   hi सिस्टम ने मना कर दिया
   ja システムに拒まれました
   zh 系统拒绝了
+Say what you want, in your own words.
+  es Di lo que quieres, con tus propias palabras.
+  fr Dis ce que tu veux, avec tes propres mots.
+  de Sag, was du willst, in deinen eigenen Worten.
+  pt Diga o que você quer, com suas próprias palavras.
+  hi अपने शब्दों में बताओ कि तुम क्या चाहते हो।
+  ja 何がほしいか、自分の言葉で書いてください。
+  zh 用你自己的话说出你想要什么。
+Made
+  es Hecho
+  fr Fait
+  de Gemacht
+  pt Feito
+  hi बनाया गया
+  ja 作ったもの
+  zh 做好了
+Changed
+  es Cambiado
+  fr Changé
+  de Geändert
+  pt Mudado
+  hi बदला गया
+  ja 変えたところ
+  zh 改动
+Filled in, because nobody said it
+  es Completado, porque no se dijo
+  fr Complété, parce que ce n’était pas dit
+  de Ergänzt, weil es nicht gesagt war
+  pt Completado, porque não foi dito
+  hi खुद से जोड़ा गया, क्योंकि बताया नहीं गया था
+  ja 書かれていなかったので補ったもの
+  zh 没有说明、自动补上的
+Not understood
+  es No entendido
+  fr Pas compris
+  de Nicht verstanden
+  pt Não entendido
+  hi समझ में नहीं आया
+  ja わからなかったところ
+  zh 没有看懂的
+Understood, but not possible yet
+  es Entendido, pero aún no es posible
+  fr Compris, mais pas encore possible
+  de Verstanden, aber noch nicht möglich
+  pt Entendido, mas ainda não é possível
+  hi समझ में आया, पर अभी नहीं हो सकता
+  ja わかったけれど、まだできないこと
+  zh 看懂了，但现在还做不到
+instead: {}
+  es en su lugar: {}
+  fr à la place : {}
+  de stattdessen: {}
+  pt no lugar: {}
+  hi इसकी जगह: {}
+  ja 代わりに: {}
+  zh 改用：{}
+the nearest that can be made: {}
+  es lo más parecido que se puede hacer: {}
+  fr le plus proche qui soit possible : {}
+  de das Nächste, was geht: {}
+  pt o mais parecido que dá para fazer: {}
+  hi सबसे पास की चीज़ जो बन सकती है: {}
+  ja 作れるもので一番近いもの: {}
+  zh 能做的最接近的：{}
+To see it: {}
+  es Para verlo: {}
+  fr Pour le voir : {}
+  de Zum Ansehen: {}
+  pt Para ver: {}
+  hi देखने के लिए: {}
+  ja 見るには: {}
+  zh 要看它：{}
+you
+  es tú
+  fr toi
+  de du
+  pt você
+  hi तुम
+  ja あなた
+  zh 你
+one point each
+  es un punto cada vez
+  fr un point à chaque fois
+  de jedes Mal ein Punkt
+  pt um ponto cada vez
+  hi हर बार एक अंक
+  ja 一つにつき一点
+  zh 每个一分
+back to the start
+  es vuelta al principio
+  fr retour au départ
+  de zurück an den Anfang
+  pt volta ao começo
+  hi शुरुआत पर वापस
+  ja 最初の場所に戻る
+  zh 回到起点
+won with {} points
+  es se gana con {} puntos
+  fr gagné avec {} points
+  de gewonnen mit {} Punkten
+  pt vence com {} pontos
+  hi {} अंकों पर जीत
+  ja {} 点で勝ち
+  zh 得 {} 分获胜
+time: {} seconds
+  es tiempo: {} segundos
+  fr temps : {} secondes
+  de Zeit: {} Sekunden
+  pt tempo: {} segundos
+  hi समय: {} सेकंड
+  ja 時間: {} 秒
+  zh 时间：{} 秒
+won after {} seconds
+  es se gana después de {} segundos
+  fr gagné après {} secondes
+  de gewonnen nach {} Sekunden
+  pt vence depois de {} segundos
+  hi {} सेकंड के बाद जीत
+  ja {} 秒たてば勝ち
+  zh 坚持 {} 秒获胜
+Keys: the arrows, and space to jump
+  es Teclas: las flechas, y espacio para saltar
+  fr Touches : les flèches, et espace pour sauter
+  de Tasten: die Pfeile, und Leertaste zum Springen
+  pt Teclas: as setas, e espaço para pular
+  hi कुंजियाँ: तीर, और कूदने के लिए स्पेस
+  ja キー: 矢印、ジャンプはスペース
+  zh 按键：方向键，空格键跳跃
+Keys: the arrows
+  es Teclas: las flechas
+  fr Touches : les flèches
+  de Tasten: die Pfeile
+  pt Teclas: as setas
+  hi कुंजियाँ: तीर
+  ja キー: 矢印
+  zh 按键：方向键
+{} long
+  es {} de largo
+  fr {} de long
+  de {} lang
+  pt {} de comprimento
+  hi लंबाई {}
+  ja 長さ {}
+  zh 长 {}
+{} high
+  es {} de alto
+  fr {} de haut
+  de {} hoch
+  pt {} de altura
+  hi ऊँचाई {}
+  ja 高さ {}
+  zh 高 {}
+only a block of its size
+  es solo un bloque de su tamaño
+  fr seulement un bloc de sa taille
+  de nur ein Klotz in seiner Größe
+  pt só um bloco do seu tamanho
+  hi बस उसके आकार का एक डिब्बा
+  ja 大きさだけ合わせた箱
+  zh 只是一个同样大小的方块
+not its true size
+  es no es su tamaño real
+  fr pas sa vraie taille
+  de nicht seine wahre Größe
+  pt não é o tamanho real
+  hi असली आकार नहीं
+  ja 実際の大きさではない
+  zh 不是真实大小
+light
+  es luz
+  fr lumière
+  de Licht
+  pt luz
+  hi रोशनी
+  ja 明るさ
+  zh 亮度
+nothing
+  es nada
+  fr rien
+  de nichts
+  pt nada
+  hi कुछ नहीं
+  ja なし
+  zh 没有

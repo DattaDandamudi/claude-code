@@ -1,0 +1,454 @@
+/// Knowledge about real things: how big, heavy and fast they are, and what they are made of.
+///
+/// The facts stand in `grammar/things.txt`. They answer `utter knows`, tell when a size cannot be meant, and give the
+/// numbers for "a usual door". They never change what a program means.
+namespace utter
+
+/// One measure of a thing, as a range.
+@derive(Copy)
+struct Measure {
+    /// the letter in front of it: "h" high, "w" wide, "l" long, "d" across, "s" shoulder, "g" wings, "k" kilograms,
+    /// "v" speed, "t" top speed
+    what: u8
+    low: f64
+    high: f64
+}
+struct Owned {
+    what: str
+    /// how high above the ground it is
+    at: Option<f64>
+}
+pub struct Thing {
+    /// for each language the names, each with its singular and its plural
+    names: Vec<Vec<Vec<str>>>
+    sizes: Vec<Measure>
+    made: Vec<str>
+    colors: Vec<str>
+    has: Vec<Owned>
+    sounds: Vec<str>
+    /// where the facts come from
+    source: u8
+}
+pub struct Things {
+    list: Vec<Thing>
+    /// words that facts use, in each language
+    words: Vec<Vec<str>>
+}
+/// The languages in the order of the table.
+const COLUMNS: [str; 8] = ["en", "es", "fr", "de", "pt", "hi", "ja", "zh"]
+fn column(code: str) -> u64 {
+    for i in 0..COLUMNS.len() { if COLUMNS[i] == code { return i } }
+    0
+}
+/// The usual plural of a word; nothing where the table has to say it.
+fn usual_plural(one: str, column: u64) -> str {
+    let vowel = one.ends_with("a") || one.ends_with("e") || one.ends_with("i") || one.ends_with("o") || one.ends_with("u")
+    match column {
+        0 => utter.syntax.plural(one)
+        1 => if vowel || one.ends_with("á") || one.ends_with("é") || one.ends_with("ó") { "${one}s" } else if one.ends_with("z") { "${one[..one.len() - 1]}ces" } else { "${one}es" }
+        2 => if one.ends_with("s") || one.ends_with("x") || one.ends_with("z") { one.clone() } else { "${one}s" }
+        4 => if one.ends_with("m") { "${one[..one.len() - 1]}ns" } else if one.ends_with("r") || one.ends_with("z") { "${one}es" } else { "${one}s" }
+        _ => one.clone()
+    }
+}
+fn names_of(cell: str, column: u64) -> Vec<Vec<str>> {
+    let out: Vec<Vec<str>> = []
+    for name in cell.split(", ") {
+        let forms: Vec<str> = []
+        for f in name.split("/") { forms.push(f.trim()) }
+        if forms.len() == 1 { forms.push(usual_plural(forms[0], column)) }
+        out.push(move forms)
+    }
+    out
+}
+fn Thing.read(cells: Vec<str>) -> Thing {
+    let t = Thing { names: [], sizes: [], made: [], colors: [], has: [], sounds: [], source: 'P' }
+    for i in 0..8 { t.names.push(names_of(cells[i], i)) }
+    let list = ""
+    let key = ""
+    for w in cells[8].split(" ") {
+        if w.is_empty() { continue }
+        if w.ends_with(":") {
+            list = w.clone()
+            key = ""
+        } else if w.len() == 1 && w.byte(0) >= 'A' && w.byte(0) <= 'Z' {
+            t.source = w.byte(0)
+        } else if list.is_empty() && key.is_empty() {
+            key = w.clone()
+        } else if list.is_empty() {
+            let (a, b) = if (try w.split_once("-")) is .Ok(p) { (p.before.clone(), p.after.clone()) } else { (w.clone(), w.clone()) }
+            t.sizes.push(Measure { what: key.byte(0), low: std.num.parse_f64(a) ?? 0.0, high: std.num.parse_f64(b) ?? 0.0 })
+            key = ""
+        } else {
+            let word = w.replace("_", " ")
+            match list {
+                "made:" => t.made.push(move word)
+                "color:" => t.colors.push(move word)
+                "sound:" => t.sounds.push(move word)
+                _ => {
+                    let at: Option<f64> = .None
+                    if (try word.split_once("@")) is .Ok(p) {
+                        if (try std.num.parse_f64(p.after)) is .Ok(v) { at = .Some(v) }
+                        word = p.before.clone()
+                    }
+                    t.has.push(Owned { what: move word, at })
+                }
+            }
+        }
+    }
+    t
+}
+/// Reads grammar/things.txt.
+pub fn Things.read(table: str) -> Things {
+    let all = Things { list: [], words: [] }
+    for line in table.lines() {
+        if line.is_empty() || line.starts_with("#") { continue }
+        let cells: Vec<str> = []
+        let plain = line.starts_with("=")
+        let text = if plain { line[1..].clone() } else { line.clone() }
+        for c in text.split(" | ") { cells.push(c.trim()) }
+        if plain && cells.len() == 8 { all.words.push(move cells) } else if cells.len() == 9 { all.list.push(Thing.read(cells)) }
+    }
+    all
+}
+/// The thing with this name in a language, if there is one.
+pub fn Things.find(t: Things, name: str, code: str) -> Option<u64> {
+    let c = column(code)
+    let low = std.text.lower(name.trim())
+    for i in 0..t.list.len() {
+        for forms in t.list[i].names[c] {
+            for f in forms { if std.text.lower(f) == low { return .Some(i) } }
+        }
+    }
+    .None
+}
+pub fn Things.len(t: Things) -> u64 { t.list.len() }
+/// What a thing is called in a language: for each name its singular and its plural.
+pub fn Things.names(t: Things, i: u64, code: str) -> Vec<Vec<str>> { t.list[i].names[column(code)].clone() }
+/// All names in a language, in small letters.
+pub fn Things.nouns(t: Things, code: str) -> Map<str, u64> {
+    let c = column(code)
+    let out: Map<str, u64> = Map.new()
+    for i in 0..t.list.len() {
+        for forms in t.list[i].names[c] { for f in forms { out.insert(std.text.lower(f), i) } }
+    }
+    out
+}
+/// Singular and plural of a word that names a thing.
+pub fn Things.both(t: Things, word: str, code: str) -> Option<Vec<str>> {
+    let c = column(code)
+    let low = std.text.lower(word)
+    let .Some(i) = t.find(word, code) else { return .None }
+    for forms in t.list[i].names[c] {
+        for f in forms {
+            if std.text.lower(f) != low { continue }
+            let out = forms.clone()
+            // German nouns keep their large letter; elsewhere a word stays as it was written
+            if code != "de" { for x in mut out { x = std.text.lower(x) } }
+            return .Some(move out)
+        }
+    }
+    .None
+}
+/// A word of the table in a language: the name of a thing, a color or what something is made of.
+fn Things.word(t: Things, en: str, code: str) -> str {
+    let c = column(code)
+    for w in t.words { if w[0] == en { return w[c].clone() } }
+    if t.find(en, "en") is .Some(i) { return t.list[i].names[c][0][0].clone() }
+    en.clone()
+}
+fn Thing.size(t: Thing, what: u8) -> Option<Measure> {
+    for m in t.sizes { if m.what == what { return .Some(m) } }
+    .None
+}
+/// A number with three digits that count.
+fn short(v: f64) -> str {
+    if v == 0.0 { return "0" }
+    let digits: f64 = 1.0
+    let size = std.f64.abs(v)
+    while size * digits < 100.0 && digits < 1e9 { digits *= 10.0 }
+    utter.syntax.decimal(std.f64.floor(v * digits + 0.5) / digits)
+}
+fn number_in(v: f64, l: utter.syntax.Lang) -> str {
+    let s = short(v)
+    if l.decimal_comma { s.replace(".", ",") } else { s }
+}
+/// Units that all languages write alike, the largest first.
+const LENGTHS: [(str, f64); 4] = [("km", 1000.0), ("m", 1.0), ("cm", 0.01), ("mm", 0.001)]
+const WEIGHTS: [(str, f64); 4] = [("t", 1000.0), ("kg", 1.0), ("g", 0.001), ("mg", 0.000001)]
+/// "1.98–2.11 m"
+fn Measure.show(m: Measure, l: utter.syntax.Lang) -> str {
+    if m.what == 'v' || m.what == 't' {
+        let fast = m.low >= 1.0
+        let hour = if fast { " (${span(m.low * 3.6, m.high * 3.6, l)} km/h)" } else { "" }
+        return "${span(m.low, m.high, l)} m/s$hour"
+    }
+    let units = if m.what == 'k' { WEIGHTS } else { LENGTHS }
+    let u = units[3]
+    for i in 0..4u64 {
+        // one unit for both ends
+        let whole = m.low >= units[i].1 * 0.999 || i == 1 && m.what != 'k' && m.high >= 1.0 && m.low >= 0.1
+        if whole {
+            u = units[i]
+            break
+        }
+    }
+    "${span(m.low / u.1, m.high / u.1, l)} ${u.0}"
+}
+fn span(a: f64, b: f64, l: utter.syntax.Lang) -> str {
+    if a == b { number_in(a, l) } else { "${number_in(a, l)}–${number_in(b, l)}" }
+}
+fn Measure.middle(m: Measure) -> f64 {
+    let v = (m.low + m.high) / 2.0
+    // round numbers are easier to read
+    std.num.parse_f64(if v >= 1.0 { std.text.fmt_f64_fixed(v, 1) } else { std.text.fmt_f64_fixed(v, if v >= 0.1 { 2 } else { 4 }) }) ?? v
+}
+
+/// Is it a size for a program?
+fn Measure.fits(m: Measure) -> bool { m.high <= 1000.0 && m.low >= 0.001 }
+/// The usual shape of a thing as a tree: a box, a cylinder or a ball; nothing if its size is not known or not for a program.
+pub fn Thing.shape(t: Thing, mut all: utter.syntax.Trees) -> Option<u64> {
+    // a tree is no cylinder: its width is that of its crown
+    for h in t.has { if h.what == "trunk" { return .None } }
+    if t.size('d') is .Some(d) {
+        if !d.fits() { return .None }
+        let r = all.num(d.middle() / 2.0)
+        let h = t.size('h')
+        if h is .None { h = t.size('l') }
+        let .Some(h) = h else { return .Some(all.node("ball", [r])) }
+        if !h.fits() { return .None }
+        let high = all.num(h.middle())
+        return .Some(all.node("cylinder", [r, high]))
+    }
+    let .Some(h) = t.size('h') else { return .None }
+    let .Some(w) = t.size('w') else { return .None }
+    let .Some(d) = t.size('l') else { return .None }
+    if !h.fits() || !w.fits() || !d.fits() { return .None }
+    let x = all.num(w.middle())
+    let y = all.num(h.middle())
+    let z = all.num(d.middle())
+    let size = all.node("vec", [x, y, z])
+    .Some(all.node("box", [size]))
+}
+/// What a measure is called.
+fn measure_name(what: u8) -> Say {
+    match what {
+        'h' => say("height")
+        'w' => say("width")
+        'l' => say("length or depth")
+        'd' => say("diameter")
+        's' => say("height at the shoulder")
+        'g' => say("wingspan")
+        'k' => say("weight")
+        'v' => say("usual speed")
+        _ => say("top speed")
+    }
+}
+fn source_name(what: u8) -> Say {
+    match what {
+        'S' => say("standards and the rules of sports")
+        'B' => say("building practice")
+        'N' => say("natural history")
+        'V' => say("data of vehicles")
+        'D' => say("astronomy")
+        'F' => say("stories")
+        _ => say("what is commonly sold")
+    }
+}
+/// How a kind of thing is introduced: with its plural, unless that is the usual one.
+pub fn introduced_as(forms: Vec<str>, l: utter.syntax.Lang) -> str {
+    let plain = forms.len() < 2 || forms[0] == forms[1] || l.code == "en" && utter.syntax.plural(forms[0]) == forms[1]
+    if plain { forms[0].clone() } else { "${forms[0]}/${forms[1]}" }
+}
+/// The sentences about the shape and the color that things like this usually have, for the kind `k` of `names`.
+pub fn Things.looks(t: Things, i: u64, k: u64, names: utter.syntax.Names, l: utter.syntax.Lang) -> Vec<str> {
+    let all = utter.syntax.Trees.new()
+    let out: Vec<str> = []
+    let .Some(shape) = t.list[i].shape(mut all) else { return move out }
+    let kind = all.sym("kind#", k)
+    let tops: Vec<u64> = [all.node("shape", [kind, shape])]
+    if t.list[i].colors.len() > 0 && utter.understand.tint(t.list[i].colors[0]) is .Some(c) {
+        let r = all.num(c[0])
+        let g = all.num(c[1])
+        let b = all.num(c[2])
+        let rgb = all.node("vec", [r, g, b])
+        tops.push(all.node("color", [kind, rgb]))
+    }
+    let w = utter.syntax.Writer { l: l, names: names, parens: false, quoted: false, blocks: false }
+    for n in tops { out.push(w.sentence(all, n)) }
+    out
+}
+/// The sentences that would put such a thing into a program.
+fn Things.sentences(t: Things, i: u64, l: utter.syntax.Lang) -> Vec<str> {
+    let names = utter.syntax.Names.new()
+    let forms = t.list[i].names[column(l.code)][0].clone()
+    let word = introduced_as(forms, l)
+    let _ = names.add(.Kind, move forms)
+    let looks = t.looks(i, 0, names, l)
+    if looks.is_empty() { return move looks }
+    let all = utter.syntax.Trees.new()
+    let new = all.text("new", word)
+    let kind = all.node("kind", [new])
+    let out: Vec<str> = [utter.syntax.Writer { l: l, names: names, parens: false, quoted: false, blocks: false }.sentence(all, kind)]
+    out.append_move(move looks)
+    out
+}
+fn Things.listed(t: Things, v: Vec<str>, code: str) -> str {
+    let out: Vec<str> = []
+    for x in v { out.push(t.word(x, code)) }
+    std.text.join(out, if code == "ja" || code == "zh" { "、" } else { ", " })
+}
+/// The answer to `utter knows`.
+fn Things.tell(t: Things, i: u64, l: utter.syntax.Lang) -> str {
+    let x = t.list[i]
+    let colon = if l.code == "fr" { " : " } else if l.code == "ja" || l.code == "zh" { "：" } else { ": " }
+    let s = "${x.names[column(l.code)][0][0]}\n"
+    for m in x.sizes { s.push("  ${measure_name(m.what).to(l)}$colon${m.show(l)}\n") }
+    if x.made.len() > 0 { s.push("  ${say("made of").to(l)}$colon${t.listed(x.made, l.code)}\n") }
+    if x.colors.len() > 0 { s.push("  ${say("color").to(l)}$colon${t.listed(x.colors, l.code)}\n") }
+    if x.has.len() > 0 {
+        let parts: Vec<str> = []
+        for h in x.has {
+            let w = t.word(h.what, l.code)
+            parts.push(if h.at is .Some(v) { "$w (${number_in(v, l)} m)" } else { move w })
+        }
+        s.push("  ${say("has").to(l)}$colon${std.text.join(parts, if l.code == "ja" || l.code == "zh" { "、" } else { ", " })}\n")
+    }
+    if x.sounds.len() > 0 { s.push("  ${say("sound").to(l)}$colon${t.listed(x.sounds, l.code)}\n") }
+    s.push("  ${say("known from").to(l)}$colon${source_name(x.source).to(l)}\n")
+    for line in t.sentences(i, l) { s.push("    $line\n") }
+    s
+}
+fn texts_j(v: Vec<str>) -> J {
+    let out: Vec<J> = []
+    for x in v { out.push(text_j(x)) }
+    .List(move out)
+}
+fn range_of(m: Measure) -> J { .List([.Num(m.low), .Num(m.high)]) }
+fn Things.tell_j(t: Things, i: u64, l: utter.syntax.Lang) -> J {
+    let x = t.list[i]
+    let sizes: Vec<(str, J)> = []
+    for m in x.sizes {
+        let name = match m.what {
+            'h' => "height", 'w' => "width", 'l' => "length", 'd' => "diameter", 's' => "shoulder_height", 'g' => "wingspan", 'k' => "kilograms"
+            'v' => "speed", _ => "top_speed"
+        }
+        sizes.push((name, range_of(m)))
+    }
+    let has: Vec<J> = []
+    for h in x.has {
+        let one: Vec<(str, J)> = [("name", text_j(h.what))]
+        if h.at is .Some(v) { one.push(("height", .Num(v))) }
+        has.push(.Map(move one))
+    }
+    .Map([
+        ("thing", text_j(x.names[0][0][0])), ("name", text_j(x.names[column(l.code)][0][0])), ("meters_kilograms_seconds", .Map(move sizes)),
+        ("made_of", texts_j(x.made)), ("colors", texts_j(x.colors)), ("has", .List(move has)), ("sounds", texts_j(x.sounds)),
+        ("known_from", text_j(source_name(x.source).text)), ("sentences", texts_j(t.sentences(i, l))),
+    ])
+}
+/// `utter knows THING... [--to LANG] [--json]`
+pub fn Share.knows(s: Share, w: [str], to: Option<u64>, json: bool) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Problem } {
+    let t = Things.read(s.store.text("grammar/things.txt")?)
+    if w.is_empty() { fail Problem.new("knows needs a thing, such as: utter knows door") }
+    let out: Vec<J> = []
+    let missing = false
+    for name in w {
+        // the language of the question, unless another one is asked for
+        let found: Option<(u64, u64)> = .None
+        for k in 0..s.langs.len() {
+            if found is .None && t.find(name, s.langs[k].code) is .Some(i) { found = .Some((i, k)) }
+        }
+        let .Some(f) = found else {
+            missing = true
+            if json { out.push(.Map([("name", text_j(name)), ("known", .Bool(false))])) } else { print("${say_with("I know nothing about \"{}\"", [.Own(name.clone())]).to(s.langs[to ?? 0])}\n")? }
+            continue
+        }
+        let l = s.langs[to ?? f.1]
+        if json { out.push(t.tell_j(f.0, l)) } else { print(t.tell(f.0, l))? }
+    }
+    if json { print("${J.List(move out).show()}\n")? }
+    if missing { 1 } else { 0 }
+}
+
+/// How far outside of the usual a size has to be before it is mentioned.
+const FAR: f64 = 4.0 / 3.0
+/// A size that nobody would expect of such a thing.
+pub struct Odd {
+    /// the sentence that gives the size
+    pub sent: u64
+    pub kind: u64
+    pub text: Say
+    /// the sentence for the shape that such a thing usually has
+    pub usual: Option<str>
+}
+fn compared(name: str, what: u8, v: f64, m: Measure, l: utter.syntax.Lang) -> Option<Say> {
+    if v <= m.high * FAR && v >= m.low / FAR { return .None }
+    let now = Measure { what, low: v, high: v }.show(l)
+    let gap: Vec<With> = [.Own(name.clone()), .Own(move now), .Own(m.show(l))]
+    .Some(match what {
+        'h' => say_with("\"{}\" is {} high; usual is {}", move gap)
+        'w' => say_with("\"{}\" is {} wide; usual is {}", move gap)
+        'l' => say_with("\"{}\" is {} long; usual is {}", move gap)
+        _ => say_with("\"{}\" is {} across; usual is {}", move gap)
+    })
+}
+/// The length of a constant with its unit.
+fn length_of(t: utter.syntax.Trees, n: u64) -> Option<f64> { t.constant(n) }
+/// Sizes in a program that things of this name do not have.
+pub fn Things.oddities(t: Things, p: Program, l: utter.syntax.Lang) -> Vec<Odd> {
+    let out: Vec<Odd> = []
+    for i in 0..p.sents.len() {
+        let s = p.sents[i].n
+        if p.sents[i].lib || p.trees.nodes[s].op != "shape" { continue }
+        let k = p.trees.id(p.trees.kid(s, 0))
+        let name = p.names.name(.Kind, k, false)
+        let .Some(f) = t.find(name, l.code) else { continue }
+        let x = t.list[f]
+        let shape = p.trees.kid(s, 1)
+        let sizes: Vec<(u8, f64)> = []
+        match p.trees.op(shape) {
+            "ball" => { if length_of(p.trees, p.trees.kid(shape, 0)) is .Some(r) { sizes.push(('d', r * 2.0)) } }
+            "cylinder" => {
+                if length_of(p.trees, p.trees.kid(shape, 0)) is .Some(r) { sizes.push(('d', r * 2.0)) }
+                if length_of(p.trees, p.trees.kid(shape, 1)) is .Some(h) { sizes.push(('h', h)) }
+            }
+            "box" => {
+                let v = p.trees.kid(shape, 0)
+                if p.trees.nodes[v].op == "vec" {
+                    let a = length_of(p.trees, p.trees.kid(v, 0))
+                    let b = length_of(p.trees, p.trees.kid(v, 1))
+                    let c = length_of(p.trees, p.trees.kid(v, 2))
+                    if b is .Some(h) { sizes.push(('h', h)) }
+                    if a is .Some(w) && c is .Some(d) {
+                        // a thing may stand either way around
+                        let turned = x.size('w') is .Some(m) && x.size('l') is .Some(n) && (m.low > n.low) != (w > d)
+                        let (across, deep) = if turned { (d, w) } else { (w, d) }
+                        sizes.push(('w', across))
+                        sizes.push(('l', deep))
+                    }
+                }
+            }
+            _ => ()
+        }
+        let found: Option<Say> = .None
+        for q in sizes {
+            let m = x.size(q.0)
+            if m is .None && q.0 == 'd' && x.size('w') is .Some(w) && x.size('l') is .None { m = .Some(w) }
+            if m is .Some(m) && found is .None { found = compared(name, q.0, q.1, m, l) }
+        }
+        let .Some(text) = move found else { continue }
+        let looks = t.looks(f, k, p.names, l)
+        let usual: Option<str> = if looks.is_empty() { .None } else { .Some(looks[0].clone()) }
+        out.push(Odd { sent: i, kind: k, text: move text, usual: move usual })
+    }
+    out
+}
+/// The same as notes for the author.
+pub fn Share.odd_sizes(s: Share, p: Loaded) -> Vec<Odd> needs { std.sys.Fs } {
+    let any = false
+    for x in p.program.sents { any = any || !x.lib && p.program.trees.nodes[x.n].op == "shape" }
+    if !any { return [] }
+    let .Ok(table) = try s.store.text("grammar/things.txt") else { return [] }
+    Things.read(table).oddities(p.program, s.langs[p.lang])
+}

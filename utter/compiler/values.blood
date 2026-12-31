@@ -1,0 +1,430 @@
+/// What the numbers of a program can ever be, as ranges. The ranges may be too wide but never too narrow, so whatever
+/// follows from them is true: a condition that no value in range can meet is never met.
+namespace utter
+
+/// Stands for "without an end".
+const OPEN: f64 = 1.0e300
+@derive(Copy)
+struct Range {
+    low: f64
+    high: f64
+}
+const ANYTHING: Range = Range { low: -1.0e300, high: 1.0e300 }
+fn range(a: f64, b: f64) -> Range { Range { low: if a <= -OPEN { -OPEN } else { a }, high: if b >= OPEN { OPEN } else { b } } }
+fn Range.is_one(r: Range) -> bool { r.low == r.high }
+fn Range.closed(r: Range) -> bool { r.low > -OPEN && r.high < OPEN }
+fn Range.with(r: Range, o: Range) -> Range { Range { low: std.num.min(r.low, o.low), high: std.num.max(r.high, o.high) } }
+fn Range.plus(r: Range, o: Range) -> Range {
+    Range {
+        low: if r.low <= -OPEN || o.low <= -OPEN { -OPEN } else { r.low + o.low }
+        high: if r.high >= OPEN || o.high >= OPEN { OPEN } else { r.high + o.high }
+    }
+}
+fn Range.minus(r: Range, o: Range) -> Range { r.plus(Range { low: -o.high, high: -o.low }) }
+fn Range.times(r: Range, o: Range) -> Range {
+    // nothing times anything is nothing
+    if r.low == 0.0 && r.high == 0.0 || o.low == 0.0 && o.high == 0.0 { return Range { low: 0.0, high: 0.0 } }
+    let out = Range { low: OPEN, high: -OPEN }
+    for a in [r.low, r.high] {
+        for b in [o.low, o.high] {
+            let v = if a == 0.0 || b == 0.0 { 0.0 } else { a * b }
+            if v > OPEN { v = OPEN }
+            if v < -OPEN { v = -OPEN }
+            out = out.with(Range { low: v, high: v })
+        }
+    }
+    out
+}
+
+/// A number, or the three of a position.
+@derive(Copy)
+struct Value3 {
+    v: [Range; 3]
+    many: bool
+}
+fn one_value(r: Range) -> Value3 { Value3 { v: [r, r, r], many: false } }
+fn Value3.with(a: Value3, b: Value3) -> Value3 {
+    Value3 { v: [a.v[0].with(b.v[0]), a.v[1].with(b.v[1]), a.v[2].with(b.v[2])], many: a.many || b.many }
+}
+fn Value3.is_one(a: Value3) -> bool { a.v[0].is_one() && a.v[1].is_one() && a.v[2].is_one() }
+fn Value3.closed(a: Value3) -> bool { a.v[0].closed() && a.v[1].closed() && a.v[2].closed() }
+fn same_value(a: Value3, b: Value3) -> bool {
+    for i in 0..3u64 { if a.v[i].low != b.v[i].low || a.v[i].high != b.v[i].high { return false } }
+    true
+}
+
+/// What every shared value and every property can be.
+struct Values {
+    globs: Vec<Option<Value3>>
+    /// yes and no that never change
+    truths: Vec<Option<bool>>
+    /// for each kind, by the number of the property
+    props: Vec<Vec<Option<Value3>>>
+    count: Vec<f64>
+    /// for each kind: can one of them disappear?
+    leaves: Vec<bool>
+    /// for each shared value: does anything ever change it?
+    changed: Vec<bool>
+}
+/// Something that gives a value: a sentence or action at `n`, done by things of `kind`.
+@derive(Copy)
+struct Doing {
+    n: u64
+    kind: Option<u64>
+}
+fn doings(t: utter.syntax.Trees, n: u64, kind: Option<u64>, mut out: Vec<Doing>) {
+    match t.nodes[n].op {
+        "set" | "add" | "sub" | "addps" | "move" | "gset" | "gadd" | "gsub" | "vanish" | "global" | "globpos" | "globtruth" | "prop" => out.push(Doing { n, kind })
+        _ => ()
+    }
+    for k in t.nodes[n].kids { doings(t, k, kind, mut out) }
+}
+/// The kind that a rule is for.
+pub fn rule_kind(t: utter.syntax.Trees, n: u64) -> Option<u64> {
+    match t.nodes[n].op {
+        "each" | "start" | "prop" | "shape" | "color" | "glow" | "rough" | "metal" | "shine" => .Some(t.id(t.kid(n, 0)))
+        _ => .None
+    }
+}
+/// Everything that the sentences of a program can lead to; only what they start with if `first`.
+fn Values.of(p: Program, first: bool) -> Values {
+    let kinds = p.kind_props.len()
+    let w = Values { globs: [], truths: [], props: [], count: Vec.filled(kinds, 0.0), leaves: Vec.filled(kinds, false), changed: [] }
+    for k in 0..kinds {
+        let mine: Vec<Option<Value3>> = Vec.filled(p.names.count(.Prop), .None)
+        // where nothing is said, things are at the middle, at rest, and as large as their shape
+        mine[0] = .Some(Value3 { many: true, ..one_value(range(0.0, 0.0)) })
+        mine[1] = mine[0]
+        mine[2] = .Some(one_value(range(0.0, 0.0)))
+        mine[3] = .Some(one_value(range(1.0, 1.0)))
+        w.props.push(move mine)
+    }
+    let globs = p.names.count(.Glob)
+    for _ in 0..globs {
+        w.globs.push(.None)
+        w.truths.push(.None)
+        w.changed.push(false)
+    }
+    let all: Vec<Doing> = []
+    let later: Vec<Doing> = []
+    for s in p.sents {
+        let op: view str = p.trees.nodes[s.n].op
+        let kind = rule_kind(p.trees, s.n)
+        if op == "count" { w.count[p.trees.id(p.trees.kid(s.n, 1))] = p.trees.constant(p.trees.kid(s.n, 0)) ?? OPEN }
+        if op == "each" || op == "tick" {
+            if !first { doings(p.trees, s.n, kind, mut later) }
+            continue
+        }
+        doings(p.trees, s.n, kind, mut all)
+        // what a rule for the start always sets is never seen as it was before
+        if op == "start" && kind is .Some(k) {
+            for a in p.trees.nodes[p.trees.kid(s.n, 1)].kids {
+                if p.trees.nodes[a].op != "set" || p.trees.nodes[p.trees.kid(a, 0)].op != "prop#" { continue }
+                w.props[k][p.trees.id(p.trees.kid(a, 0))] = .None
+            }
+        }
+    }
+    all.append_move(move later)
+    // whatever still grows after a few rounds has no end
+    for round in 0..12u64 {
+        let more = false
+        for d in all { more = w.take(p, d, round > 5) || more }
+        if !more { break }
+        if round == 11 { for d in all { w.give_up(p, d) } }
+    }
+    w
+}
+/// Puts a value beside what was possible before. Says whether that is news.
+fn news(mut to: Option<Value3>, v: Value3, wide: bool) -> bool {
+    let .Some(old) = to else {
+        to = .Some(v)
+        return true
+    }
+    let new = old.with(v)
+    if same_value(old, new) { return false }
+    if wide {
+        for i in 0..3u64 {
+            if new.v[i].low < old.v[i].low { new.v[i].low = -OPEN }
+            if new.v[i].high > old.v[i].high { new.v[i].high = OPEN }
+        }
+    }
+    to = .Some(new)
+    true
+}
+fn Values.take(mut w: Values, p: Program, d: Doing, wide: bool) -> bool {
+    let t = p.trees.nodes[d.n]
+    match t.op {
+        "vanish" => {
+            // in a procedure it may be anyone
+            let more = false
+            for k in 0..w.leaves.len() {
+                if d.kind is .Some(x) && x != k || w.leaves[k] { continue }
+                w.leaves[k] = true
+                more = true
+            }
+            more
+        }
+        "global" | "globpos" => {
+            if p.trees.nodes[t.kids[0]].op != "glob#" { return false }
+            let v = w.value(p, t.kids[1], .None)
+            news(mut w.globs[p.trees.id(t.kids[0])], v, wide)
+        }
+        "globtruth" => {
+            if p.trees.nodes[t.kids[0]].op == "glob#" {
+                w.truths[p.trees.id(t.kids[0])] = match p.trees.nodes[t.kids[1]].op { "yes" => .Some(true), "no" => .Some(false), _ => .None }
+            }
+            false
+        }
+        "gset" | "gadd" | "gsub" => {
+            let to = t.kids[0]
+            let v = w.value(p, t.kids[1], d.kind)
+            let op: view str = p.trees.nodes[to].op
+            if op == "glob#" {
+                let g = p.trees.id(to)
+                w.changed[g] = true
+                if t.op != "gset" { v = moved_by(w.globs[g] ?? one_value(ANYTHING), v, t.op == "gsub") }
+                return news(mut w.globs[g], v, wide)
+            }
+            // "the speed of car number 3", or a part of something: then nothing is known any more
+            let more = false
+            if op == "propof" || op == "first" {
+                let q = p.trees.id(p.trees.kid(to, 0))
+                let k = p.trees.id(p.trees.kid(to, 1))
+                let x = if t.op == "gset" { v } else { moved_by(w.props[k][q] ?? one_value(ANYTHING), v, t.op == "gsub") }
+                return news(mut w.props[k][q], x, wide)
+            }
+            more
+        }
+        "move" => w.change(p, d, 0, w.value(p, t.kids[0], d.kind).per_second(), false, wide)
+        "prop" => {
+            if p.trees.nodes[t.kids[1]].op != "prop#" { return false }
+            let v = w.value(p, t.kids[2], d.kind)
+            let q = p.trees.id(t.kids[1])
+            let .Some(k) = d.kind else { return false }
+            news(mut w.props[k][q], v, wide)
+        }
+        "set" | "add" | "sub" | "addps" => {
+            if p.trees.nodes[t.kids[0]].op != "prop#" { return false }
+            let q = p.trees.id(t.kids[0])
+            let v = w.value(p, t.kids[1], d.kind)
+            if t.op == "addps" { v = v.per_second() }
+            if t.op == "set" {
+                let more = false
+                for k in 0..w.props.len() {
+                    if d.kind is .Some(x) && x != k { continue }
+                    more = news(mut w.props[k][q], v, wide) || more
+                }
+                return more
+            }
+            w.change(p, d, q, v, t.op == "sub", wide)
+        }
+        _ => false
+    }
+}
+fn Value3.per_second(v: Value3) -> Value3 {
+    let part = range(1.0 / 60.0, 1.0 / 60.0)
+    Value3 { v: [v.v[0].times(part), v.v[1].times(part), v.v[2].times(part)], many: v.many }
+}
+fn moved_by(a: Value3, b: Value3, back: bool) -> Value3 {
+    let out = a
+    for i in 0..3u64 { out.v[i] = if back { a.v[i].minus(b.v[i]) } else { a.v[i].plus(b.v[i]) } }
+    out.many = a.many || b.many
+    out
+}
+/// A property that grows or shrinks by `v`.
+fn Values.change(mut w: Values, p: Program, d: Doing, q: u64, v: Value3, back: bool, wide: bool) -> bool {
+    let more = false
+    for k in 0..w.props.len() {
+        if d.kind is .Some(x) && x != k { continue }
+        let .Some(old) = w.props[k][q] else { continue }
+        more = news(mut w.props[k][q], moved_by(old, v, back), wide) || more
+    }
+    more
+}
+/// Forgets everything about what `d` changes.
+fn Values.give_up(mut w: Values, p: Program, d: Doing) {
+    let t = p.trees.nodes[d.n]
+    if t.kids.is_empty() { return }
+    let all: Option<Value3> = .Some(one_value(ANYTHING))
+    for g in 0..w.globs.len() { if w.changed[g] { w.globs[g] = all } }
+    for k in 0..w.props.len() {
+        if d.kind is .Some(x) && x != k { continue }
+        for q in 0..w.props[k].len() { if q != 3 || p.trees.nodes[t.kids[0]].op == "prop#" { w.props[k][q] = all } }
+    }
+}
+/// What a calculation can give when things of `kind` make it.
+fn Values.value(w: Values, p: Program, n: u64, kind: Option<u64>) -> Value3 {
+    let any = one_value(ANYTHING)
+    let x = p.trees.nodes[n]
+    if p.trees.constant(n) is .Some(c) { return one_value(range(c, c)) }
+    let count = if (x.op == "countall" || x.op == "countif" || x.op == "countnear") { w.count[p.trees.id(x.kids[0])] } else { 0.0 }
+    match x.op {
+        "vec" => {
+            let v = Value3 { many: true, ..any }
+            for i in 0..3u64 { v.v[i] = w.value(p, x.kids[i], kind).v[0] }
+            return v
+        }
+        "its" => {
+            let .Some(k) = kind else { return any }
+            return w.props[k][p.trees.id(x.kids[0])] ?? any
+        }
+        "propof" => return w.props[p.trees.id(x.kids[1])][p.trees.id(x.kids[0])] ?? any
+        "glob#" => return w.globs[p.trees.id(n)] ?? any
+        "number" => return if kind is .Some(k) { one_value(range(1.0, std.num.max(w.count[k], 1.0))) } else { any }
+        "time" | "distnear" | "stopwatch" => return one_value(range(0.0, OPEN))
+        "countall" => return one_value(range(if w.leaves[p.trees.id(x.kids[0])] { 0.0 } else { count }, count))
+        "countif" | "countnear" => return one_value(range(0.0, count))
+        "noise" => return one_value(range(-1.001, 1.001))
+        "facing" => return Value3 { many: true, ..one_value(range(-1.0, 1.0)) }
+        _ => ()
+    }
+    if utter.syntax.unit(x.op) is .Some(u) && x.kids.len() == 1 {
+        let a = w.value(p, x.kids[0], kind)
+        return both_parts(a, one_value(range(u, u)), { r, o => r.times(o) })
+    }
+    if x.kids.len() == 1 {
+        let a = w.value(p, x.kids[0], kind)
+        match x.op {
+            "neg" => return each_part(a, { r => Range { low: -r.high, high: -r.low } })
+            "x" => return one_value(a.v[0])
+            "y" => return one_value(a.v[1])
+            "z" => return one_value(a.v[2])
+            "sin" | "cos" => return one_value(range(-1.0, 1.0))
+            "frac" => return one_value(range(0.0, 1.0))
+            "abs" => return each_part(a, { r => if r.low >= 0.0 { r } else if r.high <= 0.0 { Range { low: -r.high, high: -r.low } } else { Range { low: 0.0, high: std.num.max(-r.low, r.high) } } })
+            "len" | "sqrt" | "exp" => return one_value(range(0.0, OPEN))
+            "floor" => return each_part(a, { r => Range { low: if r.low <= -OPEN { r.low } else { std.f64.floor(r.low) }, high: if r.high >= OPEN { r.high } else { std.f64.floor(r.high) } } })
+            "dir" => return Value3 { many: true, ..one_value(range(-1.0, 1.0)) }
+            _ => return any
+        }
+    }
+    if x.kids.len() == 2 {
+        let a = w.value(p, x.kids[0], kind)
+        let b = w.value(p, x.kids[1], kind)
+        match x.op {
+            "plus" => return moved_by(a, b, false)
+            "minus" => return moved_by(a, b, true)
+            "times" => return both_parts(a, b, { r, o => r.times(o) })
+            "over" => return both_parts(a, b, { r, o =>
+                if o.low > 0.0 || o.high < 0.0 { r.times(Range { low: if o.high >= OPEN { 0.0 } else { 1.0 / o.high }, high: if o.low <= -OPEN { 0.0 } else { 1.0 / o.low } }) } else { ANYTHING }
+            })
+            "min" => return both_parts(a, b, { r, o => Range { low: std.num.min(r.low, o.low), high: std.num.min(r.high, o.high) } })
+            "max" => return both_parts(a, b, { r, o => Range { low: std.num.max(r.low, o.low), high: std.num.max(r.high, o.high) } })
+            "mod" => return both_parts(a, b, { r, o => if o.is_one() && o.low > 0.0 { Range { low: 0.0, high: o.low } } else { ANYTHING } })
+            "random" | "pick" => return a.with(b)
+            "dist" => return one_value(range(0.0, OPEN))
+            _ => return any
+        }
+    }
+    if x.op == "choose" { return w.value(p, x.kids[1], kind).with(w.value(p, x.kids[2], kind)) }
+    any
+}
+fn each_part(a: Value3, f: fn(Range) -> Range) -> Value3 { Value3 { v: [f(a.v[0]), f(a.v[1]), f(a.v[2])], many: a.many } }
+fn both_parts(a: Value3, b: Value3, f: fn(Range, Range) -> Range) -> Value3 {
+    Value3 { v: [f(a.v[0], b.v[0]), f(a.v[1], b.v[1]), f(a.v[2], b.v[2])], many: a.many || b.many }
+}
+/// Rounding cannot touch whole numbers of this size.
+fn exact(v: f64) -> bool { std.f64.floor(v) == v && std.f64.abs(v) < 1.0e6 }
+/// Is every value of `a` below every one of `b`? `.Some(false)` if none is.
+fn below(a: Range, b: Range) -> Option<bool> {
+    let room = 1.0e-5 * (1.0 + (if a.closed() { std.f64.abs(a.high) } else { 0.0 }))
+    if a.high < OPEN && b.low > -OPEN && a.high < b.low - (if exact(a.high) && exact(b.low) { 0.0 } else { room }) { return .Some(true) }
+    if a.low > -OPEN && b.high < OPEN && a.low >= b.high + (if exact(a.low) && exact(b.high) { 0.0 } else { room }) { return .Some(false) }
+    .None
+}
+fn reversed(x: Option<bool>) -> Option<bool> { if x is .Some(b) { .Some(!b) } else { .None } }
+fn both_true(a: Option<bool>, b: Option<bool>) -> Option<bool> {
+    if a is .Some(x) && !x || b is .Some(y) && !y { return .Some(false) }
+    if a is .Some(_) && b is .Some(_) { return .Some(true) }
+    .None
+}
+/// Is a condition always met, or never? Nothing if it depends.
+fn Values.truth(w: Values, p: Program, n: u64, kind: Option<u64>) -> Option<bool> {
+    let x = p.trees.nodes[n]
+    match x.op {
+        "and" => return if w.at_odds(p, n, kind, false) { .Some(false) } else { both_true(w.truth(p, x.kids[0], kind), w.truth(p, x.kids[1], kind)) }
+        "or" => {
+            if w.at_odds(p, n, kind, true) { return .Some(true) }
+            return reversed(both_true(reversed(w.truth(p, x.kids[0], kind)), reversed(w.truth(p, x.kids[1], kind))))
+        }
+        "not" => return reversed(w.truth(p, x.kids[0], kind))
+        "istrue" => {
+            let k = x.kids[0]
+            if p.trees.nodes[k].op != "glob#" || w.changed[p.trees.id(k)] { return .None }
+            return w.truths[p.trees.id(k)]
+        }
+        _ => ()
+    }
+    if x.kids.len() < 2 || !is_comparison(x.op) { return .None }
+    let a = w.value(p, x.kids[0], kind)
+    let b = w.value(p, x.kids[1], kind)
+    if a.many || b.many { return .None }
+    match x.op {
+        "lt" => below(a.v[0], b.v[0])
+        "gt" => below(b.v[0], a.v[0])
+        "ge" => reversed(below(a.v[0], b.v[0]))
+        "le" => reversed(below(b.v[0], a.v[0]))
+        "between" => {
+            let c = w.value(p, x.kids[2], kind)
+            both_true(reversed(below(a.v[0], b.v[0])), reversed(below(c.v[0], a.v[0])))
+        }
+        "eq" => apart(a.v[0], b.v[0])
+        "ne" => reversed(apart(a.v[0], b.v[0]))
+        _ => .None
+    }
+}
+fn is_comparison(op: str) -> bool { match op { "lt" | "gt" | "ge" | "le" | "between" | "eq" | "ne" => true, _ => false } }
+/// Equal? Never, if one is always below the other; always, if both are the same whole number.
+fn apart(a: Range, b: Range) -> Option<bool> {
+    let under = below(a, b) ?? false
+    let over = below(b, a) ?? false
+    if under || over { return .Some(false) }
+    if a.is_one() && b.is_one() && a.low == b.low && exact(a.low) { return .Some(true) }
+    .None
+}
+/// The comparisons that stand side by side in "a and b and c".
+fn side_by_side(t: utter.syntax.Trees, n: u64, op: str, mut out: Vec<u64>) {
+    if t.nodes[n].op == op {
+        for k in t.nodes[n].kids { side_by_side(t, k, op, mut out) }
+    } else {
+        out.push(n)
+    }
+}
+/// "x is less than 3 and x is greater than 5" cannot be; "x is not 1 or x is not 2" always is. For "or" both parts are
+/// looked at the other way around.
+fn Values.at_odds(w: Values, p: Program, n: u64, kind: Option<u64>, or: bool) -> bool {
+    let all: Vec<u64> = []
+    side_by_side(p.trees, n, if or { "or" } else { "and" }, mut all)
+    for i in 1..all.len() {
+        for j in 0..i {
+            let .Some(a) = w.allowed(p, all[i], kind, or) else { continue }
+            let .Some(b) = w.allowed(p, all[j], kind, or) else { continue }
+            if !p.trees.same(a.0, b.0) || !steady(p.trees, a.0) { continue }
+            // both edges may be open, so only a real gap counts
+            if a.1.low > b.1.high || b.1.low > a.1.high || (a.2 || b.2) && (a.1.low == b.1.high || b.1.low == a.1.high) { return true }
+        }
+    }
+    false
+}
+/// Does it give the same when it is asked twice at the same moment?
+fn steady(t: utter.syntax.Trees, n: u64) -> bool {
+    match t.nodes[n].op { "random" | "pick" | "input" | "stopwatch" | "call" => return false, _ => () }
+    for k in t.nodes[n].kids { if !steady(t, k) { return false } }
+    true
+}
+/// For "x is less than 3": x, what it may be, and whether the edge itself is left out.
+fn Values.allowed(w: Values, p: Program, n: u64, kind: Option<u64>, turned: bool) -> Option<(u64, Range, bool)> {
+    let x = p.trees.nodes[n]
+    if x.kids.len() != 2 { return .None }
+    let .Some(c) = p.trees.constant(x.kids[1]) else { return .None }
+    let what = x.kids[0]
+    match x.op {
+        "lt" => .Some(if turned { (what, range(c, OPEN), false) } else { (what, range(-OPEN, c), true) })
+        "le" => .Some(if turned { (what, range(c, OPEN), true) } else { (what, range(-OPEN, c), false) })
+        "gt" => .Some(if turned { (what, range(-OPEN, c), false) } else { (what, range(c, OPEN), true) })
+        "ge" => .Some(if turned { (what, range(-OPEN, c), true) } else { (what, range(c, OPEN), false) })
+        "eq" => if turned { .None } else { .Some((what, range(c, c), false)) }
+        "ne" => if turned { .Some((what, range(c, c), false)) } else { .None }
+        _ => .None
+    }
+}

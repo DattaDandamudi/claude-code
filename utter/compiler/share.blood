@@ -159,7 +159,7 @@ fn read_steps(texts: Vec<str>, levels: Vec<u64>) -> utter.picture.Steps needs { 
 }
 /// Every file that an archive has.
 fn shared_files() -> Vec<str> {
-    let v: Vec<str> = ["grammar/messages.txt"]
+    let v: Vec<str> = ["grammar/messages.txt", "grammar/meanings.txt", "grammar/frames.txt", "grammar/things.txt", "grammar/wishes.txt", "grammar/making.txt"]
     for code in LANGUAGES { v.push("grammar/$code.txt") }
     for name in LIBRARIES {
         v.push("lib/$name.utter")

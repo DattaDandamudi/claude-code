@@ -188,7 +188,7 @@ fn position_text(x: f64, y: f64, z: f64) -> u64 needs { std.Unsafe, Machine } {
     t = join(join(t, comma), number_text(y))
     join(join(join(t, comma), number_text(z)), text_from(")"))
 }
-/// A lasting copy of `s` with room for `least` bytes.
+/// A lasting copy of `s` with room for `least` bytes, which must not be fewer than `s` has.
 @overflow(wrap) @inline
 fn text_own(s: u64, least: u64) -> u64 needs { std.Unsafe, Machine } {
     let cap = if least < 15 { 15 } else { least }

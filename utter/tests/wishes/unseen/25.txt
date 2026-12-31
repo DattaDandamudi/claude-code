@@ -1,0 +1,18 @@
+facts x:autumn place:park does:leaf:fall color:leaf:red color:leaf:orange thing:bench thing:person thing:dog
+en autumn park, falling leaves in red and orange, a bench, an old man with a dog
+es parque en otoño, hojas rojas y naranjas cayendo, un banco, un anciano con un perro
+fr parc en automne, des feuilles rouges et orange qui tombent, un banc, un vieil homme avec un chien
+de Herbstpark, fallende Blätter in Rot und Orange, eine Bank, ein alter Mann mit Hund
+pt parque no outono, folhas vermelhas e laranja a cair, um banco, um velhote com um cão
+hi पतझड़ का पार्क, लाल और नारंगी गिरती पत्तियाँ, एक बेंच, कुत्ते के साथ एक बूढ़ा आदमी
+ja 秋の公園、赤とオレンジの落ち葉が舞う、ベンチ、犬を連れたおじいさん
+zh 秋天的公园，红色和橙色的落叶飘下，一条长椅，一位带着狗的老人
+then more:leaf weather:rain
+en more leaves, and let it rain
+es más hojas, y que llueva
+fr plus de feuilles, et qu'il pleuve
+de mehr Blätter, und lass es regnen
+pt mais folhas, e que chova
+hi और पत्तियाँ, और बारिश होने दो
+ja 葉っぱをもっと、それから雨を降らせて
+zh 叶子多一点，再下点雨

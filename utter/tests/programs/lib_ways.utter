@@ -1,0 +1,61 @@
+[ The ways of the library "ways" against a search over the whole network of walking lines. ]
+This program uses the library "ways".
+This program uses the library "grids".
+
+To find "the lines from (a) to (b)":
+    Let lines be an empty list of numbers.
+    For each street from a to b:
+        Add street times 100 minus 11.4 to lines.
+        Add street times 100 plus 11.4 to lines.
+    The answer is lines.
+To "connect (a) and (b) in (roads)":
+    If it is not true that roads has an entry for (a as text), the entry for (a as text) in roads becomes an empty table from texts to numbers.
+    If it is not true that roads has an entry for (b as text), the entry for (b as text) in roads becomes an empty table from texts to numbers.
+    The entry for (b as text) in (the entry for (a as text) in roads) becomes the distance between a and b.
+    The entry for (a as text) in (the entry for (b as text) in roads) becomes the distance between a and b.
+[ Joins a place on a line with every corner and every other place on the same line. ]
+To "place (p) into (roads) among (places)":
+    For each q in places:
+        If (the absolute value of (the x of p minus the x of q) is less than 0.001 and the absolute value of (the x of p minus the walking line near (the x of p)) is less than 0.001) or (the absolute value of (the z of p minus the z of q) is less than 0.001 and the absolute value of (the z of p minus the walking line near (the z of p)) is less than 0.001), connect p and q in roads.
+
+Let lines be the lines from -1 to 2.
+Let corners be an empty list of positions.
+Let roads be a table with "nowhere" to nowhere.
+For each x in lines:
+    For each z in lines:
+        Place (x, 0, z) into roads among corners.
+        Add (x, 0, z) to corners.
+Let wrong be 0.
+Let sum be 0.
+For each round from 1 to 150:
+    Let start be the pavement nearest to (a random number between -99 and 199, 0, a random number between -99 and 199).
+    Let goal be the pavement nearest to (a random number between -99 and 199, 0, a random number between -99 and 199).
+    Let here be corners.
+    Add start to here.
+    Let net be roads.
+    Place start into net among corners.
+    Place goal into net among here.
+    Let way be the cheapest way from (start as text) to (goal as text) along net.
+    Let best be 0.
+    For each i from 2 to the length of way: increase best by the entry for (item i of way) in (the entry for (item (i minus 1) of way) in net).
+    [ The same way, step by step, with both tastes. ]
+    For each taste from 0 to 1:
+        Let place be start.
+        Let walked be 0.
+        Let steps be 0.
+        As long as the distance between place and goal is greater than 0.001 and steps is less than 9:
+            Let next one be the next corner from place to goal with taste taste.
+            Increase walked by the distance between place and next one.
+            Place becomes next one.
+            Increase steps by 1.
+        If the absolute value of (walked minus best) is greater than 0.001 or steps is 9:
+            Increase wrong by 1.
+            Say start followed by " to " followed by goal followed by ": " followed by walked followed by " instead of " followed by best.
+    If the absolute value of ((the walk from start to goal) minus best) is greater than 0.001, increase wrong by 1.
+    Increase sum by best.
+Say wrong followed by " wrong ways".
+Make sure that sum is greater than 1000.
+To find "a table with (name) to nowhere":
+    Let roads be an empty table from texts to tables from texts to numbers.
+    The entry for name in roads becomes an empty table from texts to numbers.
+    The answer is roads.

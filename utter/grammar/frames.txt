@@ -8,7 +8,7 @@
 # Types: e value, v position, n constant (M length, T time, A angle, Pc share, B megabytes, N whole number), h time of day,
 # col color, mat material, key, s text, c condition, S actions, P property of a thing, l name that can change, L list,
 # k kind of thing, K the same or a new one, j part of a thing, b bone, w new word, o thing, d direction, u new name in a
-# loop, nth place in an order.
+# loop, nth place in an order. A frame with a meaning that a language has no word for does not count there.
 
 # The world
 sent (title $0) = {0:s} title|called [game be make want set must create]
@@ -40,6 +40,10 @@ sent (shape $0 (cylinder $1 $2)) = {0:k} cylinder {1:M@radius} {2:M@high} [be wi
 sent (prop $0 $1 $2) = {0:k} {1:w} {2:n} own|begin [all own begin start make create be must with called number and title set want it in]
 sent (prop $0 $1 $2) = {0:k} {1:w} {2:n} [all own begin start make create be must with called number and title set want it] +0.15
 
+# "A usual door": its size comes from grammar/things.txt
+sent (usual $0 $1) = {0:N} {1:K} usual [create make want exist own be must all in game set shape big with of like it look]
+sent (usual 1 $0) = {0:k} usual [create make want own be must all in set shape big with of like it look]
+
 # Parts, materials, bones and variants of models
 sent (partcolor $0 $1 $2) = {0:j} {1:k} {2:col} [color make be must want all set own create of its]
 sent (partglow $0 $1 $2) = {0:j} {1:k} {2:col} glow [light be make must color all want own in of its]
@@ -47,6 +51,7 @@ sent (partmaterial $0 $1 $2) = {0:j} {1:k} {2:mat} [be make must all want of cre
 sent (partshape $0 $1 (ball $2)) = {0:j} {1:k} ball {2:M} radius [be with own must make of all shape big its]
 sent (partshape $0 $1 (box (vec $2 $3 $4))) = {0:j} {1:k} {2:M@wide} {3:M@high} {4:M@long} [box be with own must make of all shape and big wide high long its]
 sent (haspart $0 $1) = {0:k} {1:w} partof [all own be must make with called create and of title exist want]
+sent (haspart $0 $1) = {0:k} {1:w} own [all must make with create of exist want] +0.3
 sent (variants $0 $1) = {0:k} {1:N} variant [all own be must make create exist want in different of with]
 sent (detail $0 $1) = {0:k} {1:M} detail [be must all make of own]
 sent (boneturn $0 $1 $2) = {0:b} {1:k} {2:v} spin [be must all make of its by]
@@ -54,6 +59,7 @@ sent (follows $0 $1 $2) = {0:j} {1:k} {2:b} follow [be must all make of its move
 
 # Values that all share
 sent (global $0 $1) = {0:w} {1:n} variable|number [called create make be set begin start and title exist it with number own to want]
+sent (global $0 $1) = {0:w} {1:n} begin [called create make be set and title exist it with own to want] +0.05
 sent (globtext $0 $1) = {0:w} {1:s} variable|word [called create make be set begin start and title exist it with own to]
 
 # Tests
@@ -66,6 +72,7 @@ sent (always $0) = {0:c} always|must
 
 # When things happen
 sent (start @ (seq (set position $1))) = {0:o} {1:v} [be start all position make must set exist own begin]
+sent (start @ (seq (set position (vec (random (negof 10) 10) 0 (random (negof 10) 10))))) = {0:o} random position [be start all at make must set exist own begin different create it in] +0.25
 sent (start @ $0) = {0:S} start [all]
 sent (start @ (seq (set $0 $1))) = {0:P} {1:e} start [be all set make must begin own]
 sent (start @ (seq (set $0 $1))) = {0:P} {1:e} begin [be all set make must own] +0.1
@@ -86,6 +93,7 @@ act (move (along $0 $1)) = {o?} {0:d} {1:e} persec [with speed by be all must ow
 act (move $0) = {o?} move {0:v} persec [by with all must be to]
 act (move (its velocity)) = {o?} move velocity [with by its persec all must own be]
 act (set velocity (vec 0 0 0)) = {o?} stop [move still be all must make do want not spin]
+act (set velocity (vec 0 5 0)) = {o?} jump [be all must make do want up] +0.25
 act (addps heading $0) = {o?} spin {0:A} [persec by with all must be make always its own move speed to]
 act (set position (vec 0 0 0)) = {o?} origin [position set make to its move be all must reset own backward]
 act (set position $0) = {o?} position|move|make|set {0:v} [position set make to its move be all must own]
@@ -97,7 +105,7 @@ act (set $0 (times (its $0) 2)) = {o?} {0:P} double [be make all must set to]
 act (set $0 (times (its $0) 0.5)) = {o?} {0:P} halve [be make all must set to by decrease in]
 act (set $0 0) = {o?} {0:P} reset [be make all must to set]
 act (set $0 $1) = {o?} {0:P} set|make|be|equal {1:e} [to be make all must set by]
-act (if (gt (its $0) $1) (seq (set $0 $1))) = {o?} {0:P} {1:e} limit|atmost [be to all must by never greater not than high]
+act (if (gt (its $0) $1) (seq (set $0 $1))) = {o?} {0:P} {1:e} limit|atmost [be to all must by never greater not than high] +0.12
 
 # Values that change
 act (gadd $0 $1) = {0:l} increase {1:e} [by to be make must set and with up]
@@ -109,7 +117,8 @@ act (gset $0 (times $0 3)) = {0:l} triple [be make must set to]
 act (gset $0 (times $0 0.5)) = {0:l} halve [be make must set to by decrease in]
 act (gset $0 0) = {0:l} reset [be make must to set #0]
 act (gset $0 $1) = {0:l} set|make|be|equal|assign {1:e} [to be make must set by]
-act (let $0 $1) = {0:w} {1:e} be|assign|variable [for be set make to number]
+act (let $0 $1) = {0:w} {1:e} assign|variable [for be set make to number]
+act (let $0 $1) = {0:w} {1:e} be [for set make to number] +0.36
 act (gset $0 (sorted $0)) = {0:L} sort [in of make by]
 
 # Telling, keeping, ending
@@ -122,6 +131,7 @@ act (assert $0) = check {0:c} [must be always]
 
 # Choices and repetition
 act (if $0 $1) = if|when {0:c} {1:S} [then do]
+act (if (eq $0 $1) $2) = {0:e} {1:e} ifbe {2:S} [if when then do] +0.05
 act (ifelse $0 $1 $2) = if|when {0:c} {1:S} else {2:S} [then do]
 act (repeat $0 $1) = {0:N} times {1:S} [repeat do loop make]
 act (countup $0 $1 $2 $3) = {0:u} {1:e} {2:e} {3:S} [for all from to loop goover count between number of and do every in repeat eachone be]

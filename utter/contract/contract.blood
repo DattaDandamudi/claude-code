@@ -7,8 +7,10 @@ namespace contract
 
 /// Compiled code for processors with AVX2, and with AVX-512.
 pub const CODE_AT: [u64; 2] = [0x08000000, 0x18000000]
-/// One jump of 16 bytes for each name in `FUNCTIONS`, then their addresses, 8 bytes each.
-pub const JUMPS_AT: u64 = 0x04000000
+/// One jump of 16 bytes for each name in `FUNCTIONS`, then their addresses, 8 bytes each. The page is far from
+/// `CODE_AT` in the lower 24 bits too: processors remember jumps by those bits, and when a loop at the start of a program
+/// shared them with this table, the loop took up to 1.5 times as long.
+pub const JUMPS_AT: u64 = 0x04d6b000
 /// Tables both sides use; see `TABLES`.
 pub const TABLES_AT: u64 = 0x05000000
 /// Memory of the program, all zeros at the start.

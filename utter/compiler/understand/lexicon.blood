@@ -1,0 +1,294 @@
+/// What words mean: the table of grammar/meanings.txt, for one language and the signs that all share.
+namespace utter.understand
+
+/// One way to say a meaning: its words one after the other; single characters where words are not set apart.
+struct Form {
+    units: Vec<Vec<u32>>
+    /// after which of these words any ending may follow
+    open: Vec<bool>
+    what: u32
+    cost: f64
+}
+pub struct Lexicon {
+    /// the number of each meaning, by its name
+    pub names: Map<str, u32>
+    forms: Vec<Form>
+    /// places in `forms`, by the first letter
+    first: Map<u32, Vec<u32>>
+    /// numbers that words stand for, by meaning
+    values: Map<u32, f64>
+    spaced: bool
+    /// a name for each thing in a list
+    item: str
+}
+/// A meaning that stands somewhere.
+@derive(Copy)
+struct Hit {
+    /// the place after its last word
+    end: u64
+    what: u32
+    cost: f64
+}
+/// Words of another language than the writer's count a little less.
+const FOREIGN: f64 = 0.12
+
+/// A letter without its accents, small; 0 for signs that only change a letter.
+pub fn fold(c: u32) -> u32 {
+    let c = utter.syntax.lower(utter.syntax.normal(c))
+    if c < 0xc0 { return c }
+    if c < 0x180 {
+        return match c {
+            'à' | 'á' | 'â' | 'ã' | 'ä' | 'å' => 'a'
+            'ç' => 'c'
+            'è' | 'é' | 'ê' | 'ë' => 'e'
+            'ì' | 'í' | 'î' | 'ï' => 'i'
+            'ñ' => 'n'
+            'ò' | 'ó' | 'ô' | 'õ' | 'ö' => 'o'
+            'ù' | 'ú' | 'û' | 'ü' => 'u'
+            'ý' | 'ÿ' => 'y'
+            _ => c
+        }
+    }
+    // Hindi letters with and without a dot below, and the two signs for a nasal vowel
+    match c {
+        0x93c | 0x300 | 0x301 | 0x302 | 0x303 | 0x308 | 0x327 => 0
+        0x901 => 0x902
+        0x958 => 0x915
+        0x959 => 0x916
+        0x95a => 0x917
+        0x95b => 0x91c
+        0x95c => 0x921
+        0x95d => 0x922
+        0x95e => 0x92b
+        _ => c
+    }
+}
+pub fn folded(cs: [u32]) -> Vec<u32> {
+    let out: Vec<u32> = Vec.with_capacity(cs.len())
+    for c in cs {
+        let f = fold(c)
+        if f != 0 { out.push(f) }
+    }
+    out
+}
+/// Where the word or sign that begins at `i` ends. Digits stand alone, and so does each character of a language that
+/// does not set words apart.
+fn unit_end(cs: [u32], i: u64) -> u64 {
+    let c = cs[i]
+    let e = i + 1
+    if utter.syntax.is_digit(c) {
+        while e < cs.len() && utter.syntax.is_digit(cs[e]) { e += 1 }
+        return e
+    }
+    if !utter.syntax.is_word(c) || utter.syntax.is_cjk(c) || c == 0x3005 { return e }
+    while e < cs.len() && utter.syntax.is_word(cs[e]) && !utter.syntax.is_cjk(cs[e]) { e += 1 }
+    e
+}
+/// The words and signs of a text, folded.
+pub fn units_of(cs: [u32]) -> Vec<Vec<u32>> {
+    let out: Vec<Vec<u32>> = []
+    let i: u64 = 0
+    while i < cs.len() {
+        if utter.syntax.is_space(cs[i]) {
+            i += 1
+            continue
+        }
+        let e = unit_end(cs, i)
+        out.push(folded(cs[i..e]))
+        i = e
+    }
+    out
+}
+
+fn Lexicon.new(spaced: bool) -> Lexicon {
+    Lexicon { names: Map.new(), forms: [], first: Map.new(), values: Map.new(), spaced, item: "n" }
+}
+/// The number of a meaning; new ones get one.
+fn Lexicon.number(mut x: Lexicon, name: str) -> u32 {
+    if x.names.get_cloned(name) is .Some(i) { return i }
+    let i = x.names.len().to_u32()
+    x.names.insert(name.clone(), i)
+    if name.starts_with("#") {
+        if (try std.num.parse_f64(name[1..])) is .Ok(v) { x.values.insert(i, v) }
+    }
+    i
+}
+/// The number of a meaning, or one that nothing has.
+pub fn Lexicon.id(x: Lexicon, name: str) -> u32 { x.names.get_cloned(name) ?? 0xffffffff }
+/// Adds one wording of a meaning. "*" after a word stands for any ending.
+fn Lexicon.add(mut x: Lexicon, what: u32, wording: str, l: utter.syntax.Lang, cost: f64) {
+    let units: Vec<Vec<u32>> = []
+    let open: Vec<bool> = []
+    let cs = l.long(utter.syntax.chars(wording))
+    for u in units_of(cs) {
+        // "**" is a sign of its own, and so is a lone "*"
+        if u.len() == 1 && u[0] == '*' && units.len() > 0 && utter.syntax.is_word(units[units.len() - 1][0]) {
+            open[open.len() - 1] = true
+            continue
+        }
+        if u.is_empty() { continue }
+        units.push(u.clone())
+        open.push(false)
+    }
+    if units.is_empty() { return }
+    let c = units[0][0]
+    x.first.push_entry(c, x.forms.len().to_u32())
+    x.forms.push(Form { units: move units, open: move open, what, cost })
+}
+/// Reads the parts of the table that belong to a language: signs, its own words, and English ones, which people mix in.
+pub fn Lexicon.load(table: str, l: utter.syntax.Lang) -> Lexicon {
+    let x = Lexicon.new(l.spaced)
+    let on = false
+    let cost: f64 = 0.0
+    for line in table.lines() {
+        if line.starts_with("@") {
+            let code = line[1..].trim()
+            on = code == "all" || code == l.code || code == "en"
+            cost = if code == "en" && l.code != "en" { FOREIGN } else { 0.0 }
+            continue
+        }
+        if !on || line.starts_with("# ") || line == "#" { continue }
+        let at = line.find(" = ") catch { NotFound {} => continue }
+        let name = line[..at].clone()
+        if name == ".item" {
+            if cost == 0.0 { x.item = line[at + 3..].clone() }
+            continue
+        }
+        // small words of another language say nothing about this one
+        if cost > 0.0 && name.starts_with(".") { continue }
+        let what = x.number(name)
+        let words = line[at + 3..].clone()
+        for w in words.split(", ") { x.add(what, w, l, cost) }
+    }
+    x.grammar_words(l)
+    x
+}
+/// The language that has the most words of a text; `first` if several have.
+pub fn language(table: str, things: str, langs: Vec<utter.syntax.Lang>, text: str, first: u64) -> u64 {
+    let real = utter.Things.read(things)
+    let best = first
+    let most: u64 = 0
+    for i in 0..langs.len() {
+        let .Ok(s) = try utter.Sheet.of(text, langs[i]) else { continue }
+        let x = Lexicon.load(table, langs[i])
+        let nouns = real.nouns(langs[i].code)
+        let toks = tokens(s.src, 0, s.src.cs.len())
+        let n: u64 = 0
+        for k in 0..toks.len() {
+            let hits: Vec<Hit> = []
+            x.find(toks, k, mut hits)
+            let own = nouns.contains(std.text.lower(toks[k].text))
+            for h in hits { own = own || h.cost == 0.0 }
+            if own && toks[k].piece == .Word { n += 1 }
+        }
+        if n > most || n == most && i == first {
+            most = n
+            best = i
+        }
+    }
+    best
+}
+/// The words that the grammar has for units and materials.
+fn Lexicon.grammar_words(mut x: Lexicon, l: utter.syntax.Lang) {
+    for e in l.by_class[utter.syntax.Class.Expr.number()] {
+        if utter.syntax.unit(e.op) is .None { continue }
+        let what = x.number("unit.${e.op}")
+        for p in e.reads {
+            let words: Vec<str> = []
+            for y in p { if y is .Lit(w) { words.push(w.text.clone()) } }
+            if words.len() + 1 == p.len() { x.add(what, std.text.join(words, " "), l, 0.0) }
+        }
+    }
+    for i in 0..l.materials.len() {
+        let what = x.number("mat.${utter.syntax.MATERIALS[i]}")
+        for p in l.materials[i] {
+            let words: Vec<str> = []
+            for y in p { if y is .Lit(w) { words.push(w.text.clone()) } }
+            x.add(what, std.text.join(words, " "), l, 0.0)
+        }
+    }
+}
+
+/// Does a word fit, and with how much of an ending?
+fn fits(word: [u32], unit: Vec<u32>, open: bool) -> bool {
+    let n = unit.len()
+    if word.len() < n || !open && word.len() != n { return false }
+    // a short stem takes a short ending
+    if word.len() > n + if n < 4 { 3 } else { 6 } { return false }
+    for i in 0..n { if word[i] != unit[i] { return false } }
+    true
+}
+/// Everything that the words from `i` on can mean.
+fn Lexicon.find(x: Lexicon, words: Vec<Tok>, i: u64, mut out: Vec<Hit>) {
+    if words[i].low.is_empty() { return }
+    let .Some(list) = x.first.get_view(words[i].low[0]) else { return }
+    for k in list {
+        let f = x.forms[k.to_u64()]
+        let n = f.units.len()
+        if i + n > words.len() { continue }
+        let good = true
+        for j in 0..n {
+            if !fits(words[i + j].low, f.units[j], f.open[j]) {
+                good = false
+                break
+            }
+        }
+        if good { better(mut out, Hit { end: i + n, what: f.what, cost: f.cost }) }
+    }
+}
+/// Is this one word of the table?
+pub fn Lexicon.has(x: Lexicon, word: Vec<u32>) -> bool {
+    if word.is_empty() { return false }
+    let .Some(list) = x.first.get_view(word[0]) else { return false }
+    for k in list {
+        let f = x.forms[k.to_u64()]
+        if f.units.len() == 1 && fits(word, f.units[0], f.open[0]) { return true }
+    }
+    false
+}
+/// Keeps the cheapest hit of each meaning and length.
+fn better(mut out: Vec<Hit>, h: Hit) {
+    for x in mut out {
+        if x.end == h.end && x.what == h.what {
+            if h.cost < x.cost { x.cost = h.cost }
+            return
+        }
+    }
+    out.push(h)
+}
+/// Meanings of words that are one or two typing mistakes away.
+fn Lexicon.guess(x: Lexicon, word: Vec<u32>, i: u64, mut out: Vec<Hit>) {
+    let far: u64 = if word.len() >= 8 { 2 } else { 1 }
+    for f in x.forms {
+        if f.units.len() != 1 || f.units[0].len() < 4 { continue }
+        let d = distance(word, f.units[0], far)
+        if d <= far { better(mut out, Hit { end: i + 1, what: f.what, cost: f.cost + TYPO + (d - 1).to_f64() * 0.35 }) }
+    }
+}
+/// What a typing mistake costs.
+const TYPO: f64 = 0.4
+
+/// How many typing mistakes lie between two words: letters added, lost, changed, or two neighbours swapped.
+/// Anything beyond `most` is `most + 1`.
+pub fn distance(a: [u32], b: [u32], most: u64) -> u64 {
+    let n = a.len()
+    let m = b.len()
+    if n > m + most || m > n + most { return most + 1 }
+    let before: Vec<u64> = Vec.filled(m + 1, 0u64)
+    let last: Vec<u64> = Vec.from_fn(m + 1, { j => j })
+    for i in 1..n + 1 {
+        let now: Vec<u64> = Vec.filled(m + 1, i)
+        let least = i
+        for j in 1..m + 1 {
+            let same = a[i - 1] == b[j - 1]
+            let d = last[j - 1] + if same { 0 } else { 1 }
+            d = std.num.min(d, std.num.min(last[j], now[j - 1]) + 1)
+            if i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1] { d = std.num.min(d, before[j - 2] + 1) }
+            now[j] = d
+            least = std.num.min(least, d)
+        }
+        if least > most { return most + 1 }
+        before = std.mem.replace(mut last, move now)
+    }
+    std.num.min(last[m], most + 1)
+}

@@ -157,6 +157,30 @@ pub struct World {
     pivot_x: u64
     pivot_y: u64
     pivot_z: u64
+
+    // ---- the models of the program, see models.blood and skin.blood; rows are 0 if there is nothing for them
+    /// a `KindModel` for each kind of thing
+    kind_models: u64
+    /// for each part, counted through all kinds: what it is made of (u8), not 0 if its look changes or glows (u8), the
+    /// size of its smallest cells (f32); see `PartRows`
+    part_made: u64
+    part_changes: u64
+    part_fine: u64
+    /// u32 for each thing: the part that it is, NONE for the town and for shapes without parts
+    inst_part: u64
+    /// u64 for each thing: the address of the first `Posed` of its bones, 0 without
+    inst_bones: u64
+    /// a `Limb` for each cluster; u64 for each mesh: the address of its `Joints`, 0 without
+    cluster_limbs: u64
+    geo_joints: u64
+    /// u32 for each corner in the rows seen_*, only for models: the direction of the surface in the world, after the
+    /// bones have moved, see `packed_normal`
+    seen_normal: u64
+    /// what is clear and stands in front of the rest: as `depth` and `id`, with numbers of the same rows. Only up to date
+    /// if `has_clear`, the number of clear clusters in the view, is not 0
+    clear_depth: u64
+    clear_id: u64
+    has_clear: u64
 }
 pub const SHADE: u64 = 2048
 pub const ROOFS: u64 = 512

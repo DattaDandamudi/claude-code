@@ -1,0 +1,18 @@
+facts place:meadow count:butterfly:50 color:butterfly:colorful camera:circle
+en A meadow with 50 butterflies in different colors, the camera slowly circles around
+es Un prado con 50 mariposas de distintos colores, la cámara gira despacio alrededor
+fr Une prairie avec 50 papillons de différentes couleurs, la caméra tourne lentement autour
+de Eine Wiese mit 50 Schmetterlingen in verschiedenen Farben, die Kamera kreist langsam herum
+pt Um prado com 50 borboletas de várias cores, a câmara gira devagar em volta
+hi एक घास का मैदान जिसमें अलग-अलग रंगों की 50 तितलियाँ हों, कैमरा धीरे-धीरे चारों ओर घूमे
+ja 色とりどりの蝶が50匹いる草原、カメラはゆっくり周りを回る
+zh 草地上有50只不同颜色的蝴蝶，镜头慢慢地环绕
+then fewer:butterfly
+en not so many butterflies
+es no tantas mariposas
+fr pas autant de papillons
+de nicht so viele Schmetterlinge
+pt não tantas borboletas
+hi इतनी सारी तितलियाँ नहीं
+ja 蝶はそんなに多くなくていい
+zh 蝴蝶不要那么多

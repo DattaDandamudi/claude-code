@@ -1,0 +1,10 @@
+facts x:market hour:17-22 weather:snow many:light many:person
+also place:market
+en Christmas market in the evening, it snows, many lights and many people
+es Mercado de Navidad por la tarde-noche, nieva, muchas luces y mucha gente
+fr Marché de Noël le soir, il neige, beaucoup de lumières et beaucoup de monde
+de Weihnachtsmarkt am Abend, es schneit, viele Lichter und viele Menschen
+pt Mercado de Natal ao anoitecer, está a nevar, muitas luzes e muita gente
+hi शाम को क्रिसमस बाज़ार, बर्फ़ गिर रही है, बहुत सारी बत्तियाँ और बहुत सारे लोग
+ja 夕方のクリスマスマーケット、雪が降っていて、たくさんの明かりとたくさんの人
+zh 傍晚的圣诞市场，下着雪，很多灯和很多人

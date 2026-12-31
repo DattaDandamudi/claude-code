@@ -615,7 +615,8 @@ fn fill_corners(t: Tree, b: u64) needs { std.Unsafe, player.Machine, Work } {
                 let j = (c >> 3 & 7) + (q >> 1 & 1)
                 let k = (c >> 6) + (q >> 2)
                 if round == 0 {
-                    let v = t.corner(player.u64_at(b + B_LEVEL), player.u64_at(b + B_X) * 8 + i, player.u64_at(b + B_Y) * 8 + j, player.u64_at(b + B_Z) * 8 + k)
+                    let v = t.corner(player.u64_at(b + B_LEVEL), player.u64_at(b + B_X) * 8 + i, player.u64_at(b + B_Y) * 8 + j,
+                        player.u64_at(b + B_Z) * 8 + k)
                     p.push(v.x, v.y, v.z)
                 } else {
                     row<f32>(b + B_VALUES).set(i + 9 * (j + 9 * k), out.get(n))
@@ -791,7 +792,8 @@ fn hides_more(m: u64, v: [f32; 27]) -> bool {
     false
 }
 /// The change of the distance with each meter at place q of the 27 around cell c, as the net shows it. Its length is 0
-/// where the net does not tell.
+/// where the net does not tell: the distance to something small beside this place falls and rises again between places of
+/// the net, and that bends the net by about as much as the distance itself.
 @overflow(wrap)
 fn Look.guess_slope(l: Look, at: u64, i: u64, j: u64, k: u64) -> Point needs { std.Unsafe } {
     let place = at + i + NET * (j + NET * k)
@@ -799,15 +801,13 @@ fn Look.guess_slope(l: Look, at: u64, i: u64, j: u64, k: u64) -> Point needs { s
     let g: [f32; 3] = [0.0; 3]
     let where: [u64; 3] = [i, j, k]
     let step: [u64; 3] = [1, NET, NET * NET]
+    let bent = least(0.12 * l.h, 0.4 * std.f32.abs(v))
     for a in 0..3u64 {
-        let before = if where[a] > 0 { v - l.net.get(place - step[a]) } else { 0.0 }
-        let after = if where[a] < 2 { l.net.get(place + step[a]) - v } else { 0.0 }
-        if where[a] == 1 {
-            if std.f32.abs(before - after) > 0.12 * l.h { return point(0.0, 0.0, 0.0) }
-            g[a] = (before + after) * 0.5
-        } else {
-            g[a] = before + after
-        }
+        let first = place - where[a] * step[a]
+        let before = l.net.get(first + step[a]) - l.net.get(first)
+        let after = l.net.get(first + step[a] * 2) - l.net.get(first + step[a])
+        if std.f32.abs(before - after) > bent { return point(0.0, 0.0, 0.0) }
+        g[a] = if where[a] == 0 { before * 1.5 - after * 0.5 } else if where[a] == 1 { (before + after) * 0.5 } else { after * 1.5 - before * 0.5 }
     }
     let r = 2.0 / l.h
     let p = point(g[0] * r, g[1] * r, g[2] * r)
@@ -877,13 +877,18 @@ fn Look.ask_edges(mut l: Look, t: Tree) needs { std.Unsafe, player.Machine, Work
 const ON_SURFACE: u32 = 0
 const FROM_EMPTY: u32 = 1
 const FROM_EDGE: u32 = 2
-/// Is a place in cell c, more than a hundredth of its size away from its sides?
+/// Does cell c hold place p, which was found by going from somewhere along g? If g leads along a side, a place on that
+/// side counts for both cells there: each would leave something small on it to the other. If g leads to the side, the
+/// place does not count.
 @overflow(wrap) @inline(always)
-fn Look.holds(l: Look, t: Tree, c: u64, p: Point) -> bool {
+fn Look.holds(l: Look, t: Tree, c: u64, p: Point, g: Point) -> bool {
     let q = l.net_place(t, (c & 7) * 2, (c >> 3 & 7) * 2, (c >> 6) * 2)
-    let a = l.h * 0.01
-    let b = l.h * 0.99
-    p.x > q.x + a && p.x < q.x + b && p.y > q.y + a && p.y < q.y + b && p.z > q.z + a && p.z < q.z + b
+    let a = least(l.h * 0.01, t.fine * 0.1)
+    let along = 0.05 * g.length()
+    let x = if std.f32.abs(g.x) < along { -a } else { a }
+    let y = if std.f32.abs(g.y) < along { -a } else { a }
+    let z = if std.f32.abs(g.z) < along { -a } else { a }
+    p.x > q.x + x && p.x < q.x + l.h - x && p.y > q.y + y && p.y < q.y + l.h - y && p.z > q.z + z && p.z < q.z + l.h - z
 }
 /// Asks for the direction at place q of the 27.
 @overflow(wrap)
@@ -909,7 +914,7 @@ fn Look.check_empty(mut l: Look, t: Tree, c: u64) needs { std.Unsafe, player.Mac
         if a > 0.56 * l.h { continue }
         let g = l.guess_slope(at, i, j, k)
         let r = g.dot(g)
-        if r > 0.0 && !l.holds(t, c, l.net_place(t, (c & 7) * 2 + i, (c >> 3 & 7) * 2 + j, (c >> 6) * 2 + k).minus(g.times(v / r))) { continue }
+        if r > 0.0 && !l.holds(t, c, l.net_place(t, (c & 7) * 2 + i, (c >> 3 & 7) * 2 + j, (c >> 6) * 2 + k).minus(g.times(v / r)), g) { continue }
         if n < 6 { named[n] = q }
         n += 1
     }
@@ -1018,7 +1023,7 @@ fn Look.ask_checks(mut l: Look, t: Tree) needs { std.Unsafe, player.Machine, Wor
             continue
         }
         p = p.minus(g.times(middle_of_four(l.out, at) / r))
-        if !l.holds(t, c, p) { continue }
+        if !l.holds(t, c, p, g) { continue }
         if kind == FROM_EMPTY || l.off_planes(t, c, p) > l.slack * 2.0 { l.state.set(c, DIVIDE) }
     }
     for c in 0..512u64 {
@@ -1072,7 +1077,8 @@ fn Look.check_flat(mut l: Look, t: Tree) needs { std.Unsafe, player.Machine, Wor
             if std.f32.abs(q[a]) > 0.5 { continue }
             for side in 0..2u64 {
                 let w = (if side == 0 { -deep } else { deep }) / long
-                l.p.push(middle.x + (q[0] + g[0] * w) * l.h, middle.y + (q[1] + g[1] * w) * l.h, middle.z + (q[2] + g[2] * w) * l.h)
+                l.p.push(middle.x + (q[0] + g[0] * w) * l.h, middle.y + (q[1] + g[1] * w) * l.h,
+                    middle.z + (q[2] + g[2] * w) * l.h)
                 expected.push(w * long * long)
                 l.notes.push(c.to_u32())
             }
@@ -1595,7 +1601,8 @@ pub fn find_steep(index: i64, argument: u64) {
                 if !has_bit(b + B_SPLIT, c) { continue }
                 for q in 0..27u64 {
                     let i = q.to_i64()
-                    let f = stands_at(b, (c & 7).to_i64() + i % 3 - 1, (c >> 3 & 7).to_i64() + i / 3 % 3 - 1, (c >> 6).to_i64() + i / 9 - 1)
+                    let f = stands_at(b, (c & 7).to_i64() + i % 3 - 1, (c >> 3 & 7).to_i64() + i / 3 % 3 - 1,
+                        (c >> 6).to_i64() + i / 9 - 1)
                     if f.what == CELL_LARGER { notes.push(f.brick << 9 | f.cell) }
                 }
             }
@@ -2349,7 +2356,8 @@ fn ways_of(t: Tree, e: Edge) -> Ways needs { std.Unsafe } {
     }
     let d = t.points.get(e.spots[3].to_u64())
     Ways {
-        one: least(agrees(a, b, c, e.ahead), agrees(a, c, d, e.ahead)), two: least(agrees(b, c, d, e.ahead), agrees(b, d, a, e.ahead)),
+        one: least(agrees(a, b, c, e.ahead), agrees(a, c, d, e.ahead)), two: least(agrees(b, c, d, e.ahead),
+            agrees(b, d, a, e.ahead)),
     }
 }
 /// Below this a triangle needs help.
@@ -2638,3 +2646,4 @@ fn mesh_of_tree(mut t: Tree, at: u64, mut d: Detailed) needs { std.Unsafe, playe
     t.around.release()
     t.firsts.release()
 }
+

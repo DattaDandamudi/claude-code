@@ -1,0 +1,73 @@
+namespace player.together
+
+/// Numbers that look random and are the same in every run with the same seed.
+struct Dice { state: u64 }
+@overflow(wrap)
+fn Dice.below(mut d: Dice, n: u64) -> u64 {
+    d.state += 0x9e3779b97f4a7c15
+    let z = (d.state ^ d.state >> 30) * 0xbf58476d1ce4e5b9
+    z = (z ^ z >> 27) * 0x94d049bb133111eb
+    (z ^ z >> 31) % n
+}
+/// A player who mostly holds what they held, moves the mouse, and sometimes plays the piano.
+fn some_row(mut d: Dice, ticks: u64) -> Row {
+    let row = Row.new(0)
+    let h = NOTHING
+    for _ in 0..ticks {
+        h = h.later()
+        let x = d.below(20)
+        if x == 0 { h.here = !h.here }
+        if x < 4 { for _ in 0..d.below(3) + 1 { h = h.with(d.below(256).to_u8(), d.below(2) == 0) } }
+        if x == 19 { for k in 0..256u64 { h = h.with(k.to_u8(), d.below(2) == 0) } }
+        if x > 4 && x < 10 { h.moves[d.below(MOVES)] = d.below(1 << 32).to_u32() }
+        row.add(h)
+    }
+    row
+}
+test "keys come and go" {
+    let h = NOTHING.with(65, true).with(255, true).with(0, true).with(65, false)
+    assert h.has(255) && h.has(0) && !h.has(65) && !h.has(64) && h.changes(NOTHING) == 2
+    h.moves[2] = 7
+    h.moves[4] = 9
+    assert h.later().moves[2] == 0 && h.later().moves[4] == 9 && h.later().has(255)
+}
+test "a run of ticks arrives as it was sent, and short ones take few bytes" (seed: u64) {
+    let d = Dice { state: seed }
+    let row = some_row(mut d, 600)
+    for _ in 0..40u64 {
+        let from = d.below(600)
+        let end = std.num.min(600u64, from + d.below(300))
+        let room: u64 = if d.below(3) == 0 { 40 } else { 30000 }
+        let out: Vec<u8> = []
+        write_run(mut out, row, from, end, room)
+        let p = Parcel.of(out)
+        let .Some(run) = read_run(mut p) else { assert false; return }
+        assert run.from == from && p.left() == 0
+        if room > 40 { assert run.held.len() == std.num.min(end - from, 255u64) } else { assert out.len() < 40 + 5 + 100 }
+        for i in 0..run.held.len() { assert run.held[i] == row.at(from + i) }
+    }
+    let idle = Row.new(0)
+    for _ in 0..200u64 { idle.add(Held { keys: [0; 4], moves: [0; 16], here: true }) }
+    let out: Vec<u8> = []
+    write_run(mut out, idle, 0, 200, 1000)
+    assert out.len() == 8
+}
+test "bytes that make no sense give nothing" (seed: u64) {
+    let d = Dice { state: seed }
+    for _ in 0..200u64 {
+        let b: Vec<u8> = []
+        for _ in 0..d.below(60) { b.push(d.below(256).to_u8()) }
+        let p = Parcel.of(b)
+        if read_run(mut p) is .Some(run) { assert run.held.len() <= 255 }
+    }
+    // cut short in every place
+    let row = some_row(mut d, 30)
+    let out: Vec<u8> = []
+    write_run(mut out, row, 0, 30, 30000)
+    for n in 0..out.len() {
+        let b: Vec<u8> = []
+        for i in 0..n { b.push(out[i]) }
+        let p = Parcel.of(b)
+        assert read_run(mut p) is .None
+    }
+}

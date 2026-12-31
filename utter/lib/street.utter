@@ -1,0 +1,368 @@
+[ Things that stand in streets, modelled down to the last screw. Inside these calculations lengths are millimeters: m is a place in millimeters, the ground lies at height 0, the front looks along z, and v is the variant, a whole number from 0. A shape in meters is "(the painted iron of a hydrant at (the point times 1000) for 0) divided by 1000". ]
+This program uses the library "geometry".
+This program uses the library "patterns".
+This program uses the library "details".
+
+To find "the luck (n) of (v)", use the fractional part of (43758.5453 times (the sine of (v times 12.9898 plus n times 78.233 plus 1))).
+
+[ ---- hydrant ----
+A dry barrel hydrant with two hose nozzles and a pumper nozzle, 760 millimeters above the ground.
+Measured and described in: AWWA C502 as told by the specification of a maker (weather shield in one piece with the operating nut, safety flange that breaks, set screws in the nozzles, caps on chains, marks for name, valve opening, direction of opening and year: https://www.mh-valve.com/upl/downloads/mhva/products/documents/general-specifications-129.pdf ); nozzles at least 457 above the ground (https://www.denverwater.org/sites/default/files/ms-13-dry-barrel-fire-hydrants-15th-ed.pdf); pentagon nuts 38.1 from a corner to the side across at the foot and 36.5 at the top, at least 25 high (http://www.unitedwaterproducts.com , model F-06). Threads of the nozzles: NFPA 1963, 2.5-7.5 NH is 77.9 and 4.5-4 NH 146.3 millimeters wide. The name on it is invented. ]
+To find the hydrant height of v, use 760.
+
+[ The pentagon nut on caps and on top: from height 0 up. ]
+To find "the pentagon nut at (p) as high as (high)":
+    Let out be the length of (the x of p, 0, the z of p).
+    Let y be the y of p.
+    Let wide be 38.1 minus 1.6 times y divided by high.
+    Let side be (the outline with 5 sides at (the x of p) and (the z of p) as wide as wide) times 0.99.
+    Let cone be 0.45 times (out minus 18) plus 0.89 times (y minus high).
+    Let top be (the larger of cone and (y minus high)) held within (minus y) with edges of 0.5.
+    The answer is side held within top with edges of 2.6.
+
+[ The turned outline of barrel and flanges, without bolts, nozzles and letters. ]
+To find "the hydrant barrel at (out) and (y)":
+    Let d be 1000.
+    If y is less than 330:
+        d becomes out minus (either, when y is less than 101, 92 or else 96).
+        If y is less than 180:
+            Let foot be the disc at out and y of radius 152 from -40 to 22 with edges of 3.
+            Let low be the disc at out and y of radius 156 from 80 to 100 with edges of 2.5.
+            Let high be the disc at out and y of radius 156 from 103 to 125 with edges of 2.5.
+            d becomes ((d joined to foot with a fillet of 26) joined to low with a fillet of 20) joined to high with a fillet of 26.
+            [ the joint of the breaking flange stays open ]
+            d becomes the larger of d and (minus (the plate outline at (out minus 156) and (y minus 101.5) of 8 by 1.5 with corners of 0.4)).
+    Otherwise:
+        d becomes (out minus 96 minus 16 times the ramp of y from 330 to 392) times 0.96.
+        d becomes d held within (y minus 568) with edges of 1.
+        Let rim be the disc at out and y of radius 148 from 547 to 568 with edges of 2.5.
+        d becomes d joined to rim with a fillet of 24.
+    The answer is d.
+[ Marks cast on the barrel: name, valve opening of 5 1/4 inches and year in front, class behind. ]
+To find "the hydrant marks on (d) at (p) for (v)":
+    If d is greater than 4, the answer is d minus 1.9.
+    If d is less than -3, the answer is d.
+    Let y be the y of p.
+    If y is less than 180 or y is greater than 345, the answer is d.
+    Let along be 96 times the angle of (the x of p, 0, the z of p).
+    Let line be 9.
+    If the z of p is greater than 0:
+        If y is greater than 292:
+            line becomes 21 times (the word 15, 19, 20, 18, 1, 22, 5, 14, 0 at (along divided by 21, (y minus 312) divided by 21, 0) with 8 letters every 0.8) minus 1.7.
+        Otherwise:
+            If y is greater than 262:
+                line becomes 13 times (the word 35, 41, 31, 42, 34, 0, 22, 15, 0 at (along divided by 13, (y minus 276) divided by 13, 0) with 8 letters every 0.76) minus 1.2.
+            Otherwise:
+                line becomes 16 times (the number (1968 plus the whole part of (41 times the luck 3 of v)) at (along divided by 16, (y minus 243) divided by 16, 0) with 4 digits every 0.82) minus 1.35.
+    Otherwise:
+        Let back be 96 times (the angle of (minus the x of p, 0, minus the z of p)).
+        line becomes 14 times (the word 32, 35, 30, 0, 16, 19, 9, 0, 0 at (back divided by 14, (y minus 300) divided by 14, 0) with 7 letters every 0.78) minus 1.25.
+    The answer is d joined to (the raised mark with line at d standing 1.8) with a fillet of 1.2.
+[ Barrel, flanges, nozzle hubs and all their bolts. ]
+To find "the hydrant body at (p) for (v)":
+    Let y be the y of p.
+    Let out be the length of (the x of p, 0, the z of p).
+    Let far be the larger of (out minus 172) and (y minus 612).
+    If far is greater than 40, the answer is far.
+    Let d be the hydrant barrel at out and y.
+    [ the middle third carries the marks; the mold parted at the sides ]
+    If y is at most 340, d becomes the smaller of d and (362 minus y).
+    If y is greater than 340 and y is less than 570:
+        Let h be (the absolute value of the x of p, y minus 465, the z of p).
+        Let hub be the disc at (the length of (0, the y of h, the z of h)) and (the x of h) of radius 57 from 60 to 137 with edges of 4.
+        d becomes d joined to hub with a fillet of 30.
+        Let pump be the disc at (the length of (the x of p, y minus 458, 0)) and (the z of p) of radius 87 from 60 to 141 with edges of 4.
+        d becomes d joined to pump with a fillet of 26.
+        [ set screws that hold the nozzles, sunk into the hubs, at the upper rear ]
+        Let s be ((h minus (124, 0, 0)) turned about the width by 0.9).
+        Let hole be the disc at (the length of (the x of s, 0, the z of s)) and (the y of s) of radius 4.2 from 40 to 70 with edges of 0.3.
+        d becomes d hollowed by hole with edges of 0.8.
+        Let screw be the disc at (the length of (the x of s, 0, the z of s)) and (the y of s) of radius 3.9 from 40 to 55.6 with edges of 0.4.
+        screw becomes the larger of screw and (minus (the larger of (the hexagon at (the x of s) and (the z of s) as wide as 4) and (52 minus the y of s))).
+        d becomes d joined with screw.
+    Let seam be the bump of (the z of p) over 2.2.
+    If seam is greater than 0 and y is greater than 128 and y is less than 545, d decreases by 0.7 times (the parting line at (the z of p) and y as wide as 2.2).
+    If y is less than 345, d becomes the hydrant marks on d at p for v.
+    [ bolts: eight on every flange, those of the foot between the others ]
+    If out is greater than 104 and out is less than 190:
+        If y is between 180 and 500, d becomes the smaller of d and (the larger of 20 and (the smaller of (y minus 140) and (520 minus y))).
+        If y is less than 180:
+            If y is less than 52:
+                [ what is left out here begins at 56 ]
+                d becomes the smaller of d and (57 minus y).
+                Let f be ((p turned about the height by 0.3927) folded into 8 parts around the height) minus (0, 22, 130).
+                Let turned be (f turned about the height by (2 times the part of (p turned about the height by 0.3927) out of 8 around the height plus v)).
+                Let b be ((the nut at (turned minus (0, 2.8, 0)) for thread 16) joined with (the washer at f for thread 16)) joined with (the threaded rod at f of size 16 from -10 to 25).
+                d becomes d joined to b with a fillet of 2.
+            Otherwise:
+                Let k be the part of p out of 8 around the height.
+                Let f be (p folded into 8 parts around the height) minus (0, 0, 132).
+                Let up be f minus (0, 127.8, 0).
+                Let down be (the x of f, 77.4 minus the y of f, the z of f).
+                Let b be (the bolt head at (up turned about the height by (1.7 times k plus v)) for thread 16) joined with (the washer at (up plus (0, 2.8, 0)) for thread 16).
+                Let c be ((the nut at (down turned about the height by (2.3 times k plus v)) for thread 16) joined with (the washer at (down plus (0, 2.8, 0)) for thread 16)) joined with (the threaded rod at down of size 16 from -10 to 21).
+                d becomes d joined to (b joined with c) with a fillet of 2.
+                [ notches between the bolts, where the lower ring breaks when a car hits the hydrant ]
+                If y is less than 102:
+                    Let g be (p turned about the height by 0.3927) folded into 8 parts around the height.
+                    d becomes d hollowed by (the plate outline at (the x of g) and (the z of g minus 157) of 3.5 by 13 with corners of 3.4) with edges of 1.5.
+        If y is greater than 500:
+            Let k be the part of p out of 8 around the height.
+            Let f be (p folded into 8 parts around the height) minus (0, 0, 129).
+            Let up be f minus (0, 594.8, 0).
+            Let down be (the x of f, 544.4 minus the y of f, the z of f).
+            Let c be ((the nut at (down turned about the height by (2.3 times k plus v)) for thread 16) joined with (the washer at (down plus (0, 2.8, 0)) for thread 16)) joined with (the threaded rod at down of size 16 from -10 to 20).
+            d becomes d joined to c with a fillet of 2.
+    The answer is d.
+[ Bonnet with eight ribs and bolts, weather shield with OPEN and an arrow, operating nut. ]
+To find "the hydrant top at (p) for (v)":
+    Let y be the y of p.
+    Let out be the length of (the x of p, 0, the z of p).
+    Let far be the larger of (out minus 60 minus 95 times the ramp of (minus y) from -690 to -600) and (the absolute value of (y minus 662)) minus 100.
+    If far is greater than 40, the answer is far.
+    Let d be 1000.
+    If y is less than 712:
+        Let dome be the egg at (out, y minus 586, 0) of half sizes (114, 112, 114).
+        dome becomes dome joined to (the disc at out and y of radius 40 from 640 to 703 with edges of 3) with a fillet of 22.
+        Let rim be the disc at out and y of radius 148 from 571 to 592 with edges of 2.5.
+        d becomes dome joined to rim with a fillet of 16.
+        d becomes d held within (571 minus y) with edges of 1.
+        [ ribs stand between the bolts; they are thicker at the root so that they come out of the mold ]
+        Let g be (p turned about the height by 0.3927) folded into 8 parts around the height.
+        Let rib be ((the absolute value of (the x of g)) minus 3.6 plus 0.12 times dome) held within ((dome minus 11) held within (out minus 126) with edges of 10) with edges of 3.5.
+        rib becomes rib held within (the larger of (y minus 694) and (575 minus y)) with edges of 4.
+        d becomes d joined to rib with a fillet of 9.
+        If out is greater than 100 and y is greater than 585:
+            Let k be the part of p out of 8 around the height.
+            Let up be (p folded into 8 parts around the height) minus (0, 594.8, 129).
+            Let b be (the bolt head at (up turned about the height by (1.3 times k plus v)) for thread 16) joined with (the washer at (up plus (0, 2.8, 0)) for thread 16).
+            d becomes d joined to b with a fillet of 2.
+    If y is greater than 680:
+        Let turn be 0.6 times (the luck 5 of v) minus 0.3.
+        Let q be p turned about the height by turn.
+        [ a hood with a skirt, open below ]
+        Let shield be the disc at out and y of radius 59 from 698 to 727 with edges of 11.
+        shield becomes the larger of shield and (minus (the disc at out and y of radius 54 from 680 to 720 with edges of 8)).
+        shield becomes shield held within (out minus 58) with edges of 1.
+        shield becomes shield joined to (the disc at out and y of radius 29 from 716 to 733 with edges of 3) with a fillet of 8.
+        If y is greater than 722 and out is greater than 30:
+            Let a be 44 times the angle of (the x of q, 0, the z of q).
+            Let word be 12 times (the word 15, 16, 5, 14, 0, 0, 0, 0, 0 at (a divided by 12, (44 minus out) divided by 12, 0) with 4 letters every 0.84) minus 1.1.
+            Let bar be the plate outline at (a minus 66) and (out minus 44) of 36 by 1.6 with corners of 1.
+            Let tip be the larger of (0.8 times (the absolute value of (out minus 44)) plus 0.6 times (a minus 117)) and (100 minus a).
+            shield becomes shield joined to (the raised mark with (word joined with (bar joined with tip)) at (y minus 727) standing 1.6) with a fillet of 0.8.
+        d becomes d joined with shield.
+        d becomes d joined to (the pentagon nut at (q minus (0, 732, 0)) as high as 28) with a fillet of 3.
+        [ the plug for oil in the middle of the nut ]
+        Let plug be the disc at out and y of radius 7.5 from 757.2 to 780 with edges of 0.2.
+        d becomes d hollowed by plug with edges of 0.6.
+        d becomes d joined with (the larger of (the disc at out and y of radius 7.1 from 740 to 758.8 with edges of 0.6) and (minus (the larger of (the hexagon at (the x of p) and (the z of p) as wide as 6) and (755 minus y)))).
+    The answer is d.
+[ A cap of radius r and depth deep on its nozzle: the axis is the height, the open end lies at 0. ribs is 1 for ribs on its face. ]
+To find "the hydrant cap at (q) of radius (r) and depth (deep) with ribs (ribs)":
+    Let y be the y of q.
+    Let out be the length of (the x of q, 0, the z of q).
+    Let far be the larger of (out minus r) and (the absolute value of (y minus 38) minus 48).
+    If far is greater than 30, the answer is far.
+    Let cup be the disc at out and y of radius (r minus 1.5) from 0 to deep with edges of 6.
+    [ a bead around the open end, a shallow dome in front ]
+    cup becomes cup held within (minus y) with edges of 1.
+    cup becomes cup joined to (the disc at out and y of radius r from 0 to 8 with edges of 2) with a fillet of 3.
+    Let wide be 3.2 times r.
+    Let dome be ((the length of (out, y minus deep minus 6 plus wide, 0)) minus wide) held within (out minus r plus 10) with edges of 3.
+    cup becomes cup joined to (dome held within (deep minus 4 minus y) with edges of 1) with a fillet of 3.
+    [ the bore for the thread of the nozzle ]
+    cup becomes the larger of cup and (minus (the disc at out and y of radius (r minus 9) from -20 to (deep minus 12) with edges of 2)).
+    If ribs is greater than 0.5:
+        Let g be q folded into 6 parts around the height.
+        Let rib be ((the absolute value of (the x of g)) minus 3) held within (((y minus deep minus 13) held within (out minus r plus 13) with edges of 5) held within (20 minus out) with edges of 5) with edges of 3.
+        cup becomes cup joined to (rib held within (deep minus 5 minus y) with edges of 1) with a fillet of 5.
+    Otherwise:
+        [ three lugs for a spanner on the skirt ]
+        Let g be q folded into 3 parts around the height.
+        cup becomes cup joined to (the bar at g from (0, 14, r minus 2) to (0, deep minus 5, r minus 2) of radius 5) with a fillet of 5.
+    [ neck for the ring of the chain, flange and nut ]
+    cup becomes cup joined to (the disc at out and y of radius 15.5 from (deep minus 5) to (deep plus 24) with edges of 1) with a fillet of 5.
+    The answer is cup joined to (the pentagon nut at (q minus (0, deep plus 18, 0)) as high as 27) with a fillet of 0.5.
+[ The three caps; the hose caps left and right are turned differently. ]
+To find "the hydrant caps at (p) for (v)":
+    Let side be either, when the x of p is less than 0, 1 or else 0.
+    Let u be the absolute value of the x of p.
+    [ the cap on the other side is left out, but not how near it may be ]
+    If u is greater than the z of p, the answer is (the larger of 1 and (the larger of (145 minus the z of p) and (u minus 88))) joined with the hydrant cap at ((465 minus the y of p, u minus 142, the z of p) turned about the height by (2.1 times side plus 6.28 times the luck (7 plus side) of v)) of radius 52 and depth 30 with ribs 0.
+    The answer is (the larger of 1 and (the larger of (141 minus u) and (the z of p minus 57))) joined with the hydrant cap at (((the x of p), the z of p minus 146, 458 minus the y of p) turned about the height by (6.28 times the luck 9 of v)) of radius 88 and depth 36 with ribs 1.
+[ The bronze nozzles that show between hub and cap. ]
+To find "the hydrant nozzles at (p)":
+    Let u be the absolute value of the x of p.
+    If u is greater than the z of p:
+        Let r be the length of (0, the y of p minus 465, the z of p).
+        Let lip be the disc at r and u of radius 47 from 130 to 140 with edges of 1.
+        lip becomes lip joined with (the threaded rod at (the y of p minus 465, u, the z of p) of size 77.9 from 130 to 162).
+        The answer is lip joined with (the larger of 1 and (the larger of (128 minus the z of p) and (u minus 82))).
+    Let r be the length of (the x of p, the y of p minus 458, 0).
+    Let lip be the disc at r and (the z of p) of radius 81 from 130 to 144 with edges of 1.
+    The answer is lip joined with (the threaded rod at (the x of p, the z of p, the y of p minus 458) of size 146.3 from 130 to 170).
+[ Gaskets between the flanges, squeezed out a little here and there. ]
+To find "the hydrant gaskets at (p)":
+    Let out be the length of (the x of p, 0, the z of p).
+    Let y be the y of p.
+    Let d be the disc at out and y of radius (145 plus 1.5 times the noise at (p divided by 14)) from 567 to 572 with edges of 1.
+    The answer is d joined with (the disc at out and y of radius (150 plus 1.5 times the noise at (p divided by 14)) from 99 to 104 with edges of 1).
+[ Rings on the necks of the caps, chains and the eyes on the barrel. ]
+To find "the hydrant chains at (p) for (v)":
+    Let far be the length of (the larger of 0 and (the absolute value of (the x of p) minus 198), the larger of 0 and (the absolute value of (the y of p minus 375) minus 118), the larger of 0 and (the absolute value of (the z of p minus 105) minus 125)).
+    If far is greater than 20, the answer is far.
+    Let side be either, when the x of p is less than 0, 1 or else 0.
+    Let h be (the absolute value of the x of p, the y of p, the z of p).
+    [ hose caps ]
+    Let ring be the hoop at (the length of (0, the y of h minus 460.5, the z of h)) and (the x of h minus 181 plus 0.12 times (the y of h minus 480)) of radius 21 and wire 4.5.
+    Let links be 14 plus 2 times the whole part of (2.99 times the luck (11 plus side) of v).
+    Let d be ring joined with (the chain at h from (183.5, 441.5, 0) to (92.5, 370, 78) of links links 16 long, 13.7 wide, of wire 4).
+    d becomes d joined with (the chain eye at ((h minus (81.5, 372, 68.5)) turned about the height by 0.872)).
+    [ pumper cap ]
+    d becomes d joined with (the hoop at (the length of (the x of p, the y of p minus 453.5, 0)) and (the z of p minus 192.5 plus 0.1 times (the y of p minus 470)) of radius 21 and wire 4.5).
+    d becomes d joined with (the chain at p from (0, 434.5, 196) to (-54.5, 349, 105) of 16 links 16 long, 13.7 wide, of wire 4).
+    d becomes d joined with (the chain eye at ((p minus (-46, 351, 89)) turned about the height by -0.477)).
+    If d is greater than 1, the answer is d minus 0.3.
+    [ rust swells into a crust, zinc wears off in fine facets ]
+    The answer is d minus (0.16 times (the chain rust at p for v) times (0.7 plus the noise at (p divided by 0.7))) minus 0.035 times (the noise at (p divided by 0.9)) minus 0.05 times (the noise at (p divided by 2.4)).
+[ An eye screwed into the casting, which stands on z = 0. ]
+To find "the chain eye at (q)":
+    Let ring be the length of ((the length of (0, the y of q, the z of q minus 13)) minus 6.5, the x of q, 0) minus 2.5.
+    Let stem be the bar at q from (0, 0, -8) to (0, 0, 5) of radius 2.8.
+    Let foot be the disc at (the length of (the x of q, the y of q, 0)) and (the z of q) of radius 8 from -6 to 1.5 with edges of 1.
+    The answer is (ring joined to stem with a fillet of 2) joined with foot.
+
+[ ---- paint. How much is gone where: edges, nuts and letters lose it first, and the foot, where stones and mowers hit it. ---- ]
+To find "the wear of a hydrant at (p) for (v)":
+    Let y be the y of p.
+    Let out be the length of (the x of p, 0, the z of p).
+    Let age be 0.02 plus 0.15 times (the luck 1 of v) plus 0.07 times the noise at (p divided by 85 plus (v, 3, 1)).
+    Let w be 0.
+    [ heads of the bolts and rims of the flanges ]
+    w increases by 0.13 times (the bump of (out minus 130) over 16) times ((the bump of (y minus 133) over 9) plus (the bump of (y minus 600) over 9) plus (the bump of (y minus 34) over 18)).
+    w increases by 0.2 times (the ramp of out from 145 to 154) times (either, when y is less than 300, 1 or else 0).
+    w increases by 0.2 times (the ramp of out from 137 to 147) times (the bump of (y minus 570) over 30).
+    [ nuts that wrenches grip ]
+    w increases by 0.42 times (the ramp of y from 734 to 758) times (the ramp of out from 14 to 20).
+    w increases by 0.1 times the ramp of y from 726 to 729.
+    Let u be the absolute value of the x of p.
+    w increases by 0.3 times (the ramp of (the larger of u and (the z of p)) from 188 to 214).
+    w increases by 0.1 times (the ramp of (the larger of u and (the z of p)) from 142 to 143).
+    [ the foot ]
+    w increases by 0.14 times (the ramp of (90 minus y) from 0 to 80).
+    The answer is age plus w.
+[ How far a place is inside a chip; less than 0 where the paint still holds. ]
+To find "the chipped paint of a hydrant at (p) for (v)", use the chips at (p plus (31 times v, 0, 17 times v)) worn by (the wear of a hydrant at p for v) as large as 11.
+[ Many coats of paint: they round the grain of the iron and run down where too much was put on; where they are gone the coats show as steps down to the iron. ]
+To find "(d) painted and worn at (p) for (v)":
+    If d is greater than 3, the answer is d minus 1.6.
+    If d is less than -4, the answer is d.
+    Let y be the y of p.
+    Let skin be d minus 0.28 times (the cast skin at p with grains of 4) minus 0.35 times (the noise at (p divided by 19)).
+    [ runs below the edges of the upper flange and the nozzles ]
+    Let angle be the angle of (the x of p, 0, the z of p).
+    Let out be the length of (the x of p, 0, the z of p).
+    If y is between 180 and 372, skin decreases by 0.75 times (the paint runs at (angle times 100) and (372 minus y) every 21 no longer than 120).
+    If y is between 330 and 547, skin decreases by 0.6 times (the paint runs at (angle times 112 plus 300) and (546 minus y) every 26 no longer than 60).
+    Let gone be the chipped paint of a hydrant at p for v.
+    If gone is less than -4, the answer is skin minus the brushed skin at y and (angle times 105 plus 0.3 times out).
+    skin decreases by the brushed skin at y and (angle times 105 plus 0.3 times out).
+    [ the edge of the paint lifts a little; the iron below is pitted ]
+    skin decreases by 0.22 times (the ramp of gone from -2.4 to -0.1).
+    Let pits be 0.16 times (the noise at (p divided by 1.4)) plus 0.1 times (the noise at (p divided by 0.55)).
+    The answer is the larger of skin and (the larger of (the smaller of gone and (skin plus 0.4)) and (the smaller of (gone minus 0.7) and (d plus 0.35 minus pits))).
+To find "the painted iron of a hydrant at (m) for (v)", use (the hydrant body at m for v) painted and worn at m for v.
+To find "the painted top of a hydrant at (m) for (v)", use (the hydrant top at m for v) painted and worn at m for v.
+To find "the painted caps of a hydrant at (m) for (v)", use (the hydrant caps at m for v) painted and worn at m for v.
+[ ---- looks; p in millimeters, n is the direction of the surface, room how far away the surface is 10 millimeters further out: less than 10 in corners ---- ]
+[ Color of the body (which is 0) or of bonnet and caps (which is 1). Yellow bodies with tops in light blue, green, orange or red tell how much water comes: NFPA 291, chapter 5. ]
+To find "the hydrant coat (which) of (v)":
+    Let kind be v modulo 6.
+    If kind is 0, the answer is (0.36, 0.016, 0.010).
+    If which is 0:
+        If kind is 3, the answer is (0.36, 0.018, 0.016).
+        The answer is (0.66, 0.36, 0.018).
+    If kind is 1, the answer is (0.045, 0.20, 0.42).
+    If kind is 2, the answer is (0.02, 0.17, 0.05).
+    If kind is 3, the answer is (0.66, 0.66, 0.62).
+    If kind is 4, the answer is (0.62, 0.15, 0.012).
+    The answer is (0.40, 0.022, 0.016).
+To find "the hydrant paint at (p) facing (n) with (room) for (v) in (which)":
+    Let y be the y of p.
+    Let angle be the angle of (the x of p, 0, the z of p).
+    Let coat be the hydrant coat which of v.
+    [ sun and rain bleach what looks up, and the color is never quite even ]
+    Let old be 0.10 plus 0.22 times (the ramp of (the y of n) from 0.1 to 0.9) plus 0.10 times (the noise at (p divided by 60)) plus 0.05 times (the noise at (p divided by 9)).
+    coat becomes the blend from coat to (coat times 0.55 plus (0.20, 0.185, 0.17)) by (the larger of 0 and old).
+    [ rust runs down below flanges and nozzles ]
+    Let run be 0.
+    If y is less than 548 and y is greater than 128, run becomes the streaks at (angle times 105) and (547 minus y) as long as 330.
+    If y is less than 104, run becomes 0.9 times the streaks at (angle times 150) and (128 minus y) as long as 130.
+    If y is greater than 592, run becomes 0.55 times the streaks at (angle times 90) and (706 minus y) as long as 150.
+    coat becomes the blend from coat to ((0.21, 0.075, 0.025) plus coat times 0.18) by (0.75 times run times run).
+    [ rust creeps below the edges of the chips ]
+    Let gone be the chipped paint of a hydrant at p for v.
+    coat becomes the blend from coat to (0.20, 0.07, 0.022) by (0.55 times (the ramp of gone from -3.4 to 0) times (0.5 plus 0.5 times the noise at (p divided by 5))).
+    [ cuts of string mowers and stones: thin lines around the foot ]
+    Let cut be (the ramp of (the noise at (angle times 5, y divided by 1.1, 3.5)) from 0.62 to 0.7) times (the ramp of (the noise at (angle times 2.4, y divided by 30, 7.5)) from -0.1 to 0.3) times (1 minus the ramp of y from 110 to 190).
+    coat becomes the blend from coat to (0.42, 0.33, 0.27) by (0.7 times cut).
+    [ fine scratches, dust and a dull film ]
+    Let across be angle times 105 plus 0.3 times the length of (the x of p, 0, the z of p).
+    coat becomes the blend from coat to (coat times 0.7 plus (0.16, 0.14, 0.12)) by (0.5 times the scratches at y and across).
+    coat becomes coat times (0.93 plus 0.12 times the noise at (p divided by 1.1) plus 0.06 times the noise at (y divided by 20, 6.5, across divided by 0.8)).
+    [ mud that rain has thrown up ]
+    Let mud be (1 minus the ramp of y from 10 to (120 plus 60 times the noise at (angle times 6, 1.5, v))) times (0.45 plus 0.6 times (the noise at (p divided by 5)) plus 0.4 times (the noise at (p divided by 1.6))).
+    coat becomes the blend from coat to (0.115, 0.085, 0.056) by (the smaller of 0.85 and (the larger of 0 and mud)).
+    [ the coats below ]
+    If gone is greater than 0:
+        coat becomes (0.34, 0.28, 0.17) times (0.85 plus 0.2 times the noise at (p divided by 3)).
+        If gone is greater than (0.3 plus 0.25 times the noise at (p divided by 7)), coat becomes (0.17, 0.047, 0.03) times (0.9 plus 0.25 times the noise at (p divided by 2)).
+        If gone is greater than 0.7, coat becomes the rust color at p.
+    The answer is the blend from coat to (0.052, 0.042, 0.032) by (0.82 times the dirt at p facing n with room).
+To find "the hydrant roughness at (p) facing (n) with (room) for (v)":
+    Let gone be the chipped paint of a hydrant at p for v.
+    Let r be 0.33 plus 0.16 times (the ramp of (the y of n) from 0 to 0.9) plus 0.07 times the noise at (p divided by 8).
+    r becomes the blend from r to 0.75 by (1 minus the ramp of (the y of p) from 20 to 140).
+    r increases by 0.2 times (the scratches at (the y of p) and ((the angle of (the x of p, 0, the z of p)) times 105 plus 0.3 times (the length of (the x of p, 0, the z of p)))) plus 0.06 times the noise at (p divided by 1.3).
+    If gone is greater than 0, r becomes 0.62.
+    If gone is greater than 0.7, r becomes 0.88.
+    The answer is the blend from r to 0.92 by (the dirt at p facing n with room).
+[ Rust on zinc, from 0 to 1, with a ragged edge. ]
+To find "the chain rust at (p) for (v)", use the ramp of ((the noise at (p divided by 9 plus (v, 0, 0))) plus 0.45 times (the noise at (p divided by 2.2)) plus 0.35 times (the noise at (p divided by 0.6))) from 0 to 0.3.
+To find "the chain color at (p) for (v)":
+    Let zinc be the blend from (0.36, 0.37, 0.38) to (0.52, 0.53, 0.54) by (0.5 plus 0.5 times the noise at (p divided by 1.6)).
+    [ white salts of zinc ]
+    zinc becomes the blend from zinc to (0.62, 0.62, 0.60) by (0.6 times the ramp of (the noise at (p divided by 5 plus (4, 7, 2)) plus 0.4 times the noise at (p divided by 0.8)) from 0.3 to 0.7).
+    The answer is the blend from zinc to (the rust color at (p times 2.5)) by (the chain rust at p for v).
+To find "the old bronze at (p) facing (n) with (room)":
+    Let c be the blend from (0.50, 0.31, 0.12) to (0.17, 0.10, 0.045) by (the ramp of (the noise at (p divided by 11) plus 0.4 times the noise at (p divided by 2)) from -0.5 to 0.5).
+    The answer is the blend from c to (0.10, 0.20, 0.15) by (0.7 times (1 minus the ramp of room from 1 to 8)).
+
+[ ---- kinds ---- ]
+[ A dry barrel hydrant, 760 millimeters tall, its feet at height 0, the large hose cap looking along z. Each variant has its own age, wear, year and paint; variants 0 to 5 differ in color. ]
+A hydrant is a kind of thing. A hydrant is at most 0.8 meters big. A hydrant comes in 12 variants.
+A hydrant has a part called body. A hydrant has a part called bonnet. A hydrant has a part called caps.
+A hydrant has a part called nozzles. A hydrant has a part called gaskets. A hydrant has a part called chains.
+The shape of the body of a hydrant is (the painted iron of a hydrant at ((the point) times 1000) for (the variant)) divided by 1000.
+The shape of the bonnet of a hydrant is (the painted top of a hydrant at ((the point) times 1000) for (the variant)) divided by 1000.
+The shape of the caps of a hydrant is (the painted caps of a hydrant at ((the point) times 1000) for (the variant)) divided by 1000.
+The shape of the nozzles of a hydrant is (the hydrant nozzles at ((the point) times 1000)) divided by 1000.
+The shape of the gaskets of a hydrant is (the hydrant gaskets at ((the point) times 1000)) divided by 1000.
+The shape of the chains of a hydrant is (the hydrant chains at ((the point) times 1000) for (the variant)) divided by 1000.
+The material of the body of a hydrant is paint. The material of the bonnet of a hydrant is paint. The material of the caps of a hydrant is paint.
+The material of the nozzles of a hydrant is metal. The material of the gaskets of a hydrant is rubber. The material of the chains of a hydrant is metal.
+The finest detail of the body of a hydrant is 0.5 millimeters. The finest detail of the bonnet of a hydrant is 0.5 millimeters. The finest detail of the caps of a hydrant is 0.5 millimeters.
+The finest detail of the nozzles of a hydrant is 0.5 millimeters. The finest detail of the gaskets of a hydrant is 1 millimeters. The finest detail of the chains of a hydrant is 0.4 millimeters.
+The color of the body of a hydrant is the hydrant paint at ((the point) times 1000) facing the surface direction with (the painted iron of a hydrant at ((the point) times 1000 plus (the surface direction) times 10) for (the variant)) for (the variant) in 0.
+The color of the bonnet of a hydrant is the hydrant paint at ((the point) times 1000) facing the surface direction with (the painted top of a hydrant at ((the point) times 1000 plus (the surface direction) times 10) for (the variant)) for (the variant) in 1.
+The color of the caps of a hydrant is the hydrant paint at ((the point) times 1000) facing the surface direction with (the painted caps of a hydrant at ((the point) times 1000 plus (the surface direction) times 10) for (the variant)) for (the variant) in 1.
+The roughness of the body of a hydrant is the hydrant roughness at ((the point) times 1000) facing the surface direction with (the painted iron of a hydrant at ((the point) times 1000 plus (the surface direction) times 10) for (the variant)) for (the variant).
+The roughness of the bonnet of a hydrant is the hydrant roughness at ((the point) times 1000) facing the surface direction with (the painted top of a hydrant at ((the point) times 1000 plus (the surface direction) times 10) for (the variant)) for (the variant).
+The roughness of the caps of a hydrant is the hydrant roughness at ((the point) times 1000) facing the surface direction with (the painted caps of a hydrant at ((the point) times 1000 plus (the surface direction) times 10) for (the variant)) for (the variant).
+The color of the nozzles of a hydrant is the old bronze at ((the point) times 1000) facing the surface direction with (the hydrant nozzles at ((the point) times 1000 plus (the surface direction) times 10)).
+The metalness of the nozzles of a hydrant is 0.85. The roughness of the nozzles of a hydrant is 0.42.
+The color of the gaskets of a hydrant is (0.022, 0.021, 0.02). The roughness of the gaskets of a hydrant is 0.8.
+The color of the chains of a hydrant is the chain color at ((the point) times 1000) for (the variant).
+The metalness of the chains of a hydrant is 1 minus 1 times the chain rust at ((the point) times 1000) for (the variant).
+The roughness of the chains of a hydrant is 0.42 plus 0.45 times the chain rust at ((the point) times 1000) for (the variant).

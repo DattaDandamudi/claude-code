@@ -486,6 +486,13 @@ fn Chip.copy_part(mut c: Chip, from: Table, at: u64, to: Table, to_at: u64, byte
     c.tell(DO_COPY, [c.list, from.buffer, to.buffer, 1, what])
     c.copied = true
 }
+/// Copies bytes from one table to another; the two places do not overlap.
+pub fn Chip.move_over(mut c: Chip, from: Table, at: u64, to: Table, to_at: u64, bytes: u64) needs { std.Unsafe, Calls } {
+    assert c.recording && at + bytes <= from.bytes && to_at + bytes <= to.bytes
+    if bytes == 0 { return }
+    c.before_copy()
+    c.copy_part(from, at, to, to_at, bytes)
+}
 /// Fills a table with zeros.
 pub fn Chip.clear(mut c: Chip, t: Table) needs { std.Unsafe, Calls } {
     c.before_copy()

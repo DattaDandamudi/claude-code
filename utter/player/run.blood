@@ -55,17 +55,36 @@ fn Clockwork.step(mut c: Clockwork, check: bool) needs { std.Unsafe, Machine } {
         }
     }
 }
+/// After a world was put in place: what was pressed before its last tick is in it already.
+@overflow(wrap)
+fn Clockwork.skip_pressed(mut c: Clockwork) needs { std.Unsafe } {
+    let ticks = u64_at(G_TICKS)
+    if ticks == 0 { return }
+    let last = (ticks - 1).to_f64() / 60.0
+    while c.next_press < c.presses.len() && c.presses[c.next_press].at <= last + 1.0e-5 { c.next_press += 1 }
+}
 fn Clockwork.holds(c: Clockwork, k: u64) -> bool needs { std.Unsafe, Machine } { Machine.check(u64_at(G_GAME + CHECK), k.to_i64()) != 0 }
 fn check_text(k: u64) -> str needs { std.Unsafe } { text_at(u64_at(u64_at(G_GAME + CHECK_TEXT) + k * 8)) }
 /// One number for everything that the program remembers; the same world gives the same number.
 @overflow(wrap)
-fn state_hash() -> u64 needs { std.Unsafe } {
+fn state_hash() -> u64 needs { std.Unsafe, Machine } {
     let h: u64 = 0xcbf29ce484222325
     for k in 0..u64_at(G_GAME + PART_COUNT) {
         let part = u64_at(G_GAME + PARTS) + k * 16
         let at = u64_at(part)
         for i in 0..u64_at(part + 8) / 4 { h = (h ^ u32_at(at + i * 4).to_u64()) * 0x100000001b3 }
     }
+    // Texts, lists and tables, by what they hold and not by where they stand.
+    let rows = state_rows()
+    let b = Bytes.new()
+    for i in 0..u64_at(rows) {
+        let row = rows + 16 + i * STATE_ROW
+        let t = u64_at(row + ROW_TYPE)
+        let at = u64_at(row + ROW_AT)
+        if is_address(t) { b.value(if t == TEXT { u64_at(at) } else { at }, t) }
+    }
+    if b.used > 0 { h = (h ^ sum_of(b.at, b.used)) * 0x100000001b3 }
+    b.give_back()
     h
 }
 fn hex_text(v: u64) -> str {
@@ -115,6 +134,10 @@ fn run_program() -> u64 needs { std.Unsafe, Machine, Helper, Files, Steps, world
         worst: 0.0, sum: 0.0
     }
     Machine.run(u64_at(G_GAME + START))
+    if !o.from.is_empty() {
+        if !load_world(o.from) { return 2 }
+        c.skip_pressed()
+    }
     let bench = o.bench
     if o.test_run {
         c.run_checks()
@@ -125,7 +148,12 @@ fn run_program() -> u64 needs { std.Unsafe, Machine, Helper, Files, Steps, world
         }
         bench = true
     } else {
-        for _ in 0..(o.at * 60.0 + 0.5).to_u64() { c.step(false) }
+        let until = (o.at * 60.0 + 0.5).to_u64()
+        while u64_at(G_TICKS) < until { c.step(false) }
+        if !o.save.is_empty() {
+            if !save_world(o.save) { return 1 }
+            if !o.hash && o.sound.is_empty() && !o.drawn && !o.stream && !bench { return 0 }
+        }
         if o.hash {
             print("${hex_text(state_hash())}\n")
             if !o.drawn && !bench { return 0 }

@@ -52,6 +52,10 @@ pub fn World.view(mut w: World, camera: Camera, error: f32) needs { std.Unsafe, 
     w.drawn_a = c.drawn_a.at
     w.drawn_b = c.drawn_b.at
     w.drawn_c = c.drawn_c.at
+    w.seen_normal = c.seen_normal
+    w.clear_depth = c.clear_depth
+    w.clear_id = c.clear_id
+    w.has_clear = c.clear.count
 }
 /// Draws things from..to. `corners`: keep the corners for later steps.
 @overflow(wrap)
@@ -71,6 +75,7 @@ fn Canvas.draw(mut c: Canvas, w: World, camera: Camera, error: f32, from: u64, t
     c.columns = (camera.width.to_u64() + TILE - 1) / TILE
     c.rows = (camera.height.to_u64() + TILE - 1) / TILE
     c.second = false
+    c.clear.count = 0
     c.visible = 0
     c.seen = 0
     c.list_groups(w)
@@ -94,7 +99,7 @@ fn Canvas.draw(mut c: Canvas, w: World, camera: Camera, error: f32, from: u64, t
     }
     let known = c.far_known
     c.far_known = false
-    c.draw_lists(w, me, pieces, corners)
+    c.draw_lists(w, me, c.now, pieces, corners)
     c.looked_twice = 0
     if c.far_wanted {
         if known {
@@ -106,9 +111,10 @@ fn Canvas.draw(mut c: Canvas, w: World, camera: Camera, error: f32, from: u64, t
             c.fresh = false
             row<Canvas>(me).set(0, c)
             c.cull(me, pieces)
-            c.draw_lists(w, me, pieces, corners)
+            c.draw_lists(w, me, c.now, pieces, corners)
         }
     }
+    if c.clear.count > 0 { c.draw_clear(w, me) }
     release(me)
 }
 /// Things up to this number are looked at sooner than helpers wake up.
@@ -129,19 +135,49 @@ fn longer_lists(at: u64, have: u64, want: u64) -> u64 needs { std.Unsafe, player
     release(at)
     to
 }
-/// Numbers the clusters in the lists of culling, after those that have numbers already, and draws them.
+/// How many clusters are worked out and drawn at once. If the camera sees more, they are drawn in portions, and between
+/// them only those that some pixel shows are kept: the memory for a picture grows with its size, but not with what stands
+/// in the world. A usual picture of a city has one cluster for 100 pixels and is never divided. (The rows for the least
+/// and the largest portion just fit into blocks of memory, which are powers of two.)
+fn Canvas.portion_size(c: Canvas) -> u64 {
+    if c.portion != 0 { return c.portion }
+    std.num.min(std.num.max(c.camera.width.to_u64() * c.camera.height.to_u64() / 32, 16376), 131064)
+}
+/// Numbers the clusters in lists as those of culling, after those that have numbers already, and draws them. Clear ones
+/// are kept for `draw_clear`, and throw no shadow.
 @overflow(wrap)
-fn Canvas.draw_lists(mut c: Canvas, w: World, me: u64, pieces: u64, corners: bool) needs { std.Unsafe, player.Machine, Work } {
-    let more: u64 = 0
-    for q in 0..pieces { more += c.now.get(q).count }
-    c.drawn_from = c.visible
-    c.room_for_clusters(c.visible + more, corners)
-    let place = c.visible
-    let seen = c.seen
-    for q in 0..pieces {
-        let l = c.now.get(q)
-        for i in 0..l.count {
+fn Canvas.draw_lists(mut c: Canvas, w: World, me: u64, lists: Row<Pile<u64>>, pieces: u64, corners: bool)
+    needs { std.Unsafe, player.Machine, Work }
+{
+    let left: u64 = 0
+    for q in 0..pieces { left += lists.get(q).count }
+    let portion = c.portion_size()
+    // The next one is number i of list q
+    let q: u64 = 0
+    let i: u64 = 0
+    loop {
+        if c.visible + left > portion { c.keep_shown() }
+        let more = std.num.min(left, portion - std.num.min(c.visible, portion - portion / 4))
+        left -= more
+        c.drawn_from = c.visible
+        c.room_for_clusters(c.visible + more, std.num.max(c.visible + more, portion), corners)
+        let place = c.visible
+        let seen = c.seen
+        let taken: u64 = 0
+        while taken < more {
+            let l = lists.get(q)
+            if i == l.count {
+                q += 1
+                i = 0
+                continue
+            }
             let v = l.get(i)
+            i += 1
+            taken += 1
+            if w.part_made != 0 && !c.is_clear && w.is_clear(v >> 32) {
+                if corners { c.clear.push(v) }
+                continue
+            }
             let cluster = v & 0xffff_ffff
             c.vis_inst.set(place, (v >> 32).to_u32())
             c.vis_cluster.set(place, cluster.to_u32())
@@ -150,25 +186,142 @@ fn Canvas.draw_lists(mut c: Canvas, w: World, me: u64, pieces: u64, corners: boo
             seen += (row<u32>(w.cluster_points).get(cluster).to_u64() + 7) & ~7
             place += 1
         }
+        c.visible = place
+        c.room_for_corners(seen, corners)
+        if corners && w.corner_look != 0 && c.seen_normal_room < c.seen_room {
+            c.seen_normal = longer(c.seen_normal, c.seen, c.seen_room)
+            c.seen_normal_room = c.seen_room
+        }
+        c.seen = seen
+        let jobs = (place - c.drawn_from + CLUSTERS - 1) / CLUSTERS
+        if jobs > c.cut_lists {
+            c.cut = row(longer_lists(c.cut.at, c.cut_lists, jobs))
+            c.cut_lists = jobs
+        }
+        row<Canvas>(me).set(0, c)
+        player.parallel(Work.work_out_corners().raw(), me, jobs)
+        fill_tiles(mut c)
+        row<Canvas>(me).set(0, c)
+        player.parallel(Work.draw_tile().raw(), me, c.tiles.count)
+        // All tiles have been emptied
+        c.fresh = false
+        if left == 0 { break }
     }
-    c.visible = place
-    c.room_for_corners(seen, corners)
-    c.seen = seen
-    let jobs = (more + CLUSTERS - 1) / CLUSTERS
-    if jobs > c.cut_lists {
-        c.cut = row(longer_lists(c.cut.at, c.cut_lists, jobs))
-        c.cut_lists = jobs
-    }
-    row<Canvas>(me).set(0, c)
-    player.parallel(Work.work_out_corners().raw(), me, jobs)
-    fill_tiles(mut c)
-    row<Canvas>(me).set(0, c)
-    player.parallel(Work.draw_tile().raw(), me, c.tiles.count)
 }
+const MADE_OF_GLASS: u8 = 7
+const MADE_OF_WATER: u8 = 13
+/// Whether a thing is a part made of glass, or of water in a cup.
 @overflow(wrap)
-fn Canvas.room_for_clusters(mut c: Canvas, n: u64, corners: bool) needs { std.Unsafe, player.Machine } {
+fn World.is_clear(w: World, thing: u64) -> bool needs { std.Unsafe } {
+    let part = row<u32>(w.inst_part).get(thing)
+    if part == NONE { return false }
+    let made = row<u8>(w.part_made).get(part.to_u64())
+    made == MADE_OF_GLASS || made == MADE_OF_WATER
+}
+/// Draws the clear clusters of the view into a picture of their own, with numbers after those of the others.
+@overflow(wrap)
+fn Canvas.draw_clear(mut c: Canvas, w: World, me: u64) needs { std.Unsafe, player.Machine, Work } {
+    let size = c.stride * c.camera.height.to_u64() + 64
+    if size > c.clear_room {
+        release(c.clear_depth)
+        release(c.clear_id)
+        c.clear_depth = claim(size * 4)
+        c.clear_id = claim(size * 4)
+        c.clear_room = size
+    }
+    let lists = row<Pile<u64>>(claim(std.mem.size_of<Pile<u64>>()))
+    lists.set(0, c.clear)
+    let depth = c.depth
+    let far_wanted = c.far_wanted
+    c.solid_id = c.id
+    c.depth = c.clear_depth
+    c.id = c.clear_id
+    c.fresh = true
+    c.far_wanted = false
+    c.is_clear = true
+    c.draw_lists(w, me, lists, 1, true)
+    c.depth = depth
+    c.id = c.solid_id
+    c.solid_id = 0
+    c.far_wanted = far_wanted
+    c.is_clear = false
+    lists.release()
+}
+/// Forgets the clusters that no pixel shows. The others move together and get new numbers, in the same order.
+@overflow(wrap)
+fn Canvas.keep_shown(mut c: Canvas) needs { std.Unsafe, player.Machine } {
+    if c.id == 0 || c.visible == 0 {
+        c.visible = 0
+        c.seen = 0
+        return
+    }
+    // The new number of each, plus 1; 0: nobody shows it
+    let numbers = row<u32>(claim_zeros(c.visible * 4))
+    // Nothing has been drawn yet into a fresh picture
+    let pictures = [if c.fresh { 0 } else { c.id }, c.solid_id]
+    for picture in pictures {
+        if picture == 0 { continue }
+        for y in 0..c.camera.height.to_u64() {
+            let ids = row<u32>(picture + y * c.stride * 4)
+            for x in 0..c.camera.width.to_u64() {
+                let id = ids.get(x)
+                if id != 0 { numbers.set((id >> 7).to_u64() - 1, 1) }
+            }
+        }
+    }
+    let triangles: [u64; 3] = [c.drawn_a.at, c.drawn_b.at, c.drawn_c.at]
+    let corners: [u64; 5] = [c.seen_x, c.seen_y, c.seen_z, c.seen_corner, c.seen_normal]
+    let place: u64 = 0
+    let seen: u64 = 0
+    for p in 0..c.visible {
+        if numbers.get(p) == 0 { continue }
+        numbers.set(p, place.to_u32() + 1)
+        let from = c.first.get(p).to_u64()
+        let count = (if p + 1 == c.visible { c.seen } else { c.first.get(p + 1).to_u64() }) - from
+        if place != p {
+            c.vis_inst.set(place, c.vis_inst.get(p))
+            c.vis_tri.set(place, c.vis_tri.get(p))
+            c.vis_cluster.set(place, c.vis_cluster.get(p))
+            c.first.set(place, seen.to_u32())
+            let back = n((from - seen).to_i32())
+            for r in triangles {
+                let t: u64 = 0
+                while t < MOST_TRIANGLES {
+                    put_whole_lanes(r + (place * MOST_TRIANGLES + t) * 4, whole_lanes(r + (p * MOST_TRIANGLES + t) * 4) - back)
+                    t += 8
+                }
+            }
+            for r in corners {
+                if r == 0 { continue }
+                let v: u64 = 0
+                while v < count {
+                    put_whole_lanes(r + (seen + v) * 4, whole_lanes(r + (from + v) * 4))
+                    v += 8
+                }
+            }
+        }
+        place += 1
+        seen += count
+    }
+    for picture in pictures {
+        if picture == 0 { continue }
+        for y in 0..c.camera.height.to_u64() {
+            let ids = row<u32>(picture + y * c.stride * 4)
+            for x in 0..c.camera.width.to_u64() {
+                let id = ids.get(x)
+                if id != 0 { ids.set(x, numbers.get((id >> 7).to_u64() - 1) << 7 | id & 127) }
+            }
+        }
+    }
+    numbers.release()
+    c.visible = place
+    c.seen = seen
+}
+/// Room for n clusters, and a little more, but not above `enough` if that is not needed.
+@overflow(wrap)
+fn Canvas.room_for_clusters(mut c: Canvas, n: u64, enough: u64, corners: bool) needs { std.Unsafe, player.Machine } {
     if n <= c.visible_room { return }
-    let room = std.num.max(n + n / 4, 1024)
+    let room = std.num.max(std.num.min(n + n / 4, enough), std.num.max(n, 1024))
     let have = c.visible
     c.vis_inst = row(longer(c.vis_inst.at, have, room))
     c.vis_tri = row(longer(c.vis_tri.at, have, room))

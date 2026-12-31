@@ -1,0 +1,9 @@
+facts thing:campfire place:beach hour:21-4 count:person:4 does:person:sit many:star
+en a campfire on the beach at night, four people sit around it, lots of stars
+es una hoguera en la playa de noche, cuatro personas sentadas alrededor, muchas estrellas
+fr un feu de camp sur la plage la nuit, quatre personnes assises autour, beaucoup d'étoiles
+de ein Lagerfeuer am Strand bei Nacht, vier Leute sitzen drumherum, viele Sterne
+pt uma fogueira na praia à noite, quatro pessoas sentadas em volta, muitas estrelas
+hi रात में समुद्र तट पर अलाव, चारों ओर बैठे चार लोग, बहुत सारे तारे
+ja 夜の浜辺の焚き火、その周りに座る四人、たくさんの星
+zh 夜晚沙滩上的篝火，四个人围坐着，很多星星

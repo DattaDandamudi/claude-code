@@ -1,0 +1,104 @@
+/// What `utter understand` prints, and the proposals that go with mistakes.
+namespace utter.understand
+
+/// The tables that say what words mean.
+fn load_for(s: utter.Share, lang: u64) -> Understanding needs { std.sys.Fs } fails { utter.Problem } {
+    Understanding.load(s.store.text("grammar/meanings.txt")?, s.store.text("grammar/frames.txt")?, s.store.text("grammar/things.txt")?, s.langs[lang])?
+}
+/// `utter understand FILE... [--write] [--json]`: shows each sentence that is worded freely with what it means. `--write`
+/// puts it into the file where that is sure, and only there. Ends with 1 if something is left to decide.
+pub fn command(s: utter.Share, files: Vec<str>, force: Option<u64>, write: bool, json: bool) -> u8
+    needs { std.sys.Fs, std.sys.Stdio } fails { utter.Problem } {
+    if files.is_empty() { fail utter.Problem.new("understand needs a file") }
+    let all = s.gather(files, force, Map.new()) catch { utter.Faults { list } => fail utter.Problem.new(utter.Faults { list: move list }.show()) }
+    let out: Vec<utter.J> = []
+    let open: u64 = 0
+    for i in 0..all.len() {
+        if all[i].wording is .Some(_) { continue }
+        let l = s.langs[all[i].lang]
+        let r = load_for(s, all[i].lang)?.review(s.langs, all, i)
+        let list: Vec<utter.J> = []
+        let sure: u64 = 0
+        for f in r.list {
+            if f.sure { sure += 1 } else { open += 1 }
+            if json {
+                list.push(.Map([
+                    ("line", utter.number_j(f.line)), ("text", utter.text_j(f.text)), ("sure", .Bool(f.sure)), ("means", utter.texts_j(f.means)),
+                ]))
+                continue
+            }
+            utter.print("${all[i].name}:${f.line}: ${f.text}\n")?
+            let head = if f.sure { utter.say("This means:") } else if f.means.is_empty() { utter.say("Nothing that I know is close to this.") } else { utter.say("Did you mean:") }
+            utter.print("  ${head.to(l)}\n")?
+            for m in f.means {
+                utter.print("    ${m.replace("\n", "\n    ")}\n")?
+                if f.sure { break }
+            }
+        }
+        if write && sure > 0 {
+            if (try utter.put_text(all[i].name, r.text)) is .Err(e) { fail utter.Problem.new("${all[i].name}: ${utter.io_text(e.kind)}") }
+        }
+        if json {
+            out.push(.Map([
+                ("file", utter.text_j(all[i].name)), ("language", utter.text_j(l.code)), ("written", .Bool(write && sure > 0)), ("sentences", .List(move list)),
+            ]))
+        } else if r.list.is_empty() {
+            utter.print("${all[i].name}: ${utter.say("Every sentence is exact.").to(l)}\n")?
+        } else {
+            let n: Vec<utter.With> = [.Own("$sure"), .Own("${r.list.len() - sure}")]
+            let end = if write { utter.say_with("Written in: {}. Left for you to decide: {}.", move n) } else { utter.say_with("Clear: {}. Left for you to decide: {}.", move n) }
+            utter.print("${end.to(l)}\n")?
+        }
+    }
+    if json { utter.print("${utter.J.List(move out).show()}\n")? }
+    if open > 0 { 1 } else { 0 }
+}
+/// Adds what sentences with mistakes could mean. Whatever goes wrong here, the mistakes stay as they are.
+pub fn suggest(s: utter.Share, files: Vec<str>, force: Option<u64>, texts: Map<str, str>, mut faults: Vec<utter.Fault>) needs { std.sys.Fs } {
+    let any = false
+    for f in faults { any = any || f.span is .Some(_) }
+    if !any { return }
+    let .Ok(all) = try s.gather(files, force, texts) else { return }
+    for i in 0..all.len() {
+        let mine = false
+        for f in faults { mine = mine || f.file == all[i].name && f.span is .Some(_) }
+        if !mine || all[i].wording is .Some(_) { continue }
+        let .Ok(u) = try load_for(s, all[i].lang) else { return }
+        let r = u.review(s.langs, all, i)
+        let l = s.langs[all[i].lang]
+        for x in r.list {
+            if x.means.is_empty() { continue }
+            for f in mut faults {
+                let .Some(at) = f.span else { continue }
+                if f.file != all[i].name || at.0 < x.a || at.0 > x.b || !f.means.is_empty() { continue }
+                f.text.push("\n  ${utter.say("Did you mean:").to(l)}")
+                for m in x.means {
+                    f.text.push("\n    ${m.replace("\n", "\n    ")}")
+                    if x.sure { break }
+                }
+                f.means = x.means.clone()
+                f.sure = x.sure
+                f.whole = .Some((x.a, x.b))
+                break
+            }
+        }
+    }
+}
+/// Mistakes for programs that read them.
+pub fn faults_j(v: Vec<utter.Fault>) -> utter.J {
+    let out: Vec<utter.J> = []
+    for f in v {
+        let one: Vec<(str, utter.J)> = [("file", utter.text_j(f.file)), ("line", utter.number_j(f.line)), ("text", utter.text_j(f.text))]
+        // characters, counted from the start of the file
+        let place = f.span
+        if f.whole is .Some(w) { place = .Some(w) }
+        if place is .Some(at) {
+            one.push(("from", utter.number_j(at.0)))
+            one.push(("to", utter.number_j(at.1)))
+        }
+        one.push(("sure", .Bool(f.sure)))
+        one.push(("means", utter.texts_j(f.means)))
+        out.push(.Map(move one))
+    }
+    .List(move out)
+}

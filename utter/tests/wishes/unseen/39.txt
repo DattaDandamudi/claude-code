@@ -1,0 +1,9 @@
+facts count:penguin:30 x:ice does:penguin:slide x:gold
+en 30 penguins slide over the ice, one of them is golden
+es 30 pingüinos se deslizan sobre el hielo, uno de ellos es dorado
+fr 30 pingouins glissent sur la glace, l'un d'eux est doré
+de 30 Pinguine rutschen übers Eis, einer davon ist golden
+pt 30 pinguins deslizam sobre o gelo, um deles é dourado
+hi 30 पेंगुइन बर्फ़ पर फिसलते हैं, उनमें से एक सुनहरा है
+ja ペンギン30羽が氷の上を滑る、そのうち1羽は金色
+zh 30只企鹅在冰上滑行，其中一只是金色的

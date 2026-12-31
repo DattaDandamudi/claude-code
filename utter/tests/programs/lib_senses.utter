@@ -1,0 +1,75 @@
+[ Sight against a slow and simple way to find out: many small steps along the line. Memory against its rules. ]
+This program uses the library "senses".
+To decide whether "a step from (eye) to (place) lands in a wall":
+    For each k from 0 to 2000:
+        Let p be the blend from eye to place by (k divided by 2000).
+        For each n from 1 to the length of low corners of walls:
+            Let low be item n of low corners of walls.
+            Let high be item n of high corners of walls.
+            If ((the x of p) is between (the x of low) and (the x of high)) and ((the y of p) is between (the y of low) and (the y of high)) and ((the z of p) is between (the z of low) and (the z of high)), the answer is yes.
+    The answer is no.
+To decide whether "a step from (eye) to (place) lands in a house":
+    For each k from 0 to 5000:
+        Let p be the blend from eye to place by (k divided by 5000).
+        If ((the x of p) modulo 100 is between 13 and 87) and ((the z of p) modulo 100 is between 13 and 87), the answer is yes.
+    The answer is no.
+To find "a place in a street":
+    As long as 1 is 1:
+        Let p be (a random number between -150 and 150, 1.6, a random number between -150 and 150).
+        Let u be (the x of p) modulo 100.
+        Let v be (the z of p) modulo 100.
+        If u is less than 12.9 or u is greater than 87.1 or v is less than 12.9 or v is greater than 87.1, the answer is p.
+    The answer is (0, 0, 0).
+When the program starts:
+    12 times: build a wall from (a random number between -10 and 10, a random number between -3 and 3, a random number between -10 and 10) to (a random number between -10 and 10, a random number between -3 and 3, a random number between -10 and 10).
+    [ Keep them small: move each high corner to within 4 meters of the low one. ]
+    For each n from 1 to 12:
+        Let low be item n of low corners of walls.
+        Let high be item n of high corners of walls.
+        Item n of high corners of walls becomes low plus (high minus low) times 0.35.
+    Let unlike be 0.
+    Let hidden be 0.
+    3000 times:
+        Let eye be (a random number between -12 and 12, a random number between -3 and 3, a random number between -12 and 12).
+        Let place be (a random number between -12 and 12, a random number between -3 and 3, a random number between -12 and 12).
+        Let fast be whether a wall hides place from eye.
+        If fast is true, hidden increases by 1.
+        If fast is not (whether a step from eye to place lands in a wall), unlike increases by 1.
+    Say "walls: 3000 looks, hidden " followed by hidden followed by ", unlike the slow way " followed by unlike.
+    Unlike becomes 0.
+    Hidden becomes 0.
+    Let looks be 0.
+    As long as looks is less than 3000:
+        Let eye be a place in a street.
+        Let place be a place in a street.
+        If the distance between eye and place is less than 100:
+            Looks increases by 1.
+            Let fast be whether houses hide place from eye.
+            If fast is true, hidden increases by 1.
+            If fast is not (whether a step from eye to place lands in a house), unlike increases by 1.
+    Say "houses: 3000 looks, hidden " followed by hidden followed by ", unlike the slow way " followed by unlike.
+
+    Say "in front: " followed by (either, when (0, 0, 10) lies before (0, 0, 0) with heading 0, 20 meters far and 120 degrees wide, 1 or else 0) followed by ", behind: " followed by (either, when (0, 0, -10) lies before (0, 0, 0) with heading 0, 20 meters far and 120 degrees wide, 1 or else 0) followed by ", too far: " followed by (either, when (0, 0, 30) lies before (0, 0, 0) with heading 0, 20 meters far and 120 degrees wide, 1 or else 0) followed by ", at 59 degrees: " followed by (either, when (10 times the sine of 59 degrees, 0, 10 times the cosine of 59 degrees) lies before (0, 0, 0) with heading 0, 20 meters far and 120 degrees wide, 1 or else 0) followed by ", at 61 degrees: " followed by (either, when (10 times the sine of 61 degrees, 0, 10 times the cosine of 61 degrees) lies before (0, 0, 0) with heading 0, 20 meters far and 120 degrees wide, 1 or else 0).
+    Say "eyes at 13, 7, 19 and 23 o'clock: " followed by (how far eyes see at 13 o'clock) followed by " " followed by (how far eyes see at 7 o'clock) followed by " " followed by (how far eyes see at 19 o'clock) followed by " " followed by (how far eyes see at 23 o'clock).
+    Say "a shout after 1, 10 and 20 meters: " followed by ((the loudness of 85 after 1 meters) with 1 decimals) followed by " " followed by ((the loudness of 85 after 10 meters) with 1 decimals) followed by " " followed by ((the loudness of 85 after 20 meters) with 1 decimals).
+
+    Give 3 minds a memory.
+    Let mind 2 keep 7 at (1, 0, 2), 1 sure, mattering 1, at 0.
+    Say "sure at once, after one and after two half lives: " followed by (how sure mind 2 is of 7 at 0) followed by " " followed by (how sure mind 2 is of 7 at 60) followed by " " followed by (how sure mind 2 is of 7 at 120).
+    Say "others know nothing: " followed by (how sure mind 1 is of 7 at 0) followed by " " followed by (how sure mind 3 is of 7 at 0).
+    Let mind 2 tell mind 3 of 7 at 60.
+    Say "told after 60 seconds: " followed by (how sure mind 3 is of 7 at 60) followed by " at " followed by (where mind 3 remembers 7).
+    Let mind 3 keep 7 at (5, 0, 5), 1 sure, mattering 1, at 60.
+    Let mind 2 tell mind 3 of 7 at 60.
+    Say "one who saw it does not believe hearsay: " followed by (where mind 3 remembers 7).
+    [ Nine things for eight shelves: the one that matters least by now goes. ]
+    For each k from 1 to 8: let mind 1 keep (100 plus k) at (k, 0, 0), 1 sure, mattering (either, when k is 4, 0.5 or else 1), at k.
+    Let mind 1 keep 200 at (9, 0, 9), 1 sure, mattering 1, at 10.
+    Let known be "".
+    For each k in a list of 101, 102, 103, 104, 105, 106, 107, 108 and 200:
+        If (how sure mind 1 is of k at 10) is greater than 0, known becomes known followed by " " followed by k.
+    Say "kept:" followed by known.
+    Let mind 1 keep 300 at (9, 0, 9), 1 sure, mattering 0.01, at 10.
+    Say "what hardly matters finds no place: " followed by (how sure mind 1 is of 300 at 10).
+    Let mind 1 forget 200.
+    Say "forgotten: " followed by (how sure mind 1 is of 200 at 10).

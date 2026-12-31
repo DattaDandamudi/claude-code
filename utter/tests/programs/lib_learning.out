@@ -1,0 +1,10 @@
+balls caught in 10 seconds, mean of 500 games:
+  chance: 0.12
+  straight to the ball: 1.28
+  to where the ball will be: 3.16
+  net before learning: 0.09
+  net after 50 rounds: 2.03
+  net after 100 rounds: 2.98
+  net after 150 rounds: 3.01
+  net after 200 rounds: 3.17
+  net from its text: 3.17

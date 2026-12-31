@@ -1,0 +1,369 @@
+/// What sentences can say, as rules of one shape: every wording of the writer's own grammar, in its order, and the
+/// frames of grammar/frames.txt, whose parts may stand in any order and in any language.
+namespace utter.understand
+
+// What a slot takes, as letters. Those of the grammar keep theirs (see syntax/ops.blood); frames have some more:
+//  v position  M length  T time  A angle  % share  B megabytes  N whole number  R color  q key  P property of a thing
+//  L list  Q kind of thing, maybe a new one  o thing  d direction  O place in an order
+const SLOTS: [[str; 2]; 28] = [
+    ["e", "e"], ["v", "v"], ["n", "n"], ["M", "M"], ["T", "T"], ["A", "A"], ["Pc", "%"], ["B", "B"], ["N", "N"], ["h", "h"],
+    ["col", "R"], ["mat", "m"], ["key", "q"], ["s", "s"], ["c", "c"], ["S", "S"], ["P", "P"], ["p", "p"], ["l", "l"], ["L", "L"],
+    ["k", "k"], ["K", "Q"], ["j", "j"], ["b", "b"], ["w", "w"], ["o", "o"], ["d", "d"], ["u", "u"],
+]
+/// A part that must be there.
+const MUST: f64 = 100.0
+const NOTHING: u32 = 0xffffffff
+
+/// One part of a rule: some words, or a slot.
+struct El {
+    /// 0 for words, otherwise what the slot takes
+    ty: u8
+    slot: u64
+    /// meanings that will do
+    any: Vec<u32>
+    /// the words of a grammar
+    words: Vec<Vec<Vec<u32>>>
+    /// what it costs if it is missing
+    miss: f64
+    /// a meaning that stands beside the slot
+    mark: u32
+}
+/// The tree a rule makes. `slot` counts from 1; 0 for a node of its own.
+struct Tpl {
+    op: str
+    kids: Vec<Tpl>
+    slot: u64
+    num: f64
+}
+struct Rule {
+    /// s sentence, a action, c condition, e value, r an action as a rule of the game
+    class: u8
+    ordered: bool
+    els: Vec<El>
+    /// meanings that may stand anywhere and add nothing
+    extra: Vec<u32>
+    price: f64
+    tpl: Tpl
+    /// how strongly a value holds together
+    level: u8
+    slots: u64
+    /// for a frame that does something with one value: any number; otherwise `NOTHING`
+    after: u32
+}
+/// A table that cannot be right.
+fn wrong(text: str) -> utter.Problem { utter.Problem { text: text.clone() } }
+
+fn Tpl.leaf(op: str, slot: u64, num: f64) -> Tpl { Tpl { op: op.clone(), kids: [], slot, num } }
+/// Reads "(op $0 (vec 0 1 2))" from `at` on.
+fn Tpl.read(s: str, mut at: u64) -> Tpl fails { utter.Problem } {
+    while at < s.len() && s.byte(at) == ' ' { at += 1 }
+    if at >= s.len() { fail wrong("a frame ends too early: $s") }
+    if s.byte(at) != '(' {
+        let a = at
+        while at < s.len() && s.byte(at) != ' ' && s.byte(at) != ')' { at += 1 }
+        let w: str = s[a..at].clone()
+        if w.starts_with("$") { return Tpl.leaf("", (s.byte(a + 1) - '0').to_u64() + 1, 0.0) }
+        if (try std.num.parse_f64(w)) is .Ok(v) { return Tpl.leaf("num", 0, v) }
+        for i in 0..utter.syntax.PROPS.len() { if utter.syntax.PROPS[i] == w { return Tpl.leaf("prop#", 0, i.to_f64()) } }
+        return Tpl.leaf(w, 0, 0.0)
+    }
+    at += 1
+    let a = at
+    while at < s.len() && s.byte(at) != ' ' && s.byte(at) != ')' { at += 1 }
+    let op: str = s[a..at].clone()
+    let kids: Vec<Tpl> = []
+    while true {
+        while at < s.len() && s.byte(at) == ' ' { at += 1 }
+        if at >= s.len() { fail wrong("a parenthesis is missing: $s") }
+        if s.byte(at) == ')' { break }
+        kids.push(Tpl.read(s, mut at)?)
+    }
+    at += 1
+    Tpl { op: move op, kids: move kids, slot: 0, num: 0.0 }
+}
+fn slot_type(name: str) -> Option<u8> {
+    if name == "nth" { return .Some('O') }
+    for s in SLOTS { if s[0] == name { return .Some(s[1].byte(0)) } }
+    .None
+}
+fn El.slot(ty: u8, slot: u64) -> El { El { ty, slot, any: [], words: [], miss: MUST, mark: NOTHING } }
+/// The meanings of "a|b" that this language has.
+fn meanings(x: Lexicon, names: str) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for n in names.split("|") {
+        let id = x.id(n)
+        if id != NOTHING { out.push(id) }
+    }
+    out
+}
+/// One line of grammar/frames.txt.
+fn frame(line: str, x: Lexicon) -> Rule fails { utter.Problem } {
+    let at = line.find(" = ") catch { NotFound {} => fail wrong("no \"=\" in: $line") }
+    let head: str = line[..at].clone()
+    let space = head.find(" ") catch { NotFound {} => fail wrong("no tree in: $line") }
+    let class: u8 = match head[..space] {
+        "sent" => 's'
+        "act" => 'a'
+        "cond" => 'c'
+        "val" => 'e'
+        "rule" => 'r'
+        _ => fail wrong("unknown class in: $line")
+    }
+    let from: u64 = 0
+    let tpl = Tpl.read(head[space + 1..], mut from)?
+    let r = Rule { class, ordered: false, els: [], extra: [], price: 0.0, tpl: move tpl, level: utter.syntax.TIGHT, slots: 0, after: NOTHING }
+    let optional = false
+    for w in line[at + 3..].split_whitespace() {
+        let w: str = w.clone()
+        if w.starts_with("+") {
+            r.price = std.num.parse_f64(w[1..]) catch { _ => fail wrong("no price in: $line") }
+            continue
+        }
+        if w.starts_with("[") {
+            optional = true
+            w = w[1..].clone()
+        }
+        let last = w.ends_with("]")
+        if last { w = w[..w.len() - 1].clone() }
+        if w.starts_with("{") {
+            r.els.push(frame_slot(w, x, line)?)
+        } else if optional {
+            r.extra.append_move(meanings(x, w))
+        } else {
+            r.els.push(El { ty: 0, slot: 0, any: meanings(x, w), words: [], miss: MUST, mark: NOTHING })
+        }
+        if last { optional = false }
+    }
+    // Operators know how strongly they hold together; other values take only what holds together tightly.
+    let level = utter.syntax.infix_level(r.tpl.op)
+    let two = r.slots_two()
+    let most: u64 = 0
+    for e in mut r.els {
+        if e.ty != 0 && e.slot < 9 { most = std.num.max(most, e.slot + 1) }
+        if class != 'e' || e.ty != 'e' { continue }
+        e.ty = if level is .Some(n) && two { '0' + n + if e.slot == 1 { 1 } else { 0 } } else { 't' }
+    }
+    r.slots = most
+    if class == 'e' && most == 1 && r.els.len() == 2 && !two {
+        for e in mut r.els { if e.ty == 't' { e.ty = 'e' } }
+        r.after = 0
+    }
+    // "if even" leaves out who is meant
+    if class == 'c' { for e in mut r.els { if e.ty == 'e' && e.slot == 0 { e.miss = 0.2 } } }
+    if level is .Some(n) { r.level = n }
+    r
+}
+/// Does the tree join two values?
+fn Rule.slots_two(r: Rule) -> bool { r.tpl.kids.len() == 2 && r.tpl.kids[0].slot > 0 && r.tpl.kids[1].slot > 0 }
+/// "{0:M@wide}" or "{o?}".
+fn frame_slot(w: str, x: Lexicon, line: str) -> El fails { utter.Problem } {
+    let inner: str = w[1..w.len() - 1].clone()
+    let miss = MUST
+    if inner.ends_with("?") {
+        miss = 0.05
+        inner = inner[..inner.len() - 1].clone()
+    }
+    let mark = NOTHING
+    if (try inner.split_once("@")) is .Ok(m) {
+        mark = meanings(x, m.after).get_cloned(0) ?? NOTHING
+        inner = m.before.clone()
+    }
+    let slot: u64 = 9
+    if (try inner.split_once(":")) is .Ok(m) {
+        slot = (m.before.byte(0) - '0').to_u64()
+        inner = m.after.clone()
+    }
+    let .Some(ty) = slot_type(inner) else { fail wrong("unknown type \"$inner\" in: $line") }
+    El { ty, slot, any: [], words: [], miss, mark }
+}
+/// All frames of the table.
+pub fn frames(table: str, x: Lexicon) -> Vec<Rule> fails { utter.Problem } {
+    let out: Vec<Rule> = []
+    for line in table.lines() {
+        if line.is_empty() || line.starts_with("#") { continue }
+        let r = frame(line.clone(), x)?
+        // a language may have no word for some meaning
+        let whole = true
+        for e in r.els { whole = whole && (e.ty != 0 || !e.any.is_empty()) }
+        if whole { out.push(move r) }
+    }
+    out
+}
+
+// ---- wordings of the grammar
+/// What a word of a wording is, and what it costs to leave it out.
+struct Sense {
+    any: Vec<u32>
+    miss: f64
+}
+fn Lexicon.sense(x: Lexicon, u: Vec<Vec<u32>>) -> Sense {
+    let none = x.id(".0")
+    let small = x.id(".1")
+    let any: Vec<u32> = []
+    let miss = MUST
+    let sign = u.len() == 1 && u[0].len() == 1 && !utter.syntax.is_word(u[0][0])
+    if sign { miss = 0.02 }
+    if !u.is_empty() && !u[0].is_empty() && x.first.get_view(u[0][0]) is .Some(list) {
+        for k in list {
+            let f = x.forms[k.to_u64()]
+            if f.cost > 0.0 || f.units.len() != u.len() { continue }
+            let same = true
+            // "direct*" is not about a direction
+            for j in 0..u.len() { same = same && fits(u[j], f.units[j], f.open[j]) && u[j].len() <= f.units[j].len() + 2 }
+            if !same { continue }
+            if f.what == none { miss = std.num.min(miss, 0.02) } else if f.what == small { miss = std.num.min(miss, 0.06) } else if !any.contains(f.what) { any.push(f.what) }
+        }
+    }
+    if !x.spaced && miss == MUST {
+        // endings and particles
+        let soft = true
+        for w in u { for c in w { soft = soft && c >= 0x3040 && c < 0x30a0 } }
+        if soft { miss = 0.06 * u.len().to_f64() }
+    }
+    Sense { any: move any, miss }
+}
+/// The longest word of the table at `i`, where words are not set apart.
+fn Lexicon.longest(x: Lexicon, u: Vec<Vec<u32>>, i: u64) -> u64 {
+    let best: u64 = 0
+    if u[i].is_empty() { return 1 }
+    let .Some(list) = x.first.get_view(u[i][0]) else { return 0 }
+    for k in list {
+        let f = x.forms[k.to_u64()]
+        let n = f.units.len()
+        if f.cost > 0.0 || n <= best || i + n > u.len() { continue }
+        let same = true
+        for j in 0..n { same = same && u[i + j] == f.units[j] }
+        if same { best = n }
+    }
+    best
+}
+/// The parts that a word of a wording becomes.
+fn Lexicon.word_parts(x: Lexicon, w: utter.syntax.Word, mut out: Vec<El>) {
+    let u = units_of(w.low)
+    if x.spaced {
+        let s = x.sense(u)
+        let words: Vec<Vec<Vec<u32>>> = [move u]
+        for o in w.others { words.push(units_of(o)) }
+        out.push(El { ty: 0, slot: 0, any: move s.any, words: move words, miss: s.miss, mark: NOTHING })
+        return
+    }
+    let i: u64 = 0
+    while i < u.len() {
+        let n = x.longest(u, i)
+        if n == 0 {
+            // up to the next word that is known
+            n = 1
+            while i + n < u.len() && x.longest(u, i + n) == 0 { n += 1 }
+        }
+        let piece = u.slice(i, i + n)
+        let s = x.sense(piece)
+        out.push(El { ty: 0, slot: 0, any: move s.any, words: [move piece], miss: s.miss, mark: NOTHING })
+        i += n
+    }
+}
+fn is_article(l: utter.syntax.Lang, w: utter.syntax.Word) -> bool { l.articles.contains(w.low) }
+/// One wording as a rule; nothing if it has a slot that free sentences do not fill.
+fn wording(x: Lexicon, l: utter.syntax.Lang, p: Vec<utter.syntax.Pat>, class: u8, op: str) -> Option<Rule> {
+    let els: Vec<El> = []
+    let slots: u64 = 0
+    let content = false
+    for y in p {
+        match y {
+            .Lit(w) => {
+                if is_article(l, w) { continue }
+                let from = els.len()
+                x.word_parts(w, mut els)
+                for e in els.view_of()[from..] { content = content || e.miss == MUST }
+            }
+            .Slot { part, ty } => {
+                match ty { 'i' | 'V' | 'C' | 'A' | 'y' => return .None, _ => () }
+                let t: u8 = match ty { 'K' => 'k', 'W' => 'Q', _ => ty }
+                els.push(El.slot(t, part))
+                slots = std.num.max(slots, part + 1)
+            }
+        }
+    }
+    match op {
+        // "yes" is not "on"
+        "yes" | "no" => for e in mut els { e.any.clear() }
+        // "number" alone says nothing about the number of a thing
+        "number" | "facing" => for e in mut els { if e.miss > 0.02 { e.miss = MUST } }
+        _ => ()
+    }
+    if !content {
+        // At least one of the small words has to be there: the longest.
+        let best: u64 = els.len()
+        let long: u64 = 0
+        for i in 0..els.len() {
+            if els[i].ty != 0 || els[i].words.is_empty() { continue }
+            let n: u64 = 0
+            for u in els[i].words[0] { if u.len() > 0 && utter.syntax.is_word(u[0]) { n += u.len() } }
+            if n > long {
+                best = i
+                long = n
+            }
+        }
+        if best == els.len() { return .None }
+        els[best].miss = MUST
+    }
+    let kids: Vec<Tpl> = []
+    for i in 0..slots { kids.push(Tpl.leaf("", i + 1, 0.0)) }
+    .Some(Rule {
+        class, ordered: true, els: move els, extra: [], price: 0.0,
+        tpl: Tpl { op: op.clone(), kids: move kids, slot: 0, num: 0.0 }, level: utter.syntax.TIGHT, slots, after: NOTHING,
+    })
+}
+/// Every wording that a language has.
+pub fn wordings(x: Lexicon, l: utter.syntax.Lang) -> Vec<Rule> {
+    let out: Vec<Rule> = []
+    let classes: [u8; 4] = ['s', 'a', 'c', 'e']
+    for c in 0..4u64 {
+        for e in l.by_class[c] {
+            if c == 3 && utter.syntax.unit(e.op) is .Some(_) { continue }
+            for p in e.reads {
+                if wording(x, l, p, classes[c], e.op) is .Some(r) { out.push(move r) }
+            }
+        }
+    }
+    for b in l.infix {
+        for p in b.alts {
+            let all: Vec<utter.syntax.Pat> = [.Slot { part: 0, ty: '0' + b.level }]
+            all.append_cloned(p)
+            if wording(x, l, all, 'e', b.op) is .Some(r) {
+                r.level = b.level
+                out.push(move r)
+            }
+        }
+    }
+    out
+}
+/// The calculations, tests and procedures that the author has worded.
+pub fn own_wordings(x: Lexicon, l: utter.syntax.Lang, names: utter.syntax.Names) -> Vec<Rule> {
+    let out: Vec<Rule> = []
+    for i in 0..names.funcs.len() {
+        let .Phrase { role, .. } = names.funcs[i] else { continue }
+        let .Some(f) = names.phrase(i, l.code) else { continue }
+        let class: u8 = match role { .Value => 'e', .Test => 'c', .Action => 'a' }
+        if wording(x, l, f.pat, class, "call") is .Some(r) {
+            // the inputs count from 1: the first part is the phrase itself
+            r.tpl.kids[0] = Tpl.leaf("func#", 0, i.to_f64())
+            out.push(move r)
+        }
+    }
+    out
+}
+/// "its speed", "the ball's speed": a property, with the thing that has it, in any order.
+fn property(x: Lexicon) -> Rule {
+    let extra: Vec<u32> = [x.id("all"), x.id("own"), x.id("in")]
+    let owner = El.slot('o', 9)
+    owner.miss = 0.06
+    Rule {
+        class: 'P', ordered: false, els: [El.slot('p', 0), move owner], extra: move extra, price: 0.0, tpl: Tpl.leaf("", 1, 0.0),
+        level: utter.syntax.TIGHT, slots: 1, after: NOTHING,
+    }
+}
+/// One action or several that stand on their own.
+fn alone(x: Lexicon) -> Rule {
+    let extra: Vec<u32> = [x.id("must"), x.id("then"), x.id("and")]
+    Rule { class: 'z', ordered: false, els: [El.slot('S', 0)], extra: move extra, price: 0.0, tpl: Tpl.leaf("", 1, 0.0), level: utter.syntax.TIGHT, slots: 1, after: NOTHING }
+}

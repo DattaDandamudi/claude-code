@@ -95,6 +95,8 @@ pub struct KindModel {
     /// u32 for each variant and part: the number of its mesh, at [variant * parts + part]. Variants that do not differ
     /// share one. NONE for parts without a surface of their own
     meshes: Row<u32>
+    /// what grows, in the same order; without strands for all other parts. See strands.blood
+    strands: Row<Strands>
     /// how many bones; where they are at rest, at [variant * bones + bone]; and an order in which every bone comes after
     /// the one it hangs on
     bones: u32
@@ -115,7 +117,8 @@ pub fn build_kind(kind: u64, mut meshes: Pile<Mesh>, mut models: Pile<Model>) ->
     let parts = k.parts.to_u64()
     let bones = k.bones.to_u64()
     let r = KindModel {
-        variants: k.variants, parts: k.parts, meshes: row(claim(k.variants.to_u64() * parts * 4 + 4)), bones: k.bones,
+        variants: k.variants, parts: k.parts, meshes: row(claim(k.variants.to_u64() * parts * 4 + 4)),
+        strands: row(claim(k.variants.to_u64() * parts * std.mem.size_of<Strands>() + 4)), bones: k.bones,
         rest: row(claim(k.variants.to_u64() * bones * std.mem.size_of<Bone>() + 4)), order: row(0), first_bone: k.first_bone, reach: 0.0,
         variants_at: k.variants_at, pose: model_call(1),
     }
@@ -141,15 +144,16 @@ pub fn build_kind(kind: u64, mut meshes: Pile<Mesh>, mut models: Pile<Model>) ->
         let rest = bones_of(Model.of(k.first_part.to_u64(), v.to_u32()), near, n)
         player.copy_bytes(r.rest.at + v * bones * std.mem.size_of<Bone>(), rest.at, bones * std.mem.size_of<Bone>())
         rest.release()
-        let same = v > 0 && player.same_bytes(r.rest.at, r.rest.at + v * bones * std.mem.size_of<Bone>(), bones * std.mem.size_of<Bone>())
+        let same = v > 0 && player.same_bytes(r.rest.at, r.rest.at + v * bones * std.mem.size_of<Bone>(),
+            bones * std.mem.size_of<Bone>())
         for p in 0..parts {
             let to = v * parts + p
             r.meshes.set(to, NONE)
+            r.strands.set(to, Strands.none())
             if !made.get(p) { continue }
             let m = Model.of(k.first_part.to_u64() + p, v.to_u32())
             let d = shapes.get(p)
-            let varies = player.u32_at(player.u64_at(player.G_GAME + PART_ROWS) + m.part.to_u64() * 64 + 24) & PART_VARIES != 0
-            if same && !varies {
+            if same && !varies(m) {
                 r.meshes.set(to, r.meshes.get(p))
                 d.release()
                 continue
@@ -168,11 +172,26 @@ pub fn build_kind(kind: u64, mut meshes: Pile<Mesh>, mut models: Pile<Model>) ->
             d.sizes.release()
             d.ahead.release()
         }
+        for p in 0..parts {
+            let m = Model.of(k.first_part.to_u64() + p, v.to_u32())
+            if m.growth == 0 || m.grows_on < k.first_part || m.grows_on - k.first_part >= k.parts { continue }
+            let to = v * parts + p
+            // What grows on something that differs, differs; the compiler sees to that
+            if same && !varies(m) {
+                r.strands.set(to, r.strands.get(p))
+                continue
+            }
+            let on = r.meshes.get(v * parts + (m.grows_on - k.first_part).to_u64())
+            if on != NONE { r.strands.set(to, strands_of(m, models.get(on.to_u64()), meshes.get(on.to_u64()), near, n)) }
+        }
     }
     near.release()
     shapes.release()
     made.release()
     r
+}
+fn varies(m: Model) -> bool needs { std.Unsafe } {
+    player.u32_at(player.u64_at(player.G_GAME + PART_ROWS) + m.part.to_u64() * 64 + 24) & PART_VARIES != 0
 }
 /// The bones of a kind so that each comes after the one it hangs on.
 @overflow(wrap)
@@ -235,7 +254,8 @@ pub fn pose_things(kinds: Row<KindModel>, kind: u64, first: u64, count: u64, to:
             let bone = k.rest.get(rest[i] + b)
             let t = turn_from(point(player.f32_at(s), player.f32_at(s + 64), player.f32_at(s + 128)),
                 point(player.f32_at(s + 192), player.f32_at(s + 256), player.f32_at(s + 320)))
-            let shift = point(player.f32_at(block + 192 + i * 4), player.f32_at(block + 256 + i * 4), player.f32_at(block + 320 + i * 4))
+            let shift = point(player.f32_at(block + 192 + i * 4), player.f32_at(block + 256 + i * 4),
+                player.f32_at(block + 320 + i * 4))
             t.shift = bone.from.minus(t.turned(bone.from)).plus(shift)
             out.set(i * n + b, if bone.hangs == NONE { t } else { out.get(i * n + bone.hangs.to_u64()).after(t) })
         }

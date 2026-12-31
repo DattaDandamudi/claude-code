@@ -125,3 +125,287 @@ fn packed_lanes(x: simd<f32, 8>, y: simd<f32, 8>, z: simd<f32, 8>) -> simd<i32, 
     let two = std.simd.f32x8.to_i32((pick(below, d, c) * f(0.5) + f(0.5)) * f(65535.0) + f(0.5))
     one | two << n(16)
 }
+
+// ---------------------------------------------------------------- directions for the light
+/// Writes the directions of the corners from..from + count as they are in the world, for a thing turned by the sine s and
+/// the cosine c. `moved`: rows of directions that the bones have turned already, MOVED_ROW apart, or 0 for those at rest.
+@overflow(wrap)
+fn put_ways(w: World, from: u64, count: u64, moved: u64, s: f32, c: f32, to: u64) needs { std.Unsafe } {
+    let v: u64 = 0
+    while v < count {
+        let at = moved + v * 4
+        let (x, y, z) = if moved != 0 {
+            (lanes(at), lanes(at + MOVED_ROW), lanes(at + MOVED_ROW * 2))
+        } else {
+            unpacked_lanes(whole_lanes(w.corner_normal + (from + v) * 4))
+        }
+        put_whole_lanes(to + v * 4, packed_lanes(x * f(c) + z * f(s), y, z * f(c) - x * f(s)))
+        v += 8
+    }
+}
+
+// ---------------------------------------------------------------- balls around what bones move
+/// What moves a cluster: its bones, a ball around the pivots of its corners, and the greatest distance of a corner from
+/// its pivot. No bones: it stays at rest. More than 8 (or a corner without any beside others): it may be anywhere.
+@derive(Copy) @repr(C)
+struct Limb { pivots: Ball, reach: f32, count: u32, bones: [u8; 8] }
+const MOST_LIMBS: u32 = 8
+const ANYWHERE: f32 = 1.0e6
+/// The same for each bone of a mesh, 64 bytes after the start of its `Joints`. `loose`: some corners have no bones.
+@derive(Copy) @repr(C)
+struct Joints { count: u64, reach: f32, loose: bool }
+@derive(Copy) @repr(C)
+struct Joint { pivots: Ball, bone: u32 }
+
+/// The smallest ball around two balls.
+fn Ball.with(a: Ball, b: Ball) -> Ball {
+    let d = b.middle().minus(a.middle())
+    let l = d.length()
+    if l + b.r <= a.r { return a }
+    if l + a.r <= b.r { return b }
+    let r = (l + a.r + b.r) * 0.5
+    let p = a.middle().plus(d.times((r - a.r) / l))
+    Ball { x: p.x, y: p.y, z: p.z, r: r }
+}
+fn Posed.moved(p: Posed, b: Ball) -> Ball {
+    Ball {
+        x: p.a.x * b.x + p.a.y * b.y + p.a.z * b.z + p.shift.x, y: p.bx * b.x + p.by * b.y + p.bz * b.z + p.shift.y,
+        z: p.cx * b.x + p.cy * b.y + p.cz * b.z + p.shift.z, r: b.r,
+    }
+}
+/// A little larger, because all of this is rounded.
+fn Ball.with_reach(b: Ball, reach: f32) -> Ball { Ball { x: b.x, y: b.y, z: b.z, r: (b.r + reach) * 1.0001 + 0.00001 } }
+
+fn World.bones_of_thing(w: World, thing: u64) -> u64 needs { std.Unsafe } {
+    if w.inst_bones == 0 { 0 } else { row<u64>(w.inst_bones).get(thing) }
+}
+/// Puts the balls around the clusters first + 0..7 (those in `which`) to where the bones have moved them, in the space of
+/// the mesh. The moved pivot of a corner lies between the places to which its single bones move it, and the corner is as
+/// far from it as at rest.
+@overflow(wrap)
+fn posed_balls(w: World, first: u64, which: u32, bones: u64, rest: [simd<f32, 8>; 4]) -> [simd<f32, 8>; 4] needs { std.Unsafe } {
+    let x = std.simd.f32x8.to_array(rest[0])
+    let y = std.simd.f32x8.to_array(rest[1])
+    let z = std.simd.f32x8.to_array(rest[2])
+    let r = std.simd.f32x8.to_array(rest[3])
+    let left = which
+    while left != 0 {
+        let l = left.trailing_zeros().to_u64()
+        left &= left - 1
+        let limb = row<Limb>(w.cluster_limbs).get(first + l)
+        if limb.count == 0 { continue }
+        if limb.count > MOST_LIMBS {
+            r[l] = ANYWHERE
+            continue
+        }
+        let b = row<Posed>(bones).get(limb.bones[0].to_u64()).moved(limb.pivots)
+        for k in 1..limb.count.to_u64() { b = b.with(row<Posed>(bones).get(limb.bones[k].to_u64()).moved(limb.pivots)) }
+        b = b.with_reach(limb.reach)
+        x[l] = b.x
+        y[l] = b.y
+        z[l] = b.z
+        r[l] = b.r
+    }
+    [std.simd.f32x8.from_array(x), std.simd.f32x8.from_array(y), std.simd.f32x8.from_array(z), std.simd.f32x8.from_array(r)]
+}
+/// The ball around a whole mesh with its bones moved, in the space of the mesh.
+@overflow(wrap)
+fn posed_ball(w: World, geo: u64, bones: u64) -> Ball needs { std.Unsafe } {
+    let at = row<u64>(w.geo_joints).get(geo)
+    let j = row<Joints>(at).get(0)
+    let rows = row<Joint>(at + 64)
+    let b = row<Posed>(bones).get(rows.get(0).bone.to_u64()).moved(rows.get(0).pivots)
+    for k in 1..j.count { b = b.with(row<Posed>(bones).get(rows.get(k).bone.to_u64()).moved(rows.get(k).pivots)) }
+    b = b.with_reach(j.reach)
+    if j.loose { b.with(row<Geo>(w.geos).get(geo).around) } else { b }
+}
+
+/// Finds what moves the clusters of all meshes from number `first` on; those before have no bones.
+@overflow(wrap)
+fn find_limbs(mut w: World, first: u64) needs { std.Unsafe, player.Machine, Work } {
+    if w.corner_bones == 0 { return }
+    w.cluster_limbs = claim_zeros(w.clusters * std.mem.size_of<Limb>())
+    w.geo_joints = claim_zeros(w.geo_count * 8)
+    let at = claim(std.mem.size_of<World>() + 64)
+    row<World>(at).set(0, w)
+    player.put_u64(at + std.mem.size_of<World>(), first)
+    player.parallel(Work.find_limb().raw(), at, w.geo_count - first)
+    release(at)
+}
+/// The pivots of a bone or a cluster: first the box around them, then the greatest distance from its middle.
+@derive(Copy)
+struct Reached { box: Box3, r: f32 }
+fn Reached.middle(q: Reached) -> Point { q.box.low.plus(q.box.high).times(0.5) }
+fn Reached.ball(q: Reached) -> Ball {
+    let m = q.middle()
+    Ball { x: m.x, y: m.y, z: m.z, r: q.r }
+}
+@c_fn("player_find_limb") @overflow(wrap)
+pub fn find_limb(index: i64, argument: u64) {
+    provide { std.Unsafe, player.Machine } {
+        let w = row<World>(argument).get(0)
+        let i = player.u64_at(argument + std.mem.size_of<World>()) + index.to_u64()
+        let g = row<Geo>(w.geos).get(i)
+        let whole = row<Reached>(claim(256 * std.mem.size_of<Reached>()))
+        for b in 0..256u64 { whole.set(b, Reached { box: Box3.empty(), r: -1.0 }) }
+        let j = Joints { count: 0, reach: 0.0, loose: false }
+        for pass in 0..2u64 {
+            for cluster in g.first_cluster.to_u64()..(g.first_cluster + g.clusters).to_u64() {
+                let nv = row<u32>(w.cluster_points).get(cluster).to_u64()
+                if nv == 0 { continue }
+                let (limb, loose) = limb_of(w, row<u32>(w.cluster_v).get(cluster).to_u64(), nv, pass == 0, whole)
+                row<Limb>(w.cluster_limbs).set(cluster, limb)
+                j.reach = most(j.reach, limb.reach)
+                j.loose = j.loose || loose
+            }
+        }
+        let to = claim_zeros(64 + 256 * std.mem.size_of<Joint>())
+        for b in 0..256u64 {
+            if whole.get(b).r < 0.0 { continue }
+            row<Joint>(to + 64).set(j.count, Joint { pivots: whole.get(b).ball(), bone: b.to_u32() })
+            j.count += 1
+        }
+        row<Joints>(to).set(0, j)
+        if j.count > 0 { row<u64>(w.geo_joints).set(i, to) } else { release(to) }
+        whole.release()
+    }
+}
+/// What moves the `nv` corners from v0 on, and whether some of them have no bones. `whole` collects the same for each bone:
+/// the boxes if `first`, then the distances.
+@overflow(wrap)
+fn limb_of(w: World, v0: u64, nv: u64, first: bool, whole: Row<Reached>) -> (Limb, bool) needs { std.Unsafe } {
+    let own = Reached { box: Box3.empty(), r: 0.0 }
+    let limb = Limb { pivots: Ball { x: 0.0, y: 0.0, z: 0.0, r: 0.0 }, reach: 0.0, count: 0, bones: [0; 8] }
+    let loose = false
+    for v in v0..v0 + nv {
+        let much = row<u32>(w.corner_weights).get(v)
+        if much == 0 {
+            loose = true
+            continue
+        }
+        let p = pivot_at(w, v)
+        own.box.add(p)
+        let corner = point(row<f32>(w.vx).get(v), row<f32>(w.vy).get(v), row<f32>(w.vz).get(v))
+        limb.reach = most(limb.reach, corner.minus(p).length())
+        for k in 0..4u32 {
+            if much >> k * 8 & 255 == 0 { continue }
+            let bone = row<u32>(w.corner_bones).get(v) >> k * 8 & 255
+            let q = whole.get(bone.to_u64())
+            if first { q.box.add(p) } else { q.r = most(q.r, p.minus(q.middle()).length()) }
+            whole.set(bone.to_u64(), q)
+            if limb.count > MOST_LIMBS { continue }
+            let known = false
+            for j in 0..limb.count.to_u64() { if limb.bones[j].to_u32() == bone { known = true } }
+            if known { continue }
+            if limb.count < MOST_LIMBS { limb.bones[limb.count.to_u64()] = bone.to_u8() }
+            limb.count += 1
+        }
+    }
+    if limb.count == 0 { return (limb, loose) }
+    let m = own.middle()
+    for v in v0..v0 + nv { if row<u32>(w.corner_weights).get(v) != 0 { own.r = most(own.r, pivot_at(w, v).minus(m).length()) } }
+    limb.pivots = own.ball()
+    if loose { limb.count = MOST_LIMBS + 1 }
+    (limb, loose)
+}
+fn pivot_at(w: World, v: u64) -> Point needs { std.Unsafe } {
+    point(row<f32>(w.pivot_x).get(v), row<f32>(w.pivot_y).get(v), row<f32>(w.pivot_z).get(v))
+}
+
+// ---------------------------------------------------------------- for every picture
+/// The bones of a thing begin with 64 bytes, of which the first f32 says how much nearer than at rest a corner may have
+/// come; its `Posed` rows follow.
+const BONES_HEAD: u64 = 64
+/// In the memory of the world: the address of the bones of all things, and how many bytes there are.
+const BONES_AT: u64 = 15360
+
+/// Room for the bones of all things. Gives a row with the address of the first ones for each kind; its address is 0 if no
+/// kind has bones.
+@overflow(wrap)
+fn World.room_for_bones(w: World, kinds: u64) -> Row<u64> needs { std.Unsafe, player.Machine } {
+    if w.cluster_limbs == 0 { return row(0) }
+    let models = row<KindModel>(w.kind_models)
+    let slots = row<u64>(claim(kinds * 8))
+    let sum: u64 = 0
+    for k in 0..kinds {
+        slots.set(k, sum)
+        if bones_in(models, k) != 0 { sum += player.u64_at(kind_facts(k)) * bones_bytes(bones_in(models, k)) }
+    }
+    let own = w.memory + BONES_AT
+    if sum > player.u64_at(own + 8) {
+        release(player.u64_at(own))
+        player.put_u64(own, claim(sum + sum / 4))
+        player.put_u64(own + 8, sum + sum / 4)
+    }
+    for k in 0..kinds { slots.set(k, slots.get(k) + player.u64_at(own)) }
+    slots
+}
+@overflow(wrap)
+fn bones_bytes(bones: u64) -> u64 { BONES_HEAD + bones * POSED_BYTES }
+/// The jobs of `pose` share this. One poses 16 things, or finds the balls around BALLS of them.
+@derive(Copy) @repr(C)
+struct Posing { world: World, jobs: Row<u64>, slots: Row<u64> }
+const BALLS: u64 = 256
+/// Asks the program where all bones are now, and puts the balls around their things there.
+@overflow(wrap)
+fn World.pose(w: World, kinds: u64, slots: Row<u64>) needs { std.Unsafe, player.Machine, Work } {
+    let jobs = Pile.new<u64>()
+    for k in 0..kinds {
+        if bones_in(row<KindModel>(w.kind_models), k) == 0 { continue }
+        for q in 0..(player.u64_at(kind_facts(k)) + 15) / 16 { jobs.push(k << 32 | q) }
+    }
+    if jobs.count > 0 {
+        let work = row<Posing>(claim(std.mem.size_of<Posing>()))
+        work.set(0, Posing { world: w, jobs: jobs.row(), slots: slots })
+        player.parallel(Work.pose_packet().raw(), work.at, jobs.count)
+        player.parallel(Work.find_posed_balls().raw(), work.at, (w.things - w.still + BALLS - 1) / BALLS)
+        work.release()
+    }
+    jobs.release()
+}
+@c_fn("player_pose_packet") @overflow(wrap)
+pub fn pose_packet(index: i64, argument: u64) {
+    provide { std.Unsafe, player.Machine, Work } {
+        let j = row<Posing>(argument).get(0)
+        let kind = j.jobs.get(index.to_u64()) >> 32
+        let first = (j.jobs.get(index.to_u64()) & 0xffff_ffff) * 16
+        let models = row<KindModel>(j.world.kind_models)
+        let k = models.get(kind)
+        let n = k.bones.to_u64()
+        let facts = kind_facts(kind)
+        let count = std.num.min(player.u64_at(facts) - first, 16)
+        let alive = row<f32>(player.u64_at(facts + KIND_ALIVE)).from(first)
+        let any = false
+        for i in 0..count { if alive.get(i) > 0.0 { any = true } }
+        if !any { return }
+        let turns = row<Turn>(claim(16 * n * std.mem.size_of<Turn>()))
+        pose_things(models, kind, first, count, turns.at)
+        for i in 0..count {
+            if !(alive.get(i) > 0.0) { continue }
+            let to = j.slots.get(kind) + (first + i) * bones_bytes(n)
+            let rest = k.rest.from(k.variant_of(first + i) * n)
+            let far: f32 = 0.0
+            let sine: f32 = 0.0
+            for b in 0..n {
+                let t = turns.get(i * n + b)
+                let bone = rest.get(b)
+                far = most(far, most(t.moved(bone.from).minus(bone.from).length(), t.moved(bone.to).minus(bone.to).length()))
+                sine = most(sine, point(t.x, t.y, t.z).length())
+                row<Posed>(to + BONES_HEAD).set(b, t.posed())
+            }
+            player.put_f32(to, far + 2.0 * k.reach * sine)
+        }
+        turns.release()
+    }
+}
+@c_fn("player_find_posed_balls") @overflow(wrap)
+pub fn find_posed_balls(index: i64, argument: u64) {
+    provide { std.Unsafe } {
+        let w = row<Posing>(argument).get(0).world
+        let from = w.still + index.to_u64() * BALLS
+        for i in from..std.num.min(from + BALLS, w.things) {
+            let bones = w.bones_of_thing(i)
+            if bones != 0 { put_thing_ball(w, i, posed_ball(w, row<u32>(w.inst_geo).get(i).to_u64(), bones)) }
+        }
+    }
+}

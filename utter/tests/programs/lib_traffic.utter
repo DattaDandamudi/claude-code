@@ -1,0 +1,53 @@
+[ 120 cars for ten minutes: no two touch, none passes the stop line on red, and all get far. ]
+This program uses the library "traffic".
+
+[ The largest gap between two boxes of 4.5 by 1.8 meters, seen along the length and the width of the first; more than 0 when a line fits between them. ]
+To find "the gap from car (a) to car (b)":
+    Let along be (the sine of (where car a points), 0, the cosine of (where car a points)).
+    Let across be the right of along.
+    Let other be (the sine of (where car b points), 0, the cosine of (where car b points)).
+    Let way be (where car b drives) minus (where car a drives).
+    Let far along be the absolute value of ((the x of way) times (the x of along) plus (the z of way) times (the z of along)).
+    Let far across be the absolute value of ((the x of way) times (the x of across) plus (the z of way) times (the z of across)).
+    Let c be the absolute value of ((the x of other) times (the x of along) plus (the z of other) times (the z of along)).
+    Let s be the absolute value of ((the x of other) times (the x of across) plus (the z of other) times (the z of across)).
+    The answer is the larger of (far along minus 2.25 minus 2.25 times c minus 0.9 times s) and (far across minus 0.9 minus 2.25 times s minus 0.9 times c).
+When the program starts:
+    Let 120 cars drive through a town 400 wide.
+    Let least be 1000.
+    Let on red be 0.
+    Let passed be a list of 0.
+    119 times: add 0 to passed.
+    Let before be a list of 0.
+    119 times: add 0 to before.
+    Let meters be a list of 0.
+    119 times: add 0 to meters.
+    For each tick from 1 to 36000:
+        Let seconds be tick divided by 60.
+        Move the traffic on at seconds.
+        For each n from 1 to 120:
+            Let gone be item n of meters gone.
+            Item n of meters increases by (how fast car n drives) divided by 60.
+            [ A new stretch has begun: the front has just passed the stop line. ]
+            If gone is less than item n of before:
+                Item n of passed increases by 1.
+                Let phase be the phase of the signal for going along (the way of direction (the direction of lane (item n of earlier lanes of cars))) at seconds.
+                If phase is at least 30, on red increases by 1.
+            Item n of before becomes gone.
+        [ Three times a second, every pair that is near. ]
+        If tick modulo 20 is 0:
+            For each a from 1 to 119:
+                Let here be where car a drives.
+                For each b from (a plus 1) to 120:
+                    Let there be where car b drives.
+                    If (the absolute value of (the x of here minus the x of there)) is less than 6:
+                        If (the absolute value of (the z of here minus the z of there)) is less than 6:
+                            Least becomes the smaller of least and (the larger of (the gap from car a to car b) and (the gap from car b to car a)).
+    Say "smallest gap between two cars: " followed by (least with 2 decimals) followed by " m".
+    Say "stop lines passed on red: " followed by on red.
+    Let few be 1000.
+    Let short be 100000.
+    For each n from 1 to 120:
+        Few becomes the smaller of few and item n of passed.
+        Short becomes the smaller of short and item n of meters.
+    Say "every car crossed at least " followed by few followed by " streets and drove at least " followed by (short with 0 decimals) followed by " m".

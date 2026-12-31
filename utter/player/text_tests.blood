@@ -69,7 +69,7 @@ test "texts of all short lengths join, wherever a page ends" {
                 let a = text_before(page, n, 'a')
                 let b = text_before(page + 4096 - m, m, 'b')
                 let t = join(a, b)
-                let lasting = text_own(t, 0)
+                let lasting = text_own(t, n + m)
                 assert letters(t) == "${"a".repeat(n)}${"b".repeat(m)}" && u64_at(t + CHARS) == n + m
                 assert letters(lasting) == letters(t) && letters(join(b, a)) == "${"b".repeat(m)}${"a".repeat(n)}"
                 drop_block(lasting)

@@ -1,0 +1,18 @@
+facts place:city hour:21-4 weather:rain thing:taxi color:taxi:yellow many:person thing:umbrella
+en Rainy city street at night, wet asphalt, yellow taxis, lots of people with umbrellas
+es Calle de ciudad lluviosa de noche, asfalto mojado, taxis amarillos, mucha gente con paraguas
+fr Rue de ville sous la pluie la nuit, asphalte mouillé, taxis jaunes, beaucoup de gens avec des parapluies
+de Verregnete Stadtstraße bei Nacht, nasser Asphalt, gelbe Taxis, viele Leute mit Regenschirmen
+pt Rua de cidade chuvosa à noite, asfalto molhado, táxis amarelos, muita gente com guarda-chuva
+hi रात में बारिश वाली शहर की सड़क, गीली सड़क, पीली टैक्सियाँ, छाते लिए बहुत सारे लोग
+ja 雨の夜の街の通り、濡れたアスファルト、黄色いタクシー、傘をさした大勢の人
+zh 雨夜的城市街道，湿漉漉的柏油路，黄色出租车，很多打伞的人
+then darker more:person
+en darker, and more people
+es más oscuro, y más gente
+fr plus sombre, et plus de gens
+de dunkler, und mehr Leute
+pt mais escuro, e mais gente
+hi और अँधेरा, और ज़्यादा लोग
+ja もっと暗く、人をもっと増やして
+zh 再暗一点，人再多一些

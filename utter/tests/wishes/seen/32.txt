@@ -1,0 +1,10 @@
+facts x:basketball_hoop thing:basketball x:throw goal:20
+also thing:hoop thing:basketball_hoop
+en basketball hoop, a basketball, you throw it with the space key; the first with 20 points wins
+es una canasta, un balón de baloncesto, lo lanzas con la tecla espacio; gana el primero con 20 puntos
+fr un panier de basket, un ballon de basket, on le lance avec la touche espace ; le premier à 20 points gagne
+de Basketballkorb, ein Basketball, man wirft ihn mit der Leertaste; wer zuerst 20 Punkte hat, gewinnt
+pt um cesto, uma bola de basquete, lança-se com a tecla espaço; ganha o primeiro com 20 pontos
+hi बास्केटबॉल का घेरा, एक बास्केटबॉल, स्पेस कुंजी से फेंको; पहले 20 अंक पाने वाला जीतता है
+ja バスケットゴール、バスケットボール一つ、スペースキーで投げる、先に20点取ったら勝ち
+zh 篮筐，一个篮球，用空格键投球；先得20分的赢

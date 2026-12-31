@@ -1,0 +1,313 @@
+/// From what was found to exact sentences: writes them, reads them back, and says how sure they are.
+namespace utter.understand
+
+/// Everything about one language that is needed to understand free sentences.
+pub struct Understanding {
+    words: Lexicon
+    rules: Vec<Rule>
+    things: utter.Things
+    /// what `things` call real things in this language, in small letters
+    nouns: Map<str, u64>
+}
+/// An exact sentence that a free one could mean.
+pub struct Proposal {
+    /// in the language of the author; more than one line if it needs another sentence before it
+    pub text: str
+    /// what it means, in signs
+    pub meaning: str
+    pub sure: bool
+    pub cost: f64
+}
+/// `words` is grammar/meanings.txt, `table` is grammar/frames.txt, `things` is grammar/things.txt.
+pub fn Understanding.load(words: str, table: str, things: str, l: utter.syntax.Lang) -> Understanding fails { utter.Problem } {
+    let x = Lexicon.load(words, l)
+    let rules = wordings(x, l)
+    rules.append_move(frames(table, x)?)
+    rules.push(property(x))
+    // actions on their own
+    rules.push(alone(x))
+    let real = utter.Things.read(things)
+    let nouns = real.nouns(l.code)
+    Understanding { words: move x, rules: move rules, things: move real, nouns: move nouns }
+}
+/// Dearer results than this are not worth showing.
+const WORTH: f64 = 2.0
+/// Up to here, with nothing else near, a proposal is sure.
+const SURE: f64 = 0.62
+/// How much dearer the next different meaning has to be.
+const CLEAR: f64 = 0.28
+
+/// What the sentences that were read say about the names.
+pub fn Known.of(p: utter.Program) -> Known {
+    let t = p.trees
+    let k = Known {
+        globs: Vec.filled(p.names.count(.Glob), ANY), props: Vec.filled(p.names.count(.Prop), ANY),
+        owns: Vec.from_fn(p.names.count(.Kind), { _ => [] }), kinds: p.names.count(.Kind), scope: [], about: NONE,
+    }
+    k.props[0] = P
+    k.props[1] = P
+    k.props[2] = N
+    k.props[4] = N
+    for s in p.sents {
+        let op = t.op(s.n)
+        let kinds: u8 = match op {
+            "global" => N
+            "globtext" => T
+            "globpos" => P
+            "globtruth" => Y
+            "globlist" => L
+            "globtable" => B
+            _ => 0
+        }
+        if kinds != 0 {
+            let g = t.kid(s.n, 0)
+            if t.nodes[g].op == "glob#" && t.id(g) < k.globs.len() { k.globs[t.id(g)] = kinds }
+        }
+        if op == "prop" {
+            let i = t.id(t.kid(s.n, 1))
+            let e = t.kid(s.n, 2)
+            if t.nodes[t.kid(s.n, 1)].op == "prop#" && i < k.props.len() {
+                k.props[i] = if t.constant(e) is .Some(_) { N } else { utter.syntax.kind_of(t, e) ?? ANY }
+                let one = t.id(t.kid(s.n, 0))
+                if one < k.owns.len() { k.owns[one].push(i) }
+            }
+        }
+    }
+    k
+}
+
+/// Gives each name of a loop or of an action its place, and new names where the author gave none. Nothing if a name is
+/// used where it is not known.
+fn Memo.settle(mut m: Memo, n: u64, scope: Vec<str>, item: str, only: Option<u64>) -> Option<u64> {
+    let op = m.trees.op(n)
+    if op == "param?" {
+        let name = m.trees.nodes[n].text.clone()
+        if name == "\u{1}" {
+            // "it": what the innermost loop goes over, or the one value that the sentence names
+            if scope.len() > 0 { return .Some(m.trees.sym("param#", scope.len() - 1)) }
+            let .Some(g) = only else { return .None }
+            return .Some(m.trees.sym("glob#", g))
+        }
+        let low = folded(utter.syntax.chars(name))
+        for i in 0..scope.len() { if folded(utter.syntax.chars(scope[i])) == low { return .Some(m.trees.sym("param#", i)) } }
+        return .None
+    }
+    let kids = m.trees.nodes[n].kids.clone()
+    if kids.is_empty() { return .Some(n) }
+    let inner = scope.clone()
+    let name: Option<str> = .None
+    match op {
+        "foreach" | "countup" | "countdown" | "countstep" | "let" => {
+            let text = m.trees.nodes[kids[0]].text.clone()
+            if text == "\u{1}" {
+                text = if op == "foreach" { item.clone() } else { "n" }
+                while scope.contains(text) { text = "$text${scope.len()}" }
+                kids[0] = m.trees.text("new", text)
+            }
+            name = .Some(move text)
+        }
+        _ => ()
+    }
+    for i in 0..kids.len() {
+        let last = i + 1 == kids.len()
+        if last && op != "let" && name is .Some(x) { inner.push(x.clone()) }
+        let .Some(k) = m.settle(kids[i], inner, item, only) else { return .None }
+        kids[i] = k
+        if op == "seq" && m.trees.nodes[k].op == "let" { inner.push(m.trees.nodes[m.trees.kid(k, 0)].text.clone()) }
+    }
+    .Some(m.trees.with(n, move kids))
+}
+/// The shared value that a tree names, if it is only one.
+fn Memo.one_value(m: Memo, n: u64, mut found: Vec<u64>) {
+    if m.trees.nodes[n].op == "glob#" && !found.contains(m.trees.id(n)) { found.push(m.trees.id(n)) }
+    for k in m.trees.nodes[n].kids { m.one_value(k, mut found) }
+}
+fn has_op(t: utter.syntax.Trees, n: u64, op: str) -> bool {
+    if t.nodes[n].op == op { return true }
+    for k in t.nodes[n].kids { if has_op(t, k, op) { return true } }
+    false
+}
+/// Does every use of a property fit the kind that the sentence is about?
+fn Known.fits(k: Known, t: utter.syntax.Trees, n: u64, about: u64) -> bool {
+    let kind = about
+    let op: view str = t.nodes[n].op
+    if (op == "each" || op == "start") && t.nodes[t.kid(n, 0)].op == "kind#" { kind = t.id(t.kid(n, 0)) + 2 }
+    if kind >= 2 && kind - 2 < k.owns.len() {
+        match op {
+            "its" | "set" | "add" | "sub" | "addps" => {
+                let p = t.kid(n, 0)
+                if t.nodes[p].op == "prop#" && t.id(p) >= utter.syntax.PROPS.len() && !k.owns[kind - 2].contains(t.id(p)) { return false }
+            }
+            _ => ()
+        }
+    }
+    for x in t.nodes[n].kids { if !k.fits(t, x, kind) { return false } }
+    true
+}
+
+/// What is needed to write sentences and to read them back.
+pub struct Desk {
+    pub l: view utter.syntax.Lang
+    pub p: view utter.Program
+    pub known: view Known
+    pub own: view Vec<Rule>
+    pub phrases: view utter.syntax.Phrases
+}
+/// What a stretch of a source could mean, best first; at most three. `block`: it stands inside a block of actions.
+pub fn Understanding.propose(u: Understanding, d: Desk, s: utter.syntax.Source, a: u64, b: u64, block: bool) -> Vec<Proposal> {
+    let out: Vec<Proposal> = []
+    let t = Lattice.new(u.words, s, a, b, d.p.names, d.l)
+    // the full stop does not count
+    while t.toks.len() > 0 {
+        let w = t.toks[t.toks.len() - 1]
+        if !(w.sign('.') || w.sign('!') || w.sign(';') || w.sign(':')) { break }
+        let _ = t.toks.try_pop()
+    }
+    let n = t.toks.len()
+    if n == 0 || n > LONGEST { return move out }
+    for v in mut t.means { v.retain { h => h.end <= n } }
+    for v in mut t.names { v.retain { h => h.end <= n } }
+    for v in mut t.amounts { v.retain { h => h.end <= n } }
+    let f = Field { x: u.words, nouns: u.nouns, l: d.l, t: t, names: d.p.names, known: d.known, rules: u.rules, own: d.own, active: [], leaves: [] }
+    let m = Memo { trees: utter.syntax.Trees.new(), cands: [], cells: Map.new(), got: [] }
+    f.prepare(mut m)
+    let found: Vec<Cand> = []
+    for k in 0..f.active.len() {
+        let r = f.rule(f.active[k].rule)
+        if r.class == 's' && block || r.class != 's' && r.class != 'r' && r.class != 'z' { continue }
+        if r.class == 'r' && (block || d.known.kinds == 0) { continue }
+        let all: Vec<Cand> = []
+        f.by_rule(mut m, r, f.active[k], 0, n, true, mut all)
+        for c in all {
+            let c = c
+            if r.class == 'r' && !f.only_if(m, m.trees.kid(c.n, 0)) { continue }
+            if r.class == 'z' && !block && d.known.kinds > 0 && f.only_if(m, c.n) { continue }
+            if block {
+                if d.known.about == NONE && c.about != NONE || agree(c.about, d.known.about) is .None { continue }
+            } else if c.about != NONE {
+                continue
+            }
+            found.push(c)
+        }
+    }
+    found.sort_by { x, y => cheaper(x.cost, y.cost) }
+    let w = utter.syntax.Work.new(utter.syntax.Trees.new(), false)
+    let tried: u64 = 0
+    let first: f64 = 0.0
+    for c in found {
+        if c.cost > WORTH || tried >= 24 || out.len() >= 3 { break }
+        if out.len() > 0 && c.cost > first + 1.0 { break }
+        let values: Vec<u64> = []
+        m.one_value(c.n, mut values)
+        let .Some(tree) = m.settle(c.n, d.known.scope, u.words.item, if values.len() == 1 { .Some(values[0]) } else { .None }) else { continue }
+        let usual = m.trees.nodes[tree].op == "usual"
+        if !usual && utter.syntax.kind_of(m.trees, tree) is .None || !d.known.fits(m.trees, tree, d.known.about) { continue }
+        let meaning = m.trees.plain_meaning(tree)
+        let old = false
+        for x in out { old = old || x.meaning == meaning }
+        if old { continue }
+        tried += 1
+        let .Some(text) = d.write(u.things, mut m, tree, meaning, block, mut w) else { continue }
+        if out.is_empty() { first = c.cost }
+        out.push(Proposal { text: move text, meaning: move meaning, sure: c.cost <= SURE && c.guess < 0.2, cost: c.cost })
+    }
+    if out.len() > 1 && out[1].cost < out[0].cost + CLEAR { out[0].sure = false }
+    for i in 1..out.len() { out[i].sure = false }
+    out
+}
+/// Is it one "if" and nothing else?
+fn Field.only_if(f: Field, m: Memo, seq: u64) -> bool {
+    let kids = m.trees.nodes[seq].kids
+    if kids.len() != 1 { return false }
+    m.trees.nodes[kids[0]].op == "if" || m.trees.nodes[kids[0]].op == "ifelse"
+}
+/// Writes a tree; only what reads back with the same meaning counts.
+fn Desk.write(d: Desk, things: utter.Things, mut m: Memo, n: u64, meaning: str, block: bool, mut w: utter.syntax.Work) -> Option<str> {
+    let actions = block || m.trees.nodes[n].op == "seq"
+    if !actions && m.trees.nodes[n].op == "count" && m.trees.nodes[m.trees.kid(n, 1)].op == "new" { return d.new_kind(things, mut m, n, mut w) }
+    if !actions && m.trees.nodes[n].op == "usual" { return d.usual(things, mut m, n, mut w) }
+    // a new word elsewhere must be one that a sentence introduces
+    for way in 0..3u64 {
+        let writer = utter.syntax.Writer { l: d.l, names: d.p.names, parens: way > 0, quoted: way == 2, blocks: false }
+        let text = if actions { writer.any(m.trees, n, d.known.scope) } else { writer.sentence(m.trees, n) }
+        let same: Option<str> = if actions { d.actions_back(text, mut w) } else if (try d.p.read_back(text, d.l, d.phrases, mut w)) is .Ok(x) { .Some(move x) } else { .None }
+        if same is .Some(x) && x == meaning { return .Some(move text) }
+    }
+    .None
+}
+/// Reads actions; gives their meaning.
+fn Desk.actions_back(d: Desk, text: str, mut w: utter.syntax.Work) -> Option<str> {
+    let .Ok(s) = try utter.Sheet.of(text, d.l) else { return .None }
+    if s.parts.len() != 1 { return .None }
+    w.trees.nodes.clear()
+    let out: Vec<u64> = []
+    let scope = d.known.scope.clone()
+    if (try utter.syntax.Reader.new(d.l, s.src, d.p.names, d.phrases, s.parts[0]).statement(mut w, mut out, mut scope)) is .Err(_) { return .None }
+    let all = w.trees.node("seq", move out)
+    .Some(w.trees.meaning(all))
+}
+/// Do these sentences read back, in a program that has these names?
+fn Desk.good(d: Desk, lines: Vec<str>, p: utter.Program, mut w: utter.syntax.Work) -> bool {
+    let phrases = utter.syntax.Phrases.of(p.names, d.l)
+    for x in lines { if (try p.read_back(x, d.l, phrases, mut w)) is .Err(_) { return false } }
+    true
+}
+/// "There are 12 trees" where nobody has said what a tree is: that comes first.
+fn Desk.new_kind(d: Desk, things: utter.Things, mut m: Memo, n: u64, mut w: utter.syntax.Work) -> Option<str> {
+    let word = m.trees.nodes[m.trees.kid(n, 1)].text.clone()
+    let forms = both_forms(word, d.l, things)
+    for f in forms { if d.p.names.find(.Kind, f) is .Some(_) || d.p.names.find(.Glob, f) is .Some(_) { return .None } }
+    let names = utter.syntax.Names.new()
+    let _ = names.add(.Kind, forms.clone())
+    let writer = utter.syntax.Writer { l: d.l, names, parens: false, quoted: false, blocks: false }
+    let new = m.trees.text("new", utter.introduced_as(forms, d.l))
+    let kind = m.trees.node("kind", [new])
+    let one = m.trees.sym("kind#", 0)
+    let count = m.trees.node("count", [m.trees.kid(n, 0), one])
+    let lines: Vec<str> = [writer.sentence(m.trees, kind), writer.sentence(m.trees, count)]
+    let p = utter.Program { names: move names, ..utter.Program.new() }
+    let phrases = utter.syntax.Phrases.of(p.names, d.l)
+    let .Ok(a) = try p.read_back(lines[0], d.l, phrases, mut w) else { return .None }
+    if a != m.trees.plain_meaning(kind) { return .None }
+    let .Ok(b) = try p.read_back(lines[1], d.l, phrases, mut w) else { return .None }
+    if b != m.trees.plain_meaning(count) { return .None }
+    .Some(std.text.join(lines, "\n"))
+}
+/// "A usual door": the numbers that the writer left open come from the table of real things, and stand in the sentences.
+fn Desk.usual(d: Desk, things: utter.Things, mut m: Memo, n: u64, mut w: utter.syntax.Work) -> Option<str> {
+    let many = m.trees.nodes[m.trees.kid(n, 0)].num
+    let kind = m.trees.kid(n, 1)
+    if m.trees.nodes[kind].op == "kind#" {
+        let k = m.trees.id(kind)
+        let .Some(i) = things.find(d.p.names.name(.Kind, k, false), d.l.code) else { return .None }
+        let lines = things.looks(i, k, d.p.names, d.l)
+        if lines.is_empty() || !d.good(lines, d.p, mut w) { return .None }
+        return .Some(lines[0].clone())
+    }
+    let word = m.trees.nodes[kind].text.clone()
+    let .Some(i) = things.find(word, d.l.code) else { return .None }
+    let count = m.trees.node("count", [m.trees.num(std.num.max(many, 1.0)), kind])
+    let .Some(first) = d.new_kind(things, mut m, count, mut w) else { return .None }
+    let names = utter.syntax.Names.new()
+    let _ = names.add(.Kind, both_forms(word, d.l, things))
+    let lines = things.looks(i, 0, names, d.l)
+    if lines.is_empty() || !d.good(lines, utter.Program { names: move names, ..utter.Program.new() }, mut w) { return .None }
+    .Some("$first\n${std.text.join(lines, "\n")}")
+}
+/// The singular and the plural of a word.
+fn both_forms(word: str, l: utter.syntax.Lang, things: utter.Things) -> Vec<str> {
+    if things.both(word, l.code) is .Some(f) { return f.clone() }
+    if l.code != "en" { return [word.clone()] }
+    let n = word.len()
+    let one = word.clone()
+    if word.ends_with("ies") && n > 4 {
+        one = "${word[..n - 3]}y"
+    } else if word.ends_with("ches") || word.ends_with("shes") || word.ends_with("sses") || word.ends_with("xes") {
+        one = word[..n - 2].clone()
+    } else if word.ends_with("s") && !word.ends_with("ss") && n > 2 {
+        one = word[..n - 1].clone()
+    }
+    // the kind can be named by its singular alone if its plural is regular
+    if utter.syntax.plural(one) == word || one == word { return [one.clone(), utter.syntax.plural(one)] }
+    [one, word.clone()]
+}

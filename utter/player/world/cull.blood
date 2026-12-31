@@ -62,6 +62,8 @@ struct Canvas {
     kept_count: Row<u32>
     visible: u64
     visible_room: u64
+    /// how many are drawn at once; 0: as many as `portion_size` says
+    portion: u64
     /// clusters from here on are to be drawn now
     drawn_from: u64
     /// 128 places for each visible cluster: corners (8 bits each) and number of a triangle, LARGE if it is one; its box
@@ -82,8 +84,20 @@ struct Canvas {
     seen_y: u64
     seen_z: u64
     seen_corner: u64
+    /// only if there are models
+    seen_normal: u64
+    seen_normal_room: u64
     seen: u64
     seen_room: u64
+
+    // ---- clear clusters of this view, as in `now`, and what they are drawn into: rows with room for `clear_room` pixels
+    clear: Pile<u64>
+    clear_depth: u64
+    clear_id: u64
+    clear_room: u64
+    /// they are being drawn right now, and `solid_id` is the picture of the others
+    is_clear: bool
+    solid_id: u64
 
     // ---- triangles that had to be cut at the edge of what the camera sees, one list for each piece of CLUSTERS clusters
     cut_lists: u64
@@ -216,13 +230,16 @@ fn Canvas.covers(c: Canvas, x0: u64, y0: u64, x1: u64, y1: u64, near: f32) -> bo
 }
 
 /// Pixels of error if a cluster with this error is drawn, seen from its ball. A parent never reports less than its child.
+/// `closer`: how much nearer than at rest bones may have brought it.
 @inline(always)
-fn seen_error(error: simd<f32, 8>, from: u64, step: u64, eye: Point, k: f32, near: f32, flat: bool) -> simd<f32, 8> needs { std.Unsafe } {
+fn seen_error(error: simd<f32, 8>, from: u64, step: u64, eye: Point, k: f32, near: f32, flat: bool, closer: f32) -> simd<f32, 8>
+    needs { std.Unsafe }
+{
     if flat { return error * f(k) }
     let dx = lanes(from) - f(eye.x)
     let dy = lanes(from + step) - f(eye.y)
     let dz = lanes(from + step * 2) - f(eye.z)
-    let away = std.simd.f32x8.sqrt(dx * dx + dy * dy + dz * dz) - lanes(from + step * 3)
+    let away = std.simd.f32x8.sqrt(dx * dx + dy * dy + dz * dz) - lanes(from + step * 3) - f(closer)
     error * f(k) / std.simd.f32x8.max(away, f(near))
 }
 /// Groups index * THINGS .. of the canvas.
@@ -245,7 +262,10 @@ fn look_at_things(q: u64, argument: u64) needs { std.Unsafe, player.Machine } {
             if which != 0 {
                 let block = v >> 8 & 0xfff_ffff
                 let at = w.nodes + block / 2 * NODE_BYTES + (block & 1) * 32 + AROUND
-                let left = which & ~c.hidden_of(c.looking_from(w, thing), which, lanes(at), lanes(at + 64), lanes(at + 128), lanes(at + 192))
+                let b = [lanes(at), lanes(at + 64), lanes(at + 128), lanes(at + 192)]
+                let bones = w.bones_of_thing(thing)
+                if bones != 0 { b = posed_balls(w, block * 8, which, bones, b) }
+                let left = which & ~c.hidden_of(c.looking_from(w, thing), which, b[0], b[1], b[2], b[3])
                 while left != 0 {
                     now.push(thing << 32 | block * 8 + left.trailing_zeros().to_u64())
                     left &= left - 1
@@ -339,12 +359,14 @@ fn cull_thing(c: Canvas, w: World, i: u64, mut now: Pile<u64>, mut late: Pile<u6
     let near = c.camera.near / scale
     let looking = c.looking_from(w, i)
     let step = w.node_count * 4
+    let bones = w.bones_of_thing(i)
+    let closer = if bones == 0 { 0.0 } else { player.f32_at(bones - 64) }
     let b = g.first_node.to_u64()
     let end = b + g.nodes.to_u64()
     while b < end {
-        let m = seen_error(lanes(w.node_error + b * 4), w.node_from + b * 4, step, eye, k, near, flat) > f(c.error)
+        let m = seen_error(lanes(w.node_error + b * 4), w.node_from + b * 4, step, eye, k, near, flat, closer) > f(c.error)
         m = m & (whole_steps() < n(std.num.min(end - b, 8).to_i32()))
-        if std.simd.boolx8.any(m) {
+        if bones == 0 && std.simd.boolx8.any(m) {
             let x = lanes(w.node_around + b * 4)
             let y = lanes(w.node_around + b * 4 + step)
             let z = lanes(w.node_around + b * 4 + step * 2)
@@ -359,13 +381,20 @@ fn cull_thing(c: Canvas, w: World, i: u64, mut now: Pile<u64>, mut late: Pile<u6
             bits &= bits - 1
             for half in 0..2u64 {
                 let at = w.nodes + node * NODE_BYTES + half * 32
-                let v = (seen_error(lanes(at + ERROR), at + FROM, 64, eye, k, near, flat) <= f(c.error)) &
-                    (seen_error(lanes(at + PARENT_ERROR), at + PARENT_FROM, 64, eye, k, near, flat) > f(c.error))
+                let v = (seen_error(lanes(at + ERROR), at + FROM, 64, eye, k, near, flat, closer) <= f(c.error)) &
+                    (seen_error(lanes(at + PARENT_ERROR), at + PARENT_FROM, 64, eye, k, near, flat, closer) > f(c.error))
                 if !std.simd.boolx8.any(v) { continue }
                 let x = lanes(at + AROUND)
                 let y = lanes(at + AROUND + 64)
                 let z = lanes(at + AROUND + 128)
                 let ball = lanes(at + AROUND + 192)
+                if bones != 0 {
+                    let moved = posed_balls(w, node * 16 + half * 8, std.simd.boolx8.bitmask(v), bones, [x, y, z, ball])
+                    x = moved[0]
+                    y = moved[1]
+                    z = moved[2]
+                    ball = moved[3]
+                }
                 let r = f(0.0) - ball
                 for p in 0..c.plane_count {
                     v = v & (f(planes[p].x) * x + f(planes[p].y) * y + f(planes[p].z) * z + f(distances[p]) >= r)

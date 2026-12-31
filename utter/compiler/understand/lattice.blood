@@ -1,0 +1,505 @@
+/// A free sentence taken apart: its words, and everything that each of them could mean.
+namespace utter.understand
+
+/// What a piece of a sentence is.
+@derive(Copy, Eq)
+enum Piece {
+    Word
+    Digits
+    Quote
+    Sign
+}
+/// A word, or a single character where words are not set apart.
+struct Tok {
+    /// where it stands in the source
+    a: u64
+    b: u64
+    /// folded letters, as they are looked for
+    low: Vec<u32>
+    piece: Piece
+    /// as it is written; for a quoted text, what it says
+    text: str
+}
+/// A name of the program that stands somewhere.
+@derive(Copy)
+struct Named {
+    end: u64
+    class: utter.syntax.Sym
+    idx: u64
+    cost: f64
+}
+/// A number that stands somewhere, with its unit.
+@derive(Copy)
+struct Amount {
+    end: u64
+    v: f64
+    /// a place in `UNITS`
+    unit: u64
+    cost: f64
+}
+/// Units by their names in the tree; the first is none.
+const UNITS: [str; 12] = ["", "m", "km", "cm", "mm", "sec", "minute", "ms", "deg", "kmh", "pct", "mb"]
+
+pub struct Lattice {
+    toks: Vec<Tok>
+    means: Vec<Vec<Hit>>
+    names: Vec<Vec<Named>>
+    amounts: Vec<Vec<Amount>>
+    /// what it costs to pass over the words before each place
+    past: Vec<f64>
+    /// is a word of no known meaning
+    strange: Vec<bool>
+    /// is an article, a word of politeness or a number
+    empty: Vec<bool>
+    /// for an opening parenthesis, where it closes
+    close: Vec<u64>
+}
+
+/// Takes a sentence apart. `a` and `b` are places in the source.
+fn tokens(s: utter.syntax.Source, a: u64, b: u64) -> Vec<Tok> {
+    let out: Vec<Tok> = []
+    let i = a
+    while i < b {
+        if s.quoted(i) is .Some(q) {
+            out.push(Tok { a: i, b: q.end, low: [], piece: .Quote, text: q.text.clone() })
+            i = q.end
+            continue
+        }
+        let c = s.cs[i]
+        if utter.syntax.is_space(c) || s.is_quote(i) {
+            i += 1
+            continue
+        }
+        if is_stop(c) {
+            out.push(Tok { a: i, b: i + 1, low: ['.'], piece: .Sign, text: "." })
+            i += 1
+            continue
+        }
+        let e = std.num.min(unit_end(s.cs, i), b)
+        let piece: Piece = if utter.syntax.is_digit(c) { .Digits } else if utter.syntax.is_word(c) { .Word } else { .Sign }
+        let text = utter.syntax.text_of(s.raw.view_of()[i..e])
+        out.push(Tok { a: i, b: e, low: folded(s.cs.view_of()[i..e]), piece, text: move text })
+        i = e
+    }
+    out
+}
+fn is_stop(c: u32) -> bool { c == utter.syntax.STOP || c == '．' || c == '！' || c == '？' }
+/// Is it just this sign?
+fn Tok.sign(t: Tok, c: u32) -> bool { t.piece == .Sign && t.low.len() == 1 && t.low[0] == c }
+
+/// Endings that make another form of the same name.
+fn is_ending(cs: [u32]) -> bool {
+    if cs.is_empty() { return true }
+    if cs.len() > 3 { return false }
+    // Hindi endings are vowel signs, with "y" or a vowel between
+    if cs[0] >= 0x900 && cs[0] < 0x980 {
+        for c in cs { if !(c >= 0x93e && c <= 0x94c || c <= 0x903 || c == 0x92f || c >= 0x905 && c <= 0x914) { return false } }
+        return true
+    }
+    match utter.syntax.text_of(cs) {
+        "s" | "es" | "e" | "n" | "en" | "er" | "ern" | "x" | "a" | "as" | "o" | "os" | "ns" | "is" => true
+        _ => false
+    }
+}
+/// How far a word is from a name: 0 for the same, a little for another ending, more for a typing mistake.
+fn name_cost(word: Vec<u32>, name: Vec<u32>, guess: bool) -> Option<f64> {
+    if word == name { return .Some(0.0) }
+    let same: u64 = 0
+    while same < word.len() && same < name.len() && word[same] == name[same] { same += 1 }
+    let hindi = word.len() > 1 && word[0] >= 0x900 && word[0] < 0x980
+    if same >= if hindi { 2 } else { 3 } && is_ending(word.view_of()[same..]) && is_ending(name.view_of()[same..]) { return .Some(0.06) }
+    // life, lives
+    if same >= 2 && word.len() > 3 && name.len() > 3 {
+        let x = utter.syntax.text_of(word.view_of()[same..])
+        let y = utter.syntax.text_of(name.view_of()[same..])
+        if (x == "fe" || x == "f") && y == "ves" || (y == "fe" || y == "f") && x == "ves" { return .Some(0.06) }
+    }
+    if !guess || name.len() < 4 || word.len() < 3 { return .None }
+    let far: u64 = if name.len() >= 8 { 2 } else { 1 }
+    let d = distance(word, name, far)
+    if d > far { return .None }
+    .Some(TYPO + (d - 1).to_f64() * 0.35)
+}
+/// The forms of a name, taken apart like the sentence.
+struct Spelled {
+    class: utter.syntax.Sym
+    idx: u64
+    units: Vec<Vec<u32>>
+}
+fn spelled(names: utter.syntax.Names, l: utter.syntax.Lang) -> Vec<Spelled> {
+    let out: Vec<Spelled> = []
+    for n in names.v {
+        if n.class == .Prop && n.idx < utter.syntax.PROPS.len() {
+            out.push(Spelled { class: n.class, idx: n.idx, units: units_of(utter.syntax.chars(l.prop_name(n.idx))) })
+            continue
+        }
+        if n.class == .Func && names.role(n.idx) is .Some(_) { continue }
+        for f in n.forms { out.push(Spelled { class: n.class, idx: n.idx, units: units_of(l.long(utter.syntax.chars(f))) }) }
+    }
+    out
+}
+/// The name that begins at `i`.
+fn Lattice.name_at(t: Lattice, s: Spelled, i: u64, guess: bool, spaced: bool) -> Option<(u64, f64)> {
+    let n = s.units.len()
+    if n == 0 { return .None }
+    let cost: f64 = 0.0
+    if spaced {
+        if i + n > t.toks.len() { return .None }
+        for j in 0..n {
+            let w = t.toks[i + j]
+            if w.piece == .Quote { return .None }
+            let .Some(c) = name_cost(w.low, s.units[j], guess && n == 1) else { return .None }
+            cost += c
+        }
+        return .Some((i + n, cost))
+    }
+    if i + n <= t.toks.len() {
+        let wrong: u64 = 0
+        for j in 0..n { if t.toks[i + j].low != s.units[j] { wrong += 1 } }
+        if wrong == 0 { return .Some((i + n, 0.0)) }
+        if guess && wrong == 1 && n >= 2 && t.toks[i].low == s.units[0] { return .Some((i + n, if n >= 3 { 0.5 } else { 0.7 })) }
+    }
+    // one character is missing
+    if !guess || n < 3 || i + n - 1 > t.toks.len() { return .None }
+    for gap in 1..n {
+        let same = true
+        for j in 0..n - 1 { same = same && t.toks[i + j].low == s.units[if j < gap { j } else { j + 1 }] }
+        if same { return .Some((i + n - 1, 0.5)) }
+    }
+    .None
+}
+
+pub fn Lattice.new(x: Lexicon, s: utter.syntax.Source, a: u64, b: u64, names: utter.syntax.Names, l: utter.syntax.Lang) -> Lattice {
+    let toks = tokens(s, a, b)
+    if l.code == "de" { toks = x.times_apart(move toks) }
+    let n = toks.len()
+    let t = Lattice { toks: move toks, means: [], names: [], amounts: [], past: [0.0], strange: [], empty: Vec.filled(n, false), close: Vec.filled(n, n) }
+    let all = spelled(names, l)
+    let known: Vec<bool> = Vec.filled(n, false)
+    for i in 0..n {
+        let hits: Vec<Hit> = []
+        if t.toks[i].piece != .Quote { x.find(t.toks, i, mut hits) }
+        for h in hits { if h.cost < TYPO { for j in i..h.end { known[j] = true } } }
+        let found: Vec<Named> = []
+        for q in all {
+            let .Some(p) = t.name_at(q, i, false, l.spaced) else { continue }
+            let same = false
+            for f in mut found {
+                if f.end == p.0 && f.class == q.class && f.idx == q.idx {
+                    f.cost = std.num.min(f.cost, p.1)
+                    same = true
+                }
+            }
+            if !same { found.push(Named { end: p.0, class: q.class, idx: q.idx, cost: p.1 }) }
+            for j in i..p.0 { known[j] = true }
+        }
+        t.means.push(move hits)
+        t.names.push(move found)
+    }
+    t.guesses(x, all, known, l.spaced)
+    t.find_amounts(x, l)
+    t.pair()
+    t.weigh(x, l)
+    t
+}
+/// Words that nothing is known about may be typing mistakes.
+fn Lattice.guesses(mut t: Lattice, x: Lexicon, all: Vec<Spelled>, known: Vec<bool>, spaced: bool) {
+    let n = t.toks.len()
+    for i in 0..n {
+        let strange = !known[i] && t.toks[i].piece == .Word
+        t.strange.push(strange)
+        let single = spaced && t.toks[i].low.len() >= 3
+        if spaced && (!strange || !single) { continue }
+        let found: Vec<Named> = []
+        for q in all {
+            if t.name_at(q, i, true, spaced) is .Some(p) {
+                if !spaced {
+                    if p.1 == 0.0 { continue }
+                    // not where the characters already say something together
+                    let clear = true
+                    for h in t.means[i] { clear = clear && !(h.end >= p.0) }
+                    if !clear { continue }
+                }
+                found.push(Named { end: p.0, class: q.class, idx: q.idx, cost: p.1 })
+            }
+        }
+        t.names[i].append_cloned(found)
+        if spaced && t.toks[i].low.len() >= 4 {
+            let hits: Vec<Hit> = []
+            x.guess(t.toks[i].low, i, mut hits)
+            t.means[i].append_cloned(hits)
+        }
+    }
+}
+fn Lattice.pair(mut t: Lattice) {
+    let open: Vec<u64> = []
+    for i in 0..t.toks.len() {
+        if t.toks[i].sign('(') { open.push(i) }
+        if t.toks[i].sign(')') && open.try_pop() is .Some(a) { t.close[a] = i }
+    }
+}
+/// Is nothing known about a word but what it is made of?
+fn Lattice.matter(t: Lattice, x: Lexicon, i: u64) -> bool {
+    let found = false
+    for h in t.means[i] {
+        let is = false
+        for m in utter.syntax.MATERIALS { is = is || h.what == x.id(m) || h.what == x.id("mat.$m") }
+        if !is { return false }
+        found = true
+    }
+    found
+}
+/// Does this meaning stand at `i`? Gives where it ends and what it costs.
+fn Lattice.is_at(t: Lattice, i: u64, what: u32) -> Option<Hit> {
+    if i >= t.means.len() { return .None }
+    let best: Option<Hit> = .None
+    for h in t.means[i] {
+        if h.what != what { continue }
+        if best is .Some(b) && (b.cost < h.cost || b.cost == h.cost && b.end >= h.end) { continue }
+        best = .Some(h)
+    }
+    best
+}
+
+/// What each word costs when nothing explains it.
+fn Lattice.weigh(mut t: Lattice, x: Lexicon, l: utter.syntax.Lang) {
+    let none = x.id(".0")
+    let small = x.id(".1")
+    let all = x.id("all")
+    let heavy: Vec<u32> = [x.id("not"), x.id("never"), x.id("else"), x.id("if"), x.id("when")]
+    let n = t.toks.len()
+    let cost: Vec<f64> = Vec.with_capacity(n)
+    let named: Vec<bool> = Vec.filled(n, false)
+    for i in 0..n { for m in t.names[i] { if m.cost < TYPO && m.class != .Prop { for j in i..m.end { named[j] = true } } } }
+    for i in 0..n {
+        let w = t.toks[i]
+        let one: f64 = match w.piece {
+            .Quote | .Digits => 3.0
+            .Sign => if w.sign(',') || w.sign(';') || w.sign(':') || w.sign('!') || w.sign('?') || w.sign('\'') || w.sign('-') || w.sign('.') { 0.02 } else { 0.8 }
+            .Word => if l.spaced { 1.1 } else if w.low.len() == 1 && w.low[0] >= 0x3040 && w.low[0] < 0x30a0 { 0.25 } else { 0.7 }
+        }
+        if w.sign('-') && i + 1 < n && t.toks[i + 1].piece == .Digits { one = 2.0 }
+        for m in t.names[i] { if m.cost < TYPO { one = std.num.max(one, 1.5) } }
+        cost.push(one)
+    }
+    for i in 0..n {
+        for h in t.means[i] {
+            if heavy.contains(h.what) && h.cost < TYPO { for j in i..h.end { cost[j] = std.num.max(cost[j], 2.5) } }
+        }
+    }
+    for i in 0..n {
+        for h in t.means[i] {
+            if h.cost >= TYPO { continue }
+            if x.values.get_cloned(h.what) is .Some(_) { for j in i..h.end { t.empty[j] = true } }
+            let c: f64 = if h.what == none { 0.0 } else if h.what == small { if l.spaced { 0.06 } else { 0.03 } } else if h.what == all { 0.04 } else { continue }
+            for j in i..h.end {
+                t.empty[j] = true
+                // nor is a name of the program
+                if named[j] { continue }
+                // "not" is never a word that says nothing; Portuguese "se" is "if" only where a part begins
+                if h.what != small && cost[j] == 2.5 {
+                    if h.what == none && j > 0 && t.toks[j - 1].piece == .Word { cost[j] = 0.1 }
+                    continue
+                }
+                cost[j] = std.num.min(cost[j], c)
+            }
+        }
+    }
+    let sum: f64 = 0.0
+    for c in cost {
+        sum += c
+        t.past.push(sum)
+    }
+}
+/// What it costs to pass over the words from `a` to `b`.
+fn Lattice.over(t: Lattice, a: u64, b: u64) -> f64 { t.past[b] - t.past[a] }
+
+// ---- numbers
+/// Two pieces that touch.
+fn Lattice.touch(t: Lattice, i: u64) -> bool { i + 1 < t.toks.len() && t.toks[i].b == t.toks[i + 1].a }
+/// Digits with a decimal sign and with signs between thousands: where they end, and the number.
+fn Lattice.digits(t: Lattice, i: u64, comma: bool) -> Option<(u64, f64)> {
+    if i >= t.toks.len() || t.toks[i].piece != .Digits { return .None }
+    let text = t.toks[i].text.clone()
+    let e = i + 1
+    let point: u32 = if comma { ',' } else { '.' }
+    let group: u32 = if comma { '.' } else { ',' }
+    let first = t.toks[i].low.len() <= 3
+    while first && t.touch(e - 1) && t.toks.len() > e + 1 && t.toks[e].sign(group) && t.touch(e) && t.toks[e + 1].piece == .Digits && t.toks[e + 1].low.len() == 3 {
+        text.push(t.toks[e + 1].text)
+        e += 2
+    }
+    if t.touch(e - 1) && t.toks.len() > e + 1 && t.toks[e].sign(point) && t.touch(e) && t.toks[e + 1].piece == .Digits {
+        text.push(".")
+        text.push(t.toks[e + 1].text)
+        e += 2
+    }
+    let plain = ""
+    for c in utter.syntax.chars(text) { std.text.push_scalar(mut plain, utter.syntax.normal(c)) }
+    if (try std.num.parse_f64(plain)) is .Ok(v) { .Some((e, v)) } else { .None }
+}
+/// The number that a word stands for, where one begins at `i`.
+fn Lattice.number_word(t: Lattice, x: Lexicon, i: u64) -> Option<(u64, f64)> {
+    if i >= t.toks.len() { return .None }
+    let best: Option<(u64, f64)> = .None
+    for h in t.means[i] {
+        if h.cost >= TYPO { continue }
+        let .Some(v) = x.values.get_cloned(h.what) else { continue }
+        if best is .Some(b) && b.0 >= h.end { continue }
+        best = .Some((h.end, v))
+    }
+    best
+}
+/// Several number words together: "two hundred and five", 二十三.
+fn Lattice.words_number(t: Lattice, x: Lexicon, start: u64, spaced: bool) -> Option<(u64, f64)> {
+    let .Some(one) = t.number_word(x, start) else { return .None }
+    let and = x.id("and")
+    let end = one.0
+    let total: f64 = 0.0
+    let part: f64 = 0.0
+    let v = one.1
+    if v > 0.0 && v < 1.0 { return .Some((end, v)) }
+    let digit: f64 = 0.0
+    let any = false
+    while true {
+        if v >= 1000.0 {
+            total += std.num.max(part + digit, 1.0) * v
+            part = 0.0
+            digit = 0.0
+        } else if v == 100.0 || v == 10.0 && !spaced {
+            part += std.num.max(digit, 1.0) * v
+            digit = 0.0
+        } else if any && digit > 0.0 && digit < 20.0 && v >= digit {
+            // two numbers side by side
+            break
+        } else {
+            digit += v
+        }
+        any = true
+        // "and" only between two number words
+        let next = t.number_word(x, end)
+        if next is .None && spaced && t.is_at(end, and) is .Some(h) { next = t.number_word(x, h.end) }
+        if next is .None && spaced && end < t.toks.len() && t.toks[end].sign('-') { next = t.number_word(x, end + 1) }
+        let .Some(w) = next else { break }
+        if w.1 < 1.0 || w.1 < 10.0 && digit > 0.0 && digit < 20.0 { break }
+        end = w.0
+        v = w.1
+    }
+    .Some((end, total + part + digit))
+}
+/// German writes numbers as one word: "fünfundzwanzig".
+fn Lexicon.joined_number(x: Lexicon, w: [u32]) -> Option<f64> {
+    if w.is_empty() { return .None }
+    for k in x.first.get_view(w[0]) ?? [] {
+        let f = x.forms[k.to_u64()]
+        if f.units.len() != 1 || f.units[0].len() != w.len() || !fits(w, f.units[0], false) { continue }
+        if x.values.get_cloned(f.what) is .Some(v) && v >= 1.0 { return .Some(v) }
+    }
+    let text = utter.syntax.text_of(w)
+    for hundred in [false, true] {
+        let word = if hundred { "hundert" } else { "tausend" }
+        let at = text.find(word) catch { NotFound {} => continue }
+        let n = utter.syntax.chars(text[..at]).len()
+        let left: f64 = 1.0
+        if n > 0 {
+            let .Some(v) = x.joined_number(w[..n]) else { return .None }
+            left = v
+        }
+        let right: f64 = 0.0
+        if n + word.len() < w.len() {
+            let .Some(v) = x.joined_number(w[n + word.len()..]) else { return .None }
+            right = v
+        }
+        return .Some(left * if hundred { 100.0 } else { 1000.0 } + right)
+    }
+    let at = text.find("und") catch { NotFound {} => return .None }
+    let n = utter.syntax.chars(text[..at]).len()
+    let .Some(a) = x.joined_number(w[..n]) else { return .None }
+    let .Some(b) = x.joined_number(w[n + 3..]) else { return .None }
+    if a < 10.0 && b >= 20.0 && b < 100.0 { .Some(a + b) } else { .None }
+}
+/// "zehnmal" is "zehn mal".
+fn Lexicon.times_apart(x: Lexicon, move v: Vec<Tok>) -> Vec<Tok> {
+    let out: Vec<Tok> = []
+    for t in move v {
+        let n = t.low.len()
+        if n > 5 && t.piece == .Word && utter.syntax.text_of(t.low.view_of()[n - 3..]) == "mal" && x.joined_number(t.low.view_of()[..n - 3]) is .Some(_) {
+            out.push(Tok { a: t.a, b: t.b - 3, low: t.low.view_of()[..n - 3].to_vec(), piece: .Word, text: utter.syntax.text_of(t.low.view_of()[..n - 3]) })
+            out.push(Tok { a: t.b - 3, b: t.b, low: utter.syntax.chars("mal"), piece: .Word, text: "mal" })
+            continue
+        }
+        out.push(move t)
+    }
+    out
+}
+fn Lattice.find_amounts(mut t: Lattice, x: Lexicon, l: utter.syntax.Lang) {
+    let n = t.toks.len()
+    let units: Vec<u32> = []
+    for u in UNITS { units.push(x.id("unit.$u")) }
+    let plain = x.id("unit.none")
+    for i in 0..n {
+        let out: Vec<Amount> = []
+        let from = i
+        let minus = t.toks[i].sign('-')
+        if minus { from += 1 }
+        let found: Option<(u64, f64)> = t.digits(from, l.decimal_comma)
+        let cost: f64 = 0.0
+        if found is .None && !minus {
+            found = t.words_number(x, i, l.spaced)
+            if found is .None && l.code == "de" && t.toks[i].low.len() > 6 {
+                if x.joined_number(t.toks[i].low) is .Some(v) { found = .Some((i + 1, v)) }
+            }
+            // "a" and "one" say a number only when nothing else does
+            if found is .Some(f) && f.1 == 1.0 { cost = 0.3 }
+        } else if found is .Some(f) && !minus && t.number_word(x, f.0) is .Some(w) && w.1 >= 1000.0 {
+            // "2 million"
+            found = .Some((w.0, f.1 * w.1))
+        }
+        if found is .Some(f) {
+            let v = if minus { -f.1 } else { f.1 }
+            out.push(Amount { end: f.0, v, unit: 0, cost })
+            for u in 1..UNITS.len() {
+                if t.is_at(f.0, units[u]) is .Some(h) && h.cost < TYPO { out.push(Amount { end: h.end, v, unit: u, cost }) }
+            }
+            if t.is_at(f.0, plain) is .Some(h) && h.cost < TYPO { out.push(Amount { end: h.end, v, unit: 0, cost: cost + 0.01 }) }
+        }
+        t.amounts.push(move out)
+    }
+    // "百分之五十": the unit comes first
+    for i in 0..n {
+        let .Some(h) = t.is_at(i, units[10]) else { continue }
+        if h.end >= n || t.toks[i].piece == .Sign { continue }
+        let more: Vec<Amount> = []
+        for a in t.amounts[h.end] { if a.unit == 0 { more.push(Amount { end: a.end, v: a.v, unit: 10, cost: a.cost }) } }
+        t.amounts[i].append_cloned(more)
+    }
+}
+
+// ---- for those who read whole wishes (see wish/) ----
+pub fn Lattice.nothing() -> Lattice { Lattice { toks: [], means: [], names: [], amounts: [], past: [0.0], strange: [], empty: [], close: [] } }
+pub fn Lattice.len(t: Lattice) -> u64 { t.toks.len() }
+/// Is it a sign rather than a word?
+pub fn Lattice.is_mark(t: Lattice, i: u64) -> bool { t.toks[i].piece == .Sign }
+pub fn Lattice.word(t: Lattice, i: u64) -> str { t.toks[i].text.clone() }
+/// The word at `i`, nothing behind the end.
+pub fn Lattice.after(t: Lattice, i: u64) -> str { if i < t.toks.len() { t.toks[i].text.clone() } else { "" } }
+pub fn Lattice.letters(t: Lattice, i: u64) -> u64 { t.toks[i].low.len() }
+/// Where the words from `a` to `b` stand in the text.
+pub fn Lattice.span(t: Lattice, a: u64, b: u64) -> (u64, u64) { (t.toks[a].a, t.toks[b - 1].b) }
+/// The names that begin at `i`: where they end, which, and how far off.
+pub fn Lattice.named(t: Lattice, i: u64) -> Vec<(u64, u64, f64)> {
+    let out: Vec<(u64, u64, f64)> = []
+    for m in t.names[i] { out.push((m.end, m.idx, m.cost)) }
+    out
+}
+/// The numbers that begin at `i`: where they end, how much, the place of the unit, and how far off.
+pub fn Lattice.numbers(t: Lattice, i: u64) -> Vec<(u64, f64, u64, f64)> {
+    let out: Vec<(u64, f64, u64, f64)> = []
+    for a in t.amounts[i] { out.push((a.end, a.v, a.unit, a.cost)) }
+    out
+}
+pub fn Lattice.meanings(t: Lattice, i: u64) -> Vec<(u64, u32, f64)> {
+    let out: Vec<(u64, u32, f64)> = []
+    for h in t.means[i] { out.push((h.end, h.what, h.cost)) }
+    out
+}

@@ -1,0 +1,12 @@
+hungry at noon
+  chose eat for hunger at 0.90; second work
+hungry at night, when all is closed, and tired
+  chose sleep for tiredness at 0.60; second 
+fed and awake in the morning
+  chose work for work at 0.80; second 
+a week: nothing 42 h, eats 11 h, sleeps 59 h, works 56 h; 68 changes, hunger at most 1.00; choices or reasons that do not fit: 0
+to get out: walk to the desk, take the key, walk to the door, unlock the door, go out
+when the key is hard to get: break the door, go out
+already there: 0 deeds
+to fly: there is no way
+200 worlds, a way in 57, unlike trying everything: 0

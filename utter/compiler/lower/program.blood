@@ -88,7 +88,7 @@ fn Low.new(p: view utter.Program, move t: utter.syntax.Trees, files: view Vec<st
         glob_ty: Vec.filled(globs, .None), glob_at: Vec.filled(globs, 0), cols: Map.new(), alive: [], grids: move grids
         grid_at: Map.new(), grid_cols: Map.new(), grid_ids: Map.new(), units: move units, effects: [], insts: move insts
         frame: [], moves: Vec.filled(kinds, false), trouble: .None, site: 0, seed: 1, line: 0, file: 0, may_read: false
-        may_write: false, called: [], words: [yes, no], ticks, empty_text, warnings: []
+        may_write: false, called: [], words: [yes, no], ticks, empty_text, warnings: [], ready: NONE
         models: Models.new(kinds, p.names.count(.Func)), shares: true
     }
 }
@@ -452,6 +452,12 @@ fn Low.frame_functions(mut me: Low, w: World) {
     me.prepare(mut cx, frame) catch { _ => () }
     me.finish(move cx)
     me.place_function(TICK, sym)
+
+    // For a world that was not reached by ticks but put in place.
+    me.ready = me.m.code()
+    let cx = me.context("ready", me.ready, [], [], .Rule)
+    me.prepare(mut cx, frame) catch { _ => () }
+    me.finish(move cx)
 }
 /// Everything the player looks up about the game.
 fn Low.tables(mut me: Low, w: World) {
@@ -514,11 +520,14 @@ fn Low.tables(mut me: Low, w: World) {
     for _ in 0..10u64 { push_long(mut b, 0) }
     let s = me.m.blob(move b, 16, move pointers)
     me.m.patch("g_game", KINDS, .Addr { sym: s, add: 0 })
+    // The same with names, behind the rows.
+    memory.push(utter.link.Pointer { at: sizes.len() * 16, sym: me.state(), add: 0 })
     let b: Vec<u8> = []
     for n in sizes {
         push_long(mut b, 0)
         push_long(mut b, n.to_i64())
     }
+    push_long(mut b, 0)
     let s = me.m.blob(move b, 16, move memory)
     me.m.patch("g_game", PARTS, .Addr { sym: s, add: 0 })
     let b: Vec<u8> = []

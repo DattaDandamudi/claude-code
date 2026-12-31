@@ -1,0 +1,9 @@
+facts thing:castle big:castle place:hill weather:storm does:bat:circle
+en big dark castle on a hill, thunderstorm, bats circle around it
+es un gran castillo oscuro en una colina, tormenta, murciélagos volando en círculos alrededor
+fr grand château sombre sur une colline, orage, des chauves-souris tournent autour
+de großes dunkles Schloss auf einem Hügel, Gewitter, Fledermäuse kreisen darum
+pt grande castelo escuro numa colina, trovoada, morcegos a voar em círculos à volta
+hi पहाड़ी पर बड़ा अँधेरा क़िला, आँधी-तूफ़ान, उसके चारों ओर घूमते चमगादड़
+ja 丘の上の大きくて暗い城、雷雨、コウモリが周りを回っている
+zh 山丘上一座又大又暗的城堡，雷雨，蝙蝠在周围盘旋

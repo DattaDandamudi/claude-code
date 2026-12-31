@@ -1,0 +1,9 @@
+facts count:goal:2 count:ball:1 x:kick x:space goal:5
+en soccer: two goals, one ball, i kick the ball with the space key, 5 points win
+es fútbol: dos porterías, un balón, pateo el balón con la tecla espacio, con 5 puntos se gana
+fr foot : deux buts, un ballon, je tire avec la touche espace, 5 points pour gagner
+de Fußball: zwei Tore, ein Ball, ich schieße den Ball mit der Leertaste, mit 5 Punkten gewinnt man
+pt futebol: duas balizas, uma bola, chuto a bola com a tecla espaço, com 5 pontos ganha-se
+hi फ़ुटबॉल: दो गोलपोस्ट, एक गेंद, मैं स्पेस कुंजी से गेंद को मारता हूँ, 5 अंक पर जीत
+ja サッカー：ゴール二つ、ボール一つ、スペースキーでボールを蹴る、5点で勝ち
+zh 足球：两个球门，一个球，我用空格键踢球，得5分获胜

@@ -3,11 +3,15 @@ namespace utter
 
 const HELP: str = "utter - write programs and games in plain sentences
 
+  utter make  \"WHAT YOU WANT\" [-o NAME] [--to LANG]        in your own words and language; always makes something
+  utter make  NAME \"WHAT SHALL BE DIFFERENT\"               go on with it: \"darker, more people\", \"undo\"
   utter new   NAME [--to LANG] [--game]                    begin a program or a game in a new folder
   utter build FILE... [-o NAME] [--cpu any|v3|v4|native]   make a program
   utter run   FILE... [-- OPTIONS]                         build, then run it
   utter test  FILE...                                      build, then run its checks and budgets
-  utter check FILE...                                      read only; report mistakes
+  utter check FILE... [--json]                             read only; report mistakes
+  utter understand FILE... [--write] [--json]              what freely worded sentences mean, as exact ones
+  utter knows THING... [--to LANG] [--json]                how big, heavy and fast real things usually are
   utter format FILE... [--check]                           lay the text out evenly; the meaning stays the same
   utter explain FILE... [--to LANG]                        read the program back, every step in parentheses
   utter translate FILE... --to LANG                        the same program in another language
@@ -29,6 +33,8 @@ struct Words {
     cpu: Option<str>
     check: bool
     game: bool
+    json: bool
+    write: bool
 }
 /// Takes "NAME VALUE" out of the words.
 fn option(mut a: Vec<str>, name: str) -> Option<str> fails { Problem } {
@@ -66,10 +72,14 @@ fn Words.read(cmd: str, move a: Vec<str>) -> Words fails { Problem } {
     let cpu = option(mut own, "--cpu")?
     let check = cmd == "format" && flag(mut own, "--check")
     let game = cmd == "new" && flag(mut own, "--game")
+    let json = (cmd == "check" || cmd == "understand" || cmd == "knows" || cmd == "advise" || cmd == "make") && flag(mut own, "--json")
+    let write = cmd == "understand" && flag(mut own, "--write")
     for x in own {
+        // a wish may be a list with dashes
+        if cmd == "make" && !x.starts_with("--") { continue }
         if x.starts_with("-") && x.len() > 1 { fail Problem.new("unknown option $x") }
     }
-    Words { files: move own, rest: move rest, out: move out, to: move to, source: move source, cpu: move cpu, check, game }
+    Words { files: move own, rest: move rest, out: move out, to: move to, source: move source, cpu: move cpu, check, game, json, write }
 }
 /// Where a program is put if nothing else was asked for: "build/" and the name of its first file.
 fn Words.target(w: Words) -> str {
@@ -107,7 +117,36 @@ fn Share.program(s: Share, w: Words) -> Loaded needs { std.sys.Fs } fails { Prob
 }
 fn Share.load_or_say(s: Share, files: Vec<str>, force: Option<u64>, texts: Map<str, str>) -> Loaded
     needs { std.sys.Fs } fails { Problem } {
-    s.read(files, force, texts) catch { Faults { list } => fail Problem.new(Faults { list: move list }.show()) }
+    s.read(files, force, texts) catch {
+        Faults { list } => {
+            let all = move list
+            utter.understand.suggest(s, files, force, texts, mut all)
+            fail Problem.new(Faults { list: move all }.show())
+        }
+    }
+}
+/// "check" for programs: mistakes with their places and with what the sentences could mean.
+fn Share.check_j(s: Share, w: Words) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { Problem } {
+    if w.files.is_empty() { fail Problem.new(HELP) }
+    let force = s.maybe(w.source)?
+    let list: Vec<Fault> = []
+    let notes: Vec<J> = []
+    match try s.read(w.files, force, Map.new()) {
+        .Err(e) => {
+            list = move e.list
+            utter.understand.suggest(s, w.files, force, Map.new(), mut list)
+        }
+        .Ok(p) => match try s.compiled(p) {
+            .Ok(c) => {
+                for x in c.warnings { notes.push(text_j(x.to(s.langs[p.lang]))) }
+                for o in s.odd_sizes(p) { notes.push(text_j(o.text.to(s.langs[p.lang]))) }
+            }
+            .Err(e) => list = move e.list
+        }
+    }
+    let good = list.is_empty()
+    print("${J.Map([("right", .Bool(good)), ("mistakes", utter.understand.faults_j(list)), ("notes", .List(move notes))]).show()}\n")?
+    if good { 0 } else { 1 }
 }
 /// Compiles, and tells what is worth knowing.
 fn Share.compile(s: Share, p: Loaded) -> Compiled needs { std.sys.Stdio } fails { Problem } {
@@ -258,9 +297,14 @@ fn command(cmd: str, move a: Vec<str>) -> u8
         }
         "format" => return s.format(w)?
         "serve" => return serve(s)
+        "understand" => return utter.understand.command(s, w.files, s.maybe(w.source)?, w.write, w.json)?
+        "make" => return utter.wish.command(s, w.files, w.out.clone(), s.maybe(w.to)?, s.maybe(w.source)?, w.json, true)?
+        "knows" => return s.knows(w.files, s.maybe(w.to)?, w.json)?
         "check" => {
+            if w.json { return s.check_j(w)? }
             let p = s.program(w)?
             let _ = s.compile(p)?
+            for o in s.odd_sizes(p) { std.sys.Stdio.eprintln("note: ${o.text.to(s.langs[p.lang])}") }
             print("${s.langs[p.lang].name}: ${p.program.size()}, meaning ${hex16(p.program.hash())}\n")?
         }
         "explain" => {
@@ -285,8 +329,8 @@ fn command(cmd: str, move a: Vec<str>) -> u8
     }
     0
 }
-const COMMANDS: [str; 12] = [
-    "languages", "phrases", "libraries", "new", "format", "serve", "check", "explain", "translate", "build", "run", "test",
+const COMMANDS: [str; 15] = [
+    "make", "languages", "phrases", "libraries", "new", "format", "serve", "check", "understand", "knows", "explain", "translate", "build", "run", "test",
 ]
 
 pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock } {

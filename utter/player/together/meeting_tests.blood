@@ -1,0 +1,135 @@
+namespace player.together
+
+/// A network that is slow, uneven, and loses and doubles letters.
+struct Rough { d: Dice, delay: f64, jitter: f64, loss: u64, under_way: Vec<(f64, std.sys.SocketAddr, Letter)> }
+fn Rough.carry(mut r: Rough, from: std.sys.SocketAddr, letters: [Letter], now: f64) {
+    for l in letters {
+        assert l.bytes.len() <= 1300
+        for _ in 0..(if r.d.below(50) == 0 { 2u64 } else { 1u64 }) {
+            if r.d.below(100) < r.loss { continue }
+            let at = now + r.delay + r.d.below(1000).to_f64() * 0.001 * r.jitter
+            r.under_way.push((at, from, Letter { to: l.to, bytes: l.bytes.clone() }))
+        }
+    }
+}
+/// A world that remembers everything that was ever pressed in it: any difference stays for ever.
+struct Machine2 { at: std.sys.SocketAddr, m: Meeting, d: Dice, held: Held, world: u64, old: Vec<u64>, told: Vec<str>, speed: f64, due: f64, off: bool }
+fn Machine2.new(m: Meeting, port: u16, seed: u64, speed: f64) -> Machine2 {
+    Machine2 { at: std.sys.SocketAddr.localhost(port), m, d: Dice { state: seed }, held: NOTHING, world: 1, old: Vec.filled(64, 0)
+        told: [], speed, due: 0.0, off: false }
+}
+@overflow(wrap)
+fn mixed(a: u64, b: u64) -> u64 {
+    let x = (a ^ b) * 0x9e3779b97f4a7c15
+    x ^ x >> 29
+}
+fn Machine2.one(mut x: Machine2, t: u64) {
+    x.old[t % 64] = x.world
+    for s in 0..x.m.seats {
+        let h = x.m.input(s, t)
+        for k in h.keys { x.world = mixed(x.world, k) }
+        for v in h.moves { x.world = mixed(x.world, v.to_u64()) }
+        x.world = mixed(x.world, if h.here { 2 } else { 1 })
+    }
+}
+fn world_bytes(w: u64) -> Vec<u8> {
+    let b: Vec<u8> = []
+    for i in 0..700u64 { b.push_u64_le(mixed(w, i)) }
+    b.push_u64_le(w)
+    b
+}
+fn Machine2.kept(mut x: Machine2) {
+    // Worlds that cannot change any more are compared; they are the ones just before the settled tick.
+    let s = x.m.settled()
+    let newest = s - s % COMPARED
+    if newest == 0 || newest + 50 < x.m.tick || x.m.has_kept(newest) { return }
+    let w = if newest == x.m.tick { x.world } else { x.old[newest % 64] }
+    x.m.keep(Moment { tick: newest, sum: w, bytes: world_bytes(w) })
+}
+fn Machine2.advance(mut x: Machine2, now: f64, until: u64) {
+    if x.off { return }
+    if x.m.arrived is .Some(w) {
+        if x.m.stage == .Fetching {
+            let p = Parcel.of(w.bytes)
+            let _ = p.take(5600)
+            x.world = p.u64()
+            x.m.ready()
+        }
+    }
+    if x.m.go_back() is .Some(t) {
+        x.world = x.old[t % 64]
+        for k in t..x.m.tick { x.one(k) }
+    }
+    x.kept()
+    let ahead = x.m.ahead(now)
+    if now >= x.due && x.m.tick < until && ahead < 3.0 {
+        x.due = std.f64.max(x.due + x.speed, now - 50.0)
+        for _ in 0..(if ahead < -6.0 { 6u64 } else { 1u64 }) {
+            if x.m.tick < until && x.m.may_run() {
+                x.held = x.held.later()
+                if x.d.below(12) == 0 { x.held = x.held.with(x.d.below(256).to_u8(), x.d.below(2) == 0) }
+                if x.d.below(5) == 0 { x.held.moves[x.d.below(MOVES)] = x.d.below(1 << 20).to_u32() }
+                x.m.press(x.held)
+                // Pressing can settle something of the past.
+                if x.m.redo is .Some(_) { break }
+                x.one(x.m.tick)
+                x.m.done()
+            }
+        }
+    }
+    for t in std.mem.take(mut x.m.told) { x.told.push(t) }
+}
+fn deliver(mut all: Vec<Machine2>, mut net: Rough, now: f64) {
+    let i: u64 = 0
+    while i < net.under_way.len() {
+        if net.under_way[i].0 > now {
+            i += 1
+            continue
+        }
+        let (_, from, l) = net.under_way.remove(i)
+        for x in mut all { if x.at == l.to && !x.off { x.m.receive(from, l.bytes, now) } }
+    }
+    for x in mut all {
+        if x.off { continue }
+        let out = x.m.letters(now)
+        net.carry(x.at, out, now)
+    }
+}
+fn no_world() -> Moment { Moment { tick: 0, sum: 0, bytes: [] } }
+const HOST: std.sys.SocketAddr = std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.LOCALHOST, port: 7000 }
+
+fn play_together(seed: u64, players: u64, delay: f64, jitter: f64, loss: u64, until: u64) -> Vec<Machine2> {
+    let net = Rough { d: Dice { state: seed }, delay, jitter, loss, under_way: [] }
+    let all: Vec<Machine2> = []
+    all.push(Machine2.new(Meeting.host(77, seed | 1, players, players, 2, 12, no_world(), 0.0), 7000, seed + 1, 16.67))
+    for p in 1..players {
+        let m = Meeting.join(77, seed + p, HOST, 0.0)
+        all.push(Machine2.new(m, 7000u16 + p.to_u16(), seed * 7 + p, 16.0 + p.to_f64() * 0.5))
+    }
+    let now: f64 = 0.0
+    while now < 200000.0 {
+        now += 4.0
+        deliver(mut all, mut net, now)
+        for x in mut all { x.advance(now, until) }
+        let done = true
+        for x in all { done = done && x.m.tick == until && x.m.settled() == until && x.m.redo is .None && x.m.all_have(until) }
+        if done { break }
+    }
+    all
+}
+test "everybody comes to the same world, on good and bad networks" (seed: u64) {
+    let cases: Vec<(u64, f64, f64, u64)> = [(2u64, 1.0, 0.0, 0u64), (2u64, 40.0, 20.0, 5u64), (4u64, 60.0, 60.0, 20u64), (3u64, 150.0, 30.0, 2u64)]
+    for c in cases {
+        let all = play_together(seed % 1000000, c.0, c.1, c.2, c.3, 900)
+        for x in all {
+            assert x.m.stage == .Playing
+            assert x.m.tick == 900
+            assert x.m.settled() == 900
+            assert x.m.differs is .None
+            assert x.world == all[0].world
+        }
+        // Players did something, and on a slow network it was guessed and corrected.
+        assert all[0].world != 1
+        if c.1 > 30.0 { assert all[1].m.again > 0 && all[1].m.deepest <= 12 }
+    }
+}

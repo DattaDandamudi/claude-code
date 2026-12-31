@@ -1,0 +1,10 @@
+facts me:airplane place:island collect:balloon count:balloon:20
+also does:airplane:fly
+en I fly an airplane over an island. When I hit a balloon I get a point. 20 balloons.
+es Piloto un avión sobre una isla. Cuando toco un globo gano un punto. 20 globos.
+fr Je pilote un avion au-dessus d'une île. Quand je touche un ballon de baudruche, je gagne un point. 20 ballons de baudruche.
+de Ich fliege ein Flugzeug über eine Insel. Wenn ich einen Luftballon treffe, bekomme ich einen Punkt. 20 Luftballons.
+pt Eu piloto um avião sobre uma ilha. Quando acerto num balão ganho um ponto. 20 balões.
+hi मैं एक द्वीप के ऊपर हवाई जहाज़ उड़ाता हूँ। जब मैं गुब्बारे को छूता हूँ तो एक अंक मिलता है। 20 गुब्बारे।
+ja 島の上を飛行機で飛ぶ。風船に当たると1点もらえる。風船は20個。
+zh 我开着飞机飞过一座岛。碰到气球得一分。20个气球。

@@ -1,0 +1,10 @@
+facts weather:fog place:forest hour:5-9 does:deer:stand mood:quiet
+also thing:tree
+en foggy forest early in the morning, deer standing between the trees, very quiet
+es bosque con niebla temprano por la mañana, ciervos parados entre los árboles, muy tranquilo
+fr forêt brumeuse tôt le matin, des cerfs immobiles entre les arbres, très calme
+de nebliger Wald früh am Morgen, Rehe stehen zwischen den Bäumen, ganz ruhig
+pt floresta com nevoeiro de manhã cedo, veados parados entre as árvores, muito calmo
+hi सुबह-सुबह कोहरे वाला जंगल, पेड़ों के बीच खड़े हिरण, बहुत शांत
+ja 早朝の霧の森、木々の間に立つシカ、とても静か
+zh 清晨有雾的森林，鹿站在树林间，很安静

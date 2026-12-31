@@ -1,0 +1,162 @@
+namespace player.world
+
+/// The program of models_tests.blood as facts: kind 1 has a body with 8 bones in two variants, and a cube of glass that
+/// follows the hand. Its things stand in a row and are posed by their numbers; number 4 is dead.
+fn world_of_bodies() -> World needs { std.Unsafe, player.Machine, Work, FineProgram } {
+    let game = player.G_GAME
+    let rows = claim_zeros(8192)
+    let column = claim_zeros(1024 * 8)
+    let columns: [u64; 7] = [KIND_X, KIND_Y, KIND_Z, KIND_HEADING, KIND_SIZE, KIND_ALIVE, 0]
+    let kind = rows + 2112 + KIND_BYTES
+    for r in 0..6u64 { player.put_u64(kind + columns[r], column + r * 1024) }
+    for i in 0..FINE_THINGS {
+        let v = i.to_f32()
+        player.put_f32(column + i * 4, v * 0.45 - 4.5)
+        player.put_f32(column + 2048 + i * 4, (i % 3).to_f32() * 0.7)
+        player.put_f32(column + 3072 + i * 4, v * 0.8)
+        player.put_f32(column + 4096 + i * 4, 1.0 + 0.1 * (i % 4).to_f32())
+        player.put_f32(column + 5120 + i * 4, if i == 4 { 0.0 } else { 1.0 })
+        player.put_f32(column + 6144 + i * 4, (i % 2).to_f32())
+    }
+    player.put_u64(kind, FINE_THINGS)
+    player.put_f32(kind + KIND_REACH, 0.5)
+    player.put_u64(kind + KIND_SHAPE, FineProgram.fine_parts().raw())
+    let numbers = [2u32, 3, 3, FINE_BONES.to_u32(), 5]
+    for i in 0..5u64 { player.put_u32(rows + 32 + i * 4, numbers[i]) }
+    player.put_u64(rows + 32 + 24, column + 6144)
+    for p in 3..6u64 {
+        let at = rows + 256 + p * 64
+        player.put_u32(at + 8, 1)
+        player.put_u32(at + 12, if p == 5 { MADE_OF_GLASS.to_u32() } else { 1 })
+        player.put_f32(at + 16, 0.012)
+        player.put_u32(at + 20, if p == 5 { 3 } else { NONE })
+        player.put_u32(at + 24, PART_VARIES)
+        player.put_u32(at + 28, NONE)
+    }
+    for b in 0..FINE_BONES {
+        let (_, _, up) = fine_bone(b)
+        player.put_u32(rows + 1024 + (5 + b) * 16 + 8, up)
+    }
+    player.put_u64(rows + 2048, FineProgram.fine_rest_of_kind().raw())
+    player.put_u64(rows + 2056, FineProgram.fine_pose().raw())
+    player.put_u32(rows + 256 - 16, 6)
+    player.put_u64(game + KIND_ROWS, rows)
+    player.put_u64(game + PART_ROWS, rows + 256)
+    player.put_u64(game + BONE_ROWS, rows + 1024)
+    player.put_u64(game + MODEL_CALLS, rows + 2048)
+    player.put_u64(game + player.KINDS, rows + 2112)
+    player.put_u32(game + KIND_COUNT, 2)
+    player.put_u64(game + player.SHAPE, FineProgram.fine_parts().raw())
+    player.put_u64(game + player.SURFACE, 0)
+    World.build()
+}
+/// The same world, with memory of its own for pictures.
+fn World.apart(w: World) -> World needs { std.Unsafe, player.Machine } {
+    let r = w
+    r.memory = new_memory()
+    r.depth = 0
+    r.id = 0
+    r
+}
+fn World.its_glass(w: World) -> World {
+    let r = w
+    r.id = w.clear_id
+    r.depth = w.clear_depth
+    r
+}
+fn on_axes(m: Camera, p: Point) -> Point { point(m.right.dot(p), m.up.dot(p), m.ahead.dot(p)) }
+
+test "things with bones are seen where their bones take them, and glass stands in front" {
+    provide { std.Unsafe, player.Machine, Work, FineProgram } {
+        let _ = player.open_tables()
+        let kept = claim(256)
+        player.copy_bytes(kept, player.G_GAME, 256)
+        let w = world_of_bodies()
+        // 20 of 21 live, each with a body and a cube
+        assert w.things == w.still + 40 && w.inst_bones != 0
+        let models = row<KindModel>(w.kind_models)
+        let turns = row<Turn>(claim(32 * FINE_BONES * std.mem.size_of<Turn>()))
+        pose_things(models, 1, 0, 16, turns.at)
+        pose_things(models, 1, 16, FINE_THINGS - 16, turns.at + 16 * FINE_BONES * std.mem.size_of<Turn>())
+
+        // Nothing is left out here: all balls are larger than everything
+        let all = w.apart()
+        all.cluster_limbs = claim(w.clusters * std.mem.size_of<Limb>())
+        for c in 0..w.clusters {
+            let limb = row<Limb>(w.cluster_limbs).get(c)
+            if limb.count > 0 { limb.count = MOST_LIMBS + 1 }
+            row<Limb>(all.cluster_limbs).set(c, limb)
+        }
+        all.ball_r = claim(w.things * 4)
+        for i in 0..w.things { row<f32>(all.ball_r).set(i, ANYWHERE) }
+        // And here the glass is as solid as the rest
+        let solid = w.apart()
+        solid.part_made = claim_zeros(64)
+        // The same in portions: both pictures have to keep what they show
+        let parts = w.apart()
+        let c = row<Canvas>(parts.memory + EYE).get(0)
+        c.portion = 20
+        row<Canvas>(parts.memory + EYE).set(0, c)
+
+        let eyes = [point(0.0, 1.0, 5.0), point(-3.0, 0.3, 1.2), point(-3.0, 0.3, 1.2), point(2.0, 2.0, 0.9), point(30.0, 9.0, 20.0)]
+        let to = [point(0.0, 1.0, 0.0), point(-2.0, 0.3, 0.0), point(-2.0, 0.3, 0.0), point(1.6, 1.4, 0.2), point(0.0, 1.0, 0.0)]
+        let shown: u64 = 0
+        let clear: u64 = 0
+        for e in 0..5u64 {
+            let camera = seen_from(eyes[e], to[e])
+            w.view(camera, 1.0)
+            all.view(camera, 1.0)
+            solid.view(camera, 1.0)
+            assert sum_of_view(w) == sum_of_view(all)
+            parts.view(camera, 1.0)
+            assert sum_of_view(w) == sum_of_view(parts) && sum_of_view(w.its_glass()) == sum_of_view(parts.its_glass())
+            assert w.has_clear > 0 && w.has_clear <= all.has_clear && solid.has_clear == 0
+            for y in 0..w.height {
+                for x in 0..w.width {
+                    let at = (y * w.stride + x) * 4
+                    let glass = player.u32_at(w.clear_id + at).to_u64()
+                    let seen = player.u32_at(w.id + at).to_u64()
+                    // The nearer one of both is what one sees if all is solid
+                    let near = most(player.f32_at(w.depth + at), if glass != 0 { player.f32_at(w.clear_depth + at) } else { 0.0 })
+                    assert near == player.f32_at(solid.depth + at)
+                    assert player.f32_at(w.clear_depth + at) == player.f32_at(all.clear_depth + at)
+                    for id in [glass, seen] {
+                        if id == 0 { continue }
+                        let i = row<u32>(w.vis_inst).get((id >> 7) - 1).to_u64()
+                        let part = row<u32>(w.inst_part).get(i)
+                        assert (part == 5) == (id == glass)
+                        if part == NONE { continue }
+                        if id == glass { clear += 1 } else { shown += 1 }
+                        // One corner of the triangle: moved by the turns of its thing, as bones.blood says
+                        let k = row<u32>(w.drawn_a).get(id - 128).to_u64()
+                        let v = row<u32>(w.seen_corner).get(k).to_u64()
+                        let own = turns.from(row<u32>(w.inst_ent).get(i).to_u64() * FINE_BONES)
+                        let pivot = pivot_at(w, v)
+                        let t = Turn.mixed(own, row<u32>(w.corner_bones).get(v), row<u32>(w.corner_weights).get(v), pivot)
+                        // The level of detail counts on this: no corner is further from where it was at rest
+                        let moved = off(t.moved(corner_at(w, v).minus(pivot)), corner_at(w, v))
+                        assert moved <= player.f32_at(w.bones_of_thing(i) - BONES_HEAD) + 0.0001
+                        let s = row<f32>(w.inst_sin).get(i)
+                        let c = row<f32>(w.inst_cos).get(i)
+                        let p = turned(t.moved(corner_at(w, v).minus(pivot)).times(row<f32>(w.inst_scale).get(i)), s, c)
+                            .plus(point(row<f32>(w.inst_at_x).get(i), row<f32>(w.inst_at_y).get(i), row<f32>(w.inst_at_z).get(i)))
+                        let q = point(row<f32>(w.seen_x).get(k), row<f32>(w.seen_y).get(k), row<f32>(w.seen_z).get(k))
+                        assert off(q, on_axes(camera, p.minus(camera.at))) < 0.0001
+                        let way = turned(t.turned(unpacked(row<u32>(w.corner_normal).get(v))), s, c)
+                        assert off(unpacked(row<u32>(w.seen_normal).get(k)), way) < 0.0002
+                    }
+                }
+            }
+        }
+        assert shown > 3000 && clear > 1000
+        // Moved by the program: the next picture knows where each was
+        let x = row<f32>(player.u64_at(kind_facts(1) + KIND_X))
+        for i in 0..FINE_THINGS { x.set(i, x.get(i) + 0.25) }
+        w.refresh()
+        for i in w.still..w.things {
+            assert row<f32>(w.inst_at_x).get(i) - row<f32>(w.was_at_x).get(i) == 0.25
+            assert row<f32>(w.was_at_x).get(i) == x.get(row<u32>(w.inst_ent).get(i).to_u64()) - 0.25
+        }
+        player.copy_bytes(player.G_GAME, kept, 256)
+    }
+}

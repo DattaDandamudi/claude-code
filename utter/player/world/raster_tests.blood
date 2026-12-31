@@ -1,0 +1,89 @@
+namespace player.world
+
+/// Rings standing in rows and through one another, each third one twice in the same place, on a coarse one around all.
+fn many_rings() -> World needs { std.Unsafe, player.Machine, Work } {
+    let meshes = row<Mesh>(claim(2 * std.mem.size_of<Mesh>()))
+    meshes.set(0, ring(96, 48))
+    meshes.set(1, ring(24, 12))
+    let w = pool_of(meshes, 2)
+    meshes.release()
+    let r = Random { state: 5 }
+    let things = Pile.new<Thing>()
+    things.push(thing(1, point(0.0, -9.0, 0.0), 0.3, 30.0, 0))
+    for i in 0..240u64 {
+        let t = thing(i % 2, point(r.between(-9.0, 9.0), r.between(-2.0, 3.0), r.between(-9.0, 9.0)), r.between(0.0, 6.0), r.between(0.5, 1.5), 0)
+        things.push(t)
+        if i % 3 == 0 { things.push(t) }
+    }
+    place_still(mut w, mut things)
+    things.release()
+    w.memory = new_memory()
+    w
+}
+fn seen_from(eye: Point, to: Point) -> Camera {
+    let ahead = to.minus(eye).unit()
+    let right = ahead.cross(point(0.0, 1.0, 0.0)).unit()
+    Camera {
+        at: eye, right: right, up: right.cross(ahead), ahead: ahead, focus: 150.0, middle_x: 101.3, middle_y: 66.8, width: 203, height: 131,
+        parallel: false, scale: 0.0, near: 0.1, deep: 0.0,
+    }
+}
+@overflow(wrap)
+fn stirred(h: u64, v: u64) -> u64 { ((h ^ v) * 0x9e37_79b9_7f4a_7c15).rotate_left(23) }
+/// Everything that a pixel says: its depth, thing and triangle, and where the corners of that are.
+@overflow(wrap)
+fn sum_of_view(w: World) -> u64 needs { std.Unsafe } {
+    let h: u64 = 7
+    for y in 0..w.height {
+        for x in 0..w.width {
+            let at = (y * w.stride + x) * 4
+            h = stirred(h, player.u32_at(w.depth + at).to_u64())
+            let id = player.u32_at(w.id + at).to_u64()
+            if id == 0 { continue }
+            let v = (id >> 7) - 1
+            h = stirred(h, row<u32>(w.vis_inst).get(v).to_u64())
+            h = stirred(h, row<u32>(w.vis_tri).get(v).to_u64() + (id & 127))
+            for r in [w.drawn_a, w.drawn_b, w.drawn_c] {
+                let k = row<u32>(r).get(id - 128).to_u64()
+                for q in [w.seen_x, w.seen_y, w.seen_z, w.seen_corner] { h = stirred(h, row<u32>(q).get(k).to_u64()) }
+            }
+        }
+    }
+    h
+}
+test "a picture in portions is the same as in one piece" {
+    provide { std.Unsafe, player.Machine, Work } {
+        let _ = player.open_tables()
+        let w = many_rings()
+        let parts = w
+        parts.memory = new_memory()
+        parts.depth = 0
+        parts.id = 0
+        let c = row<Canvas>(parts.memory + EYE).get(0)
+        c.portion = 48
+        row<Canvas>(parts.memory + EYE).set(0, c)
+        let eyes = [point(0.0, 1.0, 14.0), point(0.5, 0.4, 0.2), point(0.5, 0.4, 0.2), point(-12.0, 9.0, 3.0)]
+        let most_seen: u64 = 0
+        for k in 0..4u64 {
+            // The second picture and the third are the same: what the one before hid is known then
+            let camera = seen_from(eyes[k], point(0.0, 0.0, 0.0))
+            let error = if k == 3 { 1.0 } else { 0.0 }
+            w.view(camera, error)
+            parts.view(camera, error)
+            assert sum_of_view(w) == sum_of_view(parts)
+            most_seen = std.num.max(most_seen, w.visible)
+        }
+        assert most_seen > 48 * 20
+        // Room for what the pixels show and one portion more, not for everything that was drawn
+        assert row<Canvas>(parts.memory + EYE).get(0).visible_room < row<Canvas>(w.memory + EYE).get(0).visible_room / 2
+        // A map for shadows keeps nothing at all
+        let key = point(0.4, 0.8, 0.3).unit()
+        c = row<Canvas>(parts.memory + SUN).get(0)
+        c.portion = 48
+        row<Canvas>(parts.memory + SUN).set(0, c)
+        w.shadows(eyes[0], point(0.0, 0.0, -1.0), key)
+        parts.shadows(eyes[0], point(0.0, 0.0, -1.0), key)
+        for i in 0..SHADE * SHADE { assert row<u32>(w.shade_0).get(i) == row<u32>(parts.shade_0).get(i) }
+        assert row<Canvas>(parts.memory + SUN).get(0).visible_room <= 1024
+    }
+}

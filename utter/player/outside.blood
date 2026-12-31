@@ -48,6 +48,14 @@ fn read_whole(path: u64) -> (u64, i64) needs { std.Unsafe, Machine } {
     }
     (block, n.to_i64())
 }
+/// Opens a file for writing, or says why that is not possible.
+fn open_named(path: str) -> i64 needs { std.Unsafe, Machine } {
+    let n = put_short(path)
+    put_u8(SCRATCH + n, 0)
+    let file = open_file(SCRATCH, true, false)
+    if file < 0 { complain("$path: ${text_at(message(error_message(file)))}\n") }
+    file
+}
 fn read_file(path: u64, place: u64) -> u64 needs { std.Unsafe, Machine } {
     let (block, n) = read_whole(path + LETTERS)
     if block == 0 { fail_file(place, CANNOT_READ, path + LETTERS, n) }
@@ -112,6 +120,11 @@ fn command_words() -> u64 needs { std.Unsafe, Machine } {
 /// Milliseconds of a clock that only goes forward.
 fn now_ms() -> f64 needs { std.Unsafe, Machine } {
     system(CLOCK, 1, TIME_SLOT, 0, 0)
+    u64_at(TIME_SLOT).to_i64().to_f64() * 1e3 + u64_at(TIME_SLOT + 8).to_i64().to_f64() * 1e-6
+}
+/// Milliseconds that the processor has worked for this program, all threads together: other programs hardly change it.
+fn worked_ms() -> f64 needs { std.Unsafe, Machine } {
+    system(CLOCK, 2, TIME_SLOT, 0, 0)
     u64_at(TIME_SLOT).to_i64().to_f64() * 1e3 + u64_at(TIME_SLOT + 8).to_i64().to_f64() * 1e-6
 }
 /// Seconds since the beginning of 1970.

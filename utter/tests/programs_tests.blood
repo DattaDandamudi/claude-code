@@ -71,6 +71,11 @@ test "library data" { provide { std.sys.Host } { golden("lib_data", [], 0)? } }
 test "library dates" { provide { std.sys.Host } { golden("lib_dates", [], 0)? } }
 test "library codes" { provide { std.sys.Host } { golden("lib_codes", [], 0)? } }
 test "library matrices" { provide { std.sys.Host } { golden("lib_matrices", [], 0)? } }
+test "library ways" { provide { std.sys.Host } { golden("lib_ways", [], 0)? } }
+test "library traffic" { provide { std.sys.Host } { golden("lib_traffic", [], 0)? } }
+test "library senses" { provide { std.sys.Host } { golden("lib_senses", [], 0)? } }
+test "library minds" { provide { std.sys.Host } { golden("lib_minds", [], 0)? } }
+test "library learning" { provide { std.sys.Host } { golden("lib_learning", [], 0)? } }
 
 /// Rules for many ants at once, 16 of them at a time or 8; the sums were worked out in Python once.
 test "sixteen at once" {

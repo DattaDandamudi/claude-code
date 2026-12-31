@@ -1,0 +1,9 @@
+facts count:car:500 place:highway hour:21-4 shine:car camera:follow
+en 500 cars, highway, night, headlights on, camera behind one car
+es 500 coches, autopista, noche, faros encendidos, cámara detrás de un coche
+fr 500 voitures, autoroute, nuit, phares allumés, caméra derrière une voiture
+de 500 Autos, Autobahn, Nacht, Scheinwerfer an, Kamera hinter einem Auto
+pt 500 carros, autoestrada, noite, faróis ligados, câmara atrás de um carro
+hi 500 कारें, राजमार्ग, रात, हेडलाइट जली हुई, कैमरा एक कार के पीछे
+ja 車500台、高速道路、夜、ヘッドライト点灯、カメラは一台の車の後ろ
+zh 500辆车，高速公路，夜晚，开着车灯，镜头在一辆车后面

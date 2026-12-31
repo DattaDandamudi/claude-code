@@ -1,0 +1,10 @@
+facts me:snake collect:apple avoid:wall
+also me:snake
+en Snake catches apples: the snake is steered with the arrow keys, each apple gives 1 point, game over when it hits the wall
+es La serpiente atrapa manzanas: la serpiente se maneja con las flechas, cada manzana da 1 punto, fin del juego si toca la pared
+fr Le serpent attrape des pommes : on dirige le serpent avec les flèches, chaque pomme donne 1 point, partie terminée s'il touche le mur
+de Schlange fängt Äpfel: die Schlange wird mit den Pfeiltasten gesteuert, jeder Apfel gibt 1 Punkt, Spielende wenn sie die Wand berührt
+pt A cobra apanha maçãs: a cobra é controlada com as setas, cada maçã dá 1 ponto, fim de jogo se tocar na parede
+hi साँप सेब पकड़ता है: साँप को तीर वाली कुंजियों से चलाते हैं, हर सेब पर 1 अंक, दीवार से टकराने पर खेल ख़त्म
+ja ヘビがリンゴを取る：ヘビは矢印キーで操作、リンゴ1個で1点、壁に当たったらゲームオーバー
+zh 蛇吃苹果：用方向键控制蛇，每个苹果1分，碰到墙游戏结束

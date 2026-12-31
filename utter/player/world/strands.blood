@@ -1,0 +1,1121 @@
+/// Hair, brows, lashes, fur, grass: strands that grow on the surface of another part.
+///
+/// `strands_of` spreads roots over the surface, evenly but not in a pattern, and lets each strand follow the direction
+/// that the program gives, in short steps, around everything solid of the same thing.
+///
+/// # What the drawing gets
+///
+/// `Strands` has chunks of up to 64 strands; every strand of a part has the same number of points, `points`. In chunk c,
+/// with `h = list.get(c)`, strand s and point k (0 is the root) this is where everything stands:
+///
+///     let i = h.first + k * 64 + s
+///     x = h.low.x + (place[i] & 65535) * h.step            all in meters, in the space of the thing at rest
+///     y = h.low.y + (place[i] >> 16) * h.step
+///     z = h.low.z + (rest[i] & 65535) * h.step
+///     width = (rest[i] >> 16 & 255) * h.width / 255        the whole width there, not half of it
+///     open = (rest[i] >> 24) / 255                         how much of the sky the hair around it leaves free
+///
+///     let j = c * 64 + s
+///     root_look[j], tip_look[j]                            as `corner_look`; between them it goes evenly along the strand
+///     bones[j], weights[j], pivot_x[j] ..                  as for corners: the strand moves with its root, in one piece
+///
+/// The rows for one k lie side by side, so 8 or 16 strands can be worked on at once.
+///
+/// From afar draw fewer and wider strands. For any number n from 1 to h.strands, also a broken one, draw the strands
+/// s < n, each `h.strands / n` times as wide, and the last one, s = floor(n), only `n - s` times that. The covered area is
+/// the same for every n, and nothing jumps when n changes slowly. The first strands of a chunk are always spread evenly
+/// over it. A good n makes the strands about one pixel wide. When one strand for a chunk is still too much, draw only
+/// every second, fourth, eighth .. chunk, 2, 4, 8 .. times as wide, but not where there are fewer than 64 chunks. Of the
+/// points, every second can be left out, and if (points - 1) is a multiple of 4, three of four: the last one always stays.
+///
+/// A strand narrower than a pixel covers only that share of it: width / size of a pixel is how much it hides.
+namespace player.world
+
+const IN_CHUNK: u64 = 64
+
+@derive(Copy) @repr(C)
+pub struct StrandChunk {
+    /// see above
+    low: Point
+    step: f32
+    /// a ball around all points at rest
+    around: Ball
+    /// a ball around all pivots, and the greatest distance of a point from the pivot of its strand: when bones move, the
+    /// same rule holds as for clusters (see bones.blood)
+    pivots: Ball
+    reach: f32
+    /// the greatest width in the chunk
+    width: f32
+    first: u32
+    strands: u32
+}
+@derive(Copy)
+pub struct Strands {
+    /// how many; all other fields are 0 if there are none
+    strands: u64
+    chunks: u64
+    points: u64
+    list: Row<StrandChunk>
+    /// u32, chunks * 64 * points
+    place: Row<u32>
+    rest: Row<u32>
+    /// chunks * 64
+    root_look: Row<u32>
+    tip_look: Row<u32>
+    bones: Row<u32>
+    weights: Row<u32>
+    pivot_x: Row<f32>
+    pivot_y: Row<f32>
+    pivot_z: Row<f32>
+    /// ENTITY + the part, as in `Geo.material`
+    material: u32
+    around: Ball
+}
+pub fn Strands.none() -> Strands {
+    Strands {
+        strands: 0, chunks: 0, points: 0, list: row(0), place: row(0), rest: row(0), root_look: row(0), tip_look: row(0), bones: row(0),
+        weights: row(0), pivot_x: row(0), pivot_y: row(0), pivot_z: row(0), material: 0, around: Ball { x: 0.0, y: 0.0, z: 0.0, r: 0.0 },
+    }
+}
+pub fn Strands.release(s: Strands) needs { std.Unsafe, player.Machine } {
+    s.list.release()
+    s.place.release()
+    s.rest.release()
+    s.root_look.release()
+    s.tip_look.release()
+    s.bones.release()
+    s.weights.release()
+    s.pivot_x.release()
+    s.pivot_y.release()
+    s.pivot_z.release()
+}
+
+/// Where a strand starts, which way the surface looks there, its random number from 0 to 1, and the direction of the mesh
+/// (a place in `Dress.ways`) that it moves with.
+@derive(Copy)
+struct Root { at: Point, ahead: Point, strand: f32, way: u32, length: f32, width: f32 }
+
+/// Everything the jobs share.
+@derive(Copy)
+struct Sprouting {
+    /// what the jobs do now, see the constants
+    step: u64
+    model: Model
+    host: Model
+    mesh: Mesh
+    dress: Dress
+    /// f64 for each triangle: the area of all before it; and that of all together
+    areas: Row<f64>
+    triangles: u64
+    area: f64
+    tries: u64
+    found: Row<Pile<Root>>
+    /// the roots, and where the jobs write them next
+    roots: Row<Root>
+    next: Row<Root>
+    count: u64
+    /// roots stand about this far apart
+    apart: f32
+    /// a table of cells: where the roots of each start in `items`
+    cells: u64
+    starts: Row<u32>
+    items: Row<Stands>
+    near: Row<Neighbor>
+    near_count: u64
+    /// how many times as wide the strands are, because there would be too many
+    wider: f32
+    /// f32: x, y, z and width of point k of strand s in chunk c, at [((c * points + k) * 4 + which) * 64 + s]
+    path: Row<f32>
+    out: Strands
+    /// the box around each chunk
+    boxes: Row<Box3>
+    fog: Fog
+}
+const FIND_ROOTS: u64 = 0
+const PUSH_ROOTS: u64 = 1
+const SETTLE_ROOTS: u64 = 2
+const GROW: u64 = 0
+const LOOK_AROUND: u64 = 1
+const GATHER_LIGHT: u64 = 2
+const PACK: u64 = 3
+/// Roots in one job.
+const ROOTS_OF: u64 = 2048
+/// More strands than this are never made for one part; they become wider instead.
+const MOST_STRANDS: u64 = 1048576
+const MOST_TRIES: f64 = 6.7e7
+
+/// Lets the strands of `model` grow on the mesh of another part, which has its `dress`. `near` lists the solid parts of the
+/// thing, also the one it grows on. Uses all threads.
+@overflow(wrap)
+pub fn strands_of(model: Model, host: Model, mesh: Mesh, near: Row<Neighbor>, near_count: u64) -> Strands
+    needs { std.Unsafe, player.Machine, Work } {
+    let nt = mesh.materials.count
+    if model.growth == 0 || nt == 0 || !(model.density > 0.0) { return Strands.none() }
+    let work = row<Sprouting>(claim(std.mem.size_of<Sprouting>()))
+    let areas = row<f64>(claim(nt * 8 + 8))
+    let sum: f64 = 0.0
+    for t in 0..nt {
+        areas.set(t, sum)
+        let (a, b, c) = corners_of(mesh, t)
+        sum += (b.minus(a).cross(c.minus(a)).length() * 0.5).to_f64()
+    }
+    areas.set(nt, sum)
+    let wanted = sum * model.density.to_f64()
+    let tries = std.f64.min(wanted, MOST_TRIES)
+    let g = Sprouting {
+        step: FIND_ROOTS, model: model, host: host, mesh: mesh, dress: mesh.dress.get(0), areas: areas, triangles: nt, area: sum,
+        tries: (tries + 0.5).to_u64(), found: row(0), roots: row(0), next: row(0), count: 0, apart: 0.0, cells: 0, starts: row(0),
+        items: row(0), near: near, near_count: near_count, wider: (wanted / tries).to_f32(), path: row(0), out: Strands.none(),
+        boxes: row(0), fog: Fog.none(),
+    }
+    g.root(work)
+    if g.count > 0 { g.sprout(work) }
+    g.roots.release()
+    areas.release()
+    work.release()
+    g.out
+}
+@overflow(wrap) @inline(always)
+fn corners_of(m: Mesh, t: u64) -> (Point, Point, Point) needs { std.Unsafe } {
+    (m.points.get(m.corners.get(t * 3).to_u64()), m.points.get(m.corners.get(t * 3 + 1).to_u64()),
+        m.points.get(m.corners.get(t * 3 + 2).to_u64()))
+}
+@overflow(wrap)
+fn Sprouting.run(g: Sprouting, work: Row<Sprouting>, step: u64, jobs: u64) needs { std.Unsafe, player.Machine, Work } {
+    let now = g
+    now.step = step
+    work.set(0, now)
+    player.parallel(Work.root_strands().raw(), work.at, jobs)
+}
+
+// ---------------------------------------------------------------- roots
+@c_fn("player_root_strands")
+pub fn root_strands(index: i64, argument: u64) {
+    provide { std.Unsafe, player.Machine, Work } {
+        let g = row<Sprouting>(argument).get(0)
+        let from = index.to_u64() * ROOTS_OF
+        if g.step == FIND_ROOTS {
+            g.find_roots(index.to_u64(), from, std.num.min(from + ROOTS_OF, g.tries))
+        } else if g.step == PUSH_ROOTS {
+            g.push_roots(from, std.num.min(from + ROOTS_OF, g.count))
+        } else {
+            g.settle_roots(from, std.num.min(from + ROOTS_OF, g.count))
+        }
+    }
+}
+/// Finds all roots, in the order of a curve that keeps neighbors together.
+@overflow(wrap)
+fn Sprouting.root(mut g: Sprouting, work: Row<Sprouting>) needs { std.Unsafe, player.Machine, Work } {
+    let jobs = (g.tries + ROOTS_OF - 1) / ROOTS_OF
+    g.found = row(claim_zeros(jobs * std.mem.size_of<Pile<Root>>() + 8))
+    g.run(work, FIND_ROOTS, jobs)
+    for i in 0..jobs { g.count += g.found.get(i).count }
+    let keep: f32 = 1.0
+    if g.count > MOST_STRANDS {
+        keep = MOST_STRANDS.to_f32() / g.count.to_f32()
+        g.wider /= keep
+    }
+    g.roots = row(claim(g.count * std.mem.size_of<Root>() + 8))
+    let n: u64 = 0
+    for i in 0..jobs {
+        let p = g.found.get(i)
+        for k in 0..p.count {
+            if keep < 1.0 && unit(mix((n + k).to_u32() * 2654435761)) >= keep { continue }
+            if n == g.count { break }
+            g.roots.set(n, p.get(k))
+            n += 1
+        }
+        p.release()
+    }
+    g.found.release()
+    g.count = n
+    if n == 0 { return }
+    g.apart = std.f32.sqrt(g.wider / g.model.density)
+    g.next = row(claim(n * std.mem.size_of<Root>() + 8))
+    let slices = (n + ROOTS_OF - 1) / ROOTS_OF
+    g.cells = 1u64 << (64 - n.leading_zeros())
+    g.starts = row(claim((g.cells + 2) * 4))
+    g.items = row(claim(n * std.mem.size_of<Stands>() + 8))
+    for _ in 0..PUSHES {
+        g.find_cells()
+        g.run(work, PUSH_ROOTS, slices)
+        let r = g.roots
+        g.roots = g.next
+        g.next = r
+    }
+    g.starts.release()
+    g.items.release()
+    g.run(work, SETTLE_ROOTS, slices)
+    g.sort_roots()
+    g.next.release()
+}
+/// Tries from..to: each has the same share of the area for itself, along the triangles as they lie in the mesh, and a random
+/// place in it. Those stay where the program lets something grow.
+@overflow(wrap)
+fn Sprouting.find_roots(g: Sprouting, index: u64, from: u64, to: u64) needs { std.Unsafe, player.Machine, Work } {
+    let s = claim(GROWTH_IN + GROWTH_OUT)
+    let list = Pile.new<Root>()
+    let share = g.area / g.tries.to_f64()
+    // The triangle in which the first share begins
+    let low: u64 = 0
+    let high = g.triangles
+    while high - low > 1 {
+        let m = (low + high) / 2
+        if g.areas.get(m) <= share * from.to_f64() { low = m } else { high = m }
+    }
+    let t = low
+    let packet: [Root; 16] = [Root { at: point(0.0, 0.0, 0.0), ahead: point(0.0, 0.0, 0.0), strand: 0.0, way: 0, length: 0.0, width: 0.0 }; 16]
+    let n: u64 = 0
+    for i in from..to {
+        let h = mix(i.to_u32() * 747796405 + g.model.part.to_u32() * 40503 + g.model.variant.to_u32() * 7919)
+        let at = share * (i.to_f64() + unit(h).to_f64())
+        while t + 1 < g.triangles && g.areas.get(t + 1) <= at { t += 1 }
+        let (a, b, c) = corners_of(g.mesh, t)
+        // Even over the triangle
+        let size = g.areas.get(t + 1) - g.areas.get(t)
+        let u = std.f32.sqrt(clamp(if size > 0.0 { ((at - g.areas.get(t)) / size).to_f32() } else { 0.5 }, 0.0, 1.0))
+        let v = unit(mix(h + 0x9e3779b9))
+        let wa = 1.0 - u
+        let wb = u * (1.0 - v)
+        let wc = u * v
+        let face = b.minus(a).cross(c.minus(a)).unit()
+        let ways: [u32; 3] = [
+            g.dress.nearest(g.mesh.corners.get(t * 3).to_u64(), face), g.dress.nearest(g.mesh.corners.get(t * 3 + 1).to_u64(), face),
+            g.dress.nearest(g.mesh.corners.get(t * 3 + 2).to_u64(), face),
+        ]
+        let ahead = g.dress.ways.get(ways[0].to_u64()).times(wa).plus(g.dress.ways.get(ways[1].to_u64()).times(wb))
+        ahead = ahead.plus(g.dress.ways.get(ways[2].to_u64()).times(wc)).unit()
+        packet[n] = Root {
+            at: a.times(wa).plus(b.times(wb)).plus(c.times(wc)), ahead: ahead, strand: unit(mix(h ^ 0x5bd1e995)),
+            way: if wa >= wb && wa >= wc { ways[0] } else if wb >= wc { ways[1] } else { ways[2] }, length: 0.0, width: 0.0,
+        }
+        n += 1
+        if n < 16 && i + 1 < to { continue }
+        g.ask_roots(packet, n, s)
+        for k in 0..n { if player.f32_at(s + GROWTH_IN + 5 * 64 + k * 4) > 0.0 { list.push(packet[k]) } }
+        n = 0
+    }
+    release(s)
+    g.found.set(index, list)
+}
+/// Rows of 16 numbers for the function `growth`: place, direction of the surface, way along, strand, variant; and back:
+/// direction, length, width, whether something grows.
+const GROWTH_IN: u64 = 576
+const GROWTH_OUT: u64 = 448
+@overflow(wrap)
+fn Sprouting.ask_roots(g: Sprouting, r: [Root; 16], n: u64, s: u64) needs { std.Unsafe, Work } {
+    for k in 0..16u64 {
+        let e = r[std.num.min(k, n - 1)]
+        put_place(s, k, e.at)
+        put_place(s + 192, k, e.ahead)
+        player.put_f32(s + 7 * 64 + k * 4, e.strand)
+    }
+    put_same(s + 6 * 64, 0.0)
+    put_same(s + 8 * 64, g.model.variant)
+    // Called in the same way as `shape`
+    Work.shape(g.model.growth, g.model.part, s, s + GROWTH_IN)
+}
+
+/// Neighbors closer than this many times the mean distance push each other away, this many times, this strongly.
+const PUSH_FROM: f32 = 1.4
+const PUSHES: u64 = 2
+const PUSH: f32 = 0.5
+/// A root in its cell: cells are twice as wide as neighbors push, so that eight of them hold all neighbors.
+@derive(Copy)
+struct Stands { at: Point, root: u32, ahead: Point, cell: u32 }
+@overflow(wrap) @inline(always)
+fn Sprouting.cell(g: Sprouting, x: i32, y: i32, z: i32) -> u32 {
+    mix(x.to_u32() * 73856093 ^ y.to_u32() * 19349663 ^ z.to_u32() * 83492791) & (g.cells - 1).to_u32()
+}
+@overflow(wrap)
+fn Sprouting.find_cells(g: Sprouting) needs { std.Unsafe } {
+    player.zero_bytes(g.starts.at, (g.cells + 2) * 4)
+    let after = g.starts.from(1)
+    let k = 0.5 / (g.apart * PUSH_FROM)
+    let in_cell = row<u32>(g.next.at)
+    for i in 0..g.count {
+        let p = g.roots.get(i).at
+        let c = g.cell(std.f32.floor(p.x * k).to_i32(), std.f32.floor(p.y * k).to_i32(), std.f32.floor(p.z * k).to_i32())
+        in_cell.set(i, c)
+        after.set(c.to_u64(), after.get(c.to_u64()) + 1)
+    }
+    let sum: u32 = 0
+    for c in 0..g.cells {
+        let n = after.get(c)
+        after.set(c, sum)
+        sum += n
+    }
+    // Filling a cell moves its start to its end, which is the start of the next
+    for i in 0..g.count {
+        let c = in_cell.get(i)
+        let to = after.get(c.to_u64())
+        let r = g.roots.get(i)
+        g.items.set(to.to_u64(), Stands { at: r.at, root: i.to_u32(), ahead: r.ahead, cell: c })
+        after.set(c.to_u64(), to + 1)
+    }
+}
+@overflow(wrap)
+fn Sprouting.push_roots(g: Sprouting, from: u64, to: u64) needs { std.Unsafe } {
+    let far = g.apart * PUSH_FROM
+    let k = 0.5 / far
+    for i in from..to {
+        let r = g.roots.get(i)
+        let push = point(0.0, 0.0, 0.0)
+        let x = std.f32.floor(r.at.x * k - 0.5).to_i32()
+        let y = std.f32.floor(r.at.y * k - 0.5).to_i32()
+        let z = std.f32.floor(r.at.z * k - 0.5).to_i32()
+        let done: [u32; 8] = [0; 8]
+        for b in 0..8u64 {
+            let c = g.cell(x + (b & 1).to_i32(), y + (b >> 1 & 1).to_i32(), z + (b >> 2).to_i32())
+            // Two cells may share a place in the table
+            let again = false
+            for a in 0..b { again = again || done[a] == c }
+            done[b] = c
+            if again { continue }
+            for j in g.starts.get(c.to_u64())..g.starts.get(c.to_u64() + 1) {
+                let at = g.items.at + j.to_u64() * 32
+                let dx = r.at.x - player.f32_at(at)
+                let dy = r.at.y - player.f32_at(at + 4)
+                let dz = r.at.z - player.f32_at(at + 8)
+                let l = dx * dx + dy * dy + dz * dz
+                if l >= far * far { continue }
+                let e = g.items.get(j.to_u64())
+                // The other side of an ear is no neighbor
+                if e.root == i.to_u32() || e.ahead.dot(r.ahead) < 0.3 { continue }
+                let long = std.f32.sqrt(l) + far * 1.0e-6
+                let u = 1.0 - long / far
+                push = push.plus(point(dx, dy, dz).times(u * u / long))
+            }
+        }
+        push = push.minus(r.ahead.times(push.dot(r.ahead))).times(g.apart * PUSH)
+        let l = push.length()
+        if l > g.apart * 0.3 { push = push.times(g.apart * 0.3 / l) }
+        r.at = r.at.plus(push)
+        g.next.set(i, r)
+    }
+}
+/// Brings the roots onto the surface itself, and asks the program there. Those where nothing grows get length 0.
+@overflow(wrap)
+fn Sprouting.settle_roots(g: Sprouting, from: u64, to: u64) needs { std.Unsafe, player.Machine, Work } {
+    let s = claim(GROWTH_IN + GROWTH_OUT + 4 * 256 + 4 * 64)
+    let ask = s + GROWTH_IN + GROWTH_OUT
+    let d = row<f32>(ask + 4 * 256)
+    let e = clamp(g.host.detail() * 0.5, 0.00005, 0.001)
+    let i = from
+    while i < to {
+        let n = std.num.min(to - i, 16)
+        let packet: [Root; 16] = [g.roots.get(i); 16]
+        for k in 0..n { packet[k] = g.roots.get(i + k) }
+        for k in 0..16u64 { put_place(ask, k, packet[k].at) }
+        put_same(ask + 192, g.host.variant)
+        Work.shape(g.host.shape, g.host.part, ask, d.at)
+        for k in 0..16u64 { packet[k].at = packet[k].at.minus(packet[k].ahead.times(clamp(d.get(k), -g.apart, g.apart))) }
+        let q = Places { at: ask, count: 0 }
+        for k in 0..16u64 { q.push_around(packet[k].at.x, packet[k].at.y, packet[k].at.z, e) }
+        for k in 0..4u64 {
+            put_same(ask + k * 256 + 192, g.host.variant)
+            Work.shape(g.host.shape, g.host.part, ask + k * 256, d.at + k * 64)
+        }
+        for k in 0..16u64 {
+            let w = slope(d, k * 4)
+            let steep = w.length() / (4.0 * e)
+            if steep > 0.2 {
+                packet[k].ahead = w.unit()
+                packet[k].at = packet[k].at.minus(packet[k].ahead.times(clamp(middle_of_four(d, k * 4) / steep, -g.apart, g.apart)))
+            }
+        }
+        g.ask_roots(packet, n, s)
+        for k in 0..n {
+            let r = packet[k]
+            // Nothing grows where the mesh was cut off at the end of its reach: there is no surface nearby
+            if std.f32.abs(middle_of_four(d, k * 4)) > g.apart * 0.3 + 0.0001 {
+                r.length = 0.0
+                g.next.set(i + k, r)
+                continue
+            }
+            let o = s + GROWTH_IN + k * 4
+            r.length = if player.f32_at(o + 5 * 64) > 0.0 { player.f32_at(o + 3 * 64) } else { 0.0 }
+            r.width = player.f32_at(o + 4 * 64) * g.wider
+            // Also what is no number
+            if !(r.length > 0.00001 && r.length < 100.0 && r.width > 0.0) { r.length = 0.0 }
+            g.next.set(i + k, r)
+        }
+        i += n
+    }
+    release(s)
+}
+/// Leaves out what does not grow and puts the rest in the order of a curve. In each chunk the strands are in such an
+/// order that the first 2, 4, 8 .. have the same distance along that curve.
+@overflow(wrap)
+fn Sprouting.sort_roots(mut g: Sprouting) needs { std.Unsafe, player.Machine } {
+    let box = Box3.empty()
+    let n: u64 = 0
+    for i in 0..g.count {
+        let r = g.next.get(i)
+        if r.length == 0.0 { continue }
+        g.roots.set(n, r)
+        box.add(r.at)
+        n += 1
+    }
+    let keys = row<u64>(claim(n * 8 + 8))
+    let spare = row<u64>(claim(n * 8 + 8))
+    let counts = row<u32>(claim(2048 * 4))
+    let scale = 1023.0 / most(box.extent(), 1.0e-6)
+    for i in 0..n { keys.set(i, curve(g.roots.get(i).at, box.low, scale).to_u64() << 32 | i) }
+    sort_keys(keys, spare, counts, n, 32, 30)
+    let sorted = g.next
+    for i in 0..n { sorted.set(i, g.roots.get(keys.get(i) & 0xffffffff)) }
+    let to: u64 = 0
+    for c in 0..(n + IN_CHUNK - 1) / IN_CHUNK {
+        let own = std.num.min(n - c * IN_CHUNK, IN_CHUNK)
+        for s in 0..IN_CHUNK {
+            let turned = (s & 1) << 5 | (s & 2) << 3 | (s & 4) << 1 | (s & 8) >> 1 | (s & 16) >> 3 | (s & 32) >> 5
+            if turned >= own { continue }
+            g.roots.set(to, sorted.get(c * IN_CHUNK + turned))
+            to += 1
+        }
+    }
+    g.count = n
+    keys.release()
+    spare.release()
+    counts.release()
+}
+
+// ---------------------------------------------------------------- growth
+@c_fn("player_grow_strands")
+pub fn grow_strands(index: i64, argument: u64) {
+    provide { std.Unsafe, player.Machine, Work } {
+        let g = row<Sprouting>(argument).get(0)
+        let i = index.to_u64()
+        if g.step == GROW {
+            g.grow_chunk(i)
+        } else if g.step == LOOK_AROUND {
+            g.fog.look_along(i)
+        } else if g.step == GATHER_LIGHT {
+            g.fog.gather(i)
+        } else {
+            g.pack_chunk(i)
+        }
+    }
+}
+/// From roots to finished strands.
+@overflow(wrap)
+fn Sprouting.sprout(mut g: Sprouting, work: Row<Sprouting>) needs { std.Unsafe, player.Machine, Work } {
+    let chunks = (g.count + IN_CHUNK - 1) / IN_CHUNK
+    let points = g.enough_points()
+    let places = chunks * IN_CHUNK
+    g.path = row(claim(places * points * 16))
+    g.boxes = row(claim(chunks * std.mem.size_of<Box3>()))
+    g.out = Strands {
+        strands: g.count, chunks: chunks, points: points, list: row(claim(chunks * std.mem.size_of<StrandChunk>())),
+        place: row(claim(places * points * 4)), rest: row(claim(places * points * 4)), root_look: row(claim(places * 4)),
+        tip_look: row(claim(places * 4)), bones: row(claim_zeros(places * 4)), weights: row(claim_zeros(places * 4)), pivot_x: row(claim(places * 4)),
+        pivot_y: row(claim(places * 4)), pivot_z: row(claim(places * 4)), material: g.model.material,
+        around: Ball { x: 0.0, y: 0.0, z: 0.0, r: 0.0 },
+    }
+    g.go(work, GROW, chunks)
+    let box = Box3.empty()
+    for c in 0..chunks { box.join(g.boxes.get(c)) }
+    g.fog = g.fog_in(box)
+    if g.fog.cells != 0 {
+        g.go(work, LOOK_AROUND, OUTWARD)
+        g.go(work, GATHER_LIGHT, g.fog.nz)
+    }
+    g.go(work, PACK, chunks)
+    g.fog.release()
+    let c = box.low.plus(box.high).times(0.5)
+    g.out.around = Ball { x: c.x, y: c.y, z: c.z, r: 0.0 }
+    for i in 0..chunks {
+        let b = g.out.list.get(i).around
+        g.out.around.r = most(g.out.around.r, b.middle().minus(c).length() + b.r)
+    }
+    g.path.release()
+    g.boxes.release()
+}
+@overflow(wrap)
+fn Sprouting.go(g: Sprouting, work: Row<Sprouting>, step: u64, jobs: u64) needs { std.Unsafe, player.Machine, Work } {
+    let now = g
+    now.step = step
+    work.set(0, now)
+    player.parallel(Work.grow_strands().raw(), work.at, jobs)
+}
+
+/// Steps on the way of a strand when it is tried out. The numbers of pieces that a strand may have divide it.
+const FINE_STEPS: u64 = 48
+const STRAND_PIECES: [u64; 6] = [4, 6, 8, 12, 16, 24]
+const TRIED_PACKETS: u64 = 16
+/// How many points the strands need: nine of ten may be off by no more than their width or 1/250 of their length.
+@overflow(wrap)
+fn Sprouting.enough_points(g: Sprouting) -> u64 needs { std.Unsafe, player.Machine, Work } {
+    let s = claim(g.march_bytes(FINE_STEPS))
+    let good: [u64; 6] = [0; 6]
+    let all: u64 = 0
+    let packets = std.num.min((g.count + 15) / 16, TRIED_PACKETS)
+    for p in 0..packets {
+        let from = p * (g.count / packets)
+        let n = std.num.min(g.count - from, 16)
+        let path = g.march(s, g.roots.from(from), n, FINE_STEPS, 1)
+        for l in 0..n {
+            all += 1
+            let r = g.roots.get(from + l)
+            for q in 0..6u64 {
+                let stride = FINE_STEPS / STRAND_PIECES[q]
+                let worst: f32 = 0.0
+                for k in 0..FINE_STEPS {
+                    let a = k / stride * stride
+                    let u = (k - a).to_f32() / stride.to_f32()
+                    let chord = path.point(a, l).times(1.0 - u).plus(path.point(a + stride, l).times(u))
+                    worst = most(worst, chord.minus(path.point(k, l)).length())
+                }
+                if worst <= most(r.width, r.length * 0.004) { good[q] += 1 }
+            }
+        }
+    }
+    release(s)
+    for q in 0..6u64 { if good[q] * 10 >= all * 9 { return STRAND_PIECES[q] + 1 } }
+    STRAND_PIECES[5] + 1
+}
+
+/// Where 16 strands went: rows of 16 numbers, x, y, z and width for each step.
+@derive(Copy)
+struct Track { at: u64 }
+@overflow(wrap) @inline(always)
+fn Track.point(p: Track, step: u64, l: u64) -> Point needs { std.Unsafe } {
+    place_at(p.at + step * 256, l)
+}
+/// The distance formulas may change this much faster than the way itself.
+const UNEVEN: f32 = 1.3
+/// Rows of 16 numbers while strands grow, after those for the function `growth`: the way of the last step, the direction
+/// wanted at the last step, the length of a step, how much of the direction is kept, half the width, how much higher the
+/// strand lies with each meter, and where it stood before.
+const AHEAD: u64 = 1024
+const WANTED: u64 = 1216
+const STEP: u64 = 1408
+const KEEPS: u64 = 1472
+const HALF: u64 = 1536
+const LAYER: u64 = 1600
+const BEFORE: u64 = 1664
+/// Four packets of places, and the distances there
+const ASKED: u64 = 1856
+const ANSWER: u64 = 2880
+const NEAR_ROWS: u64 = 3136
+/// For each solid part: how far it is at least, the direction away from it, how steep its distance is there, 1 if the
+/// strand does not mind it, and at which step the directions were found.
+const NEAR_BYTES: u64 = 448
+@overflow(wrap)
+fn Sprouting.march_bytes(g: Sprouting, steps: u64) -> u64 { NEAR_ROWS + g.near_count * NEAR_BYTES + (steps + 1) * 448 + 64 }
+
+/// Lets the first n of 16 strands grow in `steps` steps; in free air, `whole` of them are done at once. Every step goes
+/// where the program says, with the direction of the last step still in it, a little for a hair and more for a wide
+/// blade. Whoever comes too close to something solid is set back to its surface and slides along it; the farther from
+/// its root, the higher it lies, on top of the others that have grown there. The answer lies in `s` until the next
+/// call; the places inside of a `whole` that was done at once are left out.
+@overflow(wrap)
+fn Sprouting.march(g: Sprouting, s: u64, roots: Row<Root>, n: u64, steps: u64, whole: u64) -> Track needs { std.Unsafe, Work } {
+    let path = Track { at: s + NEAR_ROWS + g.near_count * NEAR_BYTES }
+    // The direction away from what a strand touched at each step, or 0
+    let touch = path.at + (steps + 1) * 256
+    player.zero_bytes(touch, (steps + 1) * 192)
+    let out = s + GROWTH_IN
+    for l in 0..16u64 {
+        let r = roots.get(std.num.min(l, n - 1))
+        put_place(s, l, r.at.minus(r.ahead.times(r.width * 0.5)))
+        put_place(s + 192, l, r.ahead)
+        player.put_f32(s + 7 * 64 + l * 4, r.strand)
+        let step = r.length / steps.to_f32()
+        player.put_f32(s + STEP + l * 4, step)
+        player.put_f32(s + KEEPS + l * 4, exp2(-1.4427 * step / least(30.0 * r.width, r.length * 0.1)))
+        player.put_f32(s + HALF + l * 4, r.width * 0.5)
+        let thin = r.width / g.wider
+        // Loose hair fills about three tenths of its room
+        player.put_f32(s + LAYER + l * 4, least(g.model.density * thin * thin / 0.3, 0.05))
+    }
+    put_same(s + 8 * 64, g.model.variant)
+    for j in 0..g.near_count { g.stand_beside(s, j) }
+    let k: u64 = 0
+    let last: f32 = 1.0
+    loop {
+        put_same(s + 6 * 64, k.to_f32() / steps.to_f32())
+        Work.shape(g.model.growth, g.model.part, s, out)
+        player.copy_bytes(path.at + k * 256, s, 192)
+        for h in 0..2u64 { put_lanes(path.at + k * 256 + 192 + h * 32, lanes(out + 4 * 64 + h * 32) * f(g.wider)) }
+        if k == steps { break }
+        let many = if whole > 1 && k % whole == 0 && g.in_free_air(s, whole.to_f32()) { whole } else { 1 }
+        // Where the way of the strand is half a step ahead, from here and one step before
+        let ahead = f(many.to_f32() / (2.0 * last))
+        last = many.to_f32()
+        for h in 0..2u64 {
+            let o = h * 32
+            let (wx, wy, wz) = one_long(lanes(out + o), lanes(out + 64 + o), lanes(out + 128 + o), s + 192 + o)
+            let (ax, ay, az) = if k == 0 { (wx, wy, wz) } else {
+                let (x, y, z) = one_long(wx + (wx - lanes(s + WANTED + o)) * ahead,
+                    wy + (wy - lanes(s + WANTED + 64 + o)) * ahead,
+                    wz + (wz - lanes(s + WANTED + 128 + o)) * ahead, s + AHEAD + o)
+                let keep = lanes(s + KEEPS + o)
+                let new = f(1.0) - keep
+                one_long(x * new + lanes(s + AHEAD + o) * keep, y * new + lanes(s + AHEAD + 64 + o) * keep,
+                    z * new + lanes(s + AHEAD + 128 + o) * keep, s + AHEAD + o)
+            }
+            put_lanes(s + WANTED + o, wx)
+            put_lanes(s + WANTED + 64 + o, wy)
+            put_lanes(s + WANTED + 128 + o, wz)
+            put_lanes(s + AHEAD + o, ax)
+            put_lanes(s + AHEAD + 64 + o, ay)
+            put_lanes(s + AHEAD + 128 + o, az)
+            let step = lanes(s + STEP + o) * f(last)
+            for r in 0..3u64 { put_lanes(s + BEFORE + r * 64 + o, lanes(s + r * 64 + o)) }
+            put_lanes(s + o, lanes(s + o) + ax * step)
+            put_lanes(s + 64 + o, lanes(s + 64 + o) + ay * step)
+            put_lanes(s + 128 + o, lanes(s + 128 + o) + az * step)
+        }
+        k += many
+        for j in 0..g.near_count { g.keep_out(s, j, k, many, touch + k * 192) }
+    }
+    path
+}
+/// Whether nothing solid can be reached in `many` steps.
+@overflow(wrap)
+fn Sprouting.in_free_air(g: Sprouting, s: u64, many: f32) -> bool needs { std.Unsafe } {
+    for j in 0..g.near_count {
+        let own = s + NEAR_ROWS + j * NEAR_BYTES
+        for h in 0..2u64 {
+            let o = h * 32
+            let close = lanes(own + o) < lanes(s + STEP + o) * f(many * UNEVEN * 1.5) + lanes(s + HALF + o)
+            if std.simd.boolx8.any(close & (lanes(own + 320 + o) == f(0.0))) { return false }
+        }
+    }
+    true
+}
+/// A straight piece over something round lies deeper in its middle than at its ends. The steps in the middle know how
+/// much; this raises the ends, `whole` steps from each other.
+@overflow(wrap)
+fn Track.lift(path: Track, steps: u64, whole: u64) needs { std.Unsafe } {
+    let touch = path.at + (steps + 1) * 256
+    let k = whole / 2
+    while k < steps {
+        for l in 0..16u64 {
+            let away = place_at(touch + k * 192, l)
+            if away.dot(away) == 0.0 { continue }
+            let middle = path.point(k - whole / 2, l).plus(path.point(k + whole / 2, l)).times(0.5)
+            put_place(touch + k * 192, l, away.times(most(path.point(k, l).minus(middle).dot(away), 0.0)))
+        }
+        k += whole
+    }
+    k = whole
+    while k <= steps {
+        for r in 0..3u64 {
+            for h in 0..2u64 {
+                let o = r * 64 + h * 32
+                let up = if k == steps { lanes(touch + (k - whole / 2) * 192 + o) } else {
+                    (lanes(touch + (k - whole / 2) * 192 + o) + lanes(touch + (k + whole / 2) * 192 + o)) * f(0.5)
+                }
+                put_lanes(path.at + k * 256 + o, lanes(path.at + k * 256 + o) + up)
+            }
+        }
+        k += whole
+    }
+}
+/// A direction of length 1; where there is none, the one at `other`.
+@overflow(wrap) @inline(always)
+fn one_long(x: simd<f32, 8>, y: simd<f32, 8>, z: simd<f32, 8>, other: u64) -> (simd<f32, 8>, simd<f32, 8>, simd<f32, 8>)
+    needs { std.Unsafe } {
+    let l = x * x + y * y + z * z
+    let some = l > f(1.0e-20)
+    let k = f(1.0) / std.simd.f32x8.sqrt(pick(some, l, f(1.0)))
+    (pick(some, x * k, lanes(other)), pick(some, y * k, lanes(other + 64)), pick(some, z * k, lanes(other + 128)))
+}
+/// Where the roots stand to solid part j. A strand does not mind a part that its root is inside of, like a hat; of course
+/// it minds the one it grows on.
+@overflow(wrap)
+fn Sprouting.stand_beside(g: Sprouting, s: u64, j: u64) needs { std.Unsafe, Work } {
+    let m = g.near.get(j).model
+    let own = s + NEAR_ROWS + j * NEAR_BYTES
+    player.zero_bytes(own, NEAR_BYTES)
+    if m.part == g.host.part {
+        player.copy_bytes(own + 64, s + 192, 192)
+        put_same(own + 256, 1.0)
+        return
+    }
+    for r in 0..3u64 { for h in 0..2u64 {
+        let o = r * 64 + h * 32
+        put_lanes(s + ASKED + o, lanes(s + o) + lanes(s + 192 + o) * (lanes(s + HALF + h * 32) + f(0.0005)))
+    } }
+    if g.near.get(j).far_from(s + ASKED, 0.0) { return }
+    put_same(s + ASKED + 192, m.variant)
+    Work.shape(m.shape, m.part, s + ASKED, own)
+    for l in 0..16u64 { if player.f32_at(own + l * 4) < 0.0 { player.put_f32(own + 320 + l * 4, 1.0) } }
+}
+/// Whether 16 places all lie outside of the box, by more than `room`.
+@overflow(wrap)
+fn Neighbor.far_from(b: Neighbor, p: u64, room: f32) -> bool needs { std.Unsafe } {
+    let low: [f32; 3] = [b.box.low.x, b.box.low.y, b.box.low.z]
+    let high: [f32; 3] = [b.box.high.x, b.box.high.y, b.box.high.z]
+    let some = false
+    for h in 0..2u64 {
+        let inside = std.simd.boolx8.splat(true)
+        for r in 0..3u64 {
+            let x = lanes(p + r * 64 + h * 32)
+            inside = inside & (x > f(low[r] - room)) & (x < f(high[r] + room))
+        }
+        some = some || std.simd.boolx8.any(inside)
+    }
+    !some
+}
+/// Moves the strands that came too close to solid part j out of it. They have done k steps, the last `many` at once.
+@overflow(wrap)
+fn Sprouting.keep_out(g: Sprouting, s: u64, j: u64, k: u64, many: u64, touch: u64) needs { std.Unsafe, Work } {
+    let b = g.near.get(j)
+    let m = b.model
+    let own = s + NEAR_ROWS + j * NEAR_BYTES
+    let along = f(k.to_f32())
+    let close = false
+    for h in 0..2u64 {
+        let o = h * 32
+        let step = lanes(s + STEP + o)
+        let left = lanes(own + o) - step * f(UNEVEN * many.to_f32())
+        put_lanes(own + o, left)
+        close = close || std.simd.boolx8.any((left < lanes(s + HALF + o) + lanes(s + LAYER + o) * step * along) & (lanes(own + 320 + o) == f(0.0)))
+    }
+    if !close { return }
+    if m.part != g.host.part && b.far_from(s, 0.004) { return }
+    // Once is enough where a strand slides along something smooth. Whoever hit it hard is looked at again.
+    let hard = true
+    let turn: u64 = 0
+    while hard && turn < TRIES_OUT {
+        hard = g.push_out(s, m, own, k, many.to_f32(), touch, turn + 1 == TRIES_OUT)
+        turn += 1
+    }
+}
+const TRIES_OUT: u64 = 4
+/// Steps for which the direction away from the skin is good enough, while a strand stays in touch with it.
+const FRESH: f32 = 5.0
+/// One try; whether some strand has to be looked at again.
+@overflow(wrap)
+fn Sprouting.push_out(g: Sprouting, s: u64, m: Model, own: u64, k: u64, many: f32, touch: u64,
+    at_last: bool) -> bool needs { std.Unsafe, Work } {
+    player.copy_bytes(s + ASKED, s, 192)
+    put_same(s + ASKED + 192, m.variant)
+    Work.shape(m.shape, m.part, s + ASKED, own)
+    let deep: [f32; 16] = [0.0; 16]
+    let some = false
+    let hard = false
+    let now = k.to_f32()
+    for l in 0..16u64 {
+        let i = l * 4
+        if player.f32_at(own + 320 + i) != 0.0 { continue }
+        let step = player.f32_at(s + STEP + i)
+        let room = player.f32_at(s + HALF + i) + player.f32_at(s + LAYER + i) * step * now
+        deep[l] = room - player.f32_at(own + i)
+        some = some || deep[l] > 0.0
+        hard = hard || deep[l] > room + step * 0.15
+    }
+    if !some { return false }
+    // The direction is known for all 16 at once; `own + 384` says since which step
+    if hard || player.f32_at(own + 384) == 0.0 || now - player.f32_at(own + 384) >= FRESH {
+        let e: f32 = clamp(m.detail() * 0.5, 0.0001, 0.001)
+        let q = Places { at: s + ASKED, count: 0 }
+        for l in 0..16u64 { q.push_around(player.f32_at(s + l * 4), player.f32_at(s + 64 + l * 4), player.f32_at(s + 128 + l * 4), e) }
+        for i in 0..4u64 {
+            put_same(s + ASKED + i * 256 + 192, m.variant)
+            Work.shape(m.shape, m.part, s + ASKED + i * 256, s + ANSWER + i * 64)
+        }
+        for l in 0..16u64 {
+            let w = slope(row<f32>(s + ANSWER), l * 4)
+            let steep = w.length() / (4.0 * e)
+            if steep < 0.1 { continue }
+            put_place(own + 64, l, w.unit())
+            player.put_f32(own + 256 + l * 4, most(steep, 0.5))
+        }
+        player.put_f32(own + 384, now)
+    }
+    for l in 0..16u64 {
+        if !(deep[l] > 0.0) || player.f32_at(own + 256 + l * 4) == 0.0 { continue }
+        let away = place_at(own + 64, l)
+        let before = place_at(s + BEFORE, l)
+        let way = place_at(s, l).plus(away.times(deep[l] / player.f32_at(own + 256 + l * 4))).minus(before)
+        // As long as before, unless the program sends it straight into the skin
+        let step = player.f32_at(s + STEP + l * 4) * many
+        let long = way.length()
+        if long > step * 0.3 && !(at_last && hard) { way = way.times(step / long) }
+        put_place(s, l, before.plus(way))
+        if long > 0.0 { put_place(s + AHEAD, l, way.unit()) }
+        put_place(touch, l, away)
+    }
+    hard
+}
+/// Reads what `put_place` wrote.
+@overflow(wrap) @inline(always)
+fn place_at(at: u64, l: u64) -> Point needs { std.Unsafe } {
+    point(player.f32_at(at + l * 4), player.f32_at(at + 64 + l * 4), player.f32_at(at + 128 + l * 4))
+}
+@overflow(wrap)
+fn Sprouting.grow_chunk(g: Sprouting, c: u64) needs { std.Unsafe, player.Machine, Work } {
+    let points = g.out.points
+    // Beside something solid no step is longer than 6 mm, so that none jumps through an ear
+    let whole: u64 = 2
+    while whole < 16 && g.mean_length() / ((points - 1) * whole).to_f32() > 0.006 { whole *= 2 }
+    let steps = (points - 1) * whole
+    let s = claim(g.march_bytes(steps))
+    let first = c * IN_CHUNK
+    let own = std.num.min(g.count - first, IN_CHUNK)
+    let box = Box3.empty()
+    for p in 0..IN_CHUNK / 16 {
+        // Unused places at the end repeat the last strand
+        let from = std.num.min(p * 16, own - 1)
+        let path = g.march(s, g.roots.from(first + from), std.num.min(own - from, 16), steps, whole)
+        path.lift(steps, whole)
+        for k in 0..points {
+            for which in 0..4u64 {
+                player.copy_bytes(g.path.at + (((c * points + k) * 4 + which) * 64 + p * 16) * 4,
+                    path.at + k * whole * 256 + which * 64, 64)
+            }
+            for l in 0..16u64 { box.add(path.point(k * whole, l)) }
+        }
+    }
+    g.boxes.set(c, box)
+    release(s)
+}
+@overflow(wrap) @inline(always)
+fn Sprouting.path_place(g: Sprouting, c: u64, k: u64, s: u64) -> Point needs { std.Unsafe } {
+    let a = g.path.from(((c * g.out.points + k) * 4) * 64 + s)
+    point(a.get(0), a.get(64), a.get(128))
+}
+
+// ---------------------------------------------------------------- how much of the sky the other strands leave free
+/// A grid of cells around all strands. A cell knows how much of the light the hair in it stops on each meter.
+@derive(Copy)
+struct Fog {
+    low: Point
+    size: f32
+    nx: u64
+    ny: u64
+    nz: u64
+    /// 0 if the strands are too short for the grid
+    cells: u64
+    thick: Row<f32>
+    /// for each of the directions: how much stands between a cell and the outside
+    before: Row<f32>
+    open: Row<f32>
+}
+const OUTWARD: u64 = 14
+const FOG_CELLS: f32 = 56.0
+fn Fog.none() -> Fog {
+    Fog { low: point(0.0, 0.0, 0.0), size: 0.0, nx: 0, ny: 0, nz: 0, cells: 0, thick: row(0), before: row(0), open: row(0) }
+}
+fn Fog.release(g: Fog) needs { std.Unsafe, player.Machine } {
+    g.thick.release()
+    g.before.release()
+    g.open.release()
+}
+@overflow(wrap)
+fn Sprouting.fog_in(g: Sprouting, box: Box3) -> Fog needs { std.Unsafe, player.Machine } {
+    let r = Fog.none()
+    let across = box.high.minus(box.low)
+    r.size = most(box.extent() / FOG_CELLS, 0.0005)
+    if g.mean_length() < r.size * 3.0 { return r }
+    r.low = box.low.minus(point(r.size, r.size, r.size))
+    r.nx = (across.x / r.size).to_u64() + 3
+    r.ny = (across.y / r.size).to_u64() + 3
+    r.nz = (across.z / r.size).to_u64() + 3
+    r.cells = r.nx * r.ny * r.nz
+    r.thick = row(claim_zeros(r.cells * 4))
+    r.before = row(claim(r.cells * 4 * OUTWARD))
+    r.open = row(claim(r.cells * 4))
+    // The first strands of each chunk speak for the others. Seen from all sides, a thread shows pi / 4 of its width.
+    for c in 0..g.out.chunks {
+        let own = std.num.min(g.count - c * IN_CHUNK, IN_CHUNK)
+        let speak = std.num.min(own, 16)
+        let share = own.to_f32() / speak.to_f32() * 0.785 / (r.size * r.size * r.size)
+        for s in 0..speak {
+            let a = g.path_place(c, 0, s)
+            for k in 1..g.out.points {
+                let b = g.path_place(c, k, s)
+                let way = b.minus(a)
+                let long = way.length()
+                let pieces = (long / r.size).to_u64() + 1
+                let amount = g.path.get(((c * g.out.points + k) * 4 + 3) * 64 + s) * long / pieces.to_f32() * share
+                for i in 0..pieces {
+                    let p = a.plus(way.times((i.to_f32() + 0.5) / pieces.to_f32())).minus(r.low).times(1.0 / r.size)
+                    let at = (p.z.to_u64() * r.ny + p.y.to_u64()) * r.nx + p.x.to_u64()
+                    r.thick.set(at, r.thick.get(at) + amount)
+                }
+                a = b
+            }
+        }
+    }
+    r
+}
+@overflow(wrap)
+fn Sprouting.mean_length(g: Sprouting) -> f32 needs { std.Unsafe } {
+    let sum: f32 = 0.0
+    let n = std.num.min(g.count, 256)
+    for i in 0..n { sum += g.roots.get(i * (g.count / n)).length }
+    sum / n.to_f32()
+}
+/// The six sides and the eight corners.
+const OUT_WAYS: [i32; 42] = [
+    1, 0, 0, -1, 0, 0, 0, 1, 0, 0, -1, 0, 0, 0, 1, 0, 0, -1,
+    1, 1, 1, -1, 1, 1, 1, -1, 1, -1, -1, 1, 1, 1, -1, -1, 1, -1, 1, -1, -1, -1, -1, -1,
+]
+@overflow(wrap)
+fn Fog.look_along(g: Fog, way: u64) needs { std.Unsafe } {
+    let dx = OUT_WAYS[way * 3]
+    let dy = OUT_WAYS[way * 3 + 1]
+    let dz = OUT_WAYS[way * 3 + 2]
+    let half = g.size * 0.5 * std.f32.sqrt((dx * dx + dy * dy + dz * dz).to_f32())
+    let to = g.before.from(way * g.cells)
+    let next = (dz.to_i64() * g.ny.to_i64() + dy.to_i64()) * g.nx.to_i64() + dx.to_i64()
+    for k in 0..g.nz {
+        let z = if dz > 0 { g.nz - 1 - k } else { k }
+        for j in 0..g.ny {
+            let y = if dy > 0 { g.ny - 1 - j } else { j }
+            for i in 0..g.nx {
+                let x = if dx > 0 { g.nx - 1 - i } else { i }
+                let at = (z * g.ny + y) * g.nx + x
+                let out = (dx != 0 && i == 0) || (dy != 0 && j == 0) || (dz != 0 && k == 0)
+                let o = (at.to_i64() + next).to_u64()
+                to.set(at, g.thick.get(at) * half + if out { 0.0 } else { to.get(o) + g.thick.get(o) * half })
+            }
+        }
+    }
+}
+/// The mean over the half of the directions in which most of the light comes through: the others lead into the thing that
+/// the strands grow on.
+@overflow(wrap)
+fn Fog.gather(g: Fog, z: u64) needs { std.Unsafe } {
+    for i in z * g.nx * g.ny..(z + 1) * g.nx * g.ny {
+        g.open.set(i, 1.0)
+        let least_of: [f32; 14] = [0.0; 14]
+        let any: f32 = 0.0
+        for w in 0..OUTWARD {
+            let v = g.before.get(w * g.cells + i)
+            any = most(any, v)
+            let k = w
+            while k > 0 && least_of[k - 1] > v {
+                least_of[k] = least_of[k - 1]
+                k -= 1
+            }
+            least_of[k] = v
+        }
+        if any == 0.0 { continue }
+        let sum: f32 = 0.0
+        for w in 0..OUTWARD / 2 { sum += exp2(-1.4427 * least_of[w]) }
+        g.open.set(i, sum / (OUTWARD / 2).to_f32())
+    }
+}
+/// Between the middles of the cells.
+@overflow(wrap)
+fn Fog.open_at(g: Fog, p: Point) -> f32 needs { std.Unsafe } {
+    let q = p.minus(g.low).times(1.0 / g.size)
+    let x = clamp(q.x - 0.5, 0.0, (g.nx - 2).to_f32())
+    let y = clamp(q.y - 0.5, 0.0, (g.ny - 2).to_f32())
+    let z = clamp(q.z - 0.5, 0.0, (g.nz - 2).to_f32())
+    let at = (z.to_u64() * g.ny + y.to_u64()) * g.nx + x.to_u64()
+    let u = x - x.to_u64().to_f32()
+    let v = y - y.to_u64().to_f32()
+    let w = z - z.to_u64().to_f32()
+    let r: f32 = 0.0
+    for k in 0..8u64 {
+        let share = (if k & 1 != 0 { u } else { 1.0 - u }) * (if k & 2 != 0 { v } else { 1.0 - v }) * (if k & 4 != 0 { w } else { 1.0 - w })
+        r += share * g.open.get(at + (k & 1) + ((k >> 1) & 1) * g.nx + (k >> 2) * g.nx * g.ny)
+    }
+    r
+}
+
+// ---------------------------------------------------------------- the rows for the drawing
+@overflow(wrap)
+fn Sprouting.pack_chunk(g: Sprouting, c: u64) needs { std.Unsafe, player.Machine, Work } {
+    let o = g.out
+    let points = o.points
+    let first = c * IN_CHUNK
+    let own = std.num.min(g.count - first, IN_CHUNK)
+    let box = g.boxes.get(c)
+    let widest: f32 = 0.0
+    for k in 0..points { for s in 0..own { widest = most(widest, g.path.get(((c * points + k) * 4 + 3) * 64 + s)) } }
+    // Which bones the strands follow
+    let reach: f32 = 0.0
+    let turning = Box3.empty()
+    for s in 0..IN_CHUNK {
+        let r = g.roots.get(first + std.num.min(s, own - 1))
+        let i = first + s
+        let pivot = r.at
+        if g.model.bones != 0 && g.model.follows != NONE {
+            o.bones.set(i, g.model.follows)
+            o.weights.set(i, 255)
+        } else if g.dress.bones.at != 0 {
+            o.bones.set(i, g.dress.bones.get(r.way.to_u64()))
+            o.weights.set(i, g.dress.weights.get(r.way.to_u64()))
+            pivot = g.dress.pivots.get(r.way.to_u64())
+        }
+        o.pivot_x.set(i, pivot.x)
+        o.pivot_y.set(i, pivot.y)
+        o.pivot_z.set(i, pivot.z)
+        turning.add(pivot)
+        for k in 0..points { reach = most(reach, g.path_place(c, k, s).minus(pivot).length()) }
+    }
+    let middle = box.low.plus(box.high).times(0.5)
+    let centre = turning.low.plus(turning.high).times(0.5)
+    let turns: f32 = 0.0
+    let step = most(box.extent(), 1.0e-6) / 65535.0
+    // Too short for the grid: as if all stood upright
+    let hidden = g.model.density * 0.8 / g.wider
+    let open: [f32; 64] = [1.0; 64]
+    let far = f(0.0)
+    for k in 0..points {
+        let from = g.path.at + (c * points + k) * 1024
+        if g.fog.cells == 0 {
+            let left = 1.0 - k.to_f32() / (points - 1).to_f32()
+            for s in 0..own {
+                let r = g.roots.get(first + s)
+                open[s] = exp2(-1.4427 * hidden * r.width * r.length * left)
+            }
+        } else {
+            for s in 0..own { open[s] = g.fog.open_at(g.path_place(c, k, s)) }
+        }
+        for b in 0..IN_CHUNK / 8 {
+            let u = b * 32
+            let x = lanes(from + u)
+            let y = lanes(from + 256 + u)
+            let z = lanes(from + 512 + u)
+            let ax = x - f(middle.x)
+            let ay = y - f(middle.y)
+            let az = z - f(middle.z)
+            far = std.simd.f32x8.max(far, ax * ax + ay * ay + az * az)
+            let q = f(1.0 / step)
+            let half = f(0.5)
+            let to = ((c * points + k) * 64 + b * 8) * 4
+            let wide = std.simd.f32x8.to_i32(lanes(from + 768 + u) * f(255.0 / widest) + half)
+            let i = b * 8
+            let free = std.simd.f32x8.from_array([open[i], open[i + 1], open[i + 2], open[i + 3], open[i + 4], open[i + 5], open[i + 6], open[i + 7]])
+            put_whole_lanes(o.place.at + to, std.simd.f32x8.to_i32((x - f(box.low.x)) * q + half) |
+                std.simd.f32x8.to_i32((y - f(box.low.y)) * q + half) << 16)
+            put_whole_lanes(o.rest.at + to, std.simd.f32x8.to_i32((z - f(box.low.z)) * q + half) | wide << 16 |
+                std.simd.f32x8.to_i32(free * f(255.0) + half) << 24)
+        }
+    }
+    let round = std.simd.f32x8.to_array(far)
+    let around: f32 = 0.0
+    for l in 0..8u64 { around = most(around, std.f32.sqrt(round[l])) }
+    for s in 0..IN_CHUNK {
+        turns = most(turns, point(o.pivot_x.get(first + s), o.pivot_y.get(first + s), o.pivot_z.get(first + s)).minus(centre).length())
+    }
+    o.list.set(c, StrandChunk {
+        low: box.low, step: step, around: Ball { x: middle.x, y: middle.y, z: middle.z, r: around + step },
+        pivots: Ball { x: centre.x, y: centre.y, z: centre.z, r: turns }, reach: reach + step, width: widest,
+        first: (c * points * 64).to_u32(), strands: own.to_u32(),
+    })
+    // The looks at both ends
+    let surf = claim(SURF_BYTES)
+    for e in 0..2u64 {
+        for p in 0..IN_CHUNK / 16 {
+            for l in 0..16u64 {
+                let s = p * 16 + l
+                put_place(surf, l, g.path_place(c, e * (points - 1), s))
+                put_place(surf + SURF_WAY, l, g.roots.get(first + std.num.min(s, own - 1)).ahead)
+            }
+            ask_surface(g.model, surf, 16)
+            for l in 0..16u64 { (if e == 0 { o.root_look } else { o.tip_look }).set(first + p * 16 + l, look_at(surf, l)) }
+        }
+    }
+    release(surf)
+}

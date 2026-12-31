@@ -1,0 +1,9 @@
+facts swarm:bird count:bird:3000 place:sea hour:5-7.5
+en a swarm of 3000 birds over the sea at sunrise
+es una bandada de 3000 pájaros sobre el mar al amanecer
+fr une nuée de 3000 oiseaux au-dessus de la mer au lever du soleil
+de ein Schwarm aus 3000 Vögeln über dem Meer bei Sonnenaufgang
+pt um bando de 3000 pássaros sobre o mar ao nascer do sol
+hi सूर्योदय के समय समुद्र के ऊपर 3000 पक्षियों का झुंड
+ja 日の出の海の上を飛ぶ3000羽の鳥の群れ
+zh 日出时海面上3000只鸟的鸟群

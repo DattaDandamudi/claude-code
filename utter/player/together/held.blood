@@ -1,0 +1,178 @@
+/// What a player holds down, tick by tick, and how it travels: only what changes takes room.
+namespace player.together
+
+/// Mouse, wheel, sticks and triggers: numbers as f32, bit by bit, so that every machine has the same.
+pub const MOVES: u64 = 16
+/// The first of them are movements since the tick before (mouse and wheel); the others stay as they are until they change.
+pub const FLEETING: u64 = 4
+
+/// The input of one player during one tick.
+@derive(Eq, Copy)
+pub struct Held {
+    /// a bit for each of the 256 keys
+    pub keys: [u64; 4]
+    pub moves: [u32; 16]
+    /// Does somebody play here at all?
+    pub here: bool
+}
+pub const NOTHING: Held = Held { keys: [0; 4], moves: [0; 16], here: false }
+pub fn Held.with(h: Held, key: u8, down: bool) -> Held {
+    let n = h
+    let bit = 1u64 << (key & 63).to_u64()
+    let w = (key >> 6).to_u64()
+    n.keys[w] = if down { n.keys[w] | bit } else { n.keys[w] & (0xffff_ffff_ffff_ffff ^ bit) }
+    n
+}
+pub fn Held.has(h: Held, key: u8) -> bool { h.keys[(key >> 6).to_u64()] >> (key & 63).to_u64() & 1 == 1 }
+/// The same a tick later, when nothing new is known.
+pub fn Held.later(h: Held) -> Held {
+    let n = h
+    for i in 0..FLEETING { n.moves[i] = 0 }
+    n
+}
+fn Held.changes(a: Held, b: Held) -> u64 {
+    let n: u64 = 0
+    for w in 0..4u64 { n += (a.keys[w] ^ b.keys[w]).popcount() }
+    n
+}
+
+/// So many ticks are remembered of every player: a bit more than a minute.
+pub const RING: u64 = 4096
+/// The inputs of one player. All ticks before `known` are settled.
+pub struct Row { pub known: u64, held: Vec<Held> }
+pub fn Row.new(first: u64) -> Row { Row { known: first, held: Vec.filled(RING, NOTHING) } }
+pub fn Row.at(r: Row, tick: u64) -> Held { r.held[tick % RING] }
+pub fn Row.add(mut r: Row, h: Held) {
+    r.held[r.known % RING] = h
+    r.known += 1
+}
+/// What is held in a tick, or most likely will be: people hold keys for many ticks.
+pub fn Row.guess(r: Row, tick: u64) -> Held {
+    if tick < r.known { return r.at(tick) }
+    if r.known == 0 { NOTHING } else { r.at(r.known - 1).later() }
+}
+
+// A run of ticks is a row of steps. A byte below 128 says: that many ticks and one more are as one expects after the one
+// before (at the beginning: nobody there, nothing held). From 128 on: a tick of its own; 64 says that somebody is there,
+// 32 that movements differ from the expected (which ones, two bytes, then four bytes each), and the rest how many keys
+// change, one byte each. 31 stands for all 32 bytes of the keys.
+const CHANGED: u8 = 128
+const HERE: u8 = 64
+const MOVED: u8 = 32
+const ALL_KEYS: u64 = 31
+
+/// Writes the ticks of `r` from `from` up to `end`, or fewer if they take more than about `room` bytes. In front stand the
+/// first tick and how many there are.
+pub fn write_run(mut out: Vec<u8>, r: Row, from: u64, end: u64, room: u64) {
+    out.push_u32_le(from.to_u32())
+    let place = out.len()
+    out.push(0)
+    let before = NOTHING
+    let count: u64 = 0
+    let same: u64 = 0
+    while from + count < end && count < 255 && out.len() < place + room {
+        let h = r.at(from + count)
+        let expected = before.later()
+        count += 1
+        before = h
+        if h == expected {
+            same += 1
+            if same == 128 {
+                out.push(127)
+                same = 0
+            }
+            continue
+        }
+        if same > 0 { out.push((same - 1).to_u8()) }
+        same = 0
+        let which: u32 = 0
+        for i in 0..MOVES { if h.moves[i] != expected.moves[i] { which = which | 1u32 << i.to_u32() } }
+        let n = h.changes(expected)
+        let kind = CHANGED | (if h.here { HERE } else { 0 }) | (if which != 0 { MOVED } else { 0 })
+        out.push(kind | (if n < ALL_KEYS { n } else { ALL_KEYS }).to_u8())
+        if which != 0 {
+            out.push((which & 255).to_u8())
+            out.push((which >> 8).to_u8())
+            for i in 0..MOVES { if h.moves[i] != expected.moves[i] { out.push_u32_le(h.moves[i]) } }
+        }
+        if n >= ALL_KEYS {
+            for w in h.keys { out.push_u64_le(w) }
+        } else {
+            for k in 0..256u64 { if h.has(k.to_u8()) != expected.has(k.to_u8()) { out.push(k.to_u8()) } }
+        }
+    }
+    if same > 0 { out.push((same - 1).to_u8()) }
+    out[place] = count.to_u8()
+}
+/// A run that was read: its first tick and the inputs. Nothing if the bytes make no sense.
+pub struct Run { pub from: u64, pub held: Vec<Held> }
+pub fn read_run(mut p: Parcel) -> Option<Run> {
+    let from = p.u32().to_u64()
+    let count = p.u8().to_u64()
+    let held: Vec<Held> = []
+    let h = NOTHING
+    while p.good && held.len() < count {
+        let b = p.u8()
+        if b < CHANGED {
+            for _ in 0..b.to_u64() + 1 {
+                h = h.later()
+                held.push(h)
+            }
+            continue
+        }
+        h = h.later()
+        h.here = b & HERE != 0
+        if b & MOVED != 0 {
+            let which = p.u8().to_u64() | p.u8().to_u64() << 8
+            for i in 0..MOVES { if which >> i & 1 == 1 { h.moves[i] = p.u32() } }
+        }
+        let n = (b & 31).to_u64()
+        if n == ALL_KEYS {
+            for w in 0..4u64 { h.keys[w] = p.u64() }
+        } else {
+            for _ in 0..n {
+                let k = p.u8()
+                h = h.with(k, !h.has(k))
+            }
+        }
+        held.push(h)
+    }
+    if p.good && held.len() == count { .Some(Run { from, held: move held }) } else { .None }
+}
+
+/// Reads bytes that came from outside. Behind the end there are zeros, and `good` becomes false.
+pub struct Parcel { bytes: Vec<u8>, at: u64, pub good: bool }
+pub fn Parcel.of(b: [u8]) -> Parcel {
+    let bytes: Vec<u8> = []
+    for x in b { bytes.push(x) }
+    Parcel { bytes: move bytes, at: 0, good: true }
+}
+pub fn Parcel.left(p: Parcel) -> u64 { p.bytes.len() - p.at }
+pub fn Parcel.u8(mut p: Parcel) -> u8 {
+    if p.at >= p.bytes.len() {
+        p.good = false
+        return 0
+    }
+    p.at += 1
+    p.bytes[p.at - 1]
+}
+pub fn Parcel.u32(mut p: Parcel) -> u32 {
+    let v: u32 = 0
+    for i in 0..4u32 { v = v | p.u8().to_u32() << (i * 8) }
+    v
+}
+pub fn Parcel.u64(mut p: Parcel) -> u64 {
+    let low = p.u32().to_u64()
+    low | p.u32().to_u64() << 32
+}
+/// The next `n` bytes.
+pub fn Parcel.take(mut p: Parcel, n: u64) -> Vec<u8> {
+    let out: Vec<u8> = []
+    if n > p.left() {
+        p.good = false
+        return out
+    }
+    for i in 0..n { out.push(p.bytes[p.at + i]) }
+    p.at += n
+    out
+}

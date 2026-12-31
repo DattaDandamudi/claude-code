@@ -1,0 +1,9 @@
+facts me:fox collect:mushroom goal:10 place:forest avoid:wolf
+en game: I'm a fox, collect 10 mushrooms in the forest, watch out for the wolves
+es juego: soy un zorro, recojo 10 setas en el bosque, cuidado con los lobos
+fr jeu : je suis un renard, je ramasse 10 champignons dans la forêt, attention aux loups
+de Spiel: ich bin ein Fuchs, sammle 10 Pilze im Wald, Vorsicht vor den Wölfen
+pt jogo: sou uma raposa, apanho 10 cogumelos na floresta, cuidado com os lobos
+hi खेल: मैं एक लोमड़ी हूँ, जंगल में 10 मशरूम इकट्ठा करूँ, भेड़ियों से बचना है
+ja ゲーム：私はキツネ、森でキノコを10個集める、オオカミに気をつける
+zh 游戏：我是一只狐狸，在森林里收集10个蘑菇，小心狼

@@ -1,0 +1,9 @@
+facts thing:firefly place:lake hour:20-4
+en fireflies at a lake on a summer night
+es luciérnagas en un lago en una noche de verano
+fr des lucioles au bord d'un lac une nuit d'été
+de Glühwürmchen an einem See in einer Sommernacht
+pt pirilampos num lago numa noite de verão
+hi गर्मियों की रात में झील पर जुगनू
+ja 夏の夜の湖のホタル
+zh 夏夜湖边的萤火虫

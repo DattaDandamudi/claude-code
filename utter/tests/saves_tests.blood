@@ -1,0 +1,98 @@
+/// Saved worlds: going on from one gives the same world as never having stopped, and a world saved by one version of a
+/// program fits into the next.
+namespace tests
+
+/// The last line of what a program wrote.
+fn last_line(s: str) -> str {
+    let all = s.trim().split("\n")
+    all[all.len() - 1].clone()
+}
+fn answer(program: str, words: [str], folder: str) -> str needs { std.sys.Host, std.test.Asserts } fails { std.sys.IoError } {
+    let r = run(program, words, folder)?
+    std.test.assert_msg(r.code == 0, "$program ended with ${r.code}: ${r.out}${r.err}")
+    last_line(r.out)
+}
+/// Keys that are held, pressed and let go before, exactly at and after the moment of saving.
+const PRESSES: str = "0.1 + W\n0.5 + right\n0.7 - W\n0.9833 + space\n1.0 - right\n1.0167 + a\n1.2 - space\n1.5 + up\n1.8 - up\n"
+
+test "a saved world goes on as if it had never stopped, in every example" {
+    provide { std.sys.Host } {
+        let d = own_folder("saves")?
+        write("$d/keys", PRESSES)?
+        for f in std.sys.Fs.list("${project()?}/examples")? {
+            if !f.name.ends_with(".utter") { continue }
+            made("${project()?}/examples/${f.name}", "$d/game", [])?
+            let whole = answer("$d/game", ["--keys", "keys", "--at", "2", "--hash"], d)?
+            let _ = answer("$d/game", ["--keys", "keys", "--at", "1", "--save", "world", "--threads", "3"], d)?
+            let rest = answer("$d/game", ["--keys", "keys", "--from", "world", "--at", "2", "--hash"], d)?
+            std.test.assert_msg(rest == whole, "${f.name}: $rest after loading, $whole without a break")
+            let there = answer("$d/game", ["--keys", "keys", "--at", "1", "--hash"], d)?
+            assert there != whole || f.name == "gallery.utter" || f.name == "coast.utter"
+        }
+        std.sys.Fs.remove_tree(d)?
+    }
+}
+/// The same game twice: in the second there are more boats, they have no age any more but a color, and a number became a
+/// text. What it remembers is said in every tick.
+const FIRST: str = "A boat is a kind of thing.
+There are 5 boats.
+Each boat has a speed that starts at 2.
+Each boat has an age that starts at 3.
+There is a number called score that starts at 4.
+There is a number called captain that starts at 7.
+There is a list called crew that starts as the list of \"Ane\", \"Mira\".
+Every tick, for each boat: its speed increases by 1.
+Every tick: the score increases by 1.
+Every tick: add \"Jon\" to crew.
+"
+const SECOND: str = "A boat is a kind of thing.
+There are 7 boats.
+Each boat has a color number that starts at 100.
+Each boat has a speed that starts at 50.
+There is a text called captain that starts as \"nobody\".
+There is a number called score that starts at 0.
+There is a list called crew that starts as an empty list of texts.
+There is a number called fuel that starts at 9.
+Every tick: say the total speed of all boats, and say score, and say the length of crew, and say captain, and say fuel.
+"
+test "a saved world fits into the next version of the program, and differences are told" {
+    provide { std.sys.Host } {
+        let d = own_folder("versions")?
+        game(d, "first", FIRST)?
+        game(d, "second", SECOND)?
+        let _ = answer("$d/first", ["--at", "0.5", "--save", "world"], d)?
+        let r = run("$d/second", ["--from", "world", "--at", "0.51", "--hash"], d)?
+        // 5 boats with 2 + 30, 2 new ones with 50; 4 + 30; two names and 30 more
+        std.test.assert_msg(r.code == 0 && r.out.starts_with("260\n34\n32\nnobody\n9\n"), "${r.code}: ${r.out}${r.err}")
+        std.test.assert_msg(
+            r.err == "world: \"age\" of boat is gone from the program and was left out
+world: 5 of the kind boat were saved and the program has 7; the last 2 begin as the program says
+world: \"captain\" was a number and is now a text, so it begins as the program says
+world: \"color number\" of boat is new and begins as the program says
+world: \"fuel\" is new and begins as the program says
+", r.err)
+        std.sys.Fs.remove_tree(d)?
+    }
+}
+test "a file that is no saved world is refused, and an old one survives a failed save" {
+    provide { std.sys.Host } {
+        let d = own_folder("wrong_saves")?
+        game(d, "first", FIRST)?
+        let r = run("$d/first", ["--from", "first.utter", "--hash"], d)?
+        assert r.code == 2 && r.err == "first.utter: this is not a saved world of an Utter program\n" && r.out.is_empty()
+        let r = run("$d/first", ["--from", "nothing", "--hash"], d)?
+        assert r.code == 2 && r.err.starts_with("nothing: ")
+        let _ = answer("$d/first", ["--at", "1", "--save", "world"], d)?
+        let good = std.sys.Fs.read("$d/world")?
+        // The new file cannot be made where a folder has its name.
+        std.sys.Fs.make_dir_all("$d/world.new")?
+        let r = run("$d/first", ["--at", "2", "--save", "world"], d)?
+        assert r.code == 1 && !r.err.is_empty() && std.sys.Fs.read("$d/world")? == good
+        let cut: Vec<u8> = []
+        for i in 0..good.len() - 100 { cut.push(good[i]) }
+        std.sys.Fs.write("$d/cut", cut)?
+        let r = run("$d/first", ["--from", "cut", "--hash"], d)?
+        assert r.code == 2 && r.err == "cut: this saved world is damaged\n"
+        std.sys.Fs.remove_tree(d)?
+    }
+}

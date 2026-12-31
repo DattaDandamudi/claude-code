@@ -1,0 +1,574 @@
+[ Pumps: a fuel pump with two sides, a hand pump of cast iron for a well, a floor pump for bicycles. Lengths are millimeters, feet at height 0; v is the variant. The maker's name is invented. ]
+This program uses the library "geometry".
+This program uses the library "patterns".
+This program uses the library "details".
+
+To find "the pump luck (n) of (v)", use the fractional part of (43758.5453 times (the sine of (v times 12.9898 plus n times 78.233 plus 2.7))).
+
+[ ---- fuel pump: 760 wide, 460 deep, 1580 high. Hose DN 16, 26 thick; spout for petrol 21 thick (a car takes no more than 21.3, SAE J285); labels of the fuels as in EN 16942: a circle for petrol, E10, a square for diesel, B7. Its back is its front turned around. ---- ]
+To find "the pump side of (p)", use either, when the z of p is less than 0, (minus the x of p, the y of p, minus the z of p) or else p.
+[ The cabinet of painted sheet steel: panels with joints of 3, a door, louvers at the sides, dents. ]
+To find "the pump cabinet at (p) for (v)":
+    Let x be the x of p.
+    Let y be the y of p.
+    Let s be the pump side of p.
+    Let u be the x of s.
+    Let z be the z of s.
+    Let far be (the length of (the larger of 0 and ((the absolute value of x) minus 380), the larger of 0 and ((the absolute value of (y minus 845)) minus 735), the larger of 0 and (z minus 230))).
+    If far is greater than 60, the answer is far.
+    Let d be (the plate outline at x and z of 380 by 230 with corners of 28) held within ((the absolute value of (y minus 845)) minus 735) with edges of 14.
+    [ joints between the panels: below the door, above it, below the head, and beside the nozzle ]
+    Let joint be the smaller of (the absolute value of (y minus 330)) and (the smaller of (the absolute value of (y minus 900)) and (the absolute value of (y minus 1085))).
+    If y is greater than 330 and y is less than 1085, joint becomes the smaller of joint and (the absolute value of (u minus 150)).
+    d becomes d hollowed by ((joint minus 1.5) held within (minus d minus 9) with edges of 1) with edges of 1.6.
+    If z is greater than 190:
+        [ room for the display, the plate of the keys and the boot of the nozzle ]
+        d becomes d hollowed by ((the plate outline at (u plus 60) and (y minus 1335) of 283 by 193 with corners of 20) held within (212 minus z) with edges of 1) with edges of 2.
+        d becomes d hollowed by ((the plate outline at (u minus 268) and (y minus 970) of 72 by 150 with corners of 24) held within (120 minus z) with edges of 10) with edges of 3.
+        [ dents at the height of bumpers and knees ]
+        Let c1 be (-250 plus 260 times (the pump luck 1 of v), 480 plus 200 times (the pump luck 2 of v), 230).
+        Let c2 be (-300 plus 380 times (the pump luck 3 of v), 720 plus 140 times (the pump luck 4 of v), 230).
+        d becomes d plus 7 times (the dent at s around c1 of radius 95) plus 4 times (the dent at s around c2 of radius 45).
+    If (the absolute value of x) is greater than 340 and d is less than 40:
+        [ six louvers in each side ]
+        If z is less than 120, d becomes d with a louver at (z minus 20, (y minus 573) folded every 26 from -3 to 2, (the absolute value of x) minus 380) as wide as 130 and as high as 14 in sheet of 1.5.
+    The answer is d.
+[ Stainless steel below: a plinth and a kick plate with a rolled edge. ]
+To find "the pump base at (p) for (v)":
+    Let y be the y of p.
+    Let z be the absolute value of the z of p.
+    Let far be the length of (the larger of 0 and ((the absolute value of the x of p) minus 386), the larger of 0 and (y minus 330), the larger of 0 and (z minus 236)).
+    If far is greater than 40, the answer is far.
+    Let plinth be (the plate outline at (the x of p) and z of 362 by 212 with corners of 20) held within ((the absolute value of (y minus 55)) minus 57) with edges of 1.
+    Let plate be (the plate outline at (the x of p) and z of 384 by 234 with corners of 31) held within ((the absolute value of (y minus 215)) minus 108) with edges of 1.5.
+    plate becomes plate minus 1.6 times (the bump of (y minus 319) over 5) minus 1.6 times (the bump of (y minus 111) over 5).
+    Let c be (-280 plus 520 times (the pump luck 5 of v), 210, 234).
+    plate becomes plate plus 9 times (the dent at (the pump side of p) around c of radius 80).
+    [ four rivets on each plate ]
+    Let r be (((the absolute value of the x of p) minus 330), z minus 234, y minus 295).
+    The answer is (plinth joined with plate) joined with (the blind rivet at r of size 4.8).
+[ Dark plastic: the frame of the display, the boot that holds the nozzle, mouths for card and receipt. ]
+To find "the pump frame at (p)":
+    Let s be the pump side of p.
+    Let u be the x of s.
+    Let y be the y of s.
+    Let z be the z of s.
+    Let far be the length of (the larger of 0 and ((the absolute value of u) minus 345), the larger of 0 and ((the absolute value of (y minus 1170)) minus 360), the larger of 0 and ((the absolute value of (z minus 180)) minus 100)).
+    If far is greater than 40, the answer is far.
+    [ a bowed plate around the window of the display ]
+    Let front be z minus 233 minus 0.00006 times (u plus 60) times (u plus 60) plus 5.
+    Let d be (the plate outline at (u plus 60) and (y minus 1335) of 280 by 190 with corners of 18) held within (front held within (205 minus z) with edges of 1) with edges of 4.
+    d becomes d hollowed by ((the plate outline at (u plus 60) and (y minus 1398) of 238 by 104 with corners of 8) minus 0.35 times (the larger of 0 and (z minus 220))) with edges of 2.
+    [ recesses for keys and card, 3 deep ]
+    d becomes d hollowed by ((the smaller of (the plate outline at (u plus 232) and (y minus 1212) of 51 by 62 with corners of 4) and (the plate outline at (u plus 88) and (y minus 1212) of 61 by 62 with corners of 4)) held within (226 minus z) with edges of 0.5) with edges of 0.8.
+    [ mouth of the receipt printer with a clear flap ]
+    Let slip be the plate outline at (u minus 90) and (y minus 1212) of 58 by 34 with corners of 7.
+    d becomes d joined to (slip held within (the absolute value of (z minus 232) minus 7) with edges of 4) with a fillet of 2.
+    d becomes d hollowed by ((the plate outline at (u minus 90) and (y minus 1206) of 43 by 5.5 with corners of 2) held within (215 minus z) with edges of 1) with edges of 1.5.
+    [ the boot: a box open in front, with a lip and a saddle for the nozzle ]
+    Let boot be the plate outline at (u minus 268) and (y minus 970) of 71 by 149 with corners of 23.
+    Let shell be (boot held within ((the absolute value of (z minus 180)) minus 55) with edges of 1) hollowed by ((boot plus 3.5) held within (129 minus z) with edges of 8) with edges of 1.
+    shell becomes shell joined to ((boot minus 6) held within (((the absolute value of (z minus 233)) minus 3) held within (minus boot minus 3.5) with edges of 1) with edges of 2) with a fillet of 2.
+    d becomes d joined with shell.
+    Let shelf be (the plate outline at (y minus 973 plus 0.42 times (235 minus z)) and (z minus 185) of 5 by 52 with corners of 2) held within ((the absolute value of (u minus 268)) minus 68) with edges of 1.
+    shelf becomes (shelf hollowed by ((the length of (u minus 268, (y minus 1000) times 0.9, 0)) minus 23) with edges of 2) times 0.92.
+    The answer is d joined to shelf with a fillet of 4.
+[ Metal on the front: plates with keys, the slot for cards, screws, a lock. ]
+To find "the pump keys at (p)":
+    Let s be the pump side of p.
+    Let u be the x of s.
+    Let y be the y of s.
+    Let z be (the z of s) minus 0.00006 times (u plus 60) times (u plus 60).
+    Let far be the length of (the larger of 0 and ((the absolute value of (u plus 80)) minus 210), the larger of 0 and ((the absolute value of (y minus 1010)) minus 270), the larger of 0 and ((the absolute value of (z minus 230)) minus 14)).
+    If far is greater than 25, the answer is far.
+    If y is less than 1100:
+        [ the lock of the door: a round cylinder in a rosette, with its keyhole ]
+        Let l be (u minus 120, y minus 860, the z of s minus 230).
+        Let out be the length of (the x of l, the y of l, 0).
+        Let rose be (the disc at out and (the z of l) of radius 15 from -1 to 2.5 with edges of 1) joined with (the disc at out and (the z of l) of radius 9 from 0 to 6 with edges of 1).
+        The answer is rose hollowed by ((the plate outline at (the x of l) and (the y of l) of 1.2 by 4.5 with corners of 0.4) held within (2 minus the z of l) with edges of 0.2) with edges of 0.3.
+    [ the plate of the keys with twelve keys and four screws ]
+    Let a be u plus 232.
+    Let b be y minus 1212.
+    Let d be (the plate outline at a and b of 50 by 61 with corners of 3.5) held within ((the absolute value of (z minus 227)) minus 1.5) with edges of 0.5.
+    Let key be (a folded every 25 from -1 to 1, (b plus 1) folded every 25 from -1.5 to 1.5, 0).
+    Let row be the larger of 0 and (the smaller of 3 and (the whole part of ((b plus 1 plus 50) divided by 25))).
+    Let col be the larger of 0 and (the smaller of 2 and (the whole part of ((a plus 37.5) divided by 25))).
+    Let kx be a minus 25 times (col minus 1).
+    Let ky be b plus 1 minus 25 times (row minus 1.5).
+    Let cap be the plate outline at kx and ky of 9.5 by 9.5 with corners of 2.
+    d becomes d hollowed by (cap minus 0.8) with edges of 0.4.
+    Let top be z minus 232 minus 0.012 times (kx times kx plus ky times ky).
+    Let n be (3 minus row) times 3 plus col plus 1.
+    Let mark be either, when row is 0, (either, when col is 1, (the display digit 0 at (kx divided by 8, ky divided by 8, 0)) or else (either, when col is 0, 0.125 times ((the absolute value of ((the absolute value of kx) minus (the absolute value of ky))) times 0.7 minus 0.8 plus (the ramp of (the length of (kx, ky, 0)) from 3 to 5) times 8) or else 0.125 times ((the length of ((the absolute value of (the length of (kx, ky, 0) minus 3.2)), 0, 0)) minus 0.7))) or else (the display digit n at (kx divided by 8, ky divided by 8, 0)).
+    d becomes d joined with ((cap held within top with edges of 1) plus 0.5 times (1 minus the ramp of (mark times 8) from -0.1 to 0.4)).
+    [ the plate for cards: a slot with a funnel ]
+    Let c be u plus 88.
+    Let card be (the plate outline at c and b of 60 by 61 with corners of 3.5) held within ((the absolute value of (z minus 227)) minus 1.5) with edges of 0.5.
+    Let mouth be the plate outline at c and (b minus 18) of 36 by 9 with corners of 6.
+    card becomes card joined to ((mouth held within (z minus 238) with edges of 3) held within (225 minus z) with edges of 0.5) with a fillet of 2.
+    card becomes card hollowed by ((the plate outline at c and (b minus 18) of 27.5 by 0.8 with corners of 0.4) minus 0.6 times (the larger of 0 and (z minus 233))) with edges of 0.5.
+    d becomes d joined with card.
+    Let q be ((the absolute value of (either, when u is less than -165, a or else c times 0.8333 )) minus 44, z minus 228.4, (the absolute value of b) minus 55).
+    The answer is d joined with (the pan screw at q for thread 3).
+[ The window of the display and, behind it, the screen. ]
+To find "the pump window at (p)":
+    Let s be the pump side of p.
+    Let u be the x of s plus 60.
+    Let far be the length of (the larger of 0 and ((the absolute value of u) minus 240), the larger of 0 and ((the absolute value of (the y of s minus 1398)) minus 106), (the z of s) minus 222).
+    If far is greater than 20, the answer is far minus 4.
+    The answer is (the plate outline at u and (the y of s minus 1398) of 239 by 105 with corners of 8) held within ((the absolute value of (the z of s minus 221 minus 0.00006 times u times u)) minus 2) with edges of 0.5.
+To find "the pump screen at (p)":
+    Let s be the pump side of p.
+    The answer is (the plate outline at (the x of s plus 60) and (the y of s minus 1398) of 244 by 110 with corners of 4) held within ((the absolute value of (the z of s minus 214.5)) minus 1.5) with edges of 0.3.
+[ The way of the hose: 0 is its lowest point, and the coordinates across it. It hangs from the side of the pump, turns in a half circle and rises to the nozzle. ]
+To find "the hose place of (p)":
+    Let s be the pump side of p.
+    Let a be (the x of s minus 346) times -0.5380 plus (the z of s minus 267.5) times 0.8429.
+    Let b be (the x of s minus 346) times 0.8429 plus (the z of s minus 267.5) times 0.5380.
+    Let y be (the y of s) minus 440.
+    b becomes b plus 12 times (the bump of (y minus 250) over 420).
+    If y is greater than 0, the answer is ((the absolute value of a) minus 139.4, b, (either, when a is less than 0, -1 or else 1) times (y plus 218.97)).
+    The answer is ((the length of (a, y, 0)) minus 139.4, b, (the angle of (a, 0, minus y)) times 139.4).
+To find "the pump hose at (p)":
+    Let y be the y of p.
+    Let s be the pump side of p.
+    Let far be (the length of (the larger of 0 and ((the absolute value of (the x of s minus 346)) minus 100), the larger of 0 and (270 minus y), the larger of 0 and ((the absolute value of (the z of s minus 267)) minus 140))).
+    If far is greater than 40, the answer is far.
+    Let q be the hose place of p.
+    Let out be the length of (the x of q, the y of q, 0).
+    Let along be the z of q.
+    [ smooth rubber with a cloth pattern, a printed line, and a sleeve against wear near the nozzle ]
+    Let turn be the angle of (the x of q, 0, the y of q).
+    Let d be out minus 13 minus 0.12 times (the sine of (along times 1.3 plus 6 times turn)) times (the sine of (along times 1.3 minus 6 times turn)).
+    Let guard be (out minus 15.5 minus 0.5 times (the sine of (along times 0.9))) held within ((the absolute value of (along minus 470)) minus 60) with edges of 1.5.
+    d becomes d joined with guard.
+    d becomes d held within (the larger of (along minus 560) and (-1060 minus along)) with edges of 1.
+    The answer is d times 0.92.
+[ Metal of the hose: outlet at the side, coupling that breaks when a car drives away with the nozzle, sleeves, swivel. ]
+To find "the pump fittings at (p)":
+    Let s be the pump side of p.
+    Let far be the smaller of ((the length of (the x of s minus 415, the larger of 0 and ((the absolute value of (the y of s minus 1300)) minus 140), the z of s minus 150)) minus 60) and ((the length of (the x of s minus 268, (the larger of 0 and ((the absolute value of (the y of s minus 815)) minus 60)), the z of s minus 385)) minus 30).
+    If far is greater than 25, the answer is far.
+    [ upper end, 150 behind the middle of the front ]
+    Let a be s minus (421, 0, 150).
+    Let y be the y of a.
+    Let out be the length of (the x of a, 0, the z of a).
+    Let d be the crimped sleeve at (a minus (0, 1262, 0)) of radius 16 from -45 to 0.
+    d becomes d joined with ((the hexagon at (the x of a) and (the z of a) as wide as 36) held within ((the absolute value of (y minus 1272)) minus 9) with edges of 1).
+    [ the coupling: two halves, a gap, a groove with shear pins ]
+    Let couple be (the disc at out and y of radius 23 from 1281 to 1322 with edges of 2) joined with ((the disc at out and y of radius 23 from 1324 to 1362 with edges of 2) joined with (the disc at out and y of radius 19 from 1300 to 1350 with edges of 1)).
+    couple becomes couple hollowed by (the hoop at out and (y minus 1310) of radius 23.5 and wire 3) with edges of 0.6.
+    couple becomes couple hollowed by (the hoop at out and (y minus 1344) of radius 23.5 and wire 3) with edges of 0.6.
+    Let pin be a folded into 3 parts around the height.
+    couple becomes couple joined with ((the length of (the x of pin, y minus 1331, 0)) minus 2.5) held within ((the absolute value of (the z of pin minus 20)) minus 4.2) with edges of 0.3.
+    d becomes d joined with couple.
+    [ an elbow that turns and leads into the pump ]
+    Let bend be (the length of ((the length of (the larger of 0 and (the x of a plus 22), (the larger of 0 and (y minus 1378)), 0)) minus 22, the z of a, 0)) minus 14.
+    Let elbow be either, when y is less than 1378, (out minus 14) held within (1360 minus y) with edges of 1 or else (either, when the x of a is less than -22, (the length of (y minus 1400, the z of a, 0)) minus 14 or else bend).
+    d becomes d joined to elbow with a fillet of 2.
+    Let flange be (the length of (0, y minus 1400, the z of a)).
+    d becomes d joined to (the disc at flange and (the x of a) of radius 31 from -43 to -33 with edges of 1.5) with a fillet of 3.
+    Let cross be (y minus 1400, 0, the z of a) turned about the height by 0.785398.
+    Let four be (the x of cross, the x of a, the z of cross).
+    d becomes d joined with (the cap screw at ((the absolute value of the x of four) minus 16.5, (the x of a) plus 33, (the absolute value of the z of four) minus 16.5) for thread 5).
+    [ lower end at the nozzle: sleeve, nut and swivel ]
+    Let c be s minus (268, 0, 385).
+    Let w be the y of c.
+    Let round be the length of (the x of c, 0, the z of c).
+    Let low be the crimped sleeve at (c minus (0, 780, 0)) of radius 16 from 0 to 45.
+    low becomes low joined with ((the hexagon at (the x of c) and (the z of c) as wide as 36) held within ((the absolute value of (w minus 834)) minus 9) with edges of 1).
+    low becomes low joined with ((the disc at round and w of radius 17.5 from 844 to 866 with edges of 1.5) hollowed by (the hoop at round and (w minus 855) of radius 18 and wire 2.4) with edges of 0.4).
+    The answer is d joined with low.
+[ The nozzle seen from its side: a the way out from the front, u the height over the middle of the spout, x across. ]
+To find "the nozzle place of (p)":
+    Let s be the pump side of p.
+    The answer is (the z of s minus 232, the y of s minus 1002, the x of s minus 268).
+To find "the pump nozzle at (p)":
+    Let n be the nozzle place of p.
+    Let far be (the distance from n to the line from (-110, -40, 0) to (150, -60, 0)) minus 95.
+    If far is greater than 40, the answer is far.
+    Let a be the x of n.
+    Let u be the y of n.
+    [ spout: 21 thick, bent, with a hole and a spring that keeps it in the tank ]
+    Let pipe be (the bar at n from (20, 0, 0) to (-60, -4, 0) of radius 10.5) joined to (the bar at n from (-60, -4, 0) to (-150, -52, 0) of radius 10.5) with a fillet of 6.
+    pipe becomes pipe held within ((minus a times 0.882 minus 0.471 times (u plus 4)) minus 131) with edges of 0.6.
+    pipe becomes pipe hollowed by (the bar at n from (-100, -25, 0) to (-170, -63, 0) of radius 9) with edges of 0.4.
+    pipe becomes pipe joined with (the coil spring at (u plus 1.5, a, the z of n) of radius 12 and wire 2 with 9 turns from -50 to -4).
+    [ body of cast aluminum: a barrel, a hump with the cap of the valve, a shoulder toward the grip ]
+    Let body be (the bar at n from (16, 1, 0) to (88, 6, 0) of radius 21) joined to ((the length of ((n minus (52, 14, 0)) divided by (1.25, 1, 0.95))) times 0.95 minus 25) with a fillet of 12.
+    body becomes body joined to (the bar at n from (88, 3, 0) to (121, -60, 0) of radius 14.5) with a fillet of 14.
+    body becomes body joined to (the bar at n from (121, -60, 0) to (152, -128, 0) of radius 14) with a fillet of 6.
+    body becomes body joined with (the disc at (the length of (a minus 153, 0, the z of n)) and u of radius 17.5 from -140 to -122 with edges of 2).
+    Let t be the length of (a minus 52, 0, the z of n).
+    body becomes body joined to (the disc at t and u of radius 15 from 30 to 44 with edges of 2) with a fillet of 2.
+    body becomes body hollowed by (((the absolute value of (a minus 52)) minus 1.5) held within (42 minus u) with edges of 0.3) with edges of 0.5.
+    body becomes body minus 0.4 times (the parting line at (the z of n) and a as wide as 1.4) minus 0.15 times (the cast skin at n with grains of 1.6).
+    The answer is pipe joined to body with a fillet of 1.
+[ Plastic of the nozzle: cover of the grip with ribs, guard around the trigger, trigger with its latch, splash guard. ]
+To find "the pump grip at (p)":
+    Let n be the nozzle place of p.
+    Let far be (the distance from n to the line from (10, -30, 0) to (140, -60, 0)) minus 95.
+    If far is greater than 40, the answer is far.
+    Let a be the x of n.
+    Let u be the y of n.
+    Let z be the z of n.
+    [ along the grip: 0 at the top, 100 at the end ]
+    Let g be (a minus 100) times 0.40 minus (u plus 12) times 0.9165.
+    Let h be (a minus 100) times 0.9165 plus (u plus 12) times 0.40.
+    Let cover be (the length of (h times 0.92, z, 0)) minus 18.5 minus 0.7 times (the sine of (g times 0.9)) times (the ramp of (minus h) from 2 to 8).
+    cover becomes (cover held within ((the absolute value of (g minus 52)) minus 42) with edges of 4) times 0.92.
+    [ the guard: from the front of the body down and back to the end of the grip ]
+    Let guard be (the bar at (a, u, 0) from (24, -16, 0) to (34, -96, 0) of radius 3.6) joined to (the bar at (a, u, 0) from (34, -96, 0) to (72, -128, 0) of radius 3.6) with a fillet of 12.
+    guard becomes guard joined to (the bar at (a, u, 0) from (72, -128, 0) to (146, -131, 0) of radius 3.6) with a fillet of 12.
+    guard becomes guard held within ((the absolute value of z) minus 10) with edges of 3.
+    [ the trigger: a bent plate on a pin, with the latch that keeps it open ]
+    Let lever be (the bar at (a, u, 0) from (40, -26, 0) to (62, -62, 0) of radius 3.2) joined to (the bar at (a, u, 0) from (62, -62, 0) to (104, -104, 0) of radius 3.2) with a fillet of 8.
+    lever becomes (lever minus 0.5 times (the sine of ((a minus u) times 0.8)) times (the ramp of a from 66 to 72)) held within ((the absolute value of z) minus 9.5) with edges of 2.
+    Let latch be (the bar at (a, u, 0) from (56, -66, 0) to (50, -104, 0) of radius 2.2) held within ((the absolute value of z) minus 4) with edges of 1.
+    [ a disc of soft plastic against splashes ]
+    Let round be the length of (0, u, z).
+    Let splash be (((the absolute value of (a minus 12 plus 0.012 times round times round)) minus 1.3) times 0.8) held within ((round minus 34) held within (20 minus round) with edges of 0.5) with edges of 1.
+    The answer is ((cover joined with guard) joined with (lever joined with latch)) joined with splash.
+
+[ ---- looks of the fuel pump. n is the direction of the surface, room how far away the surface is 10 millimeters further out ---- ]
+[ Color of the company: blue, green, red, orange, by the variant. ]
+To find "the pump company color of (v)":
+    Let k be v modulo 4.
+    If k is less than 0.5, the answer is (0.018, 0.075, 0.27).
+    If k is less than 1.5, the answer is (0.015, 0.16, 0.06).
+    If k is less than 2.5, the answer is (0.42, 0.022, 0.02).
+    The answer is (0.62, 0.17, 0.012).
+To find "the pump paint at (p) facing (n) with (room) for (v)":
+    Let s be the pump side of p.
+    Let u be the x of s.
+    Let y be the y of s.
+    Let own be the pump company color of v.
+    Let white be (0.66, 0.66, 0.64) times (0.97 plus 0.04 times (the noise at (p divided by 90))).
+    [ the band around the pump and its lower edge line ]
+    Let band be (the ramp of y from 900.5 to 901) times (1 minus the ramp of y from 1084 to 1084.5).
+    band becomes the larger of band and ((the ramp of y from 872 to 872.4) times (1 minus the ramp of y from 884 to 884.4)).
+    Let c be the blend from white to own by band.
+    If the z of s is greater than 225:
+        [ the name, white on the band ]
+        If u is less than 146 and y is greater than 940 and y is less than 1040:
+            Let name be 62 times (the word 20, 1, 12, 21, 14, 5, 0, 0, 0 at ((u plus 118) divided by 62, (y minus 992) divided by 62, 0) with 6 letters every 0.92) minus 6.2.
+            c becomes the blend from c to (0.72, 0.72, 0.70) by (1 minus the ramp of name from -0.15 to 0.15).
+        [ label of the fuel over the boot: a circle with E10, below it the number of octane ]
+        Let r be the length of (u minus 268, y minus 1185, 0).
+        If r is less than 90:
+            Let field be the plate outline at (u minus 268) and (y minus 1185) of 60 by 60 with corners of 5.
+            c becomes the blend from c to (0.74, 0.74, 0.72) by (1 minus the ramp of field from -0.1 to 0.1).
+            Let ink be (the absolute value of (r minus 27)) minus 1.6.
+            ink becomes ink joined with (21 times (the word 5, 31, 30, 0, 0, 0, 0, 0, 0 at ((u minus 268) divided by 21, (y minus 1185) divided by 21, 0) with 3 letters every 0.74) minus 1.8).
+            ink becomes ink joined with (15 times (the word 39, 35, 0, 0, 0, 0, 0, 0, 0 at ((u minus 268) divided by 15, (y minus 1140) divided by 15, 0) with 2 letters every 0.8) minus 1.4).
+            c becomes the blend from c to (0.02, 0.02, 0.02) by (1 minus the ramp of ink from -0.1 to 0.1).
+            [ a corner of the label is torn off ]
+            Let torn be field held within (212 minus (u minus 208) minus (1245 minus y) plus 4 times (the noise at (p divided by 4))) with edges of 0.1.
+            c becomes the blend from c to white by (1 minus the ramp of torn from -0.2 to 0.2).
+        [ round sticker of the last inspection, with its year ]
+        Let i be the length of (u plus 318, y minus 846, 0).
+        If i is less than 22:
+            c becomes the blend from c to (0.62, 0.42, 0.015) by (1 minus the ramp of i from 19.8 to 20).
+            Let mark be (10 times (the number (24 plus (v modulo 4)) at ((u plus 318) divided by 10, (y minus 846) divided by 10, 0) with 2 digits every 0.8) minus 0.9) joined with ((the absolute value of (i minus 17.5)) minus 0.35).
+            Let around be (u plus 318, 0, y minus 846) folded into 12 parts around the height.
+            mark becomes mark joined with ((the length of (the x of around, 0, the z of around minus 13)) minus 1).
+            c becomes the blend from c to (0.02, 0.02, 0.02) by (1 minus the ramp of mark from -0.1 to 0.1).
+    [ wear: scratches where nozzles and hose rub, dust, runs of dirt below the joints ]
+    Let rub be (1 minus the ramp of (the length of ((u minus 268) divided by 110, (y minus 900) divided by 160, 0)) from 0.5 to 1.2) times (the scratches at u and y).
+    c becomes the blend from c to (0.10, 0.095, 0.09) by (0.7 times rub).
+    Let dirt be 0.75 times (the dirt at p facing n with room) times (0.4 plus 0.6 times (1 minus the ramp of y from 330 to 700)).
+    Let below be (the smaller of 1 and ((the streaks at (u plus the z of p) and (1085 minus y) as long as 240) times (the ramp of (1085 minus y) from 0 to 2) plus (the streaks at (u plus the z of p) and (900 minus y) as long as 200) times (the ramp of (900 minus y) from 0 to 2))) times 0.30.
+    c becomes the blend from c to (0.12, 0.10, 0.075) by (the smaller of 0.85 and (dirt plus below)).
+    The answer is c.
+To find "the pump screen color at (p) for (v)":
+    Let s be the pump side of p.
+    Let x be the x of s plus 60.
+    Let y be the y of s minus 1398.
+    Let side be either, when the z of p is less than 0, 7 or else 3.
+    Let price be 1549 plus the whole part of (400 times (the pump luck side of v)).
+    Let volume be 700 plus the whole part of (5200 times (the pump luck (side plus 1) of v)).
+    Let amount be the whole part of (price times volume divided by 1000 plus 0.5).
+    Let c be (0.27, 0.31, 0.235) times (0.94 plus 0.05 times (the noise at (p divided by 70))).
+    [ lit bars and, faintly, those that are not lit ]
+    Let one be 52 times (the display number amount at ((x minus 112) divided by 52, (y minus 58) divided by 52, 0) with 6 digits and 2 after the point).
+    Let two be 52 times (the display number volume at ((x minus 112) divided by 52, (y plus 14) divided by 52, 0) with 6 digits and 2 after the point).
+    Let three be 30 times (the display number price at ((x minus 112) divided by 30, (y plus 73) divided by 30, 0) with 5 digits and 3 after the point).
+    Let ink be one joined with (two joined with three).
+    c becomes the blend from c to (0.014, 0.016, 0.014) by (0.93 times (1 minus the ramp of ink from -0.25 to 0.25)).
+    [ words beside the numbers ]
+    Let word be (10 times (the word 5, 21, 18, 15, 0, 0, 0, 0, 0 at ((x minus 168) divided by 10, (y minus 40) divided by 10, 0) with 4 letters every 0.95)) joined with ((10 times (the word 12, 9, 20, 18, 5, 0, 0, 0, 0 at ((x minus 171) divided by 10, (y plus 32) divided by 10, 0) with 5 letters every 0.95)) joined with (10 times (the word 5, 21, 18, 15, 42, 12, 0, 0, 0 at ((x minus 176) divided by 10, (y plus 82) divided by 10, 0) with 6 letters every 0.95))).
+    Let lines be ((the absolute value of (y minus 22)) minus 0.4) joined with ((the absolute value of (y plus 50)) minus 0.4).
+    The answer is the blend from c to (0.02, 0.02, 0.02) by (0.9 times (1 minus the ramp of ((word minus 0.8) joined with (lines held within ((the absolute value of x) minus 215) with edges of 0.1)) from -0.15 to 0.15)).
+To find "the scuffed plastic at (p) of color (c) with (room)":
+    Let worn be 0.10 plus 0.14 times (the noise at (((p turned about the height by 0.7) turned about the width by 0.5) divided by 31)) plus 0.10 times (the noise at (((p turned about the height by 0.7) turned about the width by 0.5) divided by 3)) plus 0.4 times (the scratches at (the x of p plus the z of p) and (the y of p)).
+    Let light be c times 1.15 plus (0.035, 0.034, 0.033).
+    Let dusty be 0.5 times (1 minus the ramp of room from 2 to 9.5).
+    The answer is the blend from (the blend from c to light by worn) to (0.11, 0.095, 0.075) by dusty.
+To find "the steel plate color at (p) with (room)", use the blend from ((0.56, 0.56, 0.55) times (0.93 plus 0.1 times (the brushed skin at (the y of p) and (the x of p plus the z of p)))) to (0.10, 0.08, 0.06) by (the smaller of 0.85 and (0.45 times (1 minus the ramp of room from 2 to 9.5) plus 0.3 times (1 minus the ramp of (the y of p) from 0 to 190) times (0.7 plus 0.5 times (the noise at (p divided by 19))) plus 0.25 times (the scratches at (the x of p plus the z of p) and (the y of p)))).
+[ Color printed on the hose and its wear: black with a grey shine where hands and the ground touch it. ]
+To find "the pump hose color at (p)":
+    Let q be the hose place of p.
+    Let along be the z of q.
+    Let rub be (1 minus the ramp of (the absolute value of along) from 40 to 260) times (0.5 plus 0.5 times (the noise at (p divided by 4))).
+    Let c be the blend from (0.018, 0.018, 0.019) to (0.085, 0.08, 0.072) by (0.75 times rub plus 0.1).
+    Let text be (6 times (the word 20, 1, 12, 21, 14, 5, 0, 0, 0 at ((along minus 300 times (the whole part of (along divided by 300 plus 0.5))) divided by 6, (the x of q) divided by 6, 0) with 6 letters every 0.9)) minus 0.5.
+    If the y of q is greater than 8, c becomes the blend from c to (0.45, 0.42, 0.25) by (0.6 times (1 minus the ramp of text from -0.1 to 0.1)).
+    The answer is c.
+
+[ ---- hand pump of cast iron for a well: a foot with four bolts, a column, a cylinder of 75 inside, a cup, a spout along z, a lever behind. 960 high to its pin. ---- ]
+To find "the well pump marks at (p)":
+    Let turn be (the angle of (the x of p, 0, the z of p)) times 62.
+    The answer is (24 times (the word 20, 1, 12, 21, 14, 5, 0, 0, 0 at (turn divided by 24, ((the y of p) minus 640) divided by 24, 0) with 6 letters every 0.9) minus 2.4) joined with ((24 times (the number 75 at (turn divided by 24, ((the y of p) minus 600) divided by 24, 0) with 2 digits every 0.85)) minus 2.4).
+To find "the well pump body at (p)":
+    Let x be the x of p.
+    Let y be the y of p.
+    Let z be the z of p.
+    Let out be the length of (x, 0, z).
+    Let far be the length of (the larger of 0 and ((the absolute value of x) minus 105), the larger of 0 and ((the absolute value of (y minus 475)) minus 480), the larger of 0 and ((the absolute value of (z minus 50)) minus 175)).
+    If far is greater than 50, the answer is far.
+    [ foot and column ]
+    Let d be the disc at out and y of radius 104 from 0 to 17 with edges of 3.
+    d becomes d joined to (the disc at out and y of radius 43 from 5 to 476 with edges of 1) with a fillet of 26.
+    d becomes d joined to (the hoop at out and (y minus 60) of radius 43 and wire 10) with a fillet of 5.
+    [ the joint: two flanges with a gasket between them ]
+    d becomes d joined to (the disc at out and y of radius 88 from 470 to 484 with edges of 2.5) with a fillet of 14.
+    Let upper be (the disc at out and y of radius 88 from 487 to 501 with edges of 2.5) joined to (the disc at out and y of radius 60 from 490 to 745 with edges of 1) with a fillet of 14.
+    upper becomes upper joined to (the hoop at out and (y minus 530) of radius 59.5 and wire 9) with a fillet of 4.
+    upper becomes upper joined to (the hoop at out and (y minus 540) of radius 59 and wire 5) with a fillet of 3.
+    [ the cup widens and ends in a round rim ]
+    Let wide be 60 plus 23 times (the ramp of y from 716 to 812).
+    Let cup be ((out minus wide) times 0.87) held within ((the absolute value of (y minus 785)) minus 70) with edges of 3.
+    cup becomes cup joined to (the hoop at out and (y minus 852) of radius 82 and wire 13) with a fillet of 5.
+    cup becomes cup joined to (the hoop at out and (y minus 722) of radius 60 and wire 9) with a fillet of 4.
+    upper becomes upper joined to cup with a fillet of 4.
+    [ the spout: a tube that bends down, with a hook for the handle of a bucket ]
+    Let u be the length of (x, y, z minus 60).
+    If z is greater than 20 and y is greater than 640:
+        Let tube be (the bar at p from (0, 778, 50) to (0, 768, 140) of radius 27) joined to (the bar at p from (0, 768, 140) to (0, 700, 178) of radius 25) with a fillet of 16.
+        tube becomes tube held within (0.95 times (712 minus y) minus 0.2 times (z minus 178)) with edges of 2.
+        tube becomes tube joined to (the bar at p from (0, 790, 128) to (0, 812, 146) of radius 6) with a fillet of 6.
+        tube becomes tube joined to ((the length of (x, y minus 814, z minus 147)) minus 8.5) with a fillet of 3.
+        tube becomes tube joined to ((the length of ((the length of (x, z minus 170, 0)) minus 26.5, 0.95 times (y minus 716) minus 0.2 times (z minus 170), 0)) minus 4) with a fillet of 2.
+        upper becomes upper joined to tube with a fillet of 12.
+        Let bore be (the bar at p from (0, 778, 40) to (0, 768, 140) of radius 20) joined to (the bar at p from (0, 768, 140) to (0, 670, 194) of radius 19) with a fillet of 16.
+        upper becomes upper hollowed by bore with edges of 2.
+    [ hollow above the piston ]
+    upper becomes upper hollowed by (((out minus wide plus 7) times 0.87) held within (748 minus y) with edges of 6) with edges of 2.
+    [ letters in front ]
+    If z is greater than 30 and y is greater than 570 and y is less than 670, upper becomes upper joined to (the raised mark with (the well pump marks at p) at (out minus 60) standing 2.2) with a fillet of 1.
+    [ two cheeks behind carry the lever, with a rib below ]
+    If z is less than -40 and y is greater than 740:
+        Let s be (the absolute value of x) minus 17.
+        Let cheek be ((the bar at (0, y, z) from (0, 800, -78) to (0, 930, -100) of radius 17) joined to (the bar at (0, y, z) from (0, 760, -70) to (0, 840, -92) of radius 14) with a fillet of 10) held within ((the absolute value of s) minus 5.5) with edges of 3.
+        upper becomes upper joined to cheek with a fillet of 8.
+    d becomes d joined with upper.
+    d becomes d joined with (the disc at out and y of radius 84 from 484 to 487 with edges of 0.5).
+    [ skin of the casting and the line where the halves of the mold met ]
+    If d is less than 3, d becomes d minus 0.45 times (the cast skin at p with grains of 3.4) minus 0.9 times (the parting line at x and y as wide as 2.2) times (the ramp of out from 30 to 40).
+    The answer is d.
+To find "the well pump lever at (p)":
+    Let y be the y of p.
+    Let z be the z of p.
+    Let x be the x of p.
+    Let far be the length of (x, the larger of 0 and ((the absolute value of (y minus 755)) minus 225), the larger of 0 and ((the absolute value of (z plus 240)) minus 260)).
+    If far is greater than 60, the answer is far minus 25.
+    Let q be (0, y, z).
+    Let line be ((the bar at q from (0, 952, 2) to (0, 936, -100) of radius 14) joined to (the bar at q from (0, 936, -100) to (0, 955, -215) of radius 17) with a fillet of 14) joined to ((the bar at q from (0, 955, -215) to (0, 905, -335) of radius 14.5) joined to (the bar at q from (0, 905, -335) to (0, 775, -430) of radius 12.5) with a fillet of 26) with a fillet of 26.
+    [ the web is thinner than its edges, as cast iron saves metal ]
+    Let web be line held within ((the absolute value of x) minus 9 plus 2.6 times (the ramp of (minus line) from 4 to 7)) with edges of 3.
+    [ eyes at both pins ]
+    web becomes web joined to (((the length of (0, y minus 936, z plus 100)) minus 20) held within ((the absolute value of x) minus 11) with edges of 2) with a fillet of 5.
+    web becomes web joined to (((the length of (0, y minus 952, z minus 2)) minus 17) held within ((the absolute value of x) minus 9) with edges of 2) with a fillet of 5.
+    [ the grip: round, thicker in the middle, with a ball at its end ]
+    Let t be the larger of 0 and (the smaller of 1 and (((775 minus y) times 205 plus (minus 430 minus z) times 38) divided by 43469)).
+    Let grip be (the length of (x, y minus 775 plus 205 times t, z plus 430 plus 38 times t)) minus 12 minus 4 times (the sine of (3.14159 times t)).
+    web becomes web joined to grip with a fillet of 14.
+    web becomes web joined to ((the length of (x, y minus 562, z plus 470)) minus 19) with a fillet of 6.
+    If web is less than 3, web becomes web minus 0.4 times (the cast skin at p with grains of 3.4) minus 0.7 times (the parting line at x and (y plus z) as wide as 2).
+    The answer is web times 0.93.
+[ Steel: bolts, pins with washers and split pins, the rod with its fork, the piston with its leather. ]
+To find "the well pump steel at (p)":
+    Let x be the x of p.
+    Let y be the y of p.
+    Let z be the z of p.
+    Let out be the length of (x, 0, z).
+    If y is less than 560:
+        If out is greater than 130, the answer is out minus 115.
+        Let q be (p turned about the height by 0.785398) folded into 4 parts around the height.
+        Let low be the hexagon bolt at (q minus (0, 17, 83)) for thread 12 and length 17.
+        Let b be q minus (0, 501, 73).
+        Let high be (the bolt head at b for thread 12) joined with ((the nut at (the x of b, (minus the y of b) minus 31, the z of b) for thread 12) joined with (the threaded rod at b of size 12 from -47 to 0)).
+        The answer is low joined with high.
+    Let far be the length of (x, the larger of 0 and ((the absolute value of (y minus 850)) minus 120), z plus 45) minus 75.
+    If far is greater than 40, the answer is far.
+    Let rod be the disc at out and y of radius 7.5 from 750 to 925 with edges of 1.
+    [ the fork around the front eye of the lever ]
+    Let side be (the absolute value of x) minus 14.
+    Let fork be ((the length of (0, (y minus 952), z minus 2)) minus 13) joined to ((the absolute value of (z minus 1)) minus 9) with a fillet of 4.
+    fork becomes (fork held within ((the absolute value of (y minus 938)) minus 27) with edges of 2) held within ((the absolute value of side) minus 3.5) with edges of 1.
+    fork becomes fork joined to ((the plate outline at x and (y minus 915) of 17 by 7 with corners of 3) held within ((the absolute value of (z minus 1)) minus 9) with edges of 2) with a fillet of 4.
+    rod becomes rod joined to fork with a fillet of 2.
+    [ pins ]
+    Let one be (y minus 952, x, z minus 2).
+    Let two be (y minus 936, x, z plus 100).
+    rod becomes rod joined with (the well pump pin at one as long as 21).
+    rod becomes rod joined with (the well pump pin at two as long as 27).
+    [ piston ]
+    rod becomes rod joined with (the disc at out and y of radius 37 from 752 to 759 with edges of 1.5).
+    rod becomes rod joined with ((the hexagon at x and z as wide as 24) held within ((the absolute value of (y minus 765)) minus 6) with edges of 1).
+    The answer is rod.
+To find "the well pump pin at (q) as long as (long)":
+    Let out be the length of (the x of q, 0, the z of q).
+    Let y be the y of q.
+    Let pin be the disc at out and y of radius 5.5 from (minus long minus 6) to (long plus 6) with edges of 1.
+    pin becomes pin joined with (the disc at out and y of radius 9.5 from (minus long minus 6) to (minus long) with edges of 1.5).
+    pin becomes pin joined with (the washer at (q minus (0, long minus 1, 0)) for thread 10).
+    Let split be q minus (0, long plus 3, 0).
+    The answer is pin joined with ((the bar at split from (0, 0, -11) to (0, 0, 9) of radius 1.1) joined with ((the length of ((the length of (the y of split, 0, the z of split minus 11)) minus 2.6, the x of split, 0)) minus 1)).
+To find "the well pump wear at (p) for (v)", use 0.16 plus 0.12 times (the pump luck 1 of v) plus 0.16 times (the ramp of (the noise at (p divided by 150)) from 0 to 0.8).
+To find "the well pump color at (p) facing (n) with (room) for (v)":
+    Let k be v modulo 3.
+    Let paint be either, when k is 0, (0.02, 0.085, 0.036) or else (either, when k is 1, (0.018, 0.045, 0.12) or else (0.03, 0.03, 0.032)).
+    paint becomes paint times (0.9 plus 0.2 times (the noise at (p divided by 60))).
+    Let gone be the chips at p worn by (the well pump wear at p for v) as large as 13.
+    Let c be the blend from paint to (0.21, 0.052, 0.034) by (the ramp of gone from 0 to 0.12).
+    c becomes the blend from c to (the rust color at p) by (the ramp of gone from 0.3 to 0.6).
+    [ water leaves lime and green below the spout, rust runs from the joint ]
+    Let wet be (1 minus the ramp of (the length of (the x of p, 0, the z of p minus 60)) from 40 to 90) times (1 minus the ramp of (the y of p) from 560 to 720) times (the ramp of (the y of n plus 0.6) from 0 to 1).
+    c becomes the blend from c to (0.055, 0.075, 0.03) by (0.7 times (the dirt at p facing n with room)).
+    c becomes the blend from c to (0.16, 0.06, 0.022) by (0.6 times (the streaks at ((the angle of (the x of p, 0, the z of p)) times 60) and (484 minus the y of p) as long as 190) times (the ramp of (484 minus the y of p) from 0 to 2)).
+    [ the hand keeps the grip bare and shiny ]
+    Let hand be (1 minus the ramp of (the y of p) from 700 to 790) times (1 minus the ramp of (the z of p) from -400 to -350).
+    The answer is the blend from c to (0.16, 0.145, 0.13) by (0.85 times hand times (0.7 plus 0.4 times (the noise at (p divided by 8)))).
+
+[ ---- floor pump for bicycles: 640 high, a barrel of 35, a foot with two fold plates, a gauge, a handle of ash wood 235 wide ---- ]
+To find "the floor pump barrel at (p)":
+    Let out be the length of (the x of p, 0, the z of p).
+    Let y be the y of p.
+    Let d be the disc at out and y of radius 17.5 from 40 to 540 with edges of 1.
+    If out is greater than 40, the answer is out minus 18.
+    The answer is d.
+To find "the floor pump foot at (p)":
+    Let x be the x of p.
+    Let a be the absolute value of x.
+    Let y be the y of p.
+    Let z be the z of p.
+    Let far be the length of (the larger of 0 and (a minus 120), the larger of 0 and (y minus 95), the larger of 0 and ((the absolute value of (z minus 10)) minus 62)).
+    If far is greater than 30, the answer is far.
+    [ sheet steel 3 thick, stamped: a middle that stands higher, two steps with ribs, edges bent down ]
+    Let wide be 50 minus 14 times (the ramp of a from 35 to 70).
+    Let top be 14 plus 9 times (1 minus the ramp of a from 32 to 52) minus 5 times (the ramp of a from 104 to 116).
+    Let outline be the plate outline at x and z of 118 by wide with corners of 16.
+    Let solid be (outline held within ((y minus top) times 0.93) with edges of 5) held within (2 minus y) with edges of 0.3.
+    Let inner be (outline plus 3) held within ((y minus top plus 3) times 0.93) with edges of 3.
+    Let d be solid hollowed by inner with edges of 0.3.
+    [ ribs against slipping ]
+    Let rib be (z folded every 11 from -2 to 2).
+    d becomes d joined to (((the length of (rib, y minus top plus 1, 0)) minus 2.6) held within ((the absolute value of (a minus 82)) minus 20) with edges of 2) with a fillet of 1.2.
+    [ rubber feet are part of the plastic; bolts hold the barrel ]
+    d becomes d joined with (the pan screw at (a minus 27, y minus 22.5, (the absolute value of z) minus 27) for thread 5).
+    [ the housing at the bottom of the barrel ]
+    Let out be the length of (x, 0, z).
+    d becomes d joined to (the disc at out and y of radius 23 from 18 to 62 with edges of 3) with a fillet of 4.
+    The answer is d times 0.95.
+To find "the floor pump plastic at (p)":
+    Let x be the x of p.
+    Let y be the y of p.
+    Let z be the z of p.
+    Let out be the length of (x, 0, z).
+    Let far be the length of (the larger of 0 and ((the absolute value of (x minus 12)) minus 110), the larger of 0 and ((the absolute value of (y minus 290)) minus 295), the larger of 0 and ((the absolute value of (z minus 10)) minus 62)).
+    If far is greater than 40, the answer is far.
+    [ ribbed cap on top of the barrel ]
+    Let turn be the angle of (x, 0, z).
+    Let d be (the disc at (out minus 0.6 times (the cosine of (24 times turn)) times (the ramp of (569 minus y) from 0 to 6)) and y of radius 21 from 532 to 570 with edges of 3) joined to (the disc at out and y of radius 10 from 560 to 578 with edges of 3) with a fillet of 4.
+    [ housing of the gauge: a round box that leans back, in front of the barrel ]
+    Let g be ((x, y minus 64, z minus 46) turned about the width by -0.70).
+    Let round be the length of (the x of g, 0, the z of g).
+    Let box be (the disc at round and (the y of g) of radius 35 from -14 to 13 with edges of 4) hollowed by (the disc at round and (the y of g) of radius 31 from 4.5 to 30 with edges of 0.5) with edges of 1.
+    d becomes d joined with box.
+    [ rubber feet ]
+    Let r be ((the absolute value of x) minus 98, y minus 2.5, (the absolute value of z) minus 22).
+    d becomes d joined with (the disc at (the length of (the x of r, 0, the z of r)) and (the y of r) of radius 9 from -2.5 to 4 with edges of 1).
+    [ clip on the barrel that holds the head of the hose ]
+    Let c be y minus 418.
+    d becomes d joined to ((((the absolute value of (out minus 20)) minus 2.5) held within ((the absolute value of c) minus 9) with edges of 1)) with a fillet of 2.
+    Let h be (x minus 27, c, z minus 30).
+    Let hold be ((the absolute value of ((the length of (the x of h, 0, the z of h)) minus 14)) minus 2.2) held within ((the absolute value of c) minus 9) with edges of 1.
+    hold becomes hold held within (0.8 times (the z of h) minus 5) with edges of 1.
+    d becomes d joined to hold with a fillet of 2.
+    [ the head: a body with two openings and a lever ]
+    Let k be (x minus 27, y minus 404, z minus 30).
+    Let head be ((the plate outline at (the x of k) and (the z of k) of 11 by 11 with corners of 8) held within ((the absolute value of (the y of k)) minus 26) with edges of 5).
+    head becomes head joined to ((the disc at (the length of (the x of k, (the y of k) plus 12, 0)) and (the z of k) of radius 9.5 from -5 to 27 with edges of 1.5)) with a fillet of 3.
+    head becomes head hollowed by (the disc at (the length of (the x of k, (the y of k) plus 12, 0)) and (the z of k) of radius 4.2 from 12 to 40 with edges of 0.5) with edges of 0.8.
+    Let lever be (the bar at (the x of k, the y of k, the z of k) from (14, 14, 0) to (17, -36, 0) of radius 3.4) held within ((the absolute value of (the z of k)) minus 7) with edges of 2.
+    d becomes d joined with (head joined with lever).
+    The answer is d times 0.95.
+To find "the floor pump hose at (p)":
+    Let z be (the z of p) minus 30.
+    Let x be the x of p.
+    Let y be the y of p.
+    Let far be the length of (the larger of 0 and ((the absolute value of (x minus 60)) minus 36), the larger of 0 and ((the absolute value of (y minus 290)) minus 246), z).
+    If far is greater than 30, the answer is far minus 7.
+    [ out of the housing, a quarter turn, up, a half turn, down into the head ]
+    Let line be the length of (the larger of 0 and (x minus 55), y minus 45, 0).
+    If y is less than 85 and x is greater than 55, line becomes the absolute value of ((the length of (x minus 55, y minus 85, 0)) minus 40).
+    If y is at least 85 and y is less than 500, line becomes the smaller of (the absolute value of (x minus 95)) and (the length of (x minus 27, (the larger of 0 and (428 minus y)), 0)).
+    If y is at least 500, line becomes the absolute value of ((the length of (x minus 61, y minus 500, 0)) minus 34).
+    Let out be the length of (line, z, 0).
+    Let d be out minus 5.4 minus 0.06 times (the sine of ((x plus y) times 2)).
+    [ crimped sleeves at both ends ]
+    d becomes d joined with ((the crimped sleeve at ((x minus 27, y minus 430, z)) of radius 6.6 from 0 to 17) joined with (the crimped sleeve at (y minus 45, x minus 36, z) of radius 6.6 from 0 to 17)).
+    The answer is d times 0.95.
+To find "the floor pump rod at (p)":
+    Let out be the length of (the x of p, 0, the z of p).
+    Let y be the y of p.
+    If out is greater than 30, the answer is out minus 14.
+    The answer is (the disc at out and y of radius 5 from 540 to 625 with edges of 0.5) joined with ((the hexagon at (the x of p) and (the z of p) as wide as 15) held within ((the absolute value of (y minus 608)) minus 4) with edges of 0.6).
+To find "the floor pump handle at (p)":
+    Let a be the absolute value of the x of p.
+    [ turned from wood: thicker for the palms, thinner beside the middle ]
+    Let r be 12.5 plus 3.4 times (the bump of (a minus 70) over 62) plus 2.5 times (the bump of a over 26).
+    Let d be ((the length of (0, the y of p minus 624, the z of p)) minus r) held within (a minus 117) with edges of 7.
+    The answer is d times 0.95.
+To find "the floor pump gauge at (p)", use the disc at (the length of (the x of ((the x of p, the y of p minus 64, the z of p minus 46) turned about the width by -0.70), 0, the z of ((the x of p, the y of p minus 64, the z of p minus 46) turned about the width by -0.70))) and (the y of ((the x of p, the y of p minus 64, the z of p minus 46) turned about the width by -0.70)) of radius 30.8 from 5 to 8 with edges of 0.2.
+To find "the floor pump gauge color at (p) for (v)":
+    Let g be (the x of p, the y of p minus 64, the z of p minus 46) turned about the width by -0.70.
+    Let x be the x of g.
+    Let y be minus the z of g.
+    Let r be the length of (x, y, 0).
+    Let turn be (the angle of (x, 0, y)) times 57.29578.
+    [ 0 to 11 bar over 270 degrees, a line for each half bar, numbers for each second bar ]
+    Let c be (0.70, 0.70, 0.67).
+    Let bar be (turn plus 135) divided by 24.5454.
+    Let long be 135 times 1.02.
+    If the absolute value of turn is less than long:
+        Let whole be (the absolute value of (bar minus (the whole part of (bar plus 0.5)))) times 0.4284 times r.
+        Let half be (the absolute value of (2 times bar minus (the whole part of (2 times bar plus 0.5)))) times 0.2142 times r.
+        Let tick be (whole minus 0.35) held within ((the absolute value of (r minus 25.5)) minus 3) with edges of 0.05.
+        tick becomes tick joined with ((half minus 0.18) held within ((the absolute value of (r minus 26.8)) minus 1.7) with edges of 0.05).
+        c becomes the blend from c to (0.02, 0.02, 0.02) by (1 minus the ramp of tick from -0.08 to 0.08).
+        Let n be 2 times (the whole part of (bar divided by 2 plus 0.5)).
+        Let a be (n times 24.5454 minus 135) times 0.0174533.
+        Let place be ((x minus 18 times (the sine of a)) divided by 4.6, (y minus 18 times (the cosine of a)) divided by 4.6, 0).
+        If n is less than 11.5, c becomes the blend from c to (0.02, 0.02, 0.02) by (1 minus the ramp of (4.6 times (the display number n at (place plus (0.36, 0, 0)) with 2 digits and 0 after the point)) from -0.06 to 0.1).
+    [ a red needle at rest, and its hub ]
+    Let needle be (the stroke at (x, y, 0) from (4, 4, 0) to (-16, -16, 0)) minus 0.55.
+    c becomes the blend from c to (0.45, 0.02, 0.015) by (1 minus the ramp of needle from -0.08 to 0.08).
+    The answer is the blend from c to (0.03, 0.03, 0.03) by (1 minus the ramp of (r minus 3) from -0.08 to 0.08).
+[ The barrel: lacquer with the name printed along it, a line for the largest pressure, scratches from the hose clip and from years in the shed. ]
+To find "the floor pump barrel color at (p) for (v)":
+    Let k be v modulo 3.
+    Let c be either, when k is 0, (0.36, 0.018, 0.016) or else (either, when k is 1, (0.015, 0.05, 0.19) or else (0.30, 0.31, 0.31)).
+    Let y be the y of p.
+    Let turn be (the angle of (the x of p, 0, the z of p)) times 17.5.
+    Let light be either, when k is 2, (0.02, 0.02, 0.022) or else (0.68, 0.68, 0.66).
+    Let ink be 17 times (the word 20, 1, 12, 21, 14, 5, 0, 0, 0 at ((y minus 270) divided by 17, (minus turn) divided by 17, 0) with 6 letters every 0.95) minus 1.9.
+    ink becomes ink joined with (6 times (the word 31, 31, 0, 2, 1, 18, 0, 0, 0 at ((y minus 165) divided by 6, (minus turn) divided by 6, 0) with 6 letters every 0.9) minus 0.6).
+    ink becomes ink joined with ((the absolute value of ((the absolute value of (y minus 230)) minus 95)) minus 1.2).
+    c becomes the blend from c to light by (1 minus the ramp of ink from -0.1 to 0.1).
+    Let worn be (the scratches at turn and y) times (0.35 plus 0.65 times (the bump of (y minus 440) over 60)).
+    c becomes the blend from c to (0.42, 0.42, 0.42) by (0.65 times worn).
+    Let dust be 0.12 plus 0.10 times (the noise at (p divided by 14)) plus 0.45 times (1 minus the ramp of y from 60 to 110).
+    The answer is the blend from c to (0.12, 0.105, 0.085) by dust.

@@ -1,0 +1,104 @@
+library learning
+  es aprendizaje
+  fr apprentissage
+  de Lernen
+  pt aprendizagem
+  hi सीखना
+  ja 学習
+  zh 学习
+a new net with (inputs) inputs, (cells) cells and (answers) answers
+  es una red nueva con (inputs) entradas, (cells) celdas y (answers) respuestas
+  fr un réseau neuf avec (inputs) entrées, (cells) cellules et (answers) réponses
+  de ein neues Netz mit (inputs) Eingaben, (cells) Zellen und (answers) Antworten
+  pt uma rede nova com (inputs) entradas, (cells) células e (answers) respostas
+  hi (inputs) इनपुट, (cells) कोशिकाओं और (answers) उत्तरों वाला नया जाल
+  ja 入力(inputs)個、細胞(cells)個、答え(answers)個の新しい網
+  zh 有(inputs)个输入、(cells)个细胞和(answers)个回答的新网络
+the squeeze of (x)
+  es la compresión de (x)
+  fr la compression de (x)
+  de die Stauchung von (x)
+  pt a compressão de (x)
+  hi (x) का दबाव
+  ja (x)の押し縮め
+  zh (x)的挤压值
+what net (net) answers to (inputs)
+  es lo que la red (net) responde a (inputs)
+  fr ce que le réseau (net) répond à (inputs)
+  de was Netz (net) auf (inputs) antwortet
+  pt o que a rede (net) responde a (inputs)
+  hi (inputs) पर जाल (net) का उत्तर
+  ja 網(net)が(inputs)に答えること
+  zh 网络(net)对(inputs)的回答
+a random swing
+  es una oscilación al azar
+  fr une oscillation au hasard
+  de ein zufälliger Ausschlag
+  pt uma oscilação ao acaso
+  hi एक संयोगी झूल
+  ja でたらめな振れ
+  zh 一个随机摆动
+start learning from (net) with (pairs) pairs
+  es empieza a aprender desde (net) con (pairs) parejas
+  fr commence à apprendre depuis (net) avec (pairs) paires
+  de beginne das Lernen bei (net) mit (pairs) Paaren
+  pt começa a aprender de (net) com (pairs) pares
+  hi (net) से (pairs) जोड़ों के साथ सीखना शुरू करो
+  ja (net)から(pairs)組で学び始める
+  zh 从(net)开始用(pairs)对学习
+make new noises
+  es crea ruidos nuevos
+  fr crée de nouveaux bruits
+  de mache neues Rauschen
+  pt cria ruídos novos
+  hi नया शोर बनाओ
+  ja 新しい雑音を作る
+  zh 产生新的噪声
+the net to try
+  es la red por probar
+  fr le réseau à essayer
+  de das Netz zum Ausprobieren
+  pt a rede a testar
+  hi आज़माने का जाल
+  ja 試す網
+  zh 要试的网络
+tell the score (score)
+  es di la puntuación (score)
+  fr dis le score (score)
+  de nenne die Wertung (score)
+  pt diz a pontuação (score)
+  hi अंक (score) बताओ
+  ja 得点(score)を伝える
+  zh 报告得分(score)
+the rank of score (n)
+  es el rango de la puntuación (n)
+  fr le rang du score (n)
+  de der Rang der Wertung (n)
+  pt a posição da pontuação (n)
+  hi अंक (n) का दर्जा
+  ja 得点(n)の順位
+  zh 得分(n)的名次
+learn from the scores
+  es aprende de las puntuaciones
+  fr apprends des scores
+  de lerne aus den Wertungen
+  pt aprende com as pontuações
+  hi अंकों से सीखो
+  ja 得点から学ぶ
+  zh 从得分中学习
+net (net) as a text
+  es la red (net) como texto
+  fr le réseau (net) comme texte
+  de Netz (net) als Text
+  pt a rede (net) como texto
+  hi जाल (net) पाठ के रूप में
+  ja 網(net)を文字にしたもの
+  zh 网络(net)写成的文本
+the net written as (text)
+  es la red escrita como (text)
+  fr le réseau écrit comme (text)
+  de das Netz, geschrieben als (text)
+  pt a rede escrita como (text)
+  hi (text) के रूप में लिखा जाल
+  ja (text)と書かれた網
+  zh 写作(text)的网络

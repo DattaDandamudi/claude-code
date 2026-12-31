@@ -1,0 +1,167 @@
+[ People who walk through the town of "There is a city" by themselves: over pavements and zebras, at green, around each other, in and out of doors. Say how many residents there are, where each one stands, and what its goal is. ]
+This program uses the library "ways".
+This program uses the library "traffic".
+
+A resident is a kind of thing.
+[ Where it wants to go: a place on a pavement. The next corner of the way there follows by itself. ]
+Each resident has a goal that starts at (0, 0, 0).
+Each resident has a corner that starts at (0, 0, 0).
+[ What it does there: 0 stays on the pavement, 1 goes in at the door beside, 2 steps out of the way of others and stands before the house. ]
+Each resident has a task that starts at 0.
+[ 0 on its way, 1 on the last steps to a door or aside, 2 inside, 3 on the first steps back to the pavement, 4 stands aside; and the door or place for that. ]
+Each resident has a stage that starts at 0.
+Each resident has a door that starts at (0, 0, 0).
+Each resident has a pace that starts at a random number between 1.1 and 1.6.
+Each resident has a taste that starts at a random number between 0 and 1.
+Each resident has a stride that starts at (0, 0, 0).
+Each resident has a wish that starts at (0, 0, 0).
+[ For how many ticks a crowd has not let it move; below 0 while it steps back to make room. ]
+Each resident has a jam that starts at 0.
+[ 1 while a red light or a car holds it back, 0.5 for those who stand behind at a red light. ]
+Each resident has a halt that starts at 0.
+[ The strip of a zebra it is on, and the one it comes to next. ]
+Each resident has a strip that starts at 0.
+Each resident has a next strip that starts at 0.
+Each resident has a claim that starts at 0.
+
+[ How far two places are from each other on the map. ]
+To find "the steps from (place) to (other)", use the length of (the x of place minus the x of other, 0, the z of place minus the z of other).
+[ The place before the front of a house beside a place on the pavement, 12.7 meters from the middle of the street. ]
+To find "the door beside (place)":
+    Let x be (the whole part of ((the x of place) divided by 100 plus 0.5)) times 100.
+    Let z be (the whole part of ((the z of place) divided by 100 plus 0.5)) times 100.
+    Let from x be the x of place minus x.
+    Let from z be the z of place minus z.
+    If (the absolute value of from x) is less than (the absolute value of from z), the answer is (x plus (either, when from x is less than 0, -12.7 or else 12.7), 0, the z of place).
+    The answer is (the x of place, 0, z plus (either, when from z is less than 0, -12.7 or else 12.7)).
+
+[ Those who meet stand in circles off the walking line, 2.6 meters apart along the front of the house, and see each other. ]
+To find "the circle beside (goal)", use the blend from goal to (the door beside goal) by 0.72.
+To find "the place in the circle beside (goal) for taste (taste)":
+    Let out be (the door beside goal minus goal) divided by 1.3.
+    Let turn be the fractional part of (taste times 3) times 2 times pi.
+    The answer is the circle beside goal plus out times (0.33 times the cosine of turn) plus (the right of out) times (0.75 times the sine of turn).
+[ From one angle to another the short way round. ]
+To find "the turn from (angle) to (other)", use (other minus angle plus 5 times pi) modulo (2 times pi) minus pi.
+
+[ What each one would like to do next, all at the same moment. ]
+Every tick, for each resident:
+    [ At its goal, off the walking line. ]
+    If its stage is 0 and its task is greater than 0 and (the steps from its position to its goal) is less than 0.8:
+        Its stage becomes 1.
+        Its door becomes the door beside its goal.
+        If its task is 2, its door becomes the place in the circle beside its goal for taste its taste.
+    If its stage is 0:
+        If (the steps from its position to its corner) is less than 0.8 and (the steps from its corner to its goal) is greater than 0.05, its corner becomes the next corner from its corner to its goal with taste its taste.
+    [ Back on the walking line, wherever others have left room. ]
+    If its stage is 3:
+        Its corner becomes the pavement nearest to its position.
+        If (the steps from its position to its corner) is less than 0.6:
+            Its stage becomes 0.
+            Its corner becomes the next corner from its corner to its goal with taste its taste.
+    Let way be (the x of its corner minus the x of its position, 0, the z of its corner minus the z of its position).
+    Let on road be whether its position lies on a roadway.
+    [ Over a road a little faster; slower to the place where it wants to stand. ]
+    Let speed be either, when on road is true, (the larger of its pace and 1.45) or else its pace.
+    If (the steps from its corner to its goal) is less than 0.05, speed becomes speed times the smaller of 1 and (the larger of 0 and (the length of way minus 0.1)).
+    Let step be the stride from its position at its stride to its corner at speed, 0.25 to the right.
+    If its stage is 1, step becomes the blend from its stride to ((the direction of (the x of its door minus the x of its position, 0, the z of its door minus the z of its position)) times its pace) by 0.1.
+    If its stage is 3, step becomes the blend from its stride to ((the direction of way) times its pace) by 0.1.
+    [ Nobody gets through: a few steps back, and to the right. ]
+    If its jam is less than 0 and its stage is not 4:
+        Let ahead be the direction of way.
+        Step becomes the blend from its stride to ((the right of ahead) times 0.5 minus ahead times 0.8) by 0.1.
+    If its stage is 4, step becomes its stride times 0.8 plus (the x of its door minus the x of its position, 0, the z of its door minus the z of its position) times 0.05.
+    If its stage is not 2:
+        Step becomes step changed by the sum of (the giving way at its position with its stride to somebody at the position of the other with the stride of the other) over the residents within 4 meters.
+    [ At the curb: green for those going this way, and no car on the strip ahead. ]
+    Its halt becomes 0.
+    Its strip becomes the strip under its position.
+    Its next strip becomes 0.
+    If its stage is 0:
+        Let room be the room before the road from its position to its corner.
+        If room is between 0 and 5 and it is not true that walkers may set out along way at the time, its halt becomes either, when room is less than 0.65, 1 or else 0.5.
+        Let close be the strip 0.9 meters ahead of its position on the way to its corner.
+        If close is not its strip and a car takes strip close, its halt becomes 1.
+        If its halt is 0, its next strip becomes the strip 3.5 meters ahead of its position on the way to its corner.
+    Its claim becomes its strip plus its next strip.
+    Its wish becomes step.
+    If its stage is 2, its wish becomes (0, 0, 0).
+[ Sliding along others in place of pressing against them, and no step forward where it has to wait. ]
+Every tick, for each resident:
+    Let step be its wish minus the sum of (the part of the wish its wish at its position against somebody at the position of the other) over the residents within 1 meter.
+    If its halt is 1:
+        Let ahead be the direction of (the x of its corner minus the x of its position, 0, the z of its corner minus the z of its position).
+        Step becomes step minus ahead times the larger of 0 and ((the x of ahead) times (the x of step) plus (the z of ahead) times (the z of step)).
+    Its wish becomes either, when its stage is 2, (0, 0, 0) or else (step kept on the pavements at its position).
+[ The step itself. ]
+Every tick, for each resident:
+    [ Who has just gone in still has a stride for one tick: so long the doorway is taken. ]
+    Its stride becomes its wish held back by a crowding of the sum of (the crowding at its position by somebody at the position of the other for the wish its wish) over the residents within 1 meter.
+    If its jam is less than 0:
+        Its jam increases by 1.
+    Otherwise:
+        Its jam becomes either, when (the length of its stride) is less than 0.2 and its halt is 0 and its stage is not 2 and its stage is not 4, its jam plus 1 or else (the larger of 0 and (its jam minus 3)).
+        [ Patience and the way back differ, so that they do not all do the same. ]
+        If its jam is greater than 120 plus 240 times its taste, its jam becomes minus 60 minus 120 times the fractional part of (its taste times 7).
+    If its stage is not 2:
+        It moves by its stride per second.
+        Its position becomes (the x of its position, the height of the pavement at its position, the z of its position).
+        If the length of its stride is greater than 0.3:
+            Its heading becomes its heading plus (the turn from its heading to (the angle of its stride)) times 0.15.
+        [ Who stands somewhere turns to the middle of the circle; alone, to the street. ]
+        If its stage is 4 and the length of its stride is less than 0.3:
+            Let middle be either, when there is another resident within 1.8 meters, the circle beside its goal or else its goal.
+            Let way be (the x of middle minus the x of its position, 0, the z of middle minus the z of its position).
+            Its heading becomes its heading plus (the turn from its heading to (the angle of way)) times 0.08.
+        If its stage is 1 and (the steps from its position to its door) is less than (either, when its task is 2, 1 or else 0.3):
+            If its task is 2, its stage becomes 4.
+            If its task is 1:
+                Its stage becomes 2.
+                Its position becomes (the x of its door, -100, the z of its door).
+[ Then the cars, which look at the strips of walkers first. ]
+Every tick:
+    If driven cars is greater than 0:
+        For each n from 1 to the number of all residents:
+            If (the claim of resident number n) is greater than 0:
+                Keep strip (the strip of resident number n) for walkers at the time.
+                Keep strip (the next strip of resident number n) for walkers at the time.
+        Move the traffic on at the time.
+
+[ For rules without "for each". Whoever comes out of a house waits until nobody stands before the door; then ask again a little later. ]
+To "send resident (n) to (place) for task (task)":
+    Let goal be the house front nearest to place.
+    [ Three circles beside each other for those who meet. ]
+    If task is 2:
+        Let front be the door beside goal.
+        Goal becomes the house front nearest to (goal plus (the right of (front minus goal)) times (((the whole part of ((the taste of resident number n) times 3)) minus 1) times 2)).
+    If (the distance between goal and (the goal of resident number n)) is less than 0.05 and task is (the task of resident number n), finish here.
+    Let stage be the stage of resident number n.
+    Let here be (the x of the position of resident number n, 0.15, the z of the position of resident number n).
+    If stage is 2:
+        For each k from 1 to the number of all residents:
+            If k is not n and (the steps from (the position of resident number k) to here) is less than 0.8:
+                If (the stage of resident number k) is not 2 or (the length of (the stride of resident number k)) is greater than 0, finish here.
+        The position of resident number n becomes here.
+    The goal of resident number n becomes goal.
+    The task of resident number n becomes task.
+    If stage is not 0:
+        The corner of resident number n becomes the pavement nearest to here.
+        The stage of resident number n becomes 3.
+    Otherwise:
+        The corner of resident number n becomes the next corner on the way from here by (the corner of resident number n) to goal with taste (the taste of resident number n).
+[ Puts somebody at a place on a pavement, or behind the door there, before the first tick. ]
+To "place resident (n) at (place) for task (task)":
+    Let goal be the house front nearest to place.
+    The goal of resident number n becomes goal.
+    The corner of resident number n becomes goal.
+    The task of resident number n becomes task.
+    The position of resident number n becomes goal.
+    If task is 1:
+        The stage of resident number n becomes 2.
+        The door of resident number n becomes the door beside goal.
+        The position of resident number n becomes the door beside goal plus (0, -100, 0).
+To decide whether "resident (n) is there":
+    Let stage be the stage of resident number n.
+    If stage is 2 or stage is 4, the answer is yes.
+    The answer is whether stage is 0 and (the task of resident number n) is 0 and (the steps from (the position of resident number n) to (the goal of resident number n)) is less than 0.8.

@@ -1,0 +1,9 @@
+facts count:ant:1000 x:food apart:ant
+en ants. a thousand. they look for food and dont bump into each other
+es hormigas. mil. buscan comida y no chocan entre ellas
+fr des fourmis. mille. elles cherchent à manger et ne se rentrent pas dedans
+de ameisen. tausend stück. sie suchen futter und stoßen nicht zusammen
+pt formigas. mil. procuram comida e não batem umas nas outras
+hi चींटियाँ। एक हज़ार। वे खाना ढूँढती हैं और आपस में नहीं टकरातीं
+ja アリ。千匹。エサを探して、お互いにぶつからない
+zh 蚂蚁。一千只。它们找吃的，互相不碰撞

@@ -1,0 +1,184 @@
+library ways
+  es caminos
+  fr chemins
+  de Wege
+  pt caminhos
+  hi रास्ते
+  ja 道
+  zh 道路
+the walking line near (v)
+  es la línea de paso junto a (v)
+  fr la ligne de marche près de (v)
+  de die Gehlinie nahe (v)
+  pt a linha de caminhada perto de (v)
+  hi (v) के पास की पैदल रेखा
+  ja (v)の近くの歩行線
+  zh (v)附近的步行线
+the walking line after (v)
+  es la línea de paso después de (v)
+  fr la ligne de marche après (v)
+  de die Gehlinie nach (v)
+  pt a linha de caminhada depois de (v)
+  hi (v) के बाद की पैदल रेखा
+  ja (v)の次の歩行線
+  zh (v)之后的步行线
+the walking line before (v)
+  es la línea de paso antes de (v)
+  fr la ligne de marche avant (v)
+  de die Gehlinie vor (v)
+  pt a linha de caminhada antes de (v)
+  hi (v) से पहले की पैदल रेखा
+  ja (v)の手前の歩行線
+  zh (v)之前的步行线
+the house front nearest to (place)
+  es la fachada más cercana a (place)
+  fr la façade la plus proche de (place)
+  de die Hausfront am nächsten bei (place)
+  pt a fachada mais próxima de (place)
+  hi (place) के सबसे पास का मकान का सामना
+  ja (place)に一番近い家の前
+  zh 离(place)最近的房前
+the pavement nearest to (place)
+  es la acera más cercana a (place)
+  fr le trottoir le plus proche de (place)
+  de der Gehweg am nächsten bei (place)
+  pt a calçada mais próxima de (place)
+  hi (place) के सबसे पास का फुटपाथ
+  ja (place)に一番近い歩道
+  zh 离(place)最近的人行道
+the turn from (from) to (to), ending on a line across at (across), with taste (taste)
+  es el desvío de (from) a (to), con final en una línea transversal en (across), con gusto (taste)
+  fr le tournant de (from) à (to), avec une fin sur une ligne en travers à (across), au goût (taste)
+  de die Abzweigung von (from) nach (to), mit Ende auf einer Querlinie bei (across), mit Vorliebe (taste)
+  pt o desvio de (from) a (to), com fim numa linha transversal em (across), com gosto (taste)
+  hi (from) से (to) तक का मोड़, जो (across) पर आड़ी रेखा पर ख़त्म हो, पसंद (taste) के साथ
+  ja 好み(taste)で(across)の横の線に終わる(from)から(to)への曲がり目
+  zh 从(from)到(to)、终点在横线(across)上、偏好为(taste)的拐点
+the next corner from (place) to (goal) with taste (taste)
+  es la próxima esquina de (place) a (goal) con gusto (taste)
+  fr le prochain coin de (place) à (goal) au goût (taste)
+  de die nächste Ecke von (place) nach (goal) mit Vorliebe (taste)
+  pt a próxima esquina de (place) a (goal) com gosto (taste)
+  hi (place) से (goal) तक पसंद (taste) के साथ अगला कोना
+  ja 好み(taste)で(place)から(goal)へ行く次の角
+  zh 从(place)到(goal)、偏好为(taste)的下一个路口
+the next corner on the way from (place) by (corner) to (goal) with taste (taste)
+  es la próxima esquina en el camino de (place) por (corner) a (goal) con gusto (taste)
+  fr le prochain coin sur le chemin de (place) par (corner) à (goal) au goût (taste)
+  de die nächste Ecke auf dem Weg von (place) über (corner) nach (goal) mit Vorliebe (taste)
+  pt a próxima esquina no caminho de (place) por (corner) a (goal) com gosto (taste)
+  hi (place) से (corner) होकर (goal) के रास्ते पर पसंद (taste) के साथ अगला कोना
+  ja 好み(taste)で(place)から(corner)を通って(goal)へ行く道の次の角
+  zh 从(place)经(corner)到(goal)、偏好为(taste)的路上的下一个路口
+the walk from (place) to (goal)
+  es la caminata de (place) a (goal)
+  fr la marche de (place) à (goal)
+  de der Fußweg von (place) nach (goal)
+  pt a caminhada de (place) a (goal)
+  hi (place) से (goal) तक की पैदल दूरी
+  ja (place)から(goal)までの歩く道のり
+  zh 从(place)到(goal)的步行路程
+the room before the road from (place) to (corner)
+  es el espacio antes de la calzada de (place) a (corner)
+  fr la place avant la chaussée de (place) à (corner)
+  de der Platz vor der Straße von (place) nach (corner)
+  pt o espaço antes da rua de (place) a (corner)
+  hi (place) से (corner) तक सड़क से पहले की जगह
+  ja (place)から(corner)へ行く車道までの余地
+  zh 从(place)到(corner)在车道前的余地
+the zebra under (place) in a town (width) wide
+  es el paso de cebra bajo (place) en una ciudad de (width) de ancho
+  fr le passage piéton sous (place) dans une ville large de (width)
+  de der Zebrastreifen unter (place) in einer (width) breiten Stadt
+  pt a faixa de pedestres sob (place) numa cidade de (width) de largura
+  hi (width) चौड़े शहर में (place) के नीचे की ज़ेब्रा पट्टी
+  ja 幅(width)の町で(place)の下にある横断歩道
+  zh 宽(width)的城里(place)下面的斑马线
+(place) lies on a roadway
+  es (place) está en una calzada
+  fr (place) se trouve sur une chaussée
+  de (place) auf einer Fahrbahn liegt
+  pt (place) está numa pista
+  hi (place) सड़क पर है
+  ja (place)が車道の上にある
+  zh (place)在车道上
+the height of the pavement at (place)
+  es la altura de la acera en (place)
+  fr la hauteur du trottoir en (place)
+  de die Höhe des Gehwegs bei (place)
+  pt a altura da calçada em (place)
+  hi (place) पर फुटपाथ की ऊँचाई
+  ja (place)での歩道の高さ
+  zh (place)处人行道的高度
+the right of (way)
+  es la derecha de (way)
+  fr la droite de (way)
+  de die Rechte von (way)
+  pt a direita de (way)
+  hi (way) का दायाँ
+  ja (way)の右手
+  zh (way)的右侧
+the stride from (place) at (speed) to (corner) at (pace), (side) to the right
+  es el paso desde (place) con (speed) hacia (corner) a ritmo (pace), (side) a la derecha
+  fr la foulée depuis (place) avec (speed) vers (corner) à l'allure (pace), (side) à droite
+  de der Schritt von (place) mit (speed) nach (corner) im Tempo (pace), (side) nach rechts
+  pt o passo de (place) com (speed) até (corner) no ritmo (pace), (side) à direita
+  hi (place) से (speed) पर (corner) की ओर चाल (pace) से, (side) दाईं तरफ़, का क़दम
+  ja (place)から(speed)で(corner)へ速さ(pace)で、右へ(side)寄る歩み
+  zh 从(place)以(speed)去往(corner)、步速(pace)、靠右(side)的步伐
+(wish) kept on the pavements at (place)
+  es (wish) mantenido en las aceras en (place)
+  fr (wish) gardé sur les trottoirs en (place)
+  de (wish) auf den Gehwegen gehalten bei (place)
+  pt (wish) mantido nas calçadas em (place)
+  hi (place) पर फुटपाथों पर रखा गया (wish)
+  ja (place)で歩道の上に保った(wish)
+  zh 在(place)保持在人行道上的(wish)
+the giving way at (place) with (stride) to somebody at (other) with (step)
+  es el ceder el paso en (place) con (stride) a alguien en (other) con (step)
+  fr la façon de céder en (place) avec (stride) à quelqu'un en (other) avec (step)
+  de das Ausweichen bei (place) mit (stride) vor jemandem bei (other) mit (step)
+  pt o dar passagem em (place) com (stride) a alguém em (other) com (step)
+  hi (place) पर (stride) के साथ (other) पर (step) वाले किसी को रास्ता देना
+  ja (place)で(stride)の歩みから(other)で(step)の誰かに道を譲る動き
+  zh 在(place)以(stride)给(other)处以(step)行走的人让路
+(stride) changed by (push)
+  es (stride) cambiado por (push)
+  fr (stride) changé par (push)
+  de (stride) geändert durch (push)
+  pt (stride) mudado por (push)
+  hi (push) से बदला (stride)
+  ja (push)で変えた(stride)
+  zh 被(push)改变的(stride)
+the speed toward (gap) with (wish)
+  es la velocidad hacia (gap) con (wish)
+  fr la vitesse vers (gap) avec (wish)
+  de das Tempo auf (gap) zu mit (wish)
+  pt a velocidade rumo a (gap) com (wish)
+  hi (wish) के साथ (gap) की ओर की गति
+  ja (wish)で(gap)に向かう速さ
+  zh 以(wish)朝向(gap)的速度
+the part of the wish (wish) at (place) against somebody at (other)
+  es la parte del deseo (wish) en (place) contra alguien en (other)
+  fr la part du souhait (wish) en (place) contre quelqu'un en (other)
+  de der Teil des Wunsches (wish) bei (place) gegen jemanden bei (other)
+  pt a parte do desejo (wish) em (place) contra alguém em (other)
+  hi (place) पर इच्छा (wish) का (other) पर किसी के विरुद्ध हिस्सा
+  ja (place)での望み(wish)のうち(other)の誰かに向かう分
+  zh 在(place)的愿望(wish)中冲着(other)处的人的部分
+the crowding at (place) by somebody at (other) for the wish (wish)
+  es el apretón en (place) por alguien en (other) para el deseo (wish)
+  fr la gêne en (place) par quelqu'un en (other) pour le souhait (wish)
+  de das Gedränge bei (place) durch jemanden bei (other) für den Wunsch (wish)
+  pt o aperto em (place) por alguém em (other) para o desejo (wish)
+  hi इच्छा (wish) के लिए (place) पर (other) वाले किसी से भीड़
+  ja 望み(wish)に対する(other)の誰かによる(place)での混み具合
+  zh 对于愿望(wish)、(other)处的人在(place)造成的拥挤
+(wish) held back by a crowding of (crowding)
+  es (wish) frenado por un apretón de (crowding)
+  fr (wish) freiné par une gêne de (crowding)
+  de (wish) gebremst durch ein Gedränge von (crowding)
+  pt (wish) freado por um aperto de (crowding)
+  hi (crowding) की भीड़ से रोका गया (wish)
+  ja 混み具合(crowding)で抑えた(wish)
+  zh 被拥挤(crowding)拖住的(wish)

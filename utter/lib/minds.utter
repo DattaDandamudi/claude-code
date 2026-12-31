@@ -1,0 +1,200 @@
+[ Needs that grow, choices that weigh them, plans made of deeds, and the reason for every choice. ]
+
+[ Needs: from 0, content, to 1, unbearable. Each grows by itself. ]
+There is a list called names of needs that starts as an empty list of texts.
+There is a list called growths of needs that starts as an empty list of numbers.
+There is a list called levels of needs that starts as an empty list of numbers.
+[ Offers: what somebody can do at a place, for which need, how much of it an hour there takes away, and from when to when. Offers of an owner are for one mind only: its bed, its work. ]
+There is a list called names of offers that starts as an empty list of texts.
+There is a list called places of offers that starts as an empty list of positions.
+There is a list called needs of offers that starts as an empty list of numbers.
+There is a list called helps of offers that starts as an empty list of numbers.
+There is a list called openings of offers that starts as an empty list of numbers.
+There is a list called closings of offers that starts as an empty list of numbers.
+There is a list called owners of offers that starts as an empty list of numbers.
+[ Offers are chained: the first one of each owner, owner 0 being everybody, and after each offer the next of the same owner. ]
+There is a list called first offers that starts as a list of 0.
+There is a list called next offers that starts as an empty list of numbers.
+[ What each mind chose, how much that was worth, and what came second. ]
+There is a list called choices of minds that starts as an empty list of numbers.
+There is a list called worths of choices that starts as an empty list of numbers.
+There is a list called second choices that starts as an empty list of numbers.
+There is a list called worths of second choices that starts as an empty list of numbers.
+There is a list called levels at choices that starts as an empty list of numbers.
+
+To "know the need (name), growing by (part) an hour":
+    Add name to names of needs.
+    Add part to growths of needs.
+To "offer (name) at (place) for mind (owner), taking (part) of (need) an hour, from (opening) to (closing) o'clock":
+    Add name to names of offers.
+    Add place to places of offers.
+    Add (the place of need in names of needs) to needs of offers.
+    Add part to helps of offers.
+    Add opening to openings of offers.
+    Add closing to closings of offers.
+    Add owner to owners of offers.
+    Add (item (owner plus 1) of first offers) to next offers.
+    Item (owner plus 1) of first offers becomes the length of names of offers.
+[ First the needs, then the minds, then the offers. ]
+To "let (count) minds live":
+    count times:
+        For each growth in growths of needs: add (a random number between 0 and 0.4) to levels of needs.
+        Add 0 to first offers.
+        Add 0 to choices of minds.
+        Add 0 to worths of choices.
+        Add 0 to second choices.
+        Add 0 to worths of second choices.
+        Add 0 to levels at choices.
+To find "the level of need (k) of mind (n)", use item ((n minus 1) times (the length of names of needs) plus k) of levels of needs.
+To "set need (k) of mind (n) to (level)": item ((n minus 1) times (the length of names of needs) plus k) of levels of needs becomes the larger of 0 and (the smaller of 1 and level).
+[ How urgent a need is: small ones hardly count, great ones push everything else aside. ]
+To find "the urgency of (level)", use level times level times (3 minus 2 times level).
+To decide whether "offer (o) is open at (hour)":
+    Let clock be hour modulo 24.
+    Let opening be item o of openings of offers.
+    Let closing be item o of closings of offers.
+    If opening is less than closing, the answer is whether clock is at least opening and clock is less than closing.
+    The answer is whether clock is at least opening or clock is less than closing.
+[ What an offer is worth to a mind: as much as its need is urgent, and the less the longer the way; 20 minutes on foot halve it.
+  What somebody is about counts 15 percent more, and as much as when it was chosen until the need is all but gone. So people finish their meal and sleep their fill. ]
+To find "the worth of offer (o) to mind (n) at (hour) with a way of (minutes) minutes":
+    If (item o of owners of offers) is not 0 and (item o of owners of offers) is not n, the answer is 0.
+    [ Who comes up to half an hour too early waits, and that counts like walking; who is on the way already has more patience. ]
+    Let lost be minutes.
+    If it is not true that offer o is open at (hour plus minutes divided by 60):
+        Let wait be (item o of openings of offers minus hour minus minutes divided by 60) modulo 24.
+        If wait is greater than (either, when o is (item n of choices of minds), 1.5 or else 0.5), the answer is 0.
+        Lost becomes minutes plus wait times 60.
+    Let level be the level of need (item o of needs of offers) of mind n.
+    Let habit be 1.
+    If o is (item n of choices of minds) and level is greater than 0.08:
+        Level becomes the larger of level and item n of levels at choices.
+        Habit becomes 1.15.
+    The answer is habit times (the urgency of level) divided by (1 plus lost divided by 20).
+[ How many meters people get in a minute; less in a town whose days are shorter than ours. ]
+There is a number called reach of a minute that starts at 80.
+[ Chooses the best offer from where it is; people go along streets. What is worth less than 0.2 is not worth getting up for. ]
+To find "the minutes from (place) to (other)", use ((the absolute value of (the x of place minus the x of other)) plus (the absolute value of (the z of place minus the z of other))) divided by reach of a minute.
+To "let mind (n) choose at (place) at (hour) o'clock":
+    Let current be item n of choices of minds.
+    Let best be 0.
+    Let most be 0.2.
+    [ Second is the best offer for another need, if that would be worth getting up for, too. ]
+    Let second be 0.
+    Let less be 0.2.
+    For each owner in a list of 0 and n:
+        Let o be item (owner plus 1) of first offers.
+        As long as o is greater than 0:
+            Let worth be the worth of offer o to mind n at hour with a way of (the minutes from place to (item o of places of offers)) minutes.
+            Let same be whether best is greater than 0 and (item o of needs of offers) is (item (the larger of 1 and best) of needs of offers).
+            If worth is greater than most:
+                If best is greater than 0 and it is not true that same is true:
+                    Second becomes best.
+                    Less becomes most.
+                Best becomes o.
+                Most becomes worth.
+            Otherwise:
+                If worth is greater than less and best is greater than 0 and it is not true that same is true:
+                    Second becomes o.
+                    Less becomes worth.
+            o becomes item o of next offers.
+    [ How strong the need was when the choice was made stays known for the answer to "why". ]
+    If best is not current:
+        If best is greater than 0, item n of levels at choices becomes the level of need (item best of needs of offers) of mind n.
+    Item n of choices of minds becomes best.
+    Item n of worths of choices becomes most.
+    Item n of second choices becomes second.
+    Item n of worths of second choices becomes either, when second is 0, 0 or else less.
+[ Time goes by: every need grows, and what the mind is doing, if it is there already, takes its need away. ]
+To "let (hours) hours pass for mind (n), who (enjoys) what it chose":
+    For each k from 1 to the length of names of needs:
+        Set need k of mind n to ((the level of need k of mind n) plus (item k of growths of needs) times hours).
+    Let o be item n of choices of minds.
+    If enjoys is true and o is greater than 0:
+        Let k be item o of needs of offers.
+        Set need k of mind n to ((the level of need k of mind n) minus (item o of helps of offers) times hours).
+[ The answer to "why": the very numbers that decided. ]
+To find "what mind (n) chose", use either, when (item n of choices of minds) is 0, "" or else (item (the larger of 1 and item n of choices of minds) of names of offers).
+To find "where mind (n) wants to be", use item (the larger of 1 and item n of choices of minds) of places of offers.
+To find "what drives mind (n)", use either, when (item n of choices of minds) is 0, "" or else (item (item (the larger of 1 and item n of choices of minds) of needs of offers) of names of needs).
+To find "how strongly it drives mind (n)", use item n of levels at choices.
+To find "what else mind (n) thought of", use either, when (item n of second choices) is 0, "" or else (item (the larger of 1 and item n of second choices) of names of offers).
+To find "how much better mind (n) finds its choice":
+    If (item n of worths of second choices) is 0, the answer is 100.
+    The answer is (item n of worths of choices) divided by (item n of worths of second choices).
+
+[ Plans: deeds that need some facts, make others true and end some; the cheapest way from what is so to what shall be so; one deed without a name when there is no way. After "goal-oriented action planning" by Orkin (2006). Up to 30 facts. ]
+There is a list called names of facts that starts as an empty list of texts.
+There is a list called names of deeds that starts as an empty list of texts.
+There is a list called costs of deeds that starts as an empty list of numbers.
+There is a list called facts before deeds that starts as an empty list of numbers.
+There is a list called facts after deeds that starts as an empty list of numbers.
+There is a list called facts ended by deeds that starts as an empty list of numbers.
+To "note the facts (facts)":
+    For each fact in facts:
+        If (the place of fact in names of facts) is 0, add fact to names of facts.
+[ Facts as one number, a bit for each. ]
+To find "the picture of (facts)":
+    Let sum be 0.
+    For each fact in facts:
+        Let place be the place of fact in names of facts.
+        If place is greater than 0, sum becomes the bits of sum or (2 to the power of (place minus 1)).
+    The answer is sum.
+To "teach the deed (name) at a cost of (cost), which needs (before), makes (after) and ends (ended)":
+    Note the facts before.
+    Note the facts after.
+    Note the facts ended.
+    Add name to names of deeds.
+    Add cost to costs of deeds.
+    Add (the picture of before) to facts before deeds.
+    Add (the picture of after) to facts after deeds.
+    Add (the picture of ended) to facts ended by deeds.
+To find "the plan from (facts) to (goals)":
+    Let start be the picture of facts.
+    Let goal be the picture of goals.
+    Let steps be an empty list of texts.
+    For each wanted in goals:
+        If (the place of wanted in names of facts) is 0, the answer is a list of "".
+    [ Pictures reached so far: what each cost, from which one and by which deed; the cheapest open one is next. ]
+    Let pictures be a list of start.
+    Let costs be a list of 0.
+    Let origins be a list of 0.
+    Let ways be a list of 0.
+    Let closed be a list of 0.
+    Let known be an empty table from numbers to numbers.
+    The entry for start in known becomes 1.
+    As long as 1 is 1:
+        Let here be 0.
+        Let least be 1000000000.
+        For each k from 1 to the length of pictures:
+            If (item k of closed) is 0 and (item k of costs) is less than least:
+                Least becomes item k of costs.
+                Here becomes k.
+        If here is 0, the answer is a list of "".
+        Item here of closed becomes 1.
+        Let now be item here of pictures.
+        If (the bits shared by now and goal) is goal:
+            As long as (item here of origins) is greater than 0:
+                Insert (item (item here of ways) of names of deeds) at place 1 of steps.
+                Here becomes item here of origins.
+            The answer is steps.
+        For each d from 1 to the length of names of deeds:
+            Let before be item d of facts before deeds.
+            If (the bits shared by now and before) is before:
+                Let left be now minus (the bits shared by now and (item d of facts ended by deeds)).
+                Let next be the bits of left or (item d of facts after deeds).
+                Let cost be least plus item d of costs of deeds.
+                Let old be the entry for next in known, or 0 if there is none.
+                If old is 0:
+                    Add next to pictures.
+                    Add cost to costs.
+                    Add here to origins.
+                    Add d to ways.
+                    Add 0 to closed.
+                    The entry for next in known becomes the length of pictures.
+                Otherwise:
+                    If cost is less than item old of costs:
+                        Item old of costs becomes cost.
+                        Item old of origins becomes here.
+                        Item old of ways becomes d.
+    The answer is steps.

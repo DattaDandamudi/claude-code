@@ -1,0 +1,186 @@
+[ A day in a small town. 320 people have a home, work, hunger and friends. Nobody tells them what to do: each one weighs what it needs most, walks there over pavements and zebras, and can say why.
+  An hour of the town lasts 3 minutes; the day begins at 6 in the morning. ]
+This game is called "Town life".
+This program uses the library "residents".
+This program uses the library "minds".
+The seed is 12.
+The time of day is 9:30.
+There is a city 400 meters wide with buildings up to 24 meters tall.
+There are 320 residents.
+
+[ ---- What people need, and where they find it ---- ]
+There is a list called homes that starts as an empty list of positions.
+There is a list called first names that starts as a list of "Mira", "Tolo", "Ane", "Jorun", "Pelle", "Sanna", "Ruben" and "Ilka".
+To find "the hour of the town", use 6 plus (the time divided by 180).
+[ Somewhere in front of a house, not farther than 100 meters from a place. ]
+To find "a place around (middle)", use the house front nearest to (the larger of -180 and (the smaller of 180 and (the x of middle plus a random number between -100 and 100)), 0, the larger of -180 and (the smaller of 180 and (the z of middle plus a random number between -100 and 100))).
+
+[ What everybody did all day, in hours of the town. ]
+There is a list called hours of work that starts as an empty list of numbers.
+There is a list called hours of sleep that starts as an empty list of numbers.
+There is a list called meals that starts as an empty list of numbers.
+
+When the program starts:
+    Know the need "hunger", growing by 0.15 an hour.
+    Know the need "tiredness", growing by 0.04 an hour.
+    Know the need "duty", growing by 0.05 an hour.
+    Know the need "company", growing by 0.06 an hour.
+    Let 320 minds live.
+    [ On foot 80 meters a minute; but a minute of the town lasts only 3 seconds. ]
+    Reach of a minute becomes 4.
+    [ Sixteen places to eat and eight house fronts where people meet are open to everybody. ]
+    16 times: offer "eat" at (a place around (a random number between -100 and 100, 0, a random number between -100 and 100)) for mind 0, taking 1.2 of "hunger" an hour, from 7 to 22 o'clock.
+    8 times: offer "meet friends" at (a place around (a random number between -100 and 100, 0, a random number between -100 and 100)) for mind 0, taking 0.5 of "company" an hour, from 9 to 23 o'clock.
+    [ A bed and a job belong to one person only. ]
+    For each n from 1 to 320:
+        Let home be a place around (a random number between -150 and 150, 0, a random number between -150 and 150).
+        Add home to homes.
+        Offer "sleep" at home for mind n, taking 0.12 of "tiredness" an hour, from 21 to 9 o'clock.
+        Offer "work" at (a place around home) for mind n, taking 0.14 of "duty" an hour, from 7 to 18 o'clock.
+        [ They wake up more or less rested, more or less hungry, and with a day's work ahead. ]
+        Set need 1 of mind n to a random number between 0.3 and 0.8.
+        Set need 2 of mind n to a random number between 0 and 0.3.
+        Set need 3 of mind n to a random number between 0.5 and 0.8.
+        Set need 4 of mind n to a random number between 0 and 0.5.
+        Place resident n at home for task 1.
+        Add 0 to hours of work.
+        Add 0 to hours of sleep.
+        Add 0 to meals.
+    Let 60 cars drive through a town 400 wide.
+
+[ ---- Everybody thinks once a second, one after the other ---- ]
+To "let resident (n) think":
+    Let there be whether resident n is there.
+    Let (1 divided by 180) hours pass for mind n, who (there) what it chose.
+    Let before be what mind n chose.
+    If there is true:
+        If before is "work", item n of hours of work increases by 1 divided by 180.
+        If before is "sleep", item n of hours of sleep increases by 1 divided by 180.
+    Let mind n choose at (the position of resident number n) at (the hour of the town) o'clock.
+    Let now be what mind n chose.
+    If now is "":
+        Send resident n to (item n of homes) for task 1.
+    Otherwise:
+        Send resident n to (where mind n wants to be) for task (either, when now is "meet friends", 2 or else 1).
+    If before is "eat" and now is not "eat" and there is true, item n of meals increases by 1.
+    [ Eight of them tell what they do, and why. ]
+    If n is at most 8 and now is not before, say the words of resident n.
+Every tick:
+    For each n from 1 to 320:
+        If (n plus the whole part of (the time times 60 plus 0.5)) modulo 60 is 0, let resident n think.
+
+[ The answer to "why" is made of the numbers that decided. ]
+To find "the words of resident (n)":
+    Let hour be (the hour of the town) modulo 24.
+    Let clock be (the whole part of hour) followed by ":" followed by (either, when the fractional part of hour is less than 0.1667, "0" or else "") followed by (the whole part of ((the fractional part of hour) times 60)).
+    If what mind n chose is "", the answer is clock followed by " " followed by (item n of first names) followed by ": nothing is urgent, I go home.".
+    Let answer be clock followed by " " followed by (item n of first names) followed by ": " followed by (what mind n chose) followed by ", because of " followed by (what drives mind n) followed by " (" followed by ((how strongly it drives mind n) with 2 decimals) followed by ")".
+    If what else mind n thought of is not "", answer becomes answer followed by "; I also thought of: " followed by (what else mind n thought of).
+    The answer is answer followed by ".".
+
+[ ---- What must be true of every day ---- ]
+Each resident has a gap that starts at 3.
+Each resident has a mistake that starts at 0.
+[ How far the middle of its body is from the nearest car. Bodies are half a meter wide. ]
+Each resident has a room to cars that starts at 9.
+Every tick, for each resident:
+    Its gap becomes either, when its stage is 2, 3 or else the distance to the nearest resident within 3 meters.
+    [ On a roadway beside the zebras, or inside the wall of a house? ]
+    If its stage is not 2:
+        If its position lies on a roadway and (the strip under its position) is 0, its mistake increases by 1.
+        If ((the x of its position) modulo 100 is between 12.95 and 87.05) and ((the z of its position) modulo 100 is between 12.95 and 87.05), its mistake increases by 1.
+    Its room to cars becomes 9.
+    If its stage is not 2 and there is a car within 5 meters:
+        Let way be the position of the nearest car within 5 meters minus its position.
+        Let along be (the sine of (the heading of the nearest car within 5 meters), 0, the cosine of (the heading of the nearest car within 5 meters)).
+        Let ahead be (the absolute value of ((the x of way) times (the x of along) plus (the z of way) times (the z of along))) minus 2.2.
+        Let beside be (the absolute value of ((the x of way) times (the z of along) minus (the z of way) times (the x of along))) minus 0.9.
+        Its room to cars becomes the larger of ahead and beside.
+It must always be true that the lowest room to cars of all residents is at least 0.25.
+It must always be true that the lowest gap of all residents is at least 0.4999.
+It must always be true that the highest mistake of all residents is 0.
+To find "the least of (numbers)":
+    Let least be item 1 of numbers.
+    For each x in numbers: least becomes the smaller of least and x.
+    The answer is least.
+[ 22 hours later, at 4 in the morning. ]
+After 3960 seconds, it must be true that the least of hours of work is at least 2.
+After 3960 seconds, it must be true that the least of hours of sleep is at least 2.
+After 3960 seconds, it must be true that the least of meals is at least 1.
+Every tick:
+    If (the time modulo 360) is less than 0.01:
+        Let asleep be 0.
+        Let working be 0.
+        Let eating be 0.
+        Let meeting be 0.
+        Let resting be 0.
+        Let walking be 0.
+        For each n from 1 to 320:
+            Let choice be what mind n chose.
+            If resident n is there:
+                If choice is "sleep", asleep increases by 1.
+                If choice is "work", working increases by 1.
+                If choice is "eat", eating increases by 1.
+                If choice is "meet friends", meeting increases by 1.
+                If choice is "", resting increases by 1.
+            Otherwise:
+                Walking increases by 1.
+        Say "---- " followed by ((the hour of the town) modulo 24) followed by " o'clock: asleep " followed by asleep followed by ", at work " followed by working followed by ", eating " followed by eating followed by ", with friends " followed by meeting followed by ", at home " followed by resting followed by ", on the way " followed by walking followed by " ----".
+
+[ ---- From here on it is only about looks: people made of round limbs, then cars ---- ]
+Each resident has a coat that starts at (0.02, 0.022, 0.03) plus (a random number between 0.5 and 1.3, a random number between 0.6 and 1.1, a random number between 0.5 and 1.3) times (0.3 times (a random number between 0 and 1 to the power of 2)).
+Each resident has a cloth that starts at (0.02, 0.025, 0.045) plus (0.12, 0.1, 0.09) times a random number between 0 and 1.
+Each resident has a tan that starts at the blend from (0.62, 0.4, 0.29) to (0.14, 0.075, 0.045) by a random number between 0 and 1.
+Each resident has a crown that starts at the blend from (0.012, 0.009, 0.008) to (0.24, 0.13, 0.06) by (a random number between 0 and 1 to the power of 2).
+A resident is at most 2 meters big.
+To find "the limb from (a) to (b) thick (r) to (s)":
+    Let way be b minus a.
+    Let from be the point minus a.
+    Let part be ((the x of from) times (the x of way) plus (the y of from) times (the y of way) plus (the z of from) times (the z of way)) divided by ((the length of way) times (the length of way)).
+    Let t be the larger of 0 and (the smaller of 1 and part).
+    The answer is (the distance between from and (way times t)) minus r minus (s minus r) times t.
+To find "the leg from (hip) over (knee) to (foot)", use the smaller of (a smooth union of (the limb from hip to knee thick 0.085 to 0.06) and (the limb from knee to foot thick 0.06 to 0.048) by 0.03) and (the limb from (foot minus (0, 0.03, 0.03)) to (foot plus (0, -0.04, 0.13)) thick 0.046 to 0.036).
+To find "the arm from (shoulder) over (elbow) to (hand)", use a smooth union of (the limb from shoulder to elbow thick 0.056 to 0.044) and (the limb from elbow to hand thick 0.044 to 0.032) by 0.03.
+To find "the figure":
+    Let trunk be a smooth union of (the limb from (-0.05, 0.93, 0) to (-0.09, 1.36, -0.01) thick 0.115 to 0.095) and (the limb from (0.05, 0.93, 0) to (0.09, 1.36, -0.01) thick 0.115 to 0.095) by 0.08.
+    Let legs be the smaller of (the leg from (0.09, 0.9, 0) over (0.1, 0.5, 0.1) to (0.1, 0.09, 0.07)) and (the leg from (-0.09, 0.9, 0) over (-0.1, 0.49, -0.02) to (-0.1, 0.1, -0.2)).
+    Let arms be the smaller of (the arm from (0.18, 1.39, -0.01) over (0.24, 1.12, -0.07) to (0.25, 0.86, 0.01)) and (the arm from (-0.18, 1.39, -0.01) over (-0.24, 1.12, 0.03) to (-0.24, 0.88, 0.16)).
+    Let neck be the limb from (0, 1.42, -0.015) to (0, 1.6, 0) thick 0.055 to 0.05.
+    Let head be the limb from (0, 1.63, 0.02) to (0, 1.69, 0) thick 0.078 to 0.09.
+    The answer is the smaller of (a smooth union of (a smooth union of trunk and arms by 0.04) and legs by 0.04) and (a smooth union of neck and head by 0.03).
+The shape of a resident is the figure.
+The finest detail of a resident is 5 millimeters.
+[ From the ground up: shoes, hands, trousers, coat, skin and hair. ]
+To find "the look at (p) with coat (coat), cloth (cloth), skin (skin) and hair (hair)":
+    If the y of p is less than 0.09, the answer is (0.03, 0.022, 0.018).
+    If the y of p is less than 0.93 and the absolute value of (the x of p) is greater than 0.205, the answer is skin.
+    If the y of p is less than 0.93, the answer is cloth.
+    If the y of p is less than 1.49, the answer is coat.
+    If the y of p is greater than 1.7 plus 0.6 times the z of p, the answer is hair.
+    The answer is skin.
+The color of a resident is the look at the point with coat its coat, cloth its cloth, skin its tan and hair its crown.
+The roughness of a resident is 0.7.
+
+A car is a kind of thing.
+There are 60 cars.
+Every tick, for each car:
+    Its position becomes where car (its number) drives.
+    Its heading becomes where car (its number) points.
+Each car has a paint that starts at (0.02, 0.02, 0.022) plus (a random number between 0.7 and 1.1, a random number between 0.7 and 1, a random number between 0.7 and 1.1) times (0.6 times (a random number between 0 and 1 to the power of 2)).
+A car is at most 5 meters big.
+To find "the wheel at (x) and (z)", use the larger of (the length of (0, the y of the point minus 0.32, the z of the point minus z) minus 0.32) and ((the absolute value of (the x of the point minus x)) minus 0.11).
+To find "the four wheels", use the smaller of (the smaller of (the wheel at 0.77 and 1.35) and (the wheel at -0.77 and 1.35)) and (the smaller of (the wheel at 0.77 and -1.35) and (the wheel at -0.77 and -1.35)).
+To find "the cabin", use the length of ((the larger of 0 and ((the absolute value of (the x of the point)) minus 0.42 plus 0.25 times (the y of the point minus 1.1))), (the larger of 0 and ((the absolute value of (the y of the point minus 1)) minus 0.2)), (the larger of 0 and ((the absolute value of (the z of the point plus 0.25)) minus 0.75 plus 1.1 times (the y of the point minus 1.1)))) minus 0.22.
+The shape of a car is the smaller of (a smooth union of (the length of ((the larger of 0 and ((the absolute value of (the x of the point)) minus 0.68)), (the larger of 0 and ((the absolute value of (the y of the point minus 0.55)) minus 0.12)), (the larger of 0 and ((the absolute value of (the z of the point)) minus 1.95))) minus 0.2) and the cabin by 0.12) and the four wheels.
+The finest detail of a car is 1 centimeters.
+To find "the paintwork at (p) in (paint)":
+    If the four wheels is less than 0.004, the answer is (0.012, 0.012, 0.013).
+    If the y of p is between 0.92 and 1.3, the answer is (0.008, 0.01, 0.012).
+    If the z of p is greater than 2.05 and the y of p is greater than 0.55 and (the absolute value of (the x of p)) is between 0.4 and 0.75, the answer is (0.8, 0.8, 0.75).
+    If the z of p is less than -2.05 and the y of p is greater than 0.55 and (the absolute value of (the x of p)) is between 0.4 and 0.75, the answer is (0.4, 0.01, 0.01).
+    The answer is paint.
+The color of a car is the paintwork at the point in its paint.
+The roughness of a car is either, when the y of the point is greater than 0.92, 0.08 or else 0.3.
+
+The camera is at (17, 6.5, -20) and looks at (5, 0, -4).
+The camera sees 58 degrees.

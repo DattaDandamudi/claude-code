@@ -1,0 +1,176 @@
+library minds
+  es mentes
+  fr esprits
+  de Köpfe
+  pt mentes
+  hi मन
+  ja 心
+  zh 头脑
+know the need (name), growing by (part) an hour
+  es conoce la necesidad (name), que crece (part) por hora
+  fr connais le besoin (name), qui croît de (part) par heure
+  de kenne das Bedürfnis (name), das um (part) je Stunde wächst
+  pt conhece a necessidade (name), que cresce (part) por hora
+  hi ज़रूरत (name) जानो, जो हर घंटे (part) बढ़ती है
+  ja 1時間に(part)ずつ増える欲求(name)を知る
+  zh 认识需要(name)、每小时增长(part)
+offer (name) at (place) for mind (owner), taking (part) of (need) an hour, from (opening) to (closing) o'clock
+  es ofrece (name) en (place) para la mente (owner), que quita (part) de (need) por hora, de (opening) a (closing) horas
+  fr offre (name) en (place) pour l'esprit (owner), qui ôte (part) de (need) par heure, de (opening) à (closing) heures
+  de biete (name) bei (place) für Kopf (owner) an, das (part) von (need) je Stunde nimmt, von (opening) bis (closing) Uhr
+  pt oferece (name) em (place) para a mente (owner), que tira (part) de (need) por hora, das (opening) às (closing) horas
+  hi (place) पर मन (owner) के लिए (name) पेश करो, जो हर घंटे (need) से (part) घटाता है, (opening) से (closing) बजे तक
+  ja (place)で心(owner)に(name)を差し出す、1時間に(need)を(part)減らし、(opening)時から(closing)時まで
+  zh 在(place)为头脑(owner)提供(name)、每小时减去(need)的(part)、从(opening)点到(closing)点
+let (count) minds live
+  es haz vivir (count) mentes
+  fr fais vivre (count) esprits
+  de lass (count) Köpfe leben
+  pt faz viver (count) mentes
+  hi (count) मनों को जीने दो
+  ja (count)人の心を生かす
+  zh 让(count)个头脑活起来
+the level of need (k) of mind (n)
+  es el nivel de la necesidad (k) de la mente (n)
+  fr le niveau du besoin (k) de l'esprit (n)
+  de der Stand des Bedürfnisses (k) von Kopf (n)
+  pt o nível da necessidade (k) da mente (n)
+  hi मन (n) की ज़रूरत (k) का स्तर
+  ja 心(n)の欲求(k)の強さ
+  zh 头脑(n)的需要(k)的程度
+set need (k) of mind (n) to (level)
+  es pon la necesidad (k) de la mente (n) en (level)
+  fr mets le besoin (k) de l'esprit (n) à (level)
+  de setze Bedürfnis (k) von Kopf (n) auf (level)
+  pt põe a necessidade (k) da mente (n) em (level)
+  hi मन (n) की ज़रूरत (k) को (level) पर रखो
+  ja 心(n)の欲求(k)を(level)にする
+  zh 把头脑(n)的需要(k)设为(level)
+the urgency of (level)
+  es la urgencia de (level)
+  fr l'urgence de (level)
+  de die Dringlichkeit von (level)
+  pt a urgência de (level)
+  hi (level) की तात्कालिकता
+  ja (level)の切迫さ
+  zh (level)的紧迫程度
+offer (o) is open at (hour)
+  es la oferta (o) está abierta a las (hour)
+  fr l'offre (o) est ouverte à (hour)
+  de Angebot (o) um (hour) offen ist
+  pt a oferta (o) está aberta às (hour)
+  hi पेशकश (o) (hour) पर खुली है
+  ja (hour)に申し出(o)が開いている
+  zh 项目(o)在(hour)开放
+the worth of offer (o) to mind (n) at (hour) with a way of (minutes) minutes
+  es el valor de la oferta (o) para la mente (n) a las (hour) con un camino de (minutes) minutos
+  fr la valeur de l'offre (o) pour l'esprit (n) à (hour) avec un chemin de (minutes) minutes
+  de der Wert von Angebot (o) für Kopf (n) um (hour) bei einem Weg von (minutes) Minuten
+  pt o valor da oferta (o) para a mente (n) às (hour) com um caminho de (minutes) minutos
+  hi (hour) पर (minutes) मिनट के रास्ते के साथ मन (n) के लिए पेशकश (o) का मोल
+  ja (hour)に(minutes)分の道のりで心(n)にとっての申し出(o)の値打ち
+  zh 在(hour)路程(minutes)分钟时项目(o)对头脑(n)的价值
+the minutes from (place) to (other)
+  es los minutos de (place) a (other)
+  fr les minutes de (place) à (other)
+  de die Minuten von (place) nach (other)
+  pt os minutos de (place) a (other)
+  hi (place) से (other) तक के मिनट
+  ja (place)から(other)までの分数
+  zh 从(place)到(other)的分钟数
+let mind (n) choose at (place) at (hour) o'clock
+  es haz elegir a la mente (n) en (place) a las (hour) horas
+  fr fais choisir l'esprit (n) en (place) à (hour) heures
+  de lass Kopf (n) bei (place) um (hour) Uhr wählen
+  pt faz a mente (n) escolher em (place) às (hour) horas
+  hi मन (n) को (place) पर (hour) बजे चुनने दो
+  ja 心(n)に(place)で(hour)時に選ばせる
+  zh 让头脑(n)在(place)于(hour)点钟做选择
+let (hours) hours pass for mind (n), who (enjoys) what it chose
+  es deja pasar (hours) horas para la mente (n), que (enjoys) disfruta lo elegido
+  fr laisse passer (hours) heures pour l'esprit (n), qui (enjoys) profite de son choix
+  de lass (hours) Stunden für Kopf (n) vergehen, der (enjoys) das Gewählte genießt
+  pt deixa passar (hours) horas para a mente (n), que (enjoys) aproveita o que escolheu
+  hi मन (n) के लिए (hours) घंटे बीतने दो, जो (enjoys) अपना चुना हुआ भोगता है
+  ja 心(n)に(hours)時間を過ごさせる、選んだことを楽しむか(enjoys)
+  zh 让头脑(n)度过(hours)小时、是否(enjoys)享受所选
+what mind (n) chose
+  es lo que eligió la mente (n)
+  fr ce que l'esprit (n) a choisi
+  de was Kopf (n) gewählt hat
+  pt o que a mente (n) escolheu
+  hi मन (n) ने जो चुना
+  ja 心(n)が選んだこと
+  zh 头脑(n)选了什么
+where mind (n) wants to be
+  es dónde quiere estar la mente (n)
+  fr où l'esprit (n) veut être
+  de wo Kopf (n) sein will
+  pt onde a mente (n) quer estar
+  hi मन (n) जहाँ होना चाहता है
+  ja 心(n)が居たい場所
+  zh 头脑(n)想去哪里
+what drives mind (n)
+  es lo que mueve a la mente (n)
+  fr ce qui pousse l'esprit (n)
+  de was Kopf (n) antreibt
+  pt o que move a mente (n)
+  hi मन (n) को जो चलाता है
+  ja 心(n)を動かすもの
+  zh 什么驱使头脑(n)
+how strongly it drives mind (n)
+  es con cuánta fuerza mueve a la mente (n)
+  fr avec quelle force cela pousse l'esprit (n)
+  de wie stark es Kopf (n) antreibt
+  pt com quanta força move a mente (n)
+  hi वह मन (n) को कितने ज़ोर से चलाता है
+  ja それが心(n)を動かす強さ
+  zh 它驱使头脑(n)有多强
+what else mind (n) thought of
+  es en qué más pensó la mente (n)
+  fr à quoi d'autre l'esprit (n) a pensé
+  de woran Kopf (n) noch gedacht hat
+  pt em que mais a mente (n) pensou
+  hi मन (n) ने और क्या सोचा
+  ja 心(n)がほかに考えたこと
+  zh 头脑(n)还想到什么
+how much better mind (n) finds its choice
+  es cuánto mejor le parece su elección a la mente (n)
+  fr combien l'esprit (n) trouve son choix meilleur
+  de wie viel besser Kopf (n) seine Wahl findet
+  pt quanto melhor a mente (n) acha sua escolha
+  hi मन (n) को अपना चुनाव कितना बेहतर लगता है
+  ja 心(n)が自分の選択をどれだけ良いと思うか
+  zh 头脑(n)觉得自己的选择好多少
+note the facts (facts)
+  es anota los hechos (facts)
+  fr note les faits (facts)
+  de merke die Tatsachen (facts)
+  pt anota os fatos (facts)
+  hi तथ्य (facts) लिखो
+  ja 事実(facts)を書き留める
+  zh 记下事实(facts)
+the picture of (facts)
+  es la imagen de (facts)
+  fr l'image de (facts)
+  de das Bild von (facts)
+  pt a imagem de (facts)
+  hi (facts) की तस्वीर
+  ja (facts)の図
+  zh (facts)的图像
+teach the deed (name) at a cost of (cost), which needs (before), makes (after) and ends (ended)
+  es enseña la acción (name) con un coste de (cost), que necesita (before), hace (after) y termina (ended)
+  fr apprends l'action (name) au coût de (cost), qui demande (before), fait (after) et termine (ended)
+  de lehre die Tat (name) zu Kosten von (cost), die (before) braucht, (after) bewirkt und (ended) beendet
+  pt ensina a ação (name) com custo de (cost), que precisa de (before), faz (after) e termina (ended)
+  hi काम (name) सिखाओ, लागत (cost), जिसे (before) चाहिए, जो (after) करता है और (ended) ख़त्म करता है
+  ja 費用(cost)の行い(name)を教える、(before)が要り、(after)を起こし、(ended)を終える
+  zh 教会行动(name)、代价(cost)、需要(before)、带来(after)、结束(ended)
+the plan from (facts) to (goals)
+  es el plan de (facts) a (goals)
+  fr le plan de (facts) à (goals)
+  de der Plan von (facts) nach (goals)
+  pt o plano de (facts) a (goals)
+  hi (facts) से (goals) तक की योजना
+  ja (facts)から(goals)への計画
+  zh 从(facts)到(goals)的计划

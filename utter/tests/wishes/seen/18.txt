@@ -1,0 +1,10 @@
+facts count:robot:10 does:robot:wander x:hall x:meet
+also place:hall
+en 10 robots wander through a factory hall; if two meet, they turn around
+es 10 robots deambulan por una nave industrial; si dos se encuentran, dan la vuelta
+fr 10 robots se promènent dans un hall d'usine ; si deux se rencontrent, ils font demi-tour
+de 10 Roboter laufen durch eine Fabrikhalle; wenn sich zwei treffen, drehen sie um
+pt 10 robôs vagueiam por um pavilhão de fábrica; se dois se encontram, dão meia-volta
+hi 10 रोबोट एक कारख़ाने के हॉल में घूमते हैं; अगर दो मिलें तो वे मुड़ जाते हैं
+ja 10台のロボットが工場のホールを歩き回る。2台が出会ったら引き返す
+zh 10个机器人在厂房里走来走去；两个相遇就掉头

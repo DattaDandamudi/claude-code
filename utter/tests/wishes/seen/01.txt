@@ -1,0 +1,9 @@
+facts chase:cat:mouse
+en i want a cat that chases mice
+es quiero un gato que persiga ratones
+fr je veux un chat qui chasse des souris
+de ich will eine katze die mäuse jagt
+pt quero um gato que persegue ratos
+hi मुझे एक बिल्ली चाहिए जो चूहों का पीछा करे
+ja ネズミを追いかける猫がほしい
+zh 我想要一只追老鼠的猫

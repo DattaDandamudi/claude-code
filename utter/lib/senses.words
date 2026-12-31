@@ -1,0 +1,144 @@
+library senses
+  es sentidos
+  fr sens
+  de Sinne
+  pt sentidos
+  hi इंद्रियाँ
+  ja 感覚
+  zh 感官
+build a wall from (a) to (b)
+  es construye un muro de (a) a (b)
+  fr construis un mur de (a) à (b)
+  de baue eine Mauer von (a) bis (b)
+  pt constrói um muro de (a) a (b)
+  hi (a) से (b) तक दीवार बनाओ
+  ja (a)から(b)まで壁を建てる
+  zh 从(a)到(b)砌一堵墙
+the entry from (here) by (way) between (low) and (high)
+  es la entrada desde (here) por (way) entre (low) y (high)
+  fr l'entrée depuis (here) par (way) entre (low) et (high)
+  de der Eintritt von (here) auf (way) zwischen (low) und (high)
+  pt a entrada de (here) por (way) entre (low) e (high)
+  hi (here) से (way) पर (low) और (high) के बीच का प्रवेश
+  ja (here)から(way)で(low)と(high)の間に入る点
+  zh 从(here)沿(way)进入(low)与(high)之间的点
+the exit from (here) by (way) between (low) and (high)
+  es la salida desde (here) por (way) entre (low) y (high)
+  fr la sortie depuis (here) par (way) entre (low) et (high)
+  de der Austritt von (here) auf (way) zwischen (low) und (high)
+  pt a saída de (here) por (way) entre (low) e (high)
+  hi (here) से (way) पर (low) और (high) के बीच का निकास
+  ja (here)から(way)で(low)と(high)の間を出る点
+  zh 从(here)沿(way)离开(low)与(high)之间的点
+the box from (low) to (high) lies between (eye) and (place)
+  es la caja de (low) a (high) está entre (eye) y (place)
+  fr la boîte de (low) à (high) se trouve entre (eye) et (place)
+  de die Kiste von (low) bis (high) zwischen (eye) und (place) liegt
+  pt a caixa de (low) a (high) está entre (eye) e (place)
+  hi (low) से (high) तक का डिब्बा (eye) और (place) के बीच है
+  ja (low)から(high)までの箱が(eye)と(place)の間にある
+  zh 从(low)到(high)的盒子在(eye)和(place)之间
+a wall hides (place) from (eye)
+  es un muro oculta (place) a (eye)
+  fr un mur cache (place) à (eye)
+  de eine Mauer (place) vor (eye) verbirgt
+  pt um muro esconde (place) de (eye)
+  hi कोई दीवार (place) को (eye) से छिपाती है
+  ja 壁が(place)を(eye)から隠している
+  zh 有墙挡住(eye)看(place)
+houses hide (place) from (eye)
+  es las casas ocultan (place) a (eye)
+  fr des maisons cachent (place) à (eye)
+  de Häuser (place) vor (eye) verbergen
+  pt as casas escondem (place) de (eye)
+  hi मकान (place) को (eye) से छिपाते हैं
+  ja 家が(place)を(eye)から隠している
+  zh 有房子挡住(eye)看(place)
+how far eyes see at (hour) o'clock
+  es hasta dónde ven los ojos a las (hour) horas
+  fr jusqu'où voient les yeux à (hour) heures
+  de wie weit Augen um (hour) Uhr sehen
+  pt até onde os olhos veem às (hour) horas
+  hi (hour) बजे आँखें कितनी दूर देखती हैं
+  ja (hour)時に目の届く距離
+  zh (hour)点钟眼睛能看多远
+(place) lies before (eye) with heading (heading), (far) meters far and (wide) degrees wide
+  es (place) está ante (eye) con rumbo (heading), a (far) metros de alcance y (wide) grados de ancho
+  fr (place) se trouve devant (eye) avec le cap (heading), sur (far) mètres de portée et (wide) degrés de large
+  de (place) vor (eye) mit Blickrichtung (heading), (far) Meter weit und (wide) Grad breit, liegt
+  pt (place) está diante de (eye) com rumo (heading), a (far) metros de alcance e (wide) graus de largura
+  hi (place) (eye) के सामने है, दिशा (heading), (far) मीटर दूर और (wide) डिग्री चौड़ा
+  ja (place)が向き(heading)の(eye)の前、(far)メートル先まで(wide)度の幅の中にある
+  zh (place)在朝向(heading)的(eye)前方(far)米远、(wide)度宽之内
+the loudness of (decibels) after (distance) meters
+  es el volumen de (decibels) tras (distance) metros
+  fr le niveau sonore de (decibels) après (distance) mètres
+  de die Lautstärke von (decibels) nach (distance) Metern
+  pt o volume de (decibels) após (distance) metros
+  hi (distance) मीटर बाद (decibels) की आवाज़ का ज़ोर
+  ja (decibels)の(distance)メートル先での音の大きさ
+  zh (decibels)在(distance)米之外的响度
+give (count) minds a memory
+  es da memoria a (count) mentes
+  fr donne une mémoire à (count) esprits
+  de gib (count) Köpfen ein Gedächtnis
+  pt dá memória a (count) mentes
+  hi (count) मनों को याददाश्त दो
+  ja (count)人の心に記憶を与える
+  zh 给(count)个头脑记忆
+the shelf of mind (n) for (what)
+  es el estante de la mente (n) para (what)
+  fr l'étagère de l'esprit (n) pour (what)
+  de das Fach von Kopf (n) für (what)
+  pt a prateleira da mente (n) para (what)
+  hi मन (n) में (what) का ख़ाना
+  ja 心(n)の(what)の棚
+  zh 头脑(n)放(what)的格子
+how sure shelf (k) is at (seconds)
+  es cuán seguro es el estante (k) en (seconds)
+  fr à quel point l'étagère (k) est sûre à (seconds)
+  de wie sicher Fach (k) bei (seconds) ist
+  pt quão segura é a prateleira (k) em (seconds)
+  hi (seconds) पर ख़ाना (k) कितना पक्का है
+  ja (seconds)での棚(k)の確かさ
+  zh 格子(k)在(seconds)时有多可靠
+how sure mind (n) is of (what) at (seconds)
+  es cuán segura está la mente (n) de (what) en (seconds)
+  fr à quel point l'esprit (n) est sûr de (what) à (seconds)
+  de wie sicher sich Kopf (n) über (what) bei (seconds) ist
+  pt quão segura está a mente (n) de (what) em (seconds)
+  hi (seconds) पर मन (n) को (what) का कितना यक़ीन है
+  ja (seconds)での(what)についての心(n)の確かさ
+  zh 头脑(n)在(seconds)时对(what)有多肯定
+where mind (n) remembers (what)
+  es dónde recuerda la mente (n) (what)
+  fr où l'esprit (n) se rappelle (what)
+  de wo sich Kopf (n) an (what) erinnert
+  pt onde a mente (n) lembra (what)
+  hi मन (n) को (what) कहाँ याद है
+  ja 心(n)が(what)を覚えている場所
+  zh 头脑(n)记得(what)在哪里
+let mind (n) keep (what) at (place), (sure) sure, mattering (weight), at (seconds)
+  es haz que la mente (n) guarde (what) en (place), con certeza (sure), importancia (weight), en el momento (seconds)
+  fr fais retenir à l'esprit (n) (what) en (place), avec certitude (sure), importance (weight), au moment (seconds)
+  de lass Kopf (n) sich (what) bei (place) merken, mit Sicherheit (sure), Gewicht (weight), zur Zeit (seconds)
+  pt faz a mente (n) guardar (what) em (place), com certeza (sure), importância (weight), no momento (seconds)
+  hi मन (n) को (place) पर (what) याद रखाओ, यक़ीन (sure), महत्व (weight), समय (seconds)
+  ja 心(n)に(place)の(what)を確かさ(sure)、大事さ(weight)、時刻(seconds)で覚えさせる
+  zh 让头脑(n)记住(place)处的(what)、把握(sure)、分量(weight)、时刻(seconds)
+let mind (n) forget (what)
+  es haz que la mente (n) olvide (what)
+  fr fais oublier (what) à l'esprit (n)
+  de lass Kopf (n) (what) vergessen
+  pt faz a mente (n) esquecer (what)
+  hi मन (n) को (what) भुलाओ
+  ja 心(n)に(what)を忘れさせる
+  zh 让头脑(n)忘掉(what)
+let mind (n) tell mind (m) of (what) at (seconds)
+  es haz que la mente (n) cuente a la mente (m) sobre (what) en (seconds)
+  fr fais raconter par l'esprit (n) à l'esprit (m) (what) à (seconds)
+  de lass Kopf (n) Kopf (m) von (what) bei (seconds) erzählen
+  pt faz a mente (n) contar à mente (m) sobre (what) em (seconds)
+  hi मन (n) से मन (m) को (seconds) पर (what) के बारे में बताओ
+  ja 心(n)から心(m)に(seconds)に(what)を話させる
+  zh 让头脑(n)在(seconds)时把(what)告诉头脑(m)

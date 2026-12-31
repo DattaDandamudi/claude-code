@@ -1,0 +1,9 @@
+facts thing:train does:train:drive weather:snow camera:side
+en Train rides through a snowy landscape, view from the side
+es Un tren recorre un paisaje nevado, vista de lado
+fr Un train traverse un paysage enneigé, vu de côté
+de Zug fährt durch eine verschneite Landschaft, Ansicht von der Seite
+pt Um comboio atravessa uma paisagem com neve, visto de lado
+hi बर्फ़ीले इलाक़े से गुज़रती ट्रेन, बगल से दृश्य
+ja 雪景色の中を走る列車、横からの視点
+zh 火车驶过雪景，侧面视角

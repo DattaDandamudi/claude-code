@@ -1,0 +1,304 @@
+library traffic
+  es tráfico
+  fr circulation
+  de Verkehr
+  pt trânsito
+  hi यातायात
+  ja 交通
+  zh 交通
+the phase of the signal for going along (way) at (seconds)
+  es la fase del semáforo para ir por (way) en (seconds)
+  fr la phase du feu pour aller le long de (way) à (seconds)
+  de die Phase der Ampel für den Weg entlang (way) bei (seconds)
+  pt a fase do semáforo para ir por (way) em (seconds)
+  hi (seconds) पर (way) की ओर जाने की बत्ती का चरण
+  ja (seconds)での(way)へ進む信号の段階
+  zh (seconds)时沿(way)通行的信号灯阶段
+walkers may set out along (way) at (seconds)
+  es los peatones pueden salir por (way) en (seconds)
+  fr les piétons peuvent partir le long de (way) à (seconds)
+  de Fußgänger entlang (way) bei (seconds) losgehen dürfen
+  pt os pedestres podem partir por (way) em (seconds)
+  hi (seconds) पर पैदल चलने वाले (way) की ओर निकल सकते हैं
+  ja (seconds)に歩行者が(way)へ渡り始めてよい
+  zh (seconds)时行人可以沿(way)出发
+lay out the zebras of a town (width) wide
+  es traza los pasos de cebra de una ciudad de (width) de ancho
+  fr trace les passages piétons d'une ville large de (width)
+  de lege die Zebrastreifen einer (width) breiten Stadt an
+  pt traça as faixas de pedestres de uma cidade de (width) de largura
+  hi (width) चौड़े शहर की ज़ेब्रा पट्टियाँ बिछाओ
+  ja 幅(width)の町の横断歩道を敷く
+  zh 铺设宽(width)的城里的斑马线
+the strip under (place)
+  es la franja bajo (place)
+  fr la bande sous (place)
+  de der Streifen unter (place)
+  pt a tira sob (place)
+  hi (place) के नीचे की पट्टी
+  ja (place)の下の帯
+  zh (place)下面的条带
+the strip (far) meters ahead of (place) on the way to (corner)
+  es la franja (far) metros delante de (place) camino a (corner)
+  fr la bande (far) mètres devant (place) en route vers (corner)
+  de der Streifen (far) Meter vor (place) auf dem Weg nach (corner)
+  pt a tira (far) metros à frente de (place) a caminho de (corner)
+  hi (corner) के रास्ते में (place) से (far) मीटर आगे की पट्टी
+  ja (corner)へ行く(place)の(far)メートル先の帯
+  zh 去(corner)的路上(place)前方(far)米的条带
+a car takes strip (strip)
+  es un coche ocupa la franja (strip)
+  fr une voiture prend la bande (strip)
+  de ein Auto Streifen (strip) belegt
+  pt um carro ocupa a tira (strip)
+  hi कोई कार पट्टी (strip) लेती है
+  ja 車が帯(strip)を取っている
+  zh 有车占用条带(strip)
+keep strip (strip) for walkers at (seconds)
+  es reserva la franja (strip) para peatones en (seconds)
+  fr réserve la bande (strip) aux piétons à (seconds)
+  de halte Streifen (strip) für Fußgänger bei (seconds) frei
+  pt reserva a tira (strip) para pedestres em (seconds)
+  hi (seconds) पर पट्टी (strip) पैदल चलने वालों के लिए रखो
+  ja (seconds)に帯(strip)を歩行者のために空ける
+  zh 在(seconds)时把条带(strip)留给行人
+the meeting of lane (lane)
+  es el cruce del carril (lane)
+  fr le croisement de la voie (lane)
+  de die Kreuzung der Spur (lane)
+  pt o cruzamento da faixa (lane)
+  hi लेन (lane) का चौराहा
+  ja 車線(lane)の交差点
+  zh 车道(lane)的路口
+the direction of lane (lane)
+  es la dirección del carril (lane)
+  fr la direction de la voie (lane)
+  de die Richtung der Spur (lane)
+  pt a direção da faixa (lane)
+  hi लेन (lane) की दिशा
+  ja 車線(lane)の方向
+  zh 车道(lane)的方向
+the side of lane (lane)
+  es el lado del carril (lane)
+  fr le côté de la voie (lane)
+  de die Seite der Spur (lane)
+  pt o lado da faixa (lane)
+  hi लेन (lane) की तरफ़
+  ja 車線(lane)の側
+  zh 车道(lane)的一侧
+the way of direction (d)
+  es el camino de la dirección (d)
+  fr le chemin de la direction (d)
+  de der Weg der Richtung (d)
+  pt o caminho da direção (d)
+  hi दिशा (d) का रास्ता
+  ja 方向(d)の道
+  zh 方向(d)的路线
+direction (d) after turn (turn)
+  es la dirección (d) tras el giro (turn)
+  fr la direction (d) après le virage (turn)
+  de Richtung (d) nach Abbiegung (turn)
+  pt a direção (d) após a curva (turn)
+  hi मोड़ (turn) के बाद दिशा (d)
+  ja 曲がり(turn)の後の方向(d)
+  zh 转弯(turn)后的方向(d)
+the lane after lane (lane) with turn (turn)
+  es el carril después del carril (lane) con giro (turn)
+  fr la voie après la voie (lane) avec virage (turn)
+  de die Spur nach Spur (lane) mit Abbiegung (turn)
+  pt a faixa depois da faixa (lane) com curva (turn)
+  hi मोड़ (turn) के साथ लेन (lane) के बाद की लेन
+  ja 曲がり(turn)で車線(lane)の次の車線
+  zh 车道(lane)以转弯(turn)之后的车道
+the radius of turn (turn) from side (side)
+  es el radio del giro (turn) desde el lado (side)
+  fr le rayon du virage (turn) depuis le côté (side)
+  de der Radius der Abbiegung (turn) von Seite (side)
+  pt o raio da curva (turn) do lado (side)
+  hi तरफ़ (side) से मोड़ (turn) की त्रिज्या
+  ja 側(side)からの曲がり(turn)の半径
+  zh 从侧(side)转弯(turn)的半径
+the end of turn (turn) from side (side)
+  es el final del giro (turn) desde el lado (side)
+  fr la fin du virage (turn) depuis le côté (side)
+  de das Ende der Abbiegung (turn) von Seite (side)
+  pt o fim da curva (turn) do lado (side)
+  hi तरफ़ (side) से मोड़ (turn) का अंत
+  ja 側(side)からの曲がり(turn)の終わり
+  zh 从侧(side)转弯(turn)的终点
+the stretch of turn (turn) from side (side)
+  es el tramo del giro (turn) desde el lado (side)
+  fr le trajet du virage (turn) depuis le côté (side)
+  de die Strecke der Abbiegung (turn) von Seite (side)
+  pt o trecho da curva (turn) do lado (side)
+  hi तरफ़ (side) से मोड़ (turn) का टुकड़ा
+  ja 側(side)からの曲がり(turn)の区間
+  zh 从侧(side)转弯(turn)的路段
+the point (gone) meters along turn (turn) from side (side)
+  es el punto a (gone) metros del giro (turn) desde el lado (side)
+  fr le point à (gone) mètres du virage (turn) depuis le côté (side)
+  de der Punkt (gone) Meter weit auf Abbiegung (turn) von Seite (side)
+  pt o ponto a (gone) metros da curva (turn) do lado (side)
+  hi तरफ़ (side) से मोड़ (turn) पर (gone) मीटर का बिंदु
+  ja 側(side)からの曲がり(turn)の(gone)メートル地点
+  zh 从侧(side)转弯(turn)上(gone)米处的点
+the spot (gone) meters after lane (lane) with turn (turn)
+  es el sitio (gone) metros después del carril (lane) con giro (turn)
+  fr l'endroit (gone) mètres après la voie (lane) avec virage (turn)
+  de die Stelle (gone) Meter nach Spur (lane) mit Abbiegung (turn)
+  pt o local (gone) metros depois da faixa (lane) com curva (turn)
+  hi मोड़ (turn) के साथ लेन (lane) के (gone) मीटर बाद की जगह
+  ja 曲がり(turn)で車線(lane)から(gone)メートル先の地点
+  zh 以转弯(turn)离开车道(lane)后(gone)米的地点
+the first strip of lane (lane)
+  es la primera franja del carril (lane)
+  fr la première bande de la voie (lane)
+  de der erste Streifen der Spur (lane)
+  pt a primeira tira da faixa (lane)
+  hi लेन (lane) की पहली पट्टी
+  ja 車線(lane)の最初の帯
+  zh 车道(lane)的第一条带
+the last strip of lane (lane) with turn (turn)
+  es la última franja del carril (lane) con giro (turn)
+  fr la dernière bande de la voie (lane) avec virage (turn)
+  de der letzte Streifen der Spur (lane) mit Abbiegung (turn)
+  pt a última tira da faixa (lane) com curva (turn)
+  hi मोड़ (turn) के साथ लेन (lane) की आख़िरी पट्टी
+  ja 曲がり(turn)での車線(lane)の最後の帯
+  zh 车道(lane)以转弯(turn)的最后条带
+choose the next turn of car (n)
+  es elige el próximo giro del coche (n)
+  fr choisis le prochain virage de la voiture (n)
+  de wähle die nächste Abbiegung von Auto (n)
+  pt escolhe a próxima curva do carro (n)
+  hi कार (n) का अगला मोड़ चुनो
+  ja 車(n)の次の曲がりを選ぶ
+  zh 选择汽车(n)的下一次转弯
+let (count) cars drive through a town (width) wide
+  es haz circular (count) coches por una ciudad de (width) de ancho
+  fr fais rouler (count) voitures dans une ville large de (width)
+  de lass (count) Autos durch eine (width) breite Stadt fahren
+  pt faz andar (count) carros por uma cidade de (width) de largura
+  hi (count) कारें (width) चौड़े शहर में चलाओ
+  ja (count)台の車を幅(width)の町に走らせる
+  zh 让(count)辆汽车在宽(width)的城里行驶
+put car (n) in its place
+  es pon el coche (n) en su sitio
+  fr mets la voiture (n) à sa place
+  de setze Auto (n) an seinen Platz
+  pt põe o carro (n) no seu lugar
+  hi कार (n) को उसकी जगह रखो
+  ja 車(n)をその場所に置く
+  zh 把汽车(n)放到它的位置
+the room between car (n) and car (other)
+  es el espacio entre el coche (n) y el coche (other)
+  fr la place entre la voiture (n) et la voiture (other)
+  de der Platz zwischen Auto (n) und Auto (other)
+  pt o espaço entre o carro (n) e o carro (other)
+  hi कार (n) और कार (other) के बीच की जगह
+  ja 車(n)と車(other)の間の余地
+  zh 汽车(n)与汽车(other)之间的余地
+the cars inside meeting (meeting) from direction (d) with turn (turn)
+  es los coches dentro del cruce (meeting) desde la dirección (d) con giro (turn)
+  fr les voitures dans le croisement (meeting) depuis la direction (d) avec virage (turn)
+  de die Autos in Kreuzung (meeting) aus Richtung (d) mit Abbiegung (turn)
+  pt os carros dentro do cruzamento (meeting) da direção (d) com curva (turn)
+  hi चौराहे (meeting) के अंदर दिशा (d) से मोड़ (turn) वाली कारें
+  ja 方向(d)から曲がり(turn)で交差点(meeting)の中にいる車
+  zh 从方向(d)以转弯(turn)进入路口(meeting)的汽车数
+the cars inside meeting (meeting) from direction (d)
+  es los coches dentro del cruce (meeting) desde la dirección (d)
+  fr les voitures dans le croisement (meeting) depuis la direction (d)
+  de die Autos in Kreuzung (meeting) aus Richtung (d)
+  pt os carros dentro do cruzamento (meeting) da direção (d)
+  hi चौराहे (meeting) के अंदर दिशा (d) से कारें
+  ja 方向(d)から交差点(meeting)の中にいる車
+  zh 从方向(d)进入路口(meeting)的汽车数
+somebody comes towards lane (lane)
+  es alguien viene hacia el carril (lane)
+  fr quelqu'un vient vers la voie (lane)
+  de jemand auf Spur (lane) zukommt
+  pt alguém vem em direção à faixa (lane)
+  hi कोई लेन (lane) की ओर आता है
+  ja 誰かが車線(lane)に向かって来る
+  zh 有车迎着车道(lane)开来
+car (n) may drive on at (seconds)
+  es el coche (n) puede seguir en (seconds)
+  fr la voiture (n) peut continuer à (seconds)
+  de Auto (n) bei (seconds) weiterfahren darf
+  pt o carro (n) pode seguir em (seconds)
+  hi (seconds) पर कार (n) आगे चल सकती है
+  ja (seconds)に車(n)が先へ進んでよい
+  zh (seconds)时汽车(n)可以继续行驶
+car (n) may turn left at (seconds)
+  es el coche (n) puede girar a la izquierda en (seconds)
+  fr la voiture (n) peut tourner à gauche à (seconds)
+  de Auto (n) bei (seconds) links abbiegen darf
+  pt o carro (n) pode virar à esquerda em (seconds)
+  hi (seconds) पर कार (n) बाएँ मुड़ सकती है
+  ja (seconds)に車(n)が左へ曲がってよい
+  zh (seconds)时汽车(n)可以左转
+let car (n) drive on
+  es deja seguir al coche (n)
+  fr laisse continuer la voiture (n)
+  de lass Auto (n) weiterfahren
+  pt deixa seguir o carro (n)
+  hi कार (n) को आगे जाने दो
+  ja 車(n)を先へ進ませる
+  zh 让汽车(n)继续行驶
+change the cars inside at lane (lane) with turn (turn) by (change)
+  es cambia los coches dentro en el carril (lane) con giro (turn) en (change)
+  fr change les voitures dedans à la voie (lane) avec virage (turn) de (change)
+  de ändere die Autos innen an Spur (lane) mit Abbiegung (turn) um (change)
+  pt muda os carros dentro na faixa (lane) com curva (turn) em (change)
+  hi लेन (lane) पर मोड़ (turn) वाली अंदर की कारें (change) से बदलो
+  ja 車線(lane)で曲がり(turn)の中の車を(change)だけ変える
+  zh 把车道(lane)处转弯(turn)的路口内汽车数改变(change)
+take the last strip of car (n)
+  es toma la última franja del coche (n)
+  fr prends la dernière bande de la voiture (n)
+  de nimm den letzten Streifen von Auto (n)
+  pt toma a última tira do carro (n)
+  hi कार (n) की आख़िरी पट्टी लो
+  ja 車(n)の最後の帯を取る
+  zh 取得汽车(n)的最后条带
+move the traffic on at (seconds)
+  es haz avanzar el tráfico en (seconds)
+  fr fais avancer la circulation à (seconds)
+  de bewege den Verkehr bei (seconds) weiter
+  pt faz avançar o trânsito em (seconds)
+  hi (seconds) पर यातायात आगे बढ़ाओ
+  ja (seconds)に交通を進める
+  zh 在(seconds)时让交通前进一步
+drive car (n) at (seconds)
+  es conduce el coche (n) en (seconds)
+  fr conduis la voiture (n) à (seconds)
+  de fahre Auto (n) bei (seconds)
+  pt conduz o carro (n) em (seconds)
+  hi (seconds) पर कार (n) चलाओ
+  ja (seconds)に車(n)を運転する
+  zh 在(seconds)时驾驶汽车(n)
+where car (n) drives
+  es dónde circula el coche (n)
+  fr où roule la voiture (n)
+  de wo Auto (n) fährt
+  pt onde anda o carro (n)
+  hi कार (n) कहाँ चलती है
+  ja 車(n)が走っている場所
+  zh 汽车(n)行驶在哪里
+where car (n) points
+  es hacia dónde apunta el coche (n)
+  fr où pointe la voiture (n)
+  de wohin Auto (n) zeigt
+  pt para onde aponta o carro (n)
+  hi कार (n) किधर मुख किए है
+  ja 車(n)の向き
+  zh 汽车(n)朝向哪里
+how fast car (n) drives
+  es cuán rápido circula el coche (n)
+  fr à quelle vitesse roule la voiture (n)
+  de wie schnell Auto (n) fährt
+  pt quão rápido anda o carro (n)
+  hi कार (n) कितनी तेज़ चलती है
+  ja 車(n)の速さ
+  zh 汽车(n)开得多快

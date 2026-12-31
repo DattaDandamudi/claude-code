@@ -1,0 +1,9 @@
+facts chase:zombie:me faster:zombie survive:120
+en Zombie game! They come from everywhere, chase me, and get faster and faster. If I survive 2 minutes I win
+es ¡Juego de zombis! Vienen de todas partes, me persiguen y van cada vez más rápido. Si sobrevivo 2 minutos, gano
+fr Jeu de zombies ! Ils arrivent de partout, me poursuivent et vont de plus en plus vite. Si je survis 2 minutes, je gagne
+de Zombiespiel! Sie kommen von überall, verfolgen mich und werden immer schneller. Wenn ich 2 Minuten überlebe, gewinne ich
+pt Jogo de zumbis! Eles vêm de todo lado, me perseguem e ficam cada vez mais rápidos. Se eu sobreviver 2 minutos, ganho
+hi ज़ॉम्बी गेम! वे हर तरफ़ से आते हैं, मेरा पीछा करते हैं और तेज़ होते जाते हैं। अगर मैं 2 मिनट बच जाऊँ तो जीत
+ja ゾンビゲーム！あちこちから来て、私を追いかけて、どんどん速くなる。2分生き残ったら勝ち
+zh 僵尸游戏！它们从四面八方来，追我，越来越快。我活过2分钟就赢

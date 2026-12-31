@@ -35,12 +35,14 @@ pub fn work_out_corners(index: i64, argument: u64) {
         let cut = c.cut.get(index.to_u64())
         cut.count = 0
         let from = c.drawn_from + index.to_u64() * CLUSTERS
-        for place in from..std.num.min(from + CLUSTERS, c.visible) { work_out_cluster(c, w, place, mut cut) }
+        let moved = if w.inst_bones != 0 { claim(MOVED_BYTES) } else { 0 }
+        for place in from..std.num.min(from + CLUSTERS, c.visible) { work_out_cluster(c, w, place, moved, mut cut) }
+        release(moved)
         c.cut.set(index.to_u64(), cut)
     }
 }
 @overflow(wrap)
-fn work_out_cluster(c: Canvas, w: World, place: u64, mut cut: Pile<Cut>) needs { std.Unsafe, player.Machine } {
+fn work_out_cluster(c: Canvas, w: World, place: u64, moved: u64, mut cut: Pile<Cut>) needs { std.Unsafe, player.Machine } {
     let i = c.vis_inst.get(place).to_u64()
     let cluster = c.vis_cluster.get(place).to_u64()
     let v0 = row<u32>(w.cluster_v).get(cluster)
@@ -57,15 +59,27 @@ fn work_out_cluster(c: Canvas, w: World, place: u64, mut cut: Pile<Cut>) needs {
     let d = point((m.ahead.x * co - m.ahead.z * s) * k, m.ahead.y * k, (m.ahead.x * s + m.ahead.z * co) * k)
     let rel = at.minus(m.at)
     let t = point(m.right.dot(rel), m.up.dot(rel), m.ahead.dot(rel))
+    // Where the corners are: at rest in the pool, or moved by bones
+    let source = w.vx + v0.to_u64() * 4
+    let source_y = w.vy + v0.to_u64() * 4
+    let source_z = w.vz + v0.to_u64() * 4
+    let bones = w.bones_of_thing(i)
+    let model = c.seen_normal != 0 && row<u32>(w.inst_part).get(i) != NONE
+    if bones != 0 {
+        move_corners(w, v0.to_u64(), nv, bones, model, moved)
+        source = moved
+        source_y = moved + MOVED_ROW
+        source_z = moved + MOVED_ROW * 2
+    }
+    if model { put_ways(w, v0.to_u64(), nv, if bones != 0 { moved + MOVED_ROW * 3 } else { 0 }, s, co, c.seen_normal + o * 4) }
     let outside = f(0.0) > f(0.0)
     let nearest = f(0.0)
     let v: u64 = 0
     while v < nv {
-        let from = (v0.to_u64() + v) * 4
         let to = (o + v) * 4
-        let x = lanes(w.vx + from)
-        let y = lanes(w.vy + from)
-        let z = lanes(w.vz + from)
+        let x = lanes(source + v * 4)
+        let y = lanes(source_y + v * 4)
+        let z = lanes(source_z + v * 4)
         let cx = f(r.x) * x + f(r.y) * y + f(r.z) * z + f(t.x)
         let cy = f(u.x) * x + f(u.y) * y + f(u.z) * z + f(t.y)
         let cz = f(d.x) * x + f(d.y) * y + f(d.z) * z + f(t.z)

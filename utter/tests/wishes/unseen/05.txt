@@ -1,0 +1,18 @@
+facts count:ball:200 color:ball:red does:ball:fall does:ball:bounce
+en quick: 200 red balls fall from the sky and bounce
+es rápido: 200 pelotas rojas caen del cielo y rebotan
+fr vite : 200 balles rouges tombent du ciel et rebondissent
+de schnell: 200 rote Bälle fallen vom Himmel und hüpfen
+pt rápido: 200 bolas vermelhas caem do céu e quicam
+hi जल्दी: 200 लाल गेंदें आसमान से गिरती हैं और उछलती हैं
+ja 急ぎで：赤いボール200個が空から落ちて弾む
+zh 快点：200个红球从天上掉下来并弹起来
+then faster:ball color:ball:blue
+en twice as fast, and make them blue
+es el doble de rápido, y que sean azules
+fr deux fois plus vite, et en bleu
+de doppelt so schnell, und mach sie blau
+pt duas vezes mais rápido, e azuis
+hi दोगुनी तेज़, और उन्हें नीला कर दो
+ja 2倍の速さで、青くして
+zh 快一倍，改成蓝色

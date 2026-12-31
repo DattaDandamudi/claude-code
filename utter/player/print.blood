@@ -102,6 +102,13 @@ fn complain_memory(at: u64, n: u64) needs { std.Unsafe, Machine } {
 }
 /// The same for a text that ends with a zero byte.
 fn complain_at(at: u64) needs { std.Unsafe, Machine } { complain_memory(at, length_at(at)) }
+/// A text that ends with a zero byte.
+@overflow(wrap)
+fn text_at(at: u64) -> str needs { std.Unsafe } {
+    let v: Vec<u8> = []
+    for i in 0..length_at(at) { v.push(u8_at(at + i)) }
+    std.text.from_utf8_lossy(v)
+}
 fn put_short(s: str) -> u64 needs { std.Unsafe } {
     if s.len() <= SCRATCH_BYTES { put_bytes(SCRATCH, s) } else { put_bytes(SCRATCH, s[0..SCRATCH_BYTES]) }
 }

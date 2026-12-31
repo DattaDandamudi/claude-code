@@ -1,0 +1,9 @@
+facts x:volcano shine:stone does:stone:fly mood:dark
+en Volcano erupts, glowing stones fly through the air, everything dark
+es Un volcán entra en erupción, piedras brillantes vuelan por el aire, todo oscuro
+fr Un volcan entre en éruption, des pierres incandescentes volent dans les airs, tout est sombre
+de Vulkan bricht aus, glühende Steine fliegen durch die Luft, alles dunkel
+pt Um vulcão entra em erupção, pedras incandescentes voam pelo ar, tudo escuro
+hi ज्वालामुखी फटता है, चमकते पत्थर हवा में उड़ते हैं, सब अँधेरा
+ja 火山が噴火して、光る石が空を飛ぶ、全体は暗く
+zh 火山喷发，发光的石头在空中飞，周围一片黑暗

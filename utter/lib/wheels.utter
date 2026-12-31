@@ -1,0 +1,692 @@
+[ Wheels down to the last screw: tires with their tread, marks and hairs of rubber, rims, bolts, valves, brakes. Lengths are millimeters. p is a place seen from the middle of the wheel: the axle is x, the outside looks along x, up is y; v is the variant. ]
+This program uses the library "geometry".
+This program uses the library "patterns".
+This program uses the library "details".
+
+To find "the wheel luck (n) of (v)", use the fractional part of (43758.5453 times (the sine of (v times 12.9898 plus n times 78.233 plus 1))).
+
+[ ---- car tire. Sizes are said as on the tire: 205 / 55 R 16 is 205 millimeters wide, 55 percent of that high, for a rim of 16 inches. Its outer diameter is 16 times 25.4 plus 2 times 0.55 times 205, so 631.9.
+Tread 8 deep when new; bars in the main grooves show when 1.6 are left, at least six around (49 CFR 571.139). The maker's name on it is invented. ---- ]
+To find "the tire radius of (w) / (share) R (rim)", use rim times 12.7 plus w times share divided by 100.
+[ Across, around and out: x, the way around in radians from the top clockwise as seen from outside, and the distance from the axle. ]
+To find "the wheel place of (p)", use (the x of p, the angle of (minus the z of p, 0, the y of p), the length of (0, the y of p, the z of p)).
+[ A tire that carries weight is flat below: the axle sinks by sink. This tells where a place would be on a round tire. ]
+To find "(p) on a tire of radius (big) for a rim of (rim) sunk by (sink)":
+    Let r be the length of (0, the y of p, the z of p).
+    Let low be (minus the y of p) divided by (r plus 0.001).
+    Let near be the smaller of big and ((big minus sink) divided by (the larger of 0.05 and low)).
+    Let hard be rim times 12.7 plus 14.
+    Let grow be (either, when r is greater than hard, (hard plus (r minus hard) times (big minus hard) divided by (near minus hard)) or else r) divided by (r plus 0.001).
+    [ the wall bulges where the tire is pressed ]
+    Let share be (big minus near) divided by (big minus hard).
+    Let height be the larger of 0 and (the smaller of 1 and ((r minus hard) divided by (near minus hard))).
+    Let bulge be 1 plus 0.62 times share times 4 times height times (1 minus height).
+    The answer is ((the x of p) divided by bulge, (the y of p) times grow, (the z of p) times grow).
+[ The outline of the tire without its tread: u is the distance from its middle plane. ]
+To find "the tire outline at (u) and (r) of (w) / (share) R (rim)":
+    Let big be the tire radius of w / share R rim.
+    Let high be w times share divided by 100.
+    Let widest be big minus 0.515 times high.
+    [ the lower wall runs to the edge of the rim, the upper to the shoulder ]
+    Let h1 be widest minus rim times 12.7 minus 18.5.
+    Let r1 be (h1 times h1 plus 0.0081 times w times w) divided by (0.18 times w).
+    Let h2 be 0.417 times high.
+    Let r2 be (h2 times h2 plus 0.00422 times w times w) divided by (0.13 times w).
+    Let side be either, when r is greater than widest, (the length of (u minus w divided by 2 plus r2, r minus widest, 0)) minus r2 or else (the length of (u minus w divided by 2 plus r1, r minus widest, 0)) minus r1.
+    Let crown be (r minus big plus u times u divided by (6.2 times w)) times 0.99.
+    The answer is crown held within side with edges of (0.13 times w).
+[ Number of blocks around. They are not all equally long, so that the tire does not hum one tone. ]
+To find "the pitch place at (turn)", use (turn plus 0.016 times the sine of (3 times turn) plus 0.009 times the sine of (7 times turn plus 1)) times 10.18591636.
+[ The tread cut into the outline: d is the distance from the outline, deep how deep the tread is now. ]
+To find "the tread in (d) at (q) of (w) wide with radius (big) and (deep) deep":
+    Let x be (the x of q) times 205 divided by w.
+    Let u be the absolute value of x.
+    Let turn be the y of q.
+    Let r be the z of q.
+    Let step be big times 0.098174770.
+    [ the pattern of one side runs half a block behind that of the other ]
+    Let side be either, when x is less than 0, -1 or else 1.
+    Let s be (the pitch place at turn) times side plus 0.25 times side.
+    [ four grooves around, a little narrower at the bottom, with bars that show the wear ]
+    Let wear be (the absolute value of (turn times 6 divided by 6.283185307 minus the whole part of (turn times 6 divided by 6.283185307 plus 0.5))) times big times 1.0472.
+    Let bar be 1.6 times (1 minus the ramp of wear from 5 to 7).
+    Let way be (either, when u is less than 35, (the absolute value of (u minus 18)) minus 4.9 or else (the absolute value of (u minus 51)) minus 4.4) minus 0.09 times (d plus deep).
+    Let void be way held within (minus deep minus d plus bar) with edges of 3.
+    [ grooves across ]
+    Let cut be 1000.
+    Let slit be 1000.
+    If u is greater than 55:
+        Let line be s minus 0.00012 times (u minus 55) times (u minus 55) plus 0.004 times (u minus 55).
+        Let off be (line minus the whole part of (line plus 0.5)) times step.
+        cut becomes (the absolute value of off) minus 1.7 minus 0.016 times (u minus 55) minus 0.08 times (d plus deep).
+        cut becomes (cut held within (minus d minus (deep minus 1) times (1 minus 0.75 times the ramp of (big minus r) from 14 to 26)) with edges of 2) held within (big minus 26 minus r) with edges of 2.
+        Let line2 be line plus 0.5.
+        Let off2 be (line2 minus the whole part of (line2 plus 0.5)) times step.
+        slit becomes (the absolute value of (off2 plus 1.1 times the sine of (u times 0.75) times (the ramp of u from 57 to 62) times (1 minus the ramp of u from 72 to 76)) minus 0.3).
+        slit becomes slit held within (the larger of (minus d minus 0.75 times deep) and (u minus 80)) with edges of 0.2.
+    Otherwise:
+        If u is greater than 22:
+            [ the ribs beside the middle: slanted notches from outside, and wavy cuts ]
+            Let line be s plus 0.021 times (u minus 22) plus 0.13.
+            Let off be (line minus the whole part of (line plus 0.5)) times step times 0.84.
+            cut becomes (the absolute value of off) minus 1.4 minus 0.05 times (u minus 30) minus 0.08 times (d plus deep).
+            cut becomes cut held within (the larger of (minus d minus 0.78 times deep) and (31 minus u)) with edges of 2.
+            Let line2 be line plus 0.5.
+            Let off2 be (line2 minus the whole part of (line2 plus 0.5)) times step times 0.84.
+            slit becomes (the absolute value of (off2 plus 0.9 times the sine of (u times 0.9))) minus 0.3.
+            slit becomes slit held within (minus d minus 0.7 times deep) with edges of 0.2.
+        Otherwise:
+            [ the middle rib runs through; short cuts from both sides ]
+            Let line be s times 2 minus 0.045 times (u minus 13) times 2.
+            Let off be (line minus the whole part of (line plus 0.5)) times step times 0.42.
+            slit becomes ((the absolute value of (off plus 0.6 times the sine of (u times 1.1))) minus 0.3) held within (the larger of (minus d minus 0.65 times deep) and (3.5 minus u)) with edges of 0.2.
+            Let line2 be s plus 0.5 minus 0.045 times (u minus 13).
+            Let off2 be (line2 minus the whole part of (line2 plus 0.5)) times step times 0.84.
+            cut becomes ((the absolute value of off2) minus 1.6) held within (the larger of (minus d minus 0.5 times deep) and (9 minus u)) with edges of 2.
+    d becomes d hollowed by void with edges of 1.
+    d becomes d hollowed by cut with edges of 0.9.
+    The answer is d hollowed by slit with edges of 0.3.
+[ Hairs of rubber that the air holes of the mold leave on a new tire: 0.9 thick, up to 7 long, some torn off, all bent a little. ]
+To find "the rubber hairs at (d) and (q) with radius (big) for (v)":
+    Let x be the x of q.
+    Let u be the absolute value of x.
+    Let side be either, when x is less than 0, -1 or else 1.
+    Let step be big times 0.098174770.
+    Let s be (the pitch place at (the y of q)) times side plus 0.25 times side plus 0.27.
+    Let k be the whole part of (s plus 0.5).
+    Let off be (s minus k) times step.
+    Let row be either, when u is greater than 55, 66 or else (either, when u is greater than 22, 40 or else 9).
+    Let luck be the fractional part of (43758.5 times the sine of (k times 12.99 plus row times 3.7 plus side times 1.3 plus v)).
+    If luck is less than 0.4, the answer is 5.
+    Let long be 7.5 times luck.
+    Let bend be 0.045 times d times d times (luck minus 0.7) times 6.
+    Let from be (off minus bend, u minus row plus 0.7 times bend, d minus the larger of -1 and (the smaller of long and d)).
+    The answer is (the length of from) times 0.95 minus 0.5 plus 0.03 times (the larger of 0 and d).
+[ What is written on the wall, as distance from the lines of the letters; a the way around, r the height. The outside carries name and size twice. ]
+To find "the wall marks at (a) and (r) of (w) / (share) R (rim)":
+    Let big be the tire radius of w / share R rim.
+    Let k be w times share divided by 11275.
+    Let mid be big minus 0.36 times w times share divided by 100.
+    Let low be big minus 0.665 times w times share divided by 100.
+    Let half be a minus pi times the whole part of (a divided by pi plus 0.5).
+    Let line be 4.
+    If r is greater than mid minus 14 times k:
+        [ the name above and below ]
+        Let size be 19 times k.
+        If the absolute value of half is less than 0.45:
+            line becomes size times (the word 11, 15, 18, 22, 1, 14, 20, 5, 0 at (half times mid divided by size, (r minus mid) divided by size, 0) with 8 letters every 0.92) minus 0.09 times size.
+        Otherwise:
+            [ size, load 91 and speed V to the right and left ]
+            Let b be ((half minus 1.5708 times (either, when half is less than 0, -1 or else 1)) plus (either, when half is less than 0, 1 or else -1) times 0).
+            Let along be (half minus pi times the whole part of (half divided by pi) minus 1.570796) times mid.
+            Let small be 10 times k.
+            If along is less than (-14 times k):
+                line becomes small times ((the number w at ((along plus 57 times k) divided by small, (r minus mid minus 3 times k) divided by small, 0) with 3 digits every 0.8) joined with ((the letter 42 at ((along plus 39.5 times k) divided by small, (r minus mid minus 3 times k) divided by small, 0)) joined with (the number share at ((along plus 27 times k) divided by small, (r minus mid minus 3 times k) divided by small, 0) with 2 digits every 0.8))) minus 1.05 times k.
+            Otherwise:
+                line becomes small times ((the letter 18 at ((along plus 7 times k) divided by small, (r minus mid minus 3 times k) divided by small, 0)) joined with ((the number rim at ((along minus 6 times k) divided by small, (r minus mid minus 3 times k) divided by small, 0) with 2 digits every 0.8) joined with (the word 39, 31, 22, 0, 0, 0, 0, 0, 0 at ((along minus 36 times k) divided by small, (r minus mid minus 3 times k) divided by small, 0) with 3 letters every 0.84))) minus 1.05 times k.
+            line becomes line joined with (3.8 times k times (the word 20, 21, 2, 5, 12, 5, 19, 19, 0 at (along divided by (3.8 times k), (r minus mid plus 8.5 times k) divided by (3.8 times k), 0) with 8 letters every 0.9) minus 0.42 times k).
+    Otherwise:
+        If r is less than low plus 6 times k and r is greater than low minus 6 times k:
+            Let six be a minus 1.0471976 times the whole part of (a divided by 1.0471976 plus 0.5).
+            Let n be (the whole part of (a divided by 1.0471976 plus 6.5)) modulo 6.
+            Let small be 4.6 times k.
+            Let q be (six times low divided by small, (r minus low) divided by small, 0).
+            [ six short lines around: approval, plies, load, code with week and year ]
+            If n is 0, line becomes small times (the word 18, 1, 4, 9, 1, 12, 0, 24, 12 at q with 9 letters every 0.9) minus 0.5 times k.
+            If n is 1, line becomes small times (the word 4, 15, 20, 0, 11, 34, 22, 20, 18 at q with 9 letters every 0.9) minus 0.5 times k.
+            If n is 2, line becomes small times (the word 36, 31, 35, 0, 11, 7, 0, 0, 0 at q with 6 letters every 0.9) minus 0.5 times k.
+            If n is 3, line becomes small times (the word 15, 21, 20, 19, 9, 4, 5, 0, 0 at q with 7 letters every 0.9) minus 0.5 times k.
+            If n is 4, line becomes small times (the word 32, 34, 32, 33, 0, 0, 0, 0, 0 at q with 4 letters every 0.9) minus 0.5 times k.
+            If n is 5, line becomes (1.5 times small times (the word 5, 34, 0, 0, 0, 0, 0, 0, 0 at (q divided by 1.5) with 2 letters every 0.8) minus 0.6 times k) joined with ((the absolute value of ((the length of q) times small minus 7.6 times k)) minus 0.45 times k).
+    The answer is line.
+[ The whole rubber of a car tire. worn: 0 is new, 1 is down to the bars. The outside is x. ]
+To find "the car tire at (p) of (w) / (share) R (rim) worn by (worn) for (v)":
+    Let q be the wheel place of p.
+    Let u be the absolute value of the x of q.
+    Let r be the z of q.
+    Let big be the tire radius of w / share R rim.
+    Let k be w times share divided by 11275.
+    Let hard be rim times 12.7.
+    Let d be the tire outline at u and r of w / share R rim.
+    If d is greater than 12, the answer is d minus 8.5.
+    Let deep be 8 minus 6.4 times worn.
+    [ rubber that is worn away ]
+    d becomes d held within (d plus (8 minus deep) times (the ramp of (r minus big) from -14 to -7)) with edges of 0.1.
+    Let form be d.
+    If r is greater than big minus 34 times k and d is greater than -11:
+        form becomes the tread in d at q of w wide with radius big and deep deep.
+        If worn is less than 0.05, form becomes form joined to (the rubber hairs at d and q with radius big for v) with a fillet of 0.3.
+    [ the wall ]
+    If r is less than big minus 20 times k and d is greater than -3:
+        Let a be either, when the x of q is less than 0, minus the y of q or else the y of q.
+        [ rib that guards the rim, lines that show whether the tire sits true, line where the mold closed ]
+        form becomes form minus 2.6 times (the ramp of (hard plus 36 times k minus r) from 0 to 4) times (the ramp of (r minus hard minus 25 times k) from 0 to 5).
+        form becomes form minus 0.7 times (the bump of (r minus hard minus 21.5 times k) over 0.9) minus 0.4 times (the bump of (r minus big plus 23 times k) over 0.7).
+        [ a band of fine ridges beside the name ]
+        Let mid be big minus 0.36 times w times share divided by 100.
+        Let band be (the ramp of (r minus mid plus 15 times k) from 0 to 0.4) times (the ramp of (mid plus 15 times k minus r) from 0 to 0.4).
+        If band is greater than 0:
+            Let half be the absolute value of (a minus pi times the whole part of (a divided by pi plus 0.5)).
+            Let field be (the ramp of (half minus 0.32) from 0 to 0.012) times (the ramp of (1.17 minus half) from 0 to 0.012).
+            Let comb be the absolute value of ((the fractional part of (a times 190)) minus 0.5) times 2.
+            form becomes form minus 0.45 times band times field times comb.
+        form becomes form joined to (the raised mark with (the wall marks at a and r of w / share R rim) at d standing 0.8) with a fillet of 0.4.
+    [ hollow inside, with two beads ]
+    form becomes the larger of form and (minus (d plus 10 plus 8 times the ramp of r from (big minus 40) to (big minus 15))).
+    The answer is form held within (hard minus r) with edges of 3.
+[ Small stones that the grooves pick up. ]
+To find "the stones in the tread at (p) of (w) / (share) R (rim) for (v)":
+    Let q be the wheel place of p.
+    Let u be the absolute value of the x of q.
+    Let big be the tire radius of w / share R rim.
+    Let far be the larger of (the absolute value of (the z of q minus big plus 5)) minus 5 and (u minus 60).
+    If far is greater than 6, the answer is far.
+    Let row be either, when u is less than 35, 18 or else 51.
+    Let side be either, when the x of q is less than 0, -1 or else 1.
+    Let cells be 90.
+    Let k be the whole part of ((the y of q) divided by 6.283185307 times cells plus 0.5).
+    Let luck be the wheel luck (k plus 200 times side plus row) of v.
+    If luck is greater than 0.13, the answer is 5.
+    Let small be 2 plus 9 times luck.
+    Let m be (u minus row times w divided by 205 minus 1.5 times (luck times 15 minus 1), (the y of q minus k times 6.283185307 divided by cells) times big, the z of q minus big plus 7.6 minus small).
+    The answer is 0.85 times (the egg at (m turned about the height by (luck times 70)) of half sizes (small, small times 0.75, small times 1.3)) minus 0.25 times (the noise at (m divided by 1.7 plus (k, 0, 0))).
+
+[ ---- light alloy rim 6.5 J x 16: 165 between its flanges, flanges 17.5 high, five bolts on a circle of 112, hole in the middle 57, set in by 45. Five spokes that fork like a Y; the design is invented. ---- ]
+To find "the alloy rim at (p)":
+    Let x be the x of p.
+    Let r be the length of (0, the y of p, the z of p).
+    Let far be the larger of (r minus 221) and (the absolute value of x minus 91).
+    If far is greater than 30, the answer is far.
+    Let u be the absolute value of x.
+    [ the flanges, rolled outward, and the seat of the bead ]
+    Let d be the plate outline at (u minus 85.2) and (r minus 209) of 3 by 11.5 with corners of 2.8.
+    d becomes d joined to (the plate outline at (u minus 88) and (r minus 216.5) of 3.4 by 3.6 with corners of 3.2) with a fillet of 3.
+    [ the bed: a deeper middle so that the tire can be put on ]
+    Let bed be 199.5 minus 11 times (the ramp of (u minus 62) from 0 to -14) minus 0.03 times (the larger of 0 and (78 minus u)).
+    [ where the bed slopes, the way across it is shorter than the way out ]
+    Let slope be 1 minus 0.36 times (the bump of (u minus 55) over 8).
+    d becomes d joined to ((((the absolute value of (r minus bed)) minus 3) times slope) held within (u minus 86) with edges of 1) with a fillet of 5.
+    [ a step inside the outer edge ]
+    d becomes d joined to (the plate outline at (x minus 78) and (r minus 197) of 6 by 5 with corners of 2) with a fillet of 4.
+    [ spokes ]
+    Let f be ((the y of p, minus x, the z of p) folded into 5 parts around the height).
+    Let turned be ((the z of p, x, the y of p) folded into 5 parts around the height).
+    Let along be the z of turned.
+    Let aside be the absolute value of (the x of turned).
+    If r is less than 212 and x is greater than 16:
+        Let share be the larger of 0 and (the smaller of 1 and ((along minus 62) divided by 135)).
+        Let face be 63 plus 17 times share times share.
+        Let back be 36 plus 24 times share.
+        [ each spoke forks: its middle line leaves the axis ]
+        Let split be 27 times (the ramp of along from 88 to 215).
+        Let half be 10.5 minus 2.6 times share.
+        Let leg be (the absolute value of (aside minus split)) minus half minus 0.10 times (face minus x) minus 14 times (1 minus the ramp of along from 58 to 96).
+        leg becomes leg times 0.97.
+        [ a groove down the middle of each leg ]
+        Let top be x minus face plus 1.6 times (the bump of (aside minus split) over 5) times (the ramp of along from 100 to 120).
+        Let spoke be leg held within ((top held within (back minus x) with edges of 3) held within (r minus 200) with edges of 2) with edges of 5.
+        d becomes d joined to spoke with a fillet of 9.
+        [ the hub with its pockets for the bolts ]
+        Let hub be (the disc at r and x of radius 77 from 45 to 65 with edges of 5).
+        d becomes d joined to hub with a fillet of 8.
+        Let bolt be ((the z of p, x, the y of p) turned about the height by 0.628318531) folded into 5 parts around the height.
+        Let o be the length of (the x of bolt, 0, the z of bolt minus 56).
+        Let pocket be ((o minus 14.5 minus 0.06 times (x minus 40)) held within (52 minus x) with edges of 1) joined with (((o minus 7.5) joined with (0.7071068 times (o minus 7 minus (x minus 44)))) held within (x minus 53) with edges of 0.2).
+        d becomes d hollowed by pocket with edges of 1.5.
+        [ the hole for the cap in the middle ]
+        d becomes d hollowed by (the disc at r and x of radius 29.5 from 30 to 80 with edges of 0.5) with edges of 1.
+    [ the hole of the valve ]
+    d becomes d hollowed by ((the length of ((the valve place of p) minus (0, the y of the valve place of p, 0))) minus 6) with edges of 1.
+    The answer is d.
+[ The valve stands at the lowest point of a fork, pointing outward and to the axle; its axis is the height, 0 lies on the rim. ]
+To find "the valve place of (p)":
+    Let q be (the z of p, the y of p, the x of p).
+    Let a be q turned about the depth by 0.
+    Let m be (the x of a, the y of a plus 191, the z of a minus 57).
+    The answer is ((m turned about the width by -0.95) times 1).
+To find "the valve at (p)":
+    Let q be the valve place of p.
+    Let y be the y of q.
+    Let out be the length of (the x of q, 0, the z of q).
+    Let far be the length of (the x of q, y minus 18, the z of q) minus 30.
+    If far is greater than 20, the answer is far.
+    [ rubber foot and stem, brass thread, ribbed cap ]
+    Let d be out minus (7.4 minus 1.9 times the ramp of y from 1 to 9 minus 0.4 times the ramp of y from 9 to 22).
+    d becomes d held within (the absolute value of (y minus 9) minus 13) with edges of 1.5.
+    Let cap be (out minus 4.75 minus 0.25 times (the cosine of (16 times (the angle of (the x of q, 0, the z of q)))) times (the ramp of (33 minus y) from 0 to 2)) held within (the absolute value of (y minus 29.5) minus 6) with edges of 1.
+    The answer is d joined with cap.
+[ Weights stuck inside the rim: 5 grams each, 19 long. ]
+To find "the balance weights at (p)":
+    Let r be the length of (0, the y of p, the z of p).
+    Let far be the larger of (the absolute value of (the x of p minus 22)) minus 12 and (r minus 200).
+    If far is greater than 20, the answer is far.
+    Let turn be the angle of (the z of p minus 0.35 times the y of p, 0, the y of p plus 0.35 times the z of p).
+    Let k be the larger of -2 and (the smaller of 3 and (the whole part of (turn times 183 divided by 20 plus 0.5))).
+    Let along be turn times 183 minus 20 times k.
+    Let d be (the plate outline at along and (the x of p minus 22) of 9.3 by 9.3 with corners of 1.5) held within ((the absolute value of (r minus 183.4)) minus 1.9) with edges of 0.8.
+    If d is less than 2, d becomes d joined with (the raised mark with (7 times (the letter 35 at ((the x of p minus 22) divided by 7, along divided by 7, 0)) minus 0.7) at (181.5 minus r) standing 0.4).
+    The answer is d.
+[ Wheel bolts M14, key width 17, with a round collar; the cap in the middle with an invented sign. ]
+To find "the wheel bolts at (p) for (v)":
+    Let r be the length of (0, the y of p, the z of p).
+    Let far be the larger of (r minus 72) and (the absolute value of (the x of p minus 58)) minus 14.
+    If far is greater than 15, the answer is far.
+    Let turned be (the z of p, the x of p, the y of p) turned about the height by 0.628318531.
+    Let k be the part of turned out of 5 around the height.
+    Let b be (turned folded into 5 parts around the height) minus (0, 50, 56).
+    Let out be the length of (the x of b, 0, the z of b).
+    Let y be the y of b.
+    Let own be b turned about the height by (1.9 times k plus v).
+    Let head be ((the hexagon at (the x of own) and (the z of own) as wide as 16.8) held within (0.5 times (out minus 8) plus 0.87 times (y minus 14)) with edges of 0.8) held within (minus y minus 2) with edges of 0.2.
+    head becomes head hollowed by (the disc at out and y of radius 5 from 10.5 to 30 with edges of 1) with edges of 0.8.
+    head becomes head joined to (the disc at out and y of radius 11 from -3 to 2 with edges of 0.8) with a fillet of 1.
+    The answer is head joined to ((0.7071068 times (out minus 8 minus y)) held within ((the absolute value of (y plus 3)) minus 4) with edges of 0.2) with a fillet of 0.5.
+To find "the wheel cap at (p)":
+    Let r be the length of (0, the y of p, the z of p).
+    Let x be the x of p.
+    Let d be the disc at r and (x minus 1.2 times (1 minus r times r divided by 860)) of radius 29.2 from 50 to 63.5 with edges of 1.
+    d becomes d hollowed by (the hoop at r and (x minus 64.4) of radius 24.5 and wire 2) with edges of 0.4.
+    [ three waves, one above the other ]
+    Let wave be the y of p plus 1.7 times the sine of ((the z of p) times 0.42).
+    Let sign be ((the absolute value of (wave folded every 7 from -1 to 1)) minus 1.7) held within (r minus 17) with edges of 2.
+    The answer is d joined with (the raised mark with sign at (x minus 64.4 plus 0.0014 times r times r) standing 0.7).
+
+[ ---- brake: a vented disc 288 wide and 25 thick with 36 vanes, drilled; a floating caliper with one piston. ---- ]
+To find "the brake disc at (p) worn by (worn)":
+    Let x be the x of p.
+    Let r be the length of (0, the y of p, the z of p).
+    Let far be the larger of (r minus 144) and (the absolute value of (x minus 21)) minus 26.
+    If far is greater than 20, the answer is far.
+    Let u be (the absolute value of (x minus 8)).
+    [ where the pads rub it gets thinner and leaves an edge outside and inside ]
+    Let rubbed be (the ramp of r from 88 to 89.5) times (1 minus the ramp of r from 141 to 142).
+    Let furrow be 0.05 times (the noise at (r times 1.1, 3.5, 7.5)) plus 0.04 times (the noise at (r times 3.7, 1.5, 7.5)).
+    Let ring be (the plate outline at u and (r minus 113) of 12.5 by 31 with corners of 0.6) plus rubbed times (0.9 times worn plus furrow).
+    [ the air gap with its bent vanes ]
+    Let turn be (the angle of (the z of p, 0, the y of p)) times 5.729578 plus 0.022 times (r minus 113).
+    Let vane be (the absolute value of (turn minus the whole part of (turn plus 0.5))) times 6.2831853 times r divided by 36 minus 2.6.
+    Let gap be ((the absolute value of u) minus 4.6) held within ((82 minus r) joined with (minus vane)) with edges of 1.
+    gap becomes ((the absolute value of u) minus 4.6) held within (minus vane) with edges of 2.
+    ring becomes the larger of ring and (minus gap).
+    [ holes 6 wide in rows that lean ]
+    Let h be (the angle of (the z of p, 0, the y of p)) times 2.8647890 minus 0.0075 times (r minus 90).
+    Let row be the larger of 0 and (the smaller of 3 and (the whole part of ((r minus 96) divided by 12 plus 0.5))).
+    Let m be h plus 0.25 times row.
+    Let hole be (the length of ((m minus the whole part of (m plus 0.5)) times 6.2831853 times r divided by 18, r minus 96 minus 12 times row, 0)) minus 3.
+    ring becomes ring hollowed by hole with edges of 0.7.
+    [ the hat that sits on the hub ]
+    Let hat be (the disc at r and x of radius 78 from 4 to 44.5 with edges of 4) held within (minus (the disc at r and x of radius 71 from -20 to 37 with edges of 3)) with edges of 1.
+    hat becomes hat held within (32 minus r) with edges of 1.
+    The answer is ring joined to hat with a fillet of 3.
+[ The caliper sits behind the axle, at -z; its middle lies 122 from the axle. ]
+To find "the brake caliper at (p)":
+    Let q be (p plus (0, 0, 0)) turned about the width by -0.35.
+    Let a be (the absolute value of (the y of q)).
+    Let r be the length of (0, the y of q, the z of q).
+    Let x be the x of q.
+    Let far be the length of (the larger of 0 and (the absolute value of (x plus 4) minus 60), the larger of 0 and (a minus 90), the larger of 0 and (the absolute value of (the z of q plus 122) minus 50)).
+    If far is greater than 20, the answer is far.
+    [ a bridge over the disc: fingers outside, cylinder inside ]
+    Let shell be ((the absolute value of (r minus 134)) minus 24) held within (a minus 68 plus 0.18 times (r minus 134)) with edges of 9.
+    shell becomes shell held within ((the absolute value of (x plus 8)) minus 45) with edges of 7.
+    [ room for disc and pads ]
+    shell becomes shell hollowed by (((the absolute value of (x minus 8)) minus 24) held within (r minus 148.5) with edges of 2) with edges of 1.5.
+    [ window in the bridge, ribs beside it, fingers ]
+    shell becomes shell hollowed by ((the plate outline at (x minus 4) and (the y of q) of 17 by 34 with corners of 6) held within (120 minus r) with edges of 1) with edges of 3.
+    If x is greater than 30, shell becomes shell hollowed by ((the plate outline at (the y of q) and (r minus 108) of 17 by 21 with corners of 12)) with edges of 3.
+    [ cylinder with its boot, brake hose bolt and bleed nipple ]
+    Let c be q minus (-55, 0, -118).
+    Let cylinder be the disc at (the length of (0, the y of c, the z of c)) and (minus the x of c) of radius 33 from -10 to 21 with edges of 5.
+    shell becomes shell joined to cylinder with a fillet of 8.
+    [ guide pins with their rubber sleeves ]
+    Let g be (minus x minus 22, a minus 78, the z of q plus 105).
+    Let sleeve be (the length of (0, the y of g, the z of g)) minus 8 minus 1.1 times (the sine of (1.6 times (the x of g))).
+    shell becomes shell joined with (sleeve held within ((the absolute value of (the x of g)) minus 14) with edges of 1).
+    shell becomes shell joined with (the bolt head at (the y of g, the x of g minus 14, the z of g) for thread 8).
+    The answer is shell minus (either, when shell is less than 2, 0.35 times the cast skin at p with grains of 3 or else 0.4).
+[ The two pads, worn or not: linings on steel plates. ]
+To find "the brake pads at (p) worn by (worn)":
+    Let q be p turned about the width by -0.35.
+    Let r be the length of (0, the y of q, the z of q).
+    Let u be the absolute value of (the x of q minus 8).
+    Let far be (the length of (0, the y of q, the z of q plus 116)) minus 75.
+    If far is greater than 10, the answer is far.
+    Let arc be (the absolute value of (r minus 116)) minus 24.
+    Let side be (the absolute value of (the y of q)) minus 56.
+    Let lining be 12.6 plus 10 times (1 minus 0.8 times worn).
+    Let flat be arc held within side with edges of 4.
+    The answer is flat held within ((12.6 minus u) held within (u minus lining minus 5.5) with edges of 0.5) with edges of 1.
+
+[ ---- looks. room is how far away the surface is 10 millimeters further out: less than 10 in corners. dusty goes from 0, washed, to 1. ---- ]
+To find "the tire color at (p) facing (n) of radius (big) for (v) as dusty as (dusty)":
+    Let r be the length of (0, the y of p, the z of p).
+    Let turn be the angle of (the z of p, 0, the y of p).
+    Let u be the absolute value of the x of p.
+    Let black be (0.0185, 0.0183, 0.0188) times (1 plus 0.12 times the noise at (p divided by 13)).
+    [ the tread is rubbed grey, the wall browns where wax comes out of the rubber ]
+    Let tread be (the ramp of (r minus big) from -9 to -2) times (1 minus the ramp of u from 84 to 96).
+    Let brown be 0.5 plus 0.5 times (the noise at ((the cosine of turn) times 3, (the sine of turn) times 3, r divided by 28)).
+    Let c be the blend from black to (0.050, 0.041, 0.031) by (0.55 times dusty times brown times (1 minus tread)).
+    c becomes the blend from c to (0.062, 0.058, 0.053) by ((0.25 plus 0.5 times dusty) times tread times (0.7 plus 0.5 times the noise at (p divided by 3))).
+    [ dust stays in the grooves, in rings on the wall, and where water stood ]
+    Let low be (1 minus the ramp of (r minus big) from -9.5 to -6.5) times (the ramp of (r minus big) from -20 to -11).
+    c becomes the blend from c to (0.115, 0.095, 0.070) by (dusty times 0.6 times low times (0.6 plus 0.6 times the noise at (p divided by 5))).
+    [ thicker toward the rim and in small specks, not in blots; rain leaves faint runs ]
+    Let film be 0.30 plus 0.14 times (the noise at (p divided by 90 plus (v, 0, 0))) plus 0.10 times (the noise at (p divided by 8)) plus 0.12 times (the noise at (p divided by 1.6)) plus 0.10 times (the noise at (turn times 9, r divided by 70, 2.5)).
+    c becomes the blend from c to (0.125, 0.105, 0.080) by (dusty times film times (1 minus 0.6 times tread)).
+    The answer is c times (0.92 plus 0.16 times the noise at (p divided by 0.7)).
+To find "the tire roughness at (p) as dusty as (dusty)", use 0.52 plus 0.3 times dusty plus 0.06 times (the noise at (p divided by 1.1)).
+[ Brake dust: dark brown, in the corners, around the bolts and deep in the bed. ]
+To find "the brake dust at (p) with (room) as dusty as (dusty)":
+    Let r be the length of (0, the y of p, the z of p).
+    Let deep be 1 minus the ramp of (the x of p) from -10 to 68.
+    Let closed be 1 minus the ramp of room from 3 to 9.8.
+    Let patchy be 0.75 plus 0.35 times (the noise at (p divided by 17)) plus 0.2 times (the noise at (p divided by 3)).
+    The answer is the smaller of 1 and (dusty times patchy times (0.13 plus 0.75 times closed plus 0.6 times deep times (the ramp of r from 150 to 190)) plus 0.05 times dusty times (the ramp of (the noise at (p divided by 0.8)) from 0.4 to 0.8)).
+To find "the rim color at (p) with (room) as dusty as (dusty)":
+    [ metal flakes in the lacquer ]
+    Let c be (0.60, 0.61, 0.63) times (0.95 plus 0.04 times the noise at (p times 2.3) plus 0.05 times the noise at (p divided by 60)).
+    Let along be the angle of (the z of p, 0, the y of p).
+    c becomes the blend from c to (0.36, 0.36, 0.37) by (0.4 times the scratches at (along times 160) and (the length of (the x of p, 0, (the length of (0, the y of p, the z of p))))).
+    [ where the rim met a curb ]
+    Let curb be (the ramp of (the length of (0, the y of p, the z of p)) from 218.4 to 219.6) times (the ramp of (the noise at (along times 3, 7.5, 1.5)) from 0.1 to 0.3) times (the ramp of (the noise at (along times 90, the x of p, 3.5)) from -0.4 to 0).
+    c becomes the blend from c to (0.30, 0.30, 0.31) by curb.
+    The answer is the blend from c to (0.040, 0.028, 0.021) by (the brake dust at p with room as dusty as dusty).
+To find "the disc color at (p)":
+    Let r be the length of (0, the y of p, the z of p).
+    Let rubbed be (the ramp of r from 88 to 90) times (1 minus the ramp of r from 140.5 to 142)  times (the ramp of (the absolute value of (the x of p minus 8)) from 10 to 11).
+    Let steel be (0.50, 0.49, 0.48) times (0.86 plus 0.14 times (the noise at (r times 0.9, 2.5, 1.5)) plus 0.1 times (the noise at (r times 3.3, 5.5, 1.5))).
+    The answer is the blend from (the rust color at (p times 1.5)) to steel by rubbed.
+To find "how rubbed the disc is at (p)", use (the ramp of (the length of (0, the y of p, the z of p)) from 88 to 90) times (1 minus the ramp of (the length of (0, the y of p, the z of p)) from 140.5 to 142) times (the ramp of (the absolute value of (the x of p minus 8)) from 10 to 11).
+
+[ ---- other states of a car tire ---- ]
+[ On a car the axle sinks by about 14; without air by 60 and more. ]
+To find "the loaded car tire at (p) of (w) / (share) R (rim) worn by (worn) sunk by (sink) for (v)", use 0.8 times (the car tire at (p on a tire of radius (the tire radius of w / share R rim) for a rim of rim sunk by sink) of w / share R rim worn by worn for v).
+[ Old rubber: cracked by the sun around the wall and in the grooves, with moss and earth. ]
+To find "the old car tire at (p) of (w) / (share) R (rim) for (v)":
+    Let d be the car tire at p of w / share R rim worn by 0.85 for v.
+    If d is greater than 2, the answer is d minus 0.2.
+    Let q be the wheel place of p.
+    [ cracks run around the tire more than across ]
+    Let place be ((the x of q) times 0.9, (the y of q) times 120, (the z of q) times 0.9).
+    The answer is d plus 0.9 times (the cracks at (place plus (0, 90 times v, 0)) with fields of 7 and width 0.5) plus 0.1 times (the noise at (p divided by 2)).
+To find "the old tire color at (p) facing (n) for (v)":
+    Let c be the tire color at p facing n of radius 316 for v as dusty as 0.9.
+    Let q be the wheel place of p.
+    Let place be ((the x of q) times 0.9, (the y of q) times 120, (the z of q) times 0.9).
+    c becomes c times 1.25 plus (0.012, 0.012, 0.012).
+    c becomes c times (1 minus 0.6 times the cracks at (place plus (0, 90 times v, 0)) with fields of 7 and width 0.7).
+    Let moss be (the ramp of (the noise at (p divided by 23 plus (v, 5, 2)) plus 0.5 times the noise at (p divided by 5)) from 0.35 to 0.8) times (the ramp of (the y of n) from -0.2 to 0.5).
+    The answer is the blend from c to (0.050, 0.062, 0.021) by (0.75 times moss times (0.7 plus 0.5 times the noise at (p divided by 1.2))).
+
+[ ---- truck tire 315/80 R 22.5: 1075 high, 312 wide, four zigzag grooves 15 deep; steel disc wheel with ten nuts M22 on a circle of 335 (ISO 4107). ---- ]
+To find "the truck tire at (p) worn by (worn) for (v)":
+    Let q be the wheel place of p.
+    Let x be the x of q.
+    Let u be the absolute value of x.
+    Let r be the z of q.
+    Let big be the tire radius of 315 / 80 R 22.5.
+    Let hard be 285.75.
+    Let d be the tire outline at u and r of 315 / 80 R 22.5.
+    If d is greater than 14, the answer is d minus 9.
+    Let form be d.
+    Let deep be 15 minus 13 times worn.
+    If r is greater than big minus 75 and d is greater than -20:
+        Let s be (the y of q) times 60 divided by 6.283185307.
+        Let step be big times 0.104719755.
+        [ grooves that swing from side to side, with straight parts ]
+        Let swing be 5 times ((the larger of -0.55 and (the smaller of 0.55 and (1.6 times ((the absolute value of (2 times (s minus the whole part of s) minus 1)) times 2 minus 1)))) divided by 0.55).
+        Let side be either, when x is less than 0, -1 or else 1.
+        Let row be either, when u is less than 54, 27 or else 81.
+        Let way be (the absolute value of (u minus row minus side times swing times (either, when row is 27, 1 or else -1))) times 0.86 minus 5.5 minus 0.1 times (d plus deep).
+        Let void be way held within (minus deep minus d) with edges of 4.
+        d becomes d held within (d plus (15 minus deep) times (the ramp of (r minus big) from -45 to -20)) with edges of 0.1.
+        form becomes d hollowed by void with edges of 1.
+        [ thin cuts across the ribs, notches in the shoulder ]
+        Let cut be ((the absolute value of ((s plus 0.25 minus the whole part of (s plus 0.75)) times step plus 2 times (the sine of (u times 0.35)))) minus 0.5) held within (minus d minus 0.6 times deep) with edges of 0.2.
+        form becomes form hollowed by (cut held within (u minus 116) with edges of 0.2) with edges of 0.4.
+        Let notch be ((the absolute value of ((s minus the whole part of (s plus 0.5)) times step)) minus 5.5 minus 0.14 times (u minus 118)) held within ((118 minus u) held within (minus d minus 11 times (the ramp of (big minus r) from 70 to 20)) with edges of 3) with edges of 3.
+        form becomes form hollowed by notch with edges of 2.
+    If r is less than big minus 75 and d is greater than -4:
+        Let a be either, when x is less than 0, minus the y of q or else the y of q.
+        form becomes form minus 3 times (the bump of (r minus hard minus 34) over 7) minus 0.9 times (the bump of (r minus hard minus 22) over 1.3) minus 0.6 times (the bump of (r minus 452) over 1).
+        Let half be a minus pi times (the whole part of (a divided by pi plus 0.5)).
+        Let line be 6.
+        If the absolute value of half is less than 0.5:
+            line becomes 34 times (the word 11, 15, 18, 22, 1, 14, 20, 5, 0 at (half times 400 divided by 34, (r minus 400) divided by 34, 0) with 8 letters every 0.95) minus 3.2.
+        Otherwise:
+            Let along be ((half minus pi times (the whole part of (half divided by pi))) minus 1.570796) times 410.
+            line becomes 17 times (the word 33, 31, 35, 42, 38, 30, 0, 18, 0 at ((along plus 62) divided by 17, (r minus 410) divided by 17, 0) with 9 letters every 0.8) minus 1.7.
+            line becomes line joined with (17 times (the word 32, 32, 40, 35, 0, 0, 0, 0, 0 at ((along minus 28) divided by 17, (r minus 410) divided by 17, 0) with 4 letters every 0.8) minus 1.7).
+            line becomes line joined with (8 times (the word 18, 5, 7, 18, 15, 15, 22, 5, 0 at (along divided by 8, (r minus 386) divided by 8, 0) with 8 letters every 0.9) minus 0.8).
+        form becomes form joined to (the raised mark with line at d standing 1.2) with a fillet of 0.6.
+    form becomes the larger of form and (minus (d plus 16 plus 10 times the ramp of r from (big minus 60) to (big minus 25))).
+    The answer is form held within (hard minus r) with edges of 4.
+[ The steel wheel of a truck: a dished disc with ten hand holes and ten nuts. ]
+To find "the truck rim at (p)":
+    Let x be the x of p.
+    Let r be the length of (0, the y of p, the z of p).
+    Let far be the larger of (r minus 300) and (the absolute value of x minus 132).
+    If far is greater than 40, the answer is far.
+    Let u be the absolute value of x.
+    Let d be (the plate outline at (u minus 120) and (r minus 290) of 5 by 9 with corners of 4.6).
+    Let bed be 282 minus 26 times (the ramp of (u minus 100) from 0 to -40).
+    d becomes d joined to ((((the absolute value of (r minus bed)) minus 4) times (1 minus 0.34 times (the bump of (u minus 80) over 22))) held within (u minus 118) with edges of 2) with a fillet of 6.
+    [ the disc: flat at the hub, bent outward and back to the bed ]
+    Let dish be 74 minus 62 times (the ramp of r from 178 to 250) plus 14 times (the bump of (r minus 165) over 40).
+    Let slope be 1 minus 0.37 times (the bump of (r minus 214) over 42).
+    Let plate be ((the absolute value of (x minus dish)) minus 6) times slope.
+    plate becomes plate held within ((140.5 minus r) held within (r minus 262) with edges of 1) with edges of 3.
+    Let g be (the z of p, x, the y of p) folded into 10 parts around the height.
+    plate becomes plate hollowed by ((the length of (the x of g, the z of g minus 214, 0)) minus 21) with edges of 5.
+    The answer is d joined to plate with a fillet of 5.
+To find "the truck wheel nuts at (p) for (v)":
+    Let r be the length of (0, the y of p, the z of p).
+    Let far be the larger of (r minus 190) and (the absolute value of (the x of p minus 100)) minus 32.
+    If far is greater than 20, the answer is far.
+    Let turned be (the z of p, the x of p, the y of p) turned about the height by 0.314159265.
+    Let k be the part of turned out of 10 around the height.
+    Let b be (turned folded into 10 parts around the height) minus (0, 80.5, 167.5).
+    Let own be b turned about the height by (1.9 times k plus v).
+    Let out be the length of (the x of b, 0, the z of b).
+    Let nut be (the nut at (own minus (0, 5, 0)) for thread 22) joined with (the disc at out and (the y of b) of radius 23 from 0 to 6 with edges of 1.5).
+    The answer is nut joined with (the threaded rod at b of size 22 from -10 to 36).
+
+[ ---- bicycle wheel 37-622: 696 high (ISO 5775). 36 spokes of 2 millimeters, crossed three times, with nipples 12 long. ---- ]
+To find "the bicycle tire at (p) for (v)":
+    Let q be the wheel place of p.
+    Let u be the absolute value of the x of q.
+    Let r be the z of q.
+    Let d be ((the length of (u, r minus 329.5, 0)) minus 18.5) times 1.
+    If d is greater than 4, the answer is d minus 2.
+    If d is less than -4, the answer is d held within (313 minus r) with edges of 1.
+    Let turn be the y of q.
+    Let around be the angle of (u, 0, r minus 329.5).
+    Let form be d.
+    [ a smooth rib in the middle, slanted blocks beside it ]
+    Let s be turn times 130 divided by 6.283185307 plus (either, when the x of q is less than 0, 0.5 or else 0).
+    Let line be s plus 0.055 times (around times 18.5).
+    Let off be (line minus the whole part of (line plus 0.5)) times 16.6.
+    Let block be (0.9 minus (the absolute value of off) minus 0.9) plus 5.9.
+    Let arc be around times 18.5.
+    Let knobs be (minus block) held within ((3.6 minus arc) held within (arc minus 17 minus 2 times (the absolute value of (((the fractional part of (line times 0.5 plus 0.25)) minus 0.5) times 2))) with edges of 0.5) with edges of 1.
+    Let rib be (arc minus 2.4) joined with knobs.
+    form becomes form joined to (rib held within (d minus 1.7) with edges of 0.8) with a fillet of 0.8.
+    [ zigzag in the rib ]
+    form becomes form hollowed by (((the absolute value of ((the x of q) minus 0.8 times (the sine of (turn times 390)))) minus 0.35) held within (0.7 minus d) with edges of 0.2) with edges of 0.2.
+    [ lines and marks on the wall ]
+    form becomes form minus 0.45 times (the bump of (r minus 316.5) over 0.8) minus 0.35 times (the bump of (arc minus 38) over 0.7).
+    Let a be either, when the x of q is less than 0, minus turn or else turn.
+    Let half be a minus pi times (the whole part of (a divided by pi plus 0.5)).
+    If arc is greater than 24 and arc is less than 36:
+        Let at be half times 326.
+        Let line2 be 6 times (the word 11, 15, 18, 22, 1, 14, 20, 5, 0 at (at divided by 6, (30 minus arc) divided by 6, 0) with 8 letters every 0.95) minus 0.6.
+        line2 becomes line2 joined with (3.6 times (the word 33, 37, 41, 36, 32, 32, 0, 0, 0 at ((at minus 45) divided by 3.6, (30 minus arc) divided by 3.6, 0) with 6 letters every 0.86) minus 0.36).
+        form becomes form joined to (the raised mark with line2 at d standing 0.5) with a fillet of 0.2.
+    The answer is form held within (313 minus r) with edges of 1.
+To find "the bicycle rim at (p)":
+    Let x be the x of p.
+    Let r be the length of (0, the y of p, the z of p).
+    Let u be the absolute value of x.
+    Let far be (the length of (x, r minus 306, 0)) minus 18.
+    If far is greater than 15, the answer is far.
+    [ a hollow aluminum bar: brake tracks at the sides, rounded inside, hooks for the tire ]
+    Let d be ((u minus 12) held within (r minus 317.5) with edges of 1) held within ((298.5 plus 0.028 times u times u minus r) times 0.83) with edges of 1.5.
+    d becomes d hollowed by ((the plate outline at x and (r minus 320) of 9.4 by 9 with corners of 2) joined with ((the length of (u minus 8.6, r minus 315.4, 0)) minus 1.4)) with edges of 0.4.
+    [ the tracks are worn a little; a groove tells when the rim is done ]
+    d becomes d plus (the ramp of u from 11 to 11.5) times (0.35 times (the bump of (r minus 310) over 6) plus 0.35 times (the bump of (r minus 305.6) over 0.7) plus 0.03 times (the noise at (r times 2.3, 1.5, 3.5))).
+    [ holes of the spokes ]
+    Let turn be (the angle of (the z of p, 0, the y of p)) times 5.729577951 plus 0.5.
+    Let k be the whole part of (turn plus 0.5).
+    Let hole be (the length of ((turn minus k) times 53, x minus 2.6 times (1 minus 2 times ((k plus 36) modulo 2)), 0)) minus 2.3.
+    The answer is d hollowed by (hole held within (r minus 306) with edges of 0.2) with edges of 0.5.
+[ One family of nine spokes: they start on the flange at x = side times 34 and lean forward or back. 36 spokes crossed three times: each hole of the hub stands 60 degrees before or behind the hole of the rim it belongs to.
+With the holes of the hub 22.5 and the nipples 299 from the axle, each spoke lies on a line 20.2 from the axle and runs from 9.9 to 298.3 along it. ]
+To find "the spokes at (p) on side (side) leaning (lean) from (first)":
+    Let r be the larger of 22.5 and (the length of (0, the y of p, the z of p)).
+    Let turn be the angle of (the z of p, 0, the y of p).
+    [ along a straight line the angle changes as the arc cosine of 20.2 / r ]
+    Let bent be the angle of (the square root of (r times r minus 408.085), 0, 20.2011).
+    Let part be 0.6981317008.
+    Let k be the whole part of ((turn minus lean times bent minus first) divided by part plus 0.5).
+    Let a be first plus k times part.
+    Let along be (the z of p) times (the cosine of a) minus (the y of p) times (the sine of a).
+    Let up be (the z of p) times (the sine of a) plus (the y of p) times (the cosine of a).
+    along becomes along times lean.
+    [ now the spoke runs along the first axis at height 20.2 ]
+    Let start be (9.9078, 20.2011, side times 34).
+    Let end be (298.3168, 20.2011, side times 2.6).
+    Let q be (along, up, the x of p).
+    Let way be end minus start.
+    Let t be the larger of 0 and (the smaller of 1 and ((the dot product of (q minus start) and way) divided by (the dot product of way and way))).
+    Let out be the length of (q minus start minus way times t).
+    [ 2.0 thick; the nipple on the last 12, square where the key grips; threaded behind it ]
+    Let wire be out minus 1.
+    Let far be 298.3168 minus along.
+    Let nipple be ((out minus 1.95) held within ((the absolute value of (far minus 5.5)) minus 6.2) with edges of 0.3) hollowed by ((1.62 minus (the larger of (the absolute value of (up minus 20.2011)) and (the absolute value of (the x of p minus side times (2.6 plus 0.109 times far))))) held within ((the absolute value of (far minus 7)) minus 3.2) with edges of 0.2) with edges of 0.1.
+    [ the bent head on the flange ]
+    Let elbow be the bar at q from start to (9.9078, 20.2011, side times 30.5) of radius 1.05.
+    Let head be the length of ((q minus (9.9078, 20.2011, side times 30.2)) divided by (1, 1, 0.6)) minus 2.
+    The answer is (wire joined with nipple) joined with (elbow joined with (0.6 times head)).
+To find "the bicycle spokes at (p)":
+    Let r be the length of (0, the y of p, the z of p).
+    Let far be the larger of (r minus 301) and (the absolute value of the x of p minus 36).
+    If far is greater than 15, the answer is far.
+    Let one be (the spokes at p on side 1 leaning 1 from 0.1548803) joined with (the spokes at p on side 1 leaning -1 from 0.0196527).
+    The answer is one joined with ((the spokes at p on side -1 leaning 1 from 0.6784790) joined with (the spokes at p on side -1 leaning -1 from 0.5432514)).
+[ Hub: two flanges with 18 holes each, a waist, cones, washers and nuts on an axle M10. ]
+To find "the bicycle hub at (p)":
+    Let x be the x of p.
+    Let u be the absolute value of x.
+    Let r be the length of (0, the y of p, the z of p).
+    Let far be the larger of (r minus 27) and (u minus 72).
+    If far is greater than 15, the answer is far.
+    Let d be the disc at r and u of radius 26.5 from 30.6 to 33.8 with edges of 1.
+    [ the holes of one flange stand between those of the other ]
+    Let g be ((the z of p, x, the y of p) turned about the height by (0.0872664626 times (either, when x is less than 0, 1 or else -1))) folded into 18 parts around the height.
+    d becomes d hollowed by ((the length of (the x of g, 0, the z of g minus 22.5)) minus 1.35) with edges of 0.4.
+    d becomes d joined to (the disc at r and u of radius (11 plus 0.006 times x times x) from -5 to 38 with edges of 1.5) with a fillet of 4.
+    [ dust cap, cone with flats, washer with teeth, nut ]
+    d becomes d joined with (the disc at r and u of radius 9.5 from 37 to 40.5 with edges of 1).
+    Let flat be the disc at r and u of radius 8 from 40 to 45 with edges of 0.4.
+    d becomes d joined with (flat held within ((the absolute value of (the y of p)) minus 6.5) with edges of 0.3).
+    Let q be (the z of p, u minus 50, the y of p).
+    d becomes d joined with ((the nut at q for thread 10) joined with ((the disc at r and u of radius (9.7 plus 0.5 times (the cosine of (20 times (the angle of (the x of q, 0, the z of q))))) from 48 to 50 with edges of 0.3) joined with (the threaded rod at (the z of p, x, the y of p) of size 10 from -66 to 66))).
+    The answer is d.
+[ Valve of the inner tube with its knurled nut and cap. ]
+To find "the bicycle valve at (p)":
+    Let q be p turned about the width by 3.0543.
+    Let y be 298 minus the y of q.
+    Let out be the length of (the x of q, 0, the z of q).
+    If y is less than -30, the answer is the length of (out, y, 0) minus 10.
+    Let d be (the threaded rod at (the x of q, y, the z of q) of size 7.7 from -12 to 27) joined with (the disc at (out minus 0.25 times (the cosine of (14 times (the angle of (the x of q, 0, the z of q))))) and y of radius 7 from 0 to 3.5 with edges of 0.6).
+    The answer is d joined with (the disc at (out minus 0.2 times (the cosine of (16 times (the angle of (the x of q, 0, the z of q))))) and y of radius 4.9 from 24 to 37 with edges of 1.2).
+
+[ ---- looks of the other wheels ---- ]
+[ A painted steel wheel: light paint, dust from the brakes around the hand holes, rust that starts at the nuts and at the edge. ]
+To find "how rusty the steel wheel is at (p) for (v)":
+    Let r be the length of (0, the y of p, the z of p).
+    Let g be (the z of p, the x of p, the y of p) turned about the height by 0.314159265.
+    Let nuts be g folded into 10 parts around the height.
+    Let near be 1 minus the ramp of (the length of (the x of nuts, the z of nuts minus 167.5, 0)) from 23 to 38.
+    Let edge be the ramp of r from 288 to 298.
+    Let patchy be (the noise at (p divided by 9 plus (v, 0, 0))) plus 0.6 times (the noise at (p divided by 2.6)).
+    The answer is the ramp of (patchy plus 0.75 times near plus 0.55 times edge) from 0.72 to 0.95.
+To find "the steel wheel color at (p) with (room) for (v)":
+    Let r be the length of (0, the y of p, the z of p).
+    Let paint be (0.50, 0.50, 0.48) times (0.95 plus 0.08 times (the noise at (p divided by 40))).
+    Let closed be 1 minus the ramp of room from 3 to 9.8.
+    Let film be 0.35 plus 0.3 times (the noise at (p divided by 31)) plus 0.2 times (the noise at (p divided by 5)) plus 0.5 times closed.
+    paint becomes the blend from paint to (0.10, 0.075, 0.052) by (the larger of 0 and (the smaller of 0.9 and film)).
+    The answer is the blend from paint to (the rust color at p) by (how rusty the steel wheel is at p for v).
+[ Polished aluminum of a bicycle rim: brushed around by the brake, black dust above it. ]
+To find "the bicycle rim color at (p)":
+    Let r be the length of (0, the y of p, the z of p).
+    Let u be the absolute value of the x of p.
+    Let track be (the ramp of u from 11.4 to 11.9) times (the ramp of r from 303.4 to 304.2).
+    Let bright be (0.74, 0.74, 0.75) times (0.93 plus 0.07 times (the noise at (r times 4, 1.5, 2.5))).
+    Let dust be the larger of 0 and (0.10 plus 0.2 times (the noise at (p divided by 11)) plus 0.25 times track times (the noise at (r times 1.3, 5.5, 2.5))).
+    The answer is the blend from bright to (0.045, 0.042, 0.04) by dust.
+
+[ ---- kinds ---- ]
+[ Wheels stand on height 0; the axle is x and the outside looks along x. A thing that carries them turns and places them. ]
+A car wheel is a kind of thing. A car wheel is at most 0.7 meters big. A car wheel comes in 8 variants.
+A car wheel has a part called tire. A car wheel has a part called stones. A car wheel has a part called rim. A car wheel has a part called bolts. A car wheel has a part called cap.
+A car wheel has a part called valve. A car wheel has a part called weights. A car wheel has a part called disc. A car wheel has a part called caliper. A car wheel has a part called pads.
+The shape of the tire of a car wheel is (the car tire at ((the point) times 1000 minus (0, 316, 0)) of 205 / 55 R 16 worn by (0.11 times (the variant)) for (the variant)) divided by 1000.
+The shape of the stones of a car wheel is (the stones in the tread at ((the point) times 1000 minus (0, 316, 0)) of 205 / 55 R 16 for (the variant)) divided by 1000.
+The shape of the rim of a car wheel is (the alloy rim at ((the point) times 1000 minus (0, 316, 0))) divided by 1000.
+The shape of the bolts of a car wheel is (the wheel bolts at ((the point) times 1000 minus (0, 316, 0)) for (the variant)) divided by 1000.
+The shape of the cap of a car wheel is (the wheel cap at ((the point) times 1000 minus (0, 316, 0))) divided by 1000.
+The shape of the valve of a car wheel is (the valve at ((the point) times 1000 minus (0, 316, 0))) divided by 1000.
+The shape of the weights of a car wheel is (the balance weights at ((the point) times 1000 minus (0, 316, 0))) divided by 1000.
+The shape of the disc of a car wheel is (the brake disc at ((the point) times 1000 minus (0, 316, 0)) worn by 0.6) divided by 1000.
+The shape of the caliper of a car wheel is (the brake caliper at ((the point) times 1000 minus (0, 316, 0))) divided by 1000.
+The shape of the pads of a car wheel is (the brake pads at ((the point) times 1000 minus (0, 316, 0)) worn by 0.4) divided by 1000.
+The material of the tire of a car wheel is rubber. The material of the stones of a car wheel is stone. The material of the rim of a car wheel is metal. The material of the bolts of a car wheel is metal.
+The material of the cap of a car wheel is metal. The material of the valve of a car wheel is rubber. The material of the weights of a car wheel is metal. The material of the disc of a car wheel is metal.
+The material of the caliper of a car wheel is metal. The material of the pads of a car wheel is stone.
+The finest detail of the tire of a car wheel is 0.3 millimeters. The finest detail of the rim of a car wheel is 0.5 millimeters. The finest detail of the bolts of a car wheel is 0.3 millimeters. The finest detail of the disc of a car wheel is 0.5 millimeters.
+The color of the tire of a car wheel is the tire color at ((the point) times 1000 minus (0, 316, 0)) facing the surface direction of radius 316 for (the variant) as dusty as (0.2 plus 0.1 times (the variant)).
+The roughness of the tire of a car wheel is the tire roughness at ((the point) times 1000 minus (0, 316, 0)) as dusty as (0.2 plus 0.1 times (the variant)).
+The color of the stones of a car wheel is (0.24, 0.225, 0.2) times (0.8 plus 0.4 times the noise at (((the point) times 1000) divided by 9)). The roughness of the stones of a car wheel is 0.8.
+The color of the rim of a car wheel is the rim color at ((the point) times 1000 minus (0, 316, 0)) with (the alloy rim at ((the point) times 1000 minus (0, 316, 0) plus (the surface direction) times 10)) as dusty as (0.3 plus 0.1 times (the variant)).
+The metalness of the rim of a car wheel is 0.92 times (1 minus the brake dust at ((the point) times 1000 minus (0, 316, 0)) with (the alloy rim at ((the point) times 1000 minus (0, 316, 0) plus (the surface direction) times 10)) as dusty as (0.3 plus 0.1 times (the variant))).
+The roughness of the rim of a car wheel is 0.3.
+The color of the bolts of a car wheel is the blend from (0.55, 0.55, 0.54) to (the rust color at ((the point) times 1000)) by (the ramp of (the noise at ((the point) times 250)) from 0.25 to 0.6).
+The metalness of the bolts of a car wheel is 0.9 minus 0.9 times (the ramp of (the noise at ((the point) times 250)) from 0.25 to 0.6). The roughness of the bolts of a car wheel is 0.4.
+The color of the cap of a car wheel is (0.4, 0.4, 0.41). The metalness of the cap of a car wheel is 0.9. The roughness of the cap of a car wheel is 0.3.
+The color of the valve of a car wheel is (0.04, 0.035, 0.03). The roughness of the valve of a car wheel is 0.6.
+The color of the weights of a car wheel is (0.52, 0.53, 0.54). The metalness of the weights of a car wheel is 0.9. The roughness of the weights of a car wheel is 0.5.
+The color of the disc of a car wheel is the disc color at ((the point) times 1000 minus (0, 316, 0)). The metalness of the disc of a car wheel is how rubbed the disc is at ((the point) times 1000 minus (0, 316, 0)).
+The roughness of the disc of a car wheel is 0.85 minus 0.55 times how rubbed the disc is at ((the point) times 1000 minus (0, 316, 0)).
+The color of the caliper of a car wheel is the blend from (0.17, 0.165, 0.16) to (the rust color at ((the point) times 1000)) by (0.35 plus 0.4 times the noise at ((the point) times 83)). The roughness of the caliper of a car wheel is 0.7.
+The color of the pads of a car wheel is (0.05, 0.045, 0.04). The roughness of the pads of a car wheel is 0.9.
+
+A truck wheel is a kind of thing. A truck wheel is at most 1.1 meters big. A truck wheel comes in 4 variants.
+A truck wheel has a part called tire. A truck wheel has a part called rim. A truck wheel has a part called nuts.
+The shape of the tire of a truck wheel is (the truck tire at ((the point) times 1000 minus (0, 537.5, 0)) worn by (0.1 plus 0.2 times (the variant)) for (the variant)) divided by 1000.
+The shape of the rim of a truck wheel is (the truck rim at ((the point) times 1000 minus (0, 537.5, 0))) divided by 1000.
+The shape of the nuts of a truck wheel is (the truck wheel nuts at ((the point) times 1000 minus (0, 537.5, 0)) for (the variant)) divided by 1000.
+The material of the tire of a truck wheel is rubber. The material of the rim of a truck wheel is paint. The material of the nuts of a truck wheel is metal.
+The finest detail of the tire of a truck wheel is 0.5 millimeters. The finest detail of the rim of a truck wheel is 1 millimeters. The finest detail of the nuts of a truck wheel is 0.5 millimeters.
+The color of the tire of a truck wheel is the tire color at ((the point) times 1000 minus (0, 537.5, 0)) facing the surface direction of radius 537.75 for (the variant) as dusty as 0.6.
+The roughness of the tire of a truck wheel is the tire roughness at ((the point) times 1000 minus (0, 537.5, 0)) as dusty as 0.6.
+The color of the rim of a truck wheel is the steel wheel color at ((the point) times 1000 minus (0, 537.5, 0)) with (the truck rim at ((the point) times 1000 minus (0, 537.5, 0) plus (the surface direction) times 10)) for (the variant).
+The roughness of the rim of a truck wheel is 0.45 plus 0.4 times how rusty the steel wheel is at ((the point) times 1000 minus (0, 537.5, 0)) for (the variant).
+The color of the nuts of a truck wheel is the blend from (0.42, 0.40, 0.37) to (the rust color at ((the point) times 1000)) by (0.45 plus 0.5 times the noise at ((the point) times 166)). The metalness of the nuts of a truck wheel is 0.45. The roughness of the nuts of a truck wheel is 0.55.
+
+A bicycle wheel is a kind of thing. A bicycle wheel is at most 0.75 meters big. A bicycle wheel comes in 4 variants.
+A bicycle wheel has a part called tire. A bicycle wheel has a part called rim. A bicycle wheel has a part called spokes. A bicycle wheel has a part called hub. A bicycle wheel has a part called valve.
+The shape of the tire of a bicycle wheel is (the bicycle tire at ((the point) times 1000 minus (0, 348, 0)) for (the variant)) divided by 1000.
+The shape of the rim of a bicycle wheel is (the bicycle rim at ((the point) times 1000 minus (0, 348, 0))) divided by 1000.
+The shape of the spokes of a bicycle wheel is (the bicycle spokes at ((the point) times 1000 minus (0, 348, 0))) divided by 1000.
+The shape of the hub of a bicycle wheel is (the bicycle hub at ((the point) times 1000 minus (0, 348, 0))) divided by 1000.
+The shape of the valve of a bicycle wheel is (the bicycle valve at ((the point) times 1000 minus (0, 348, 0))) divided by 1000.
+The material of the tire of a bicycle wheel is rubber. The material of the rim of a bicycle wheel is metal. The material of the spokes of a bicycle wheel is metal. The material of the hub of a bicycle wheel is metal. The material of the valve of a bicycle wheel is metal.
+The finest detail of the tire of a bicycle wheel is 0.4 millimeters. The finest detail of the rim of a bicycle wheel is 0.5 millimeters. The finest detail of the spokes of a bicycle wheel is 0.4 millimeters. The finest detail of the hub of a bicycle wheel is 0.4 millimeters.
+The color of the tire of a bicycle wheel is the tire color at ((the point) times 1000 minus (0, 348, 0)) facing the surface direction of radius 348 for (the variant) as dusty as (0.1 plus 0.2 times (the variant)). The roughness of the tire of a bicycle wheel is 0.65.
+The color of the rim of a bicycle wheel is the bicycle rim color at ((the point) times 1000 minus (0, 348, 0)). The metalness of the rim of a bicycle wheel is 0.9. The roughness of the rim of a bicycle wheel is 0.28.
+The color of the spokes of a bicycle wheel is (0.62, 0.62, 0.62). The metalness of the spokes of a bicycle wheel is 1. The roughness of the spokes of a bicycle wheel is 0.25.
+The color of the hub of a bicycle wheel is (0.6, 0.6, 0.61). The metalness of the hub of a bicycle wheel is 0.9. The roughness of the hub of a bicycle wheel is 0.3.
+The color of the valve of a bicycle wheel is (0.80, 0.62, 0.34). The metalness of the valve of a bicycle wheel is 0.9. The roughness of the valve of a bicycle wheel is 0.35.

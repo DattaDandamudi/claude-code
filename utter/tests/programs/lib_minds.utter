@@ -1,0 +1,127 @@
+[ Choices follow the needs, the reasons are the numbers that decided, and plans are the cheapest there are. ]
+This program uses the library "minds".
+To "show why mind (n)":
+    Say "  chose " followed by (what mind n chose) followed by " for " followed by (what drives mind n) followed by " at " followed by ((how strongly it drives mind n) with 2 decimals) followed by "; second " followed by (what else mind n thought of).
+[ Tries every row of deeds up to a length: slow, simple, and surely right. ]
+To find "the cheapest of (depth) deeds from (now) to (goal)":
+    If (the bits shared by now and goal) is goal, the answer is 0.
+    If depth is 0, the answer is 1000.
+    Let least be 1000.
+    For each d from 1 to the length of names of deeds:
+        Let before be item d of facts before deeds.
+        If (the bits shared by now and before) is before:
+            Let next be the bits of (now minus (the bits shared by now and (item d of facts ended by deeds))) or (item d of facts after deeds).
+            If next is not now, least becomes the smaller of least and ((item d of costs of deeds) plus (the cheapest of (depth minus 1) deeds from next to goal)).
+    The answer is least.
+When the program starts:
+    Know the need "hunger", growing by 0.12 an hour.
+    Know the need "tiredness", growing by 0.06 an hour.
+    Know the need "work", growing by 0.05 an hour.
+    Let 1 minds live.
+    Offer "eat" at (100, 0, 0) for mind 0, taking 1.5 of "hunger" an hour, from 7 to 22 o'clock.
+    Offer "sleep" at (0, 0, 0) for mind 1, taking 0.17 of "tiredness" an hour, from 0 to 24 o'clock.
+    Offer "work" at (0, 0, 300) for mind 1, taking 0.13 of "work" an hour, from 8 to 18 o'clock.
+    Let meters be a list of 100, 0 and 300.
+    Say "hungry at noon".
+    Set need 1 of mind 1 to 0.9.
+    Set need 2 of mind 1 to 0.3.
+    Set need 3 of mind 1 to 0.5.
+    Let mind 1 choose at (0, 0, 0) at 12 o'clock.
+    Show why mind 1.
+    Say "hungry at night, when all is closed, and tired".
+    Set need 2 of mind 1 to 0.6.
+    Let mind 1 choose at (0, 0, 0) at 2 o'clock.
+    Show why mind 1.
+    Say "fed and awake in the morning".
+    Set need 1 of mind 1 to 0.1.
+    Set need 2 of mind 1 to 0.05.
+    Set need 3 of mind 1 to 0.8.
+    Let mind 1 choose at (0, 0, 0) at 9 o'clock.
+    Show why mind 1.
+
+    [ A week of somebody who only follows needs, looked at every 5 minutes. Is what it chose really worth most, and is the reason the need of that offer? ]
+    Set need 1 of mind 1 to 0.2.
+    Set need 2 of mind 1 to 0.05.
+    Set need 3 of mind 1 to 0.4.
+    Let hours be a list of 0, 0, 0 and 0.
+    Let wrong be 0.
+    Let changes be 0.
+    Let peak be 0.
+    Let place be 1.
+    For each step from 0 to 2015:
+        Let hour be step divided by 12.
+        Let before be item 1 of choices of minds.
+        Let most be 0.2.
+        Let best be 0.
+        Let next most be 0.2.
+        Let next best be 0.
+        For each o from 1 to 3:
+            Let worth be the worth of offer o to mind 1 at hour with a way of ((item o of meters) divided by 80) minutes.
+            If worth is greater than most:
+                Next most becomes most.
+                Next best becomes best.
+                Most becomes worth.
+                Best becomes o.
+            Otherwise:
+                If worth is greater than next most:
+                    Next most becomes worth.
+                    Next best becomes o.
+        Let mind 1 choose at (0, 0, 0) at hour o'clock.
+        Let chosen be item 1 of choices of minds.
+        If best is not chosen, wrong increases by 1.
+        If next best is not (item 1 of second choices), wrong increases by 1.
+        If chosen is greater than 0:
+            If (item (item chosen of needs of offers) of names of needs) is not what drives mind 1, wrong increases by 1.
+            If chosen is not before and how strongly it drives mind 1 is not the level of need (item chosen of needs of offers) of mind 1, wrong increases by 1.
+        If chosen is not before, changes increases by 1.
+        Let 0.0833333 hours pass for mind 1, who yes what it chose.
+        Item (chosen plus 1) of hours increases by 0.0833333.
+        Peak becomes the larger of peak and the level of need 1 of mind 1.
+    Say "a week: nothing " followed by ((item 1 of hours) with 0 decimals) followed by " h, eats " followed by ((item 2 of hours) with 0 decimals) followed by " h, sleeps " followed by ((item 3 of hours) with 0 decimals) followed by " h, works " followed by ((item 4 of hours) with 0 decimals) followed by " h; " followed by changes followed by " changes, hunger at most " followed by (peak with 2 decimals) followed by "; choices or reasons that do not fit: " followed by wrong.
+
+    [ Plans. ]
+    Teach the deed "take the key" at a cost of 1, which needs (a list of "at the desk"), makes (a list of "has the key") and ends (an empty list of texts).
+    Teach the deed "walk to the desk" at a cost of 4, which needs (an empty list of texts), makes (a list of "at the desk") and ends (a list of "at the door").
+    Teach the deed "walk to the door" at a cost of 4, which needs (an empty list of texts), makes (a list of "at the door") and ends (a list of "at the desk").
+    Teach the deed "unlock the door" at a cost of 1, which needs (a list of "at the door" and "has the key"), makes (a list of "door open") and ends (an empty list of texts).
+    Teach the deed "break the door" at a cost of 20, which needs (a list of "at the door"), makes (a list of "door open") and ends (an empty list of texts).
+    Teach the deed "go out" at a cost of 1, which needs (a list of "at the door" and "door open"), makes (a list of "outside") and ends (a list of "at the door").
+    Say "to get out: " followed by (the items of (the plan from (a list of "at the door") to (a list of "outside")) joined by ", ").
+    Item 1 of costs of deeds becomes 50.
+    Say "when the key is hard to get: " followed by (the items of (the plan from (a list of "at the door") to (a list of "outside")) joined by ", ").
+    Say "already there: " followed by (the length of (the plan from (a list of "outside") to (a list of "outside"))) followed by " deeds".
+    Say "to fly: " followed by (either, when (the plan from (a list of "outside") to (a list of "in the air")) is (a list of ""), "there is no way" or else "there is a way").
+
+    [ 200 made-up worlds of 5 facts and 6 deeds against trying everything. ]
+    Let unlike be 0.
+    Let possible be 0.
+    Let facts be a list of "a", "b", "c", "d" and "e".
+    Empty names of facts.
+    Note the facts facts.
+    200 times:
+        Empty names of deeds.
+        Empty costs of deeds.
+        Empty facts before deeds.
+        Empty facts after deeds.
+        Empty facts ended by deeds.
+        For each d from 1 to 6:
+            Teach the deed (d as text) at a cost of (a random whole number between 1 and 9), which needs (a list of (item (a random whole number between 1 and 5) of facts) and (item (a random whole number between 1 and 5) of facts)), makes (a list of (item (a random whole number between 1 and 5) of facts)) and ends (a list of (item (a random whole number between 1 and 5) of facts)).
+        Let from be a list of (item (a random whole number between 1 and 5) of facts) and (item (a random whole number between 1 and 5) of facts).
+        Let to be a list of (item (a random whole number between 1 and 5) of facts) and (item (a random whole number between 1 and 5) of facts).
+        Let plan be the plan from from to to.
+        Let cost be 0.
+        [ Does it do what it says? Each deed must be allowed when its turn comes. ]
+        Let now be the picture of from.
+        For each step in plan:
+            If step is "":
+                Cost becomes 1000.
+            Otherwise:
+                Let d be the number written in step.
+                If (the bits shared by now and (item d of facts before deeds)) is not (item d of facts before deeds), unlike increases by 1.
+                Now becomes the bits of (now minus (the bits shared by now and (item d of facts ended by deeds))) or (item d of facts after deeds).
+                Cost increases by item d of costs of deeds.
+        If cost is less than 1000:
+            Possible increases by 1.
+            If (the bits shared by now and (the picture of to)) is not (the picture of to), unlike increases by 1.
+        If (the cheapest of 6 deeds from (the picture of from) to (the picture of to)) is not cost, unlike increases by 1.
+    Say "200 worlds, a way in " followed by possible followed by ", unlike trying everything: " followed by unlike.

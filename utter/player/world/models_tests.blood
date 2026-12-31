@@ -4,6 +4,7 @@ namespace player.world
 const FINE_CUBE: i64 = 0
 const FINE_SHEET: i64 = 1
 const FINE_BODY: i64 = 2
+const FINE_CRUMBS: i64 = 3
 
 fn at_least(a: f32, b: f32) -> f32 { most(a, b) }
 /// The distance to a rod from a to b.
@@ -12,7 +13,20 @@ fn to_rod(p: Point, a: Point, b: Point, r: f32) -> f32 {
     p.minus(a).minus(d.times(clamp(p.minus(a).dot(d) / d.dot(d), 0.0, 1.0))).length() - r
 }
 fn finger_at(i: u64) -> f32 { -0.027 + 0.018 * i.to_f32() }
+const CRUMBS: u64 = 36
+/// Small balls far from each other in a cube of 1 m: the first ones in the middle of the cube, where the corners of large
+/// cells lie, the others anywhere.
+fn crumb_at(i: u64) -> Point {
+    let k = i.to_f32()
+    if i < 18 { return point(0.0, -0.45 + 0.051 * k, 0.0) }
+    point(0.4 * sin(k * 2.4), -0.45 + 0.047 * (k - 18.0), 0.4 * sin(k * 2.4 + 1.6))
+}
 fn fine_distance(part: i64, p: Point) -> f32 {
+    if part == FINE_CRUMBS {
+        let d: f32 = 1.0e9
+        for i in 0..CRUMBS { d = least(d, p.minus(crumb_at(i)).length()) }
+        return d - 0.004
+    }
     if part == FINE_CUBE {
         // sharp edges of 20 cm, and a round hole through it
         let d = at_least(std.f32.abs(p.x), at_least(std.f32.abs(p.y), std.f32.abs(p.z))) - 0.1
@@ -150,6 +164,19 @@ test "a cube with a hole is closed and keeps its corners, a thin sheet has no ho
         assert farthest(sheet, FINE_SHEET) < 0.0002
         let thin = volume_inside(sheet, sheet.points.row())
         assert thin > 0.0000080 && thin < 0.0000090
+    }
+}
+test "nothing small is missed in a large empty cube" {
+    provide { std.Unsafe, player.Machine, Work, FineShapes } {
+        let _ = player.open_tables()
+        let crumbs = detailed_mesh(fine_model(FINE_CRUMBS, 0.5, 0.001)).mesh
+        assert open_edges(crumbs) == 0
+        assert farthest(crumbs, FINE_CRUMBS) < 0.0001
+        for i in 0..CRUMBS {
+            let corners: u64 = 0
+            for k in 0..crumbs.points.count { if crumbs.points.get(k).minus(crumb_at(i)).length() < 0.005 { corners += 1 } }
+            assert corners > 50
+        }
     }
 }
 test "colors follow the corners through all levels" {
@@ -342,26 +369,27 @@ pub shareable extern service FineProgram {
     @c_symbol("player_fine_parts") fn fine_parts() -> std.ffi.CFn<fn(i64, u64, u64)>
 }
 test "a kind with parts, variants and bones becomes meshes, and its things can be posed" {
-    provide { std.Unsafe, player.Machine, Work, FineProgram } {
+    provide { std.Unsafe, player.Machine, Work, FineProgram, FineGrowth } {
         let _ = player.open_tables()
         let game = player.G_GAME
         let kept = claim(256)
         player.copy_bytes(kept, game, 256)
-        // Kind 1 has 2 variants, the parts 3 to 5 and the bones 5 to 12
+        // Kind 1 has 2 variants, the parts 3 to 6 and the bones 5 to 12. Part 6 is grass on the cube
         let rows = claim_zeros(4096)
         let variants = row<f32>(rows + 3072)
         for i in 0..FINE_THINGS { variants.set(i, (i % 2).to_f32()) }
-        let numbers = [2u32, 3, 3, FINE_BONES.to_u32(), 5]
+        let numbers = [2u32, 4, 3, FINE_BONES.to_u32(), 5]
         for i in 0..5u64 { player.put_u32(rows + 32 + i * 4, numbers[i]) }
         player.put_u64(rows + 32 + 24, variants.at)
-        for p in 3..6u64 {
+        for p in 3..7u64 {
             let at = rows + 256 + p * 64
             player.put_u32(at + 8, 1)
             player.put_u32(at + 12, if p == 5 { 7 } else { 1 })
             player.put_f32(at + 16, 0.004)
-            player.put_u32(at + 20, if p == 5 { 3 } else { NONE })
-            player.put_u32(at + 24, PART_VARIES)
-            player.put_u32(at + 28, NONE)
+            player.put_u32(at + 20, if p >= 5 { 3 } else { NONE })
+            player.put_u32(at + 24, if p == 6 { PART_GROWS } else { PART_VARIES })
+            player.put_u32(at + 28, if p == 6 { 5 } else { NONE })
+            player.put_f32(at + 32, 10000.0)
         }
         for b in 0..FINE_BONES {
             let (_, _, up) = fine_bone(b)
@@ -369,9 +397,10 @@ test "a kind with parts, variants and bones becomes meshes, and its things can b
         }
         player.put_u64(rows + 2048, FineProgram.fine_rest_of_kind().raw())
         player.put_u64(rows + 2056, FineProgram.fine_pose().raw())
+        player.put_u64(rows + 2064, FineGrowth.fine_growth().raw())
         player.put_f32(rows + 2100 + KIND_BYTES + KIND_REACH, 0.5)
         player.put_u64(game + KIND_ROWS, rows)
-        player.put_u32(rows + 256 - 16, 6)
+        player.put_u32(rows + 256 - 16, 7)
         player.put_u64(game + PART_ROWS, rows + 256)
         player.put_u64(game + BONE_ROWS, rows + 1024)
         player.put_u64(game + MODEL_CALLS, rows + 2048)
@@ -385,10 +414,13 @@ test "a kind with parts, variants and bones becomes meshes, and its things can b
         kinds.set(1, build_kind(1, mut meshes, mut models))
         let k = kinds.get(1)
         let parts = part_rows()
-        assert parts.count == 6 && parts.made.get(5) == 7 && parts.changes.get(3).to_u32() == PART_VARIES && parts.fine.get(4) == 0.004
+        assert parts.count == 7 && parts.made.get(5) == 7 && parts.changes.get(3).to_u32() == PART_VARIES && parts.fine.get(4) == 0.004
         // Two variants of the body and the cube; the part without a shape has no mesh
         assert meshes.count == 4 && models.count == 4
-        assert [k.meshes.get(0), k.meshes.get(1), k.meshes.get(2), k.meshes.get(3), k.meshes.get(5)] == [0, NONE, 1, 2, 3]
+        assert [k.meshes.get(0), k.meshes.get(1), k.meshes.get(2), k.meshes.get(3)] == [0, NONE, 1, NONE]
+        assert [k.meshes.get(4), k.meshes.get(5), k.meshes.get(6), k.meshes.get(7)] == [2, NONE, 3, NONE]
+        assert k.strands.get(2).strands == 0 && k.strands.get(3).strands > 100 && k.strands.get(3).material == ENTITY.to_u32() + 6
+        assert k.strands.get(3).bones.get(0) == 3 && k.strands.get(7).strands > 100
         assert models.get(2).variant == 1.0 && models.get(3).part == 5 && meshes.get(3).dress.get(0).material == ENTITY.to_u32() + 5
         for i in 0..4u64 { assert open_edges(meshes.get(i)) == 0 }
         // The cube follows the hand and nothing else

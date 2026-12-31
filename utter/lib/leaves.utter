@@ -1,0 +1,281 @@
+[ Leaves of linden, plane, maple, oak and ivy, and grass. Lengths are millimeters. A leaf grows along z from the end of its stalk at 0, x is across it, its upper side looks up along y. v is the variant: no two leaves are the same.
+Sizes are those of floras for central Europe: linden (Tilia cordata) blade 60 long, stalk 35; plane (Platanus x hispanica) 150 long, 170 wide, stalk 60 with a hollow foot that hides the bud; Norway maple (Acer platanoides) 120 long, 145 wide, stalk 110;
+oak (Quercus robur) 110 long, 62 wide, stalk 5; ivy (Hedera helix) 60 long, stalk 45. Blades are 0.25 thick. ]
+This program uses the library "geometry".
+This program uses the library "patterns".
+This program uses the library "details".
+
+To find "the leaf luck (n) of (v)", use the fractional part of (43758.5453 times (the sine of (v times 12.9898 plus n times 78.233 plus 4.1))).
+
+[ ---- veins: how high they stand on the lower side, in millimeters. ---- ]
+[ One middle vein along z, side veins every step that lean forward, thin rungs between them, and the finest net. shift moves the veins of the left side. ]
+To find "the feather veins at (x) and (z) of length (long) every (step) leaning (lean) shifted by (shift)":
+    Let a be the absolute value of x.
+    Let share be the larger of 0 and (the smaller of 1 and (z divided by long)).
+    Let main be (0.85 minus 0.62 times share) times (the bump of x over (1.15 minus 0.75 times share)) times (the ramp of (long minus z) from 0 to 4) times (the ramp of z from -2 to 0).
+    [ side veins bend toward the tip ]
+    Let s be z minus lean times a minus 0.0045 times a times a plus (either, when x is less than 0, shift or else 0) minus 0.12 times step.
+    Let k be the whole part of (s divided by step plus 0.5).
+    Let off be (s minus k times step) divided by (the length of (1, lean plus 0.009 times a, 0)).
+    Let fade be 1 minus 0.75 times (the ramp of a from 0 to (0.42 times long)).
+    Let side be 0.34 times fade times (the bump of off over (0.62 times fade)) times (the ramp of k from -0.6 to 0).
+    [ rungs from side vein to side vein, bent and not all alike ]
+    Let warp be the noise at (x divided by 5.5, z divided by 5.5, 2.5).
+    Let rung be (a times 1.25 plus 0.3 times off plus 1.3 times warp).
+    Let third be 0.11 times (the bump of (rung minus 2.9 times (the whole part of (rung divided by 2.9 plus 0.5))) over 0.24).
+    Let net be 0.055 times (1 minus the ramp of (the absolute value of (the noise at (x divided by 0.85, z divided by 0.85, 6.5))) from 0.04 to 0.20).
+    The answer is the larger of (the larger of main and side) and (the larger of third and net).
+[ Veins that spread like fingers from the stalk: one ahead, one at first and one at second degrees on each side; each carries its own side veins. ]
+To find "the hand veins at (x) and (z) of length (long) with fingers at (first) and (second) every (step)":
+    Let a be the absolute value of x.
+    Let turn be (the angle of (a, 0, z)) times 57.29578.
+    Let ray be either, when turn is less than (first divided by 2), 0 or else (either, when turn is less than ((first plus second) divided by 2), first or else second).
+    Let r be ray times 0.01745329.
+    Let lx be a times (the cosine of r) minus z times (the sine of r).
+    Let lz be a times (the sine of r) plus z times (the cosine of r).
+    If ray is 0, lx becomes x.
+    The answer is the feather veins at lx and lz of length (long times (1 minus 0.0042 times ray)) every step leaning 0.85 shifted by (0.45 times step).
+
+[ ---- outlines: how far a place is outside the blade, negative inside ---- ]
+[ A point that starts r wide at a and ends sharp at b. ]
+To find "the spike at (q) from (a) to (b) of radius (r)":
+    Let way be b minus a.
+    Let from be q minus a.
+    Let t be the larger of 0 and (the smaller of 1 and ((the dot product of from and way) divided by (the dot product of way and way))).
+    The answer is ((the length of (from minus way times t)) minus r times (1 minus t)) times 0.96.
+[ Teeth like those of a saw that lean toward the tip: add them to an outline. along runs with the edge. ]
+To find "the saw teeth at (along) every (step) as deep as (deep)":
+    Let f be the fractional part of (along divided by step).
+    [ rises slowly, falls fast; the tip is a little round ]
+    The answer is deep times ((either, when f is less than 0.8, f divided by 0.8 or else (1 minus f) divided by 0.2) minus 0.5).
+To find "the crooked leaf (x) and (z) for (v)":
+    [ nothing that grew is even: both halves differ ]
+    Let a be the noise at (x divided by 45, z divided by 45, v times 3.7 plus 0.5).
+    Let b be the noise at (x divided by 45 plus 9, z divided by 45, v times 3.7 plus 0.5).
+    The answer is (x plus 3.2 times a plus 0.02 times x times (the sine of (v times 2.1)), 0, z plus 3 times b).
+
+To find "the linden outline at (x) and (z) for (v)":
+    Let q be the crooked leaf x and z for v.
+    Let a be the absolute value of the x of q.
+    Let w be the z of q.
+    Let round be (the length of (a minus 11, w minus 17, 0)) minus 19.5.
+    Let t be the larger of 0 and ((w minus 14) divided by 50).
+    [ the sides run in a bow to a drawn-out tip ]
+    Let wide be 31 times (1 minus t times t times (1.75 minus 0.75 times t)) times (1 minus 0.28 times (the bump of (t minus 0.88) over 0.3)).
+    Let upper be ((a minus wide) times 0.66) held within ((14 minus w) held within ((w minus 64) times 0.5) with edges of 1) with edges of 2.
+    Let d be round joined to upper with a fillet of 5.
+    The answer is d minus (the saw teeth at (w plus 0.45 times a) every 2.6 as deep as 1.5).
+To find "the maple lobe at (q)":
+    [ one finger of a maple leaf, 100 long: nearly straight sides, long thin tips ]
+    Let a be the absolute value of the x of q.
+    Let w be (a, 0, the z of q).
+    Let d be the spike at w from (0, 0, 10) to (0, 0, 101) of radius 20.
+    d becomes d joined to (the spike at w from (4, 0, 48) to (30, 0, 79) of radius 11) with a fillet of 7.
+    d becomes d joined to (the spike at w from (3, 0, 68) to (15, 0, 92) of radius 6) with a fillet of 5.
+    The answer is d.
+To find "the maple outline at (x) and (z) for (v)":
+    Let q be the crooked leaf x and z for v.
+    Let a be the absolute value of the x of q.
+    Let w be the z of q.
+    Let d be (the maple lobe at ((the x of q, 0, w) divided by 1.18)) times 1.18.
+    [ fingers at 48 and 98 degrees ]
+    d becomes d joined to (the maple lobe at (a times 0.66913 minus w times 0.74314, 0, a times 0.74314 plus w times 0.66913)) with a fillet of 11.
+    d becomes d joined to ((the maple lobe at ((a times -0.13917 minus w times 0.99027, 0, a times 0.99027 minus w times 0.13917) divided by 0.58)) times 0.58) with a fillet of 11.
+    The answer is d.
+To find "the plane outline at (x) and (z) for (v)":
+    Let q be the crooked leaf x and z for v.
+    Let a be the absolute value of the x of q.
+    Let w be the z of q.
+    Let one be (a, 0, w).
+    Let two be (a times 0.70711 minus w times 0.70711, 0, a times 0.70711 plus w times 0.70711).
+    Let twos be (the absolute value of the x of two, 0, the z of two).
+    Let three be (a times -0.17365 minus w times 0.98481, 0, a times 0.98481 minus w times 0.17365).
+    Let d be the spike at one from (0, 0, 22) to (0, 0, 150) of radius 42.
+    d becomes d joined to (the spike at one from (18, 0, 72) to (43, 0, 103) of radius 13) with a fillet of 10.
+    d becomes d joined to (the spike at one from (12, 0, 98) to (25, 0, 124) of radius 8) with a fillet of 7.
+    Let e be the spike at two from (0, 0, 22) to (0, 0, 128) of radius 39.
+    e becomes e joined to (the spike at twos from (16, 0, 66) to (37, 0, 92) of radius 12) with a fillet of 9.
+    e becomes e joined to (the spike at twos from (9, 0, 88) to (20, 0, 108) of radius 7) with a fillet of 6.
+    d becomes d joined to e with a fillet of 14.
+    d becomes d joined to (the spike at three from (0, 0, 5) to (0, 0, 64) of radius 20) with a fillet of 12.
+    The answer is d.
+To find "the oak outline at (x) and (z) for (v)":
+    Let q be the crooked leaf x and z for v.
+    Let a be the absolute value of the x of q.
+    Let w be the z of q.
+    Let t be the larger of 0 and (the smaller of 1 and (w divided by 110)).
+    [ widest above the middle; round lobes that lean forward, with deeper bays between them ]
+    Let wide be 5 plus 27 times (the sine of (3.14159 times (t to the power of 1.35))) plus 3 times (the bump of (t minus 0.03) over 0.05).
+    Let wave be the cosine of (6.283185 times ((w minus 0.62 times a plus 4 times (the noise at (w divided by 40, v, (either, when x is less than 0, 3.5 or else 7.5)))) divided by 18.5)).
+    Let bay be 0.80 plus 0.20 times wave minus 0.09 times (1 minus wave times wave).
+    The answer is ((a minus wide times bay) times 0.55) held within ((minus w) held within (w minus 110) with edges of 1) with edges of 6.
+To find "the ivy outline at (x) and (z) for (v)":
+    Let q be the crooked leaf x and z for v.
+    Let a be the absolute value of the x of q.
+    Let w be the z of q.
+    Let d be the spike at (a, 0, w) from (0, 0, 12) to (0, 0, 60) of radius 17.
+    d becomes d joined to (the spike at (a, 0, w) from (0, 0, 10) to (34, 0, 31) of radius 14) with a fillet of 9.
+    The answer is d joined to (the spike at (a, 0, w) from (4, 0, 4) to (24, 0, -11) of radius 11) with a fillet of 6.
+
+[ ---- what happens to a leaf ---- ]
+[ How far the blade is bent up or down. ]
+To find "the leaf bend at (x) and (z) of length (long) for (v)":
+    Let a be x divided by long.
+    Let b be z divided by long.
+    Let one be the leaf luck 1 of v.
+    Let two be the leaf luck 2 of v.
+    The answer is long times ((0.10 plus 0.35 times one) times a times a minus (0.02 plus 0.16 times two) times b times b plus 0.035 times (the sine of (b times 8 plus v times 2)) times a times 2 plus 0.03 times (the noise at (a times 3, b times 3, v plus 0.5))).
+[ Holes that beetles and caterpillars ate, up to three; negative inside. Every third leaf is whole. ]
+To find "the eaten holes at (x) and (z) of length (long) for (v)":
+    If the leaf luck 3 of v is less than 0.34, the answer is 50.
+    Let rough be 1.1 times (the noise at (x divided by 1.6, z divided by 1.6, v plus 0.5)) plus 0.4 times (the noise at (x divided by 0.5, z divided by 0.5, v plus 0.5)).
+    Let one be (the length of (x minus long times (0.4 times (the leaf luck 4 of v) minus 0.2), z minus long times (0.25 plus 0.4 times (the leaf luck 5 of v)), 0)) minus 1.2 minus 3 times (the leaf luck 6 of v).
+    Let two be (the length of (x minus long times (0.4 times (the leaf luck 7 of v) minus 0.2), z minus long times (0.2 plus 0.4 times (the leaf luck 8 of v)), 0)) minus 0.8 minus 1.8 times (the leaf luck 9 of v).
+    Let three be (the length of (x minus long times 0.05, z minus long times 0.62, 0)) minus 2.6 times (the leaf luck 10 of v).
+    The answer is ((one joined with two) joined with three) plus rough.
+[ Blade from its outline and the height of its veins: up is measured from the bent middle. The upper side has furrows where the lower has ridges, and the fields between the veins bulge a little. ]
+To find "the blade of (outline) with veins of (veins) at (up)":
+    Let upper be up minus 0.125 plus 0.22 times veins.
+    Let lower be minus up minus 0.125 minus veins.
+    The answer is (outline held within (the larger of upper and lower) with edges of 0.10) times 0.8.
+[ Stalk from the blade back to the twig, bent, with a thicker foot where it broke off. It is foot thick there. ]
+To find "the leaf stalk at (p) as long as (long) and as thick as (thick) with a foot of (foot)":
+    Let t be the larger of 0 and (the smaller of 1 and (minus the z of p divided by long)).
+    Let sag be 0.10 times long times t times t.
+    Let r be thick divided by 2 plus (foot minus thick) divided by 2 times (the ramp of t from 0.86 to 1).
+    Let from be (the x of p minus 0.05 times long times (the sine of (3 times t)), the y of p plus 0.4 plus sag, (the z of p plus long times t)).
+    [ a furrow runs along its upper side ]
+    Let furrow be 0.22 times thick times (the bump of (the x of from) over (0.3 times thick)) times (the ramp of (the y of from) from 0 to (0.3 times thick)).
+    The answer is ((the length of from) minus r plus furrow) times 0.9.
+
+[ ---- the leaves: p in millimeters ---- ]
+To find "the linden leaf at (p) for (v)":
+    Let x be the x of p.
+    Let z be the z of p.
+    Let up be the y of p minus (the leaf bend at x and z of length 64 for v).
+    Let line be the linden outline at x and z for v.
+    Let stalk be the leaf stalk at p as long as 35 and as thick as 1.3 with a foot of 2.4.
+    If line is greater than 3 or (the absolute value of up) is greater than 4, the answer is stalk joined with (0.75 times (the length of (the larger of 0 and line, the larger of 0 and ((the absolute value of up) minus 1.2), 0))).
+    line becomes line held within (minus (the eaten holes at x and z of length 60 for v)) with edges of 0.1.
+    The answer is (the blade of line with veins of (the feather veins at x and z of length 62 every 8.5 leaning 0.72 shifted by 3) at up) joined to stalk with a fillet of 0.5.
+To find "the maple leaf at (p) for (v)":
+    Let x be the x of p.
+    Let z be the z of p.
+    Let up be the y of p minus (the leaf bend at x and z of length 120 for v).
+    Let line be the maple outline at x and z for v.
+    Let stalk be the leaf stalk at p as long as 105 and as thick as 1.8 with a foot of 4.
+    If line is greater than 3 or (the absolute value of up) is greater than 4, the answer is stalk joined with (0.75 times (the length of (the larger of 0 and line, the larger of 0 and ((the absolute value of up) minus 1.2), 0))).
+    line becomes line held within (minus (the eaten holes at x and z of length 110 for v)) with edges of 0.1.
+    The answer is (the blade of line with veins of (the hand veins at x and z of length 118 with fingers at 48 and 98 every 15) at up) joined to stalk with a fillet of 0.6.
+To find "the plane leaf at (p) for (v)":
+    Let x be the x of p.
+    Let z be the z of p.
+    Let up be the y of p minus (the leaf bend at x and z of length 150 for v).
+    Let line be the plane outline at x and z for v.
+    [ the foot is a hollow cap that sat over the bud ]
+    Let stalk be the leaf stalk at p as long as 60 and as thick as 2.4 with a foot of 7.
+    If line is greater than 3 or (the absolute value of up) is greater than 4, the answer is stalk joined with (0.75 times (the length of (the larger of 0 and line, the larger of 0 and ((the absolute value of up) minus 1.2), 0))).
+    line becomes line held within (minus (the eaten holes at x and z of length 140 for v)) with edges of 0.1.
+    The answer is (the blade of line with veins of (the hand veins at x and z of length 148 with fingers at 45 and 100 every 17) at up) joined to stalk with a fillet of 0.8.
+To find "the oak leaf at (p) for (v)":
+    Let x be the x of p.
+    Let z be the z of p.
+    Let up be the y of p minus (the leaf bend at x and z of length 110 for v).
+    Let line be the oak outline at x and z for v.
+    Let stalk be the leaf stalk at p as long as 6 and as thick as 1.8 with a foot of 2.8.
+    If line is greater than 3 or (the absolute value of up) is greater than 4, the answer is stalk joined with (0.75 times (the length of (the larger of 0 and line, the larger of 0 and ((the absolute value of up) minus 1.2), 0))).
+    line becomes line held within (minus (the eaten holes at x and z of length 100 for v)) with edges of 0.1.
+    The answer is (the blade of line with veins of (the feather veins at x and z of length 108 every 18.5 leaning 0.62 shifted by 0) at up) joined to stalk with a fillet of 0.5.
+To find "the ivy leaf at (p) for (v)":
+    Let x be the x of p.
+    Let z be the z of p.
+    Let up be the y of p minus (the leaf bend at x and z of length 60 for v).
+    Let line be the ivy outline at x and z for v.
+    Let stalk be the leaf stalk at p as long as 45 and as thick as 1.5 with a foot of 2.4.
+    If line is greater than 3 or (the absolute value of up) is greater than 4, the answer is stalk joined with (0.75 times (the length of (the larger of 0 and line, the larger of 0 and ((the absolute value of up) minus 1.2), 0))).
+    The answer is (the blade of line with veins of (0.6 times (the hand veins at x and z of length 58 with fingers at 58 and 118 every 9)) at up) joined to stalk with a fillet of 0.5.
+
+[ ---- grass: a tuft of blades 90 to 260 long and 3 to 6 wide, as of a lawn or a meadow edge; each blade is folded along its middle, has parallel veins and bends over. p in millimeters, the ground at height 0. ---- ]
+To find "the grass blades at (p) around (radius) as high as (high) leaning (lean) with (count) for (v)":
+    Let k be the part of p out of count around the height.
+    Let one be the leaf luck (k plus 3 times lean) of v.
+    Let two be the leaf luck (k plus 40 plus lean) of v.
+    Let q be p folded into count parts around the height.
+    q becomes q turned about the height by (0.7 times (two minus 0.5)).
+    Let tall be high times (0.62 plus 0.6 times one).
+    Let y be the y of q.
+    Let t be the larger of 0 and (the smaller of 1 and (y divided by tall)).
+    [ the middle line leans out more and more ]
+    Let out be radius plus lean times tall times (0.25 times t plus 0.9 times (one plus 0.35) times t times t).
+    Let slope be lean times (0.25 plus 1.8 times (one plus 0.35) times t).
+    Let x be (the x of q) minus 6 times (two minus 0.5) times t times t.
+    Let wide be (1.5 plus 1.5 times two) times (1 minus t to the power of 3) times (0.55 plus 0.45 times (the ramp of t from 0 to 0.2)).
+    [ folded like a V, with fine veins ]
+    Let off be ((the z of q) minus out minus 0.32 times (the absolute value of x)) divided by (the length of (1, slope, 0.32)).
+    Let blade be ((the absolute value of off) minus 0.13 minus 0.035 times (the cosine of (x times 12)) minus 0.12 times (the bump of x over 0.45)) held within ((the absolute value of x) minus wide) with edges of 0.08.
+    The answer is (blade held within (the larger of (minus y minus 3) and ((y minus tall) times 0.6)) with edges of 0.1) times 0.72.
+To find "the grass tuft at (p) for (v)":
+    Let far be (the length of (the x of p, 0, the z of p)) minus 200.
+    If far is greater than 60, the answer is far.
+    Let d be the grass blades at p around 3 as high as 210 leaning 0.22 with 7 for v.
+    d becomes d joined with (the grass blades at (p turned about the height by 0.5) around 7 as high as 180 leaning 0.45 with 9 for (v plus 11)).
+    d becomes d joined with (the grass blades at (p turned about the height by 1.1) around 11 as high as 120 leaning 0.75 with 11 for (v plus 23)).
+    The answer is d joined with (the grass blades at (p turned about the height by 0.2) around 5 as high as 240 leaning 0.34 with 5 for (v plus 31)).
+
+[ ---- looks. line is the outline, veins the height of the veins, n the direction of the surface. ---- ]
+[ Colors by kind and variant: green in summer; when old is above 0, yellow, red and brown move in from the edge between the veins. ]
+To find "the leaf color of (green) and (autumn) at (p) facing (n) with (line) and (veins) and holes (holes) as old as (old) for (v)":
+    Let under be the ramp of (minus the y of n) from -0.2 to 0.2.
+    Let spots be the noise at (p divided by 9 plus (v, 0, 0)).
+    Let fine be the noise at (p divided by 1.2).
+    Let c be green times (0.92 plus 0.16 times spots plus 0.10 times fine).
+    [ the lower side is paler ]
+    c becomes the blend from c to (green times 0.7 plus (0.07, 0.085, 0.05)) by (0.8 times under).
+    [ autumn: the green stays longest along the veins ]
+    Let turned be the ramp of (old times 2.3 minus 0.55 plus 0.45 times spots minus 1.6 times (the smaller of 0.35 and veins) plus 0.03 times line) from 0 to 0.55.
+    c becomes the blend from c to (autumn times (0.85 plus 0.22 times spots plus 0.1 times fine)) by turned.
+    [ veins are lighter ]
+    c becomes the blend from c to (0.24, 0.27, 0.10) by ((0.30 plus 0.35 times under) times (the ramp of veins from 0.03 to 0.45)).
+    [ brown, dry edge and brown rings around holes ]
+    Let dry be the ramp of (line plus 1.1 plus 9 times old times (0.5 plus spots) plus 1.1 times fine) from 0 to 1.2.
+    dry becomes the larger of dry and (the ramp of (1.1 plus 0.4 times fine minus holes) from 0 to 0.7).
+    c becomes the blend from c to ((0.105, 0.052, 0.021) times (0.8 plus 0.5 times fine)) by (0.9 times dry).
+    [ small dark spots of fungus ]
+    Let dot be (the ramp of (the noise at (p divided by 3.1 plus (v, 7, 2))) from 0.62 to 0.7) times (the ramp of (the leaf luck 12 of v) from 0.3 to 0.5).
+    The answer is the blend from c to (0.035, 0.02, 0.012) by (0.8 times dot).
+To find "how old the leaf is for (v)", use (the larger of 0 and ((the leaf luck 11 of v) minus 0.45)) times 1.8.
+To find "the linden color at (p) facing (n) for (v)":
+    Let line be the linden outline at (the x of p) and (the z of p) for v.
+    Let veins be the feather veins at (the x of p) and (the z of p) of length 62 every 8.5 leaning 0.72 shifted by 3.
+    If the z of p is less than -3 and line is greater than -0.2, the answer is (0.11, 0.12, 0.035).
+    The answer is the leaf color of (0.045, 0.115, 0.016) and (0.46, 0.33, 0.03) at p facing n with line and veins and holes (the eaten holes at (the x of p) and (the z of p) of length 60 for v) as old as (how old the leaf is for v) for v.
+To find "the maple color at (p) facing (n) for (v)":
+    Let line be the maple outline at (the x of p) and (the z of p) for v.
+    Let veins be the hand veins at (the x of p) and (the z of p) of length 118 with fingers at 48 and 98 every 15.
+    If the z of p is less than -3 and line is greater than -0.2, the answer is the blend from (0.14, 0.12, 0.035) to (0.20, 0.05, 0.025) by (0.5 plus 0.5 times (the noise at (p divided by 17))).
+    Let autumn be either, when (v modulo 2) is 0, (0.55, 0.32, 0.022) or else (0.42, 0.085, 0.018).
+    The answer is the leaf color of (0.042, 0.105, 0.017) and autumn at p facing n with line and veins and holes (the eaten holes at (the x of p) and (the z of p) of length 110 for v) as old as (how old the leaf is for v) for v.
+To find "the plane color at (p) facing (n) for (v)":
+    Let line be the plane outline at (the x of p) and (the z of p) for v.
+    Let veins be the hand veins at (the x of p) and (the z of p) of length 148 with fingers at 45 and 100 every 17.
+    If the z of p is less than -3 and line is greater than -0.2, the answer is (0.15, 0.13, 0.045).
+    The answer is the leaf color of (0.058, 0.12, 0.022) and (0.36, 0.20, 0.04) at p facing n with line and veins and holes (the eaten holes at (the x of p) and (the z of p) of length 140 for v) as old as (how old the leaf is for v) for v.
+To find "the oak color at (p) facing (n) for (v)":
+    Let line be the oak outline at (the x of p) and (the z of p) for v.
+    Let veins be the feather veins at (the x of p) and (the z of p) of length 108 every 18.5 leaning 0.62 shifted by 0.
+    The answer is the leaf color of (0.036, 0.088, 0.016) and (0.24, 0.115, 0.032) at p facing n with line and veins and holes (the eaten holes at (the x of p) and (the z of p) of length 100 for v) as old as (how old the leaf is for v) for v.
+To find "the ivy color at (p) facing (n) for (v)":
+    Let line be the ivy outline at (the x of p) and (the z of p) for v.
+    Let veins be 0.6 times (the hand veins at (the x of p) and (the z of p) of length 58 with fingers at 58 and 118 every 9).
+    If the z of p is less than -3 and line is greater than -0.2, the answer is (0.10, 0.075, 0.035).
+    Let c be the leaf color of (0.014, 0.048, 0.012) and (0.10, 0.11, 0.02) at p facing n with line and veins and holes 50 as old as (0.3 times how old the leaf is for v) for v.
+    [ silver-green lines along the main veins ]
+    The answer is the blend from c to (0.17, 0.23, 0.12) by (0.75 times (the ramp of veins from 0.08 to 0.20)).
+To find "the grass color at (p) for (v)":
+    Let y be the y of p.
+    Let patch be the noise at (p divided by 14 plus (v, 0, 0)).
+    Let c be the blend from (0.13, 0.15, 0.055) to (0.055, 0.125, 0.018) by (the ramp of y from 0 to 45).
+    c becomes c times (0.9 plus 0.25 times patch).
+    [ dry tips ]
+    c becomes the blend from c to (0.30, 0.22, 0.09) by (the ramp of (y divided by 230 plus 0.45 times patch) from 0.72 to 1).
+    The answer is c.

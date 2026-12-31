@@ -27,10 +27,18 @@ pub fn Share.detect(s: Share, text: str) -> u64 {
     }
     best
 }
+/// The same; where the exact grammars know no sentence of it, the words of freely worded ones decide.
+fn Share.language_of(s: Share, text: str) -> u64 needs { std.sys.Fs } {
+    let l = s.detect(text)
+    if understood(text, s.langs[l]) >= 100 { return l }
+    let .Ok(words) = try s.store.text("grammar/meanings.txt") else { return l }
+    let .Ok(things) = try s.store.text("grammar/things.txt") else { return l }
+    utter.understand.language(words, things, s.langs, text, l)
+}
 /// One file, from `texts` if it is there, otherwise from the disk.
 fn Share.input(s: Share, f: str, force: Option<u64>, texts: Map<str, str>) -> Input needs { std.sys.Fs } fails { Problem } {
     let text = if texts.get_cloned(f) is .Some(t) { move t } else { from_disk(f)? }
-    let lang = force ?? s.detect(text)
+    let lang = force ?? s.language_of(text)
     Input { name: f.clone(), text: move text, lang, wording: .None }
 }
 /// A file that lies next to another one.
@@ -49,9 +57,8 @@ fn has_input(v: Vec<Input>, name: str) -> bool {
     }
     false
 }
-/// Reads files and everything they ask for. `texts` holds files that are not, or not yet, on the disk.
-pub fn Share.read(s: Share, files: Vec<str>, force: Option<u64>, texts: Map<str, str>) -> Loaded
-    needs { std.sys.Fs } fails { Faults } {
+/// Files and everything they ask for, libraries first. `texts` holds files that are not, or not yet, on the disk.
+fn Share.gather(s: Share, files: Vec<str>, force: Option<u64>, texts: Map<str, str>) -> Vec<Input> needs { std.sys.Fs } fails { Faults } {
     let own: Vec<Input> = []
     for f in files {
         own.push(s.input(f, force, texts) catch { Problem { text } => fail Faults.one(Fault.new(f, 1, text)) })
@@ -81,12 +88,21 @@ pub fn Share.read(s: Share, files: Vec<str>, force: Option<u64>, texts: Map<str,
             }
         }
     }
-    let lang = own[0].lang
     for f in move own { libs.push(move f) }
+    libs
+}
+/// Reads files and everything they ask for.
+pub fn Share.read(s: Share, files: Vec<str>, force: Option<u64>, texts: Map<str, str>) -> Loaded
+    needs { std.sys.Fs } fails { Faults } {
+    let all = s.gather(files, force, texts)?
+    // the first one that is not a library
+    let first: u64 = 0
+    while all[first].wording is .Some(_) { first += 1 }
+    let lang = all[first].lang
     let program = Program.new()
-    program.read(s.langs, libs)?
+    program.read(s.langs, all)?
     let names: Vec<str> = []
-    for f in libs { names.push(f.name.clone()) }
+    for f in all { names.push(f.name.clone()) }
     Loaded { program: move program, lang, files: move names }
 }
 fn asked(s: Share, f: Input) -> (str, u64, Vec<Ask>) { (f.name.clone(), f.lang, uses(f.text, s.langs[f.lang])) }

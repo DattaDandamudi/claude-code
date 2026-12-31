@@ -16,6 +16,9 @@ pub shareable extern service Work {
     @c_symbol("player_height_row") fn height_row() -> std.ffi.CFn<fn(i64, u64)>
     @c_symbol("player_make_mesh") fn make_mesh() -> std.ffi.CFn<fn(i64, u64)>
     @c_symbol("player_pool_nodes") fn pool_nodes() -> std.ffi.CFn<fn(i64, u64)>
+    @c_symbol("player_find_limb") fn find_limb() -> std.ffi.CFn<fn(i64, u64)>
+    @c_symbol("player_pose_packet") fn pose_packet() -> std.ffi.CFn<fn(i64, u64)>
+    @c_symbol("player_find_posed_balls") fn find_posed_balls() -> std.ffi.CFn<fn(i64, u64)>
     @c_symbol("player_cull_things") fn cull_things() -> std.ffi.CFn<fn(i64, u64)>
     @c_symbol("player_work_out_corners") fn work_out_corners() -> std.ffi.CFn<fn(i64, u64)>
     @c_symbol("player_draw_tile") fn draw_tile() -> std.ffi.CFn<fn(i64, u64)>

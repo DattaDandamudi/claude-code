@@ -1,0 +1,10 @@
+facts x:playground x:swing x:slide does:child:run weather:clear hour:9-17
+also place:playground
+en A playground: swings, a slide, kids run around, sunny day, blue sky
+es Un parque infantil: columpios, un tobogán, niños corriendo, día soleado, cielo azul
+fr Une aire de jeux : des balançoires, un toboggan, des enfants qui courent, journée ensoleillée, ciel bleu
+de Ein Spielplatz: Schaukeln, eine Rutsche, Kinder rennen herum, sonniger Tag, blauer Himmel
+pt Um parque infantil: baloiços, um escorrega, crianças a correr, dia de sol, céu azul
+hi एक खेल का मैदान: झूले, एक फिसलपट्टी, दौड़ते बच्चे, धूप वाला दिन, नीला आसमान
+ja 遊び場：ブランコ、すべり台、走り回る子どもたち、晴れた日、青い空
+zh 一个游乐场：秋千，滑梯，孩子们跑来跑去，晴天，蓝天

@@ -215,15 +215,60 @@ fn Server.faults(v: Server, s: Share, path: str) -> Vec<(u64, Fault)> needs { st
     let out: Vec<(u64, Fault)> = []
     let p = s.read([path.clone()], .None, v.open) catch {
         Faults { list } => {
-            for f in move list { out.push((1, move f)) }
+            let all = move list
+            // what freely worded sentences could mean
+            utter.understand.suggest(s, [path.clone()], .None, v.open, mut all)
+            for f in move all { out.push((1, move f)) }
             return move out
         }
     }
     match try s.compiled(p) {
-        .Ok(c) => { for w in c.warnings { out.push((2, Fault.new(path, 1, w.to(s.langs[p.lang])))) } }
+        .Ok(c) => {
+            for w in c.warnings { out.push((2, Fault.new(path, 1, w.to(s.langs[p.lang])))) }
+            for f in v.odd_sizes(s, p) { out.push((3, f.clone())) }
+        }
         .Err(e) => { for f in e.list { out.push((1, f.clone())) } }
     }
     out
+}
+/// Sizes that real things of that name do not have, each with the sentence that would give the usual one.
+fn Server.odd_sizes(v: Server, s: Share, p: Loaded) -> Vec<Fault> needs { std.sys.Fs } {
+    let out: Vec<Fault> = []
+    for o in s.odd_sizes(p) {
+        let at = p.program.sents[o.sent]
+        let f = Fault.new(p.files[at.file], at.line, o.text.to(s.langs[p.lang]))
+        if o.usual is .Some(t) && (try Sheet.of(v.text(f.file), s.langs[p.lang])) is .Ok(sheet) {
+            for part in sheet.parts {
+                if !part.kids.is_empty() || sheet.src.line(part.a) != at.line { continue }
+                // only where the line has no other sentence
+                f.whole = if f.whole is .None { .Some((part.a, part.b + 1)) } else { .None }
+                f.means = [t.clone()]
+            }
+        }
+        out.push(move f)
+    }
+    out
+}
+/// What an editor can put in the place of a sentence that is not understood, best first.
+fn Server.fixes(v: Server, s: Share, path: str, range: J) -> J needs { std.sys.Fs } {
+    let cs = utter.syntax.author_chars(v.text(path))
+    let from = index_of(cs, range.get("start"))
+    let to = index_of(cs, range.get("end"))
+    let out: Vec<J> = []
+    for x in v.faults(s, path) {
+        let f = x.1
+        let .Some(at) = f.whole else { continue }
+        if f.file != path || at.1 < from || at.0 > to { continue }
+        let end = std.num.min(at.1, cs.len())
+        for i in 0..f.means.len() {
+            let edit: J = .Map([("range", range_j(cs, at.0, end)), ("newText", text_j(utter.understand.indented(cs, at.0, f.means[i])))])
+            out.push(.Map([
+                ("title", text_j(f.means[i].replace("\n", " "))), ("kind", text_j("quickfix")), ("isPreferred", .Bool(i == 0 && f.sure)),
+                ("diagnostics", .List([v.diagnostic(x.0, f)])), ("edit", .Map([("changes", .Map([(uri_of(path), .List([move edit]))]))])),
+            ]))
+        }
+    }
+    .List(move out)
 }
 /// Looks for mistakes in a file and in those it uses.
 fn Server.review(mut v: Server, s: Share, path: str) -> Vec<J> needs { std.sys.Fs } {
@@ -418,6 +463,7 @@ fn abilities() -> J {
         ("definitionProvider", .Bool(true)),
         ("documentSymbolProvider", .Bool(true)),
         ("documentFormattingProvider", .Bool(true)),
+        ("codeActionProvider", .Map([("codeActionKinds", .List([text_j("quickfix")]))])),
     ])
     .Map([("capabilities", move can), ("serverInfo", .Map([("name", text_j("utter")), ("version", text_j(VERSION))]))])
 }
@@ -431,6 +477,7 @@ fn Server.answer(v: Server, s: Share, method: str, p: J) -> J needs { std.sys.Fs
         "textDocument/definition" => v.origin(s, path, at)
         "textDocument/documentSymbol" => v.outline(s, path)
         "textDocument/formatting" => v.layout(s, path)
+        "textDocument/codeAction" => v.fixes(s, path, p.get("range"))
         _ => .Null
     }
 }

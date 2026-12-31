@@ -1,0 +1,9 @@
+facts me:mouse collect:cheese avoid:cat x:maze
+en maze: i am a mouse and look for the cheese, the cat must not catch me
+es laberinto: soy un ratón y busco el queso, el gato no me debe atrapar
+fr labyrinthe : je suis une souris et je cherche le fromage, le chat ne doit pas m'attraper
+de Labyrinth: ich bin eine Maus und suche den Käse, die Katze darf mich nicht fangen
+pt labirinto: sou um rato e procuro o queijo, o gato não pode me apanhar
+hi भूलभुलैया: मैं एक चूहा हूँ और पनीर ढूँढता हूँ, बिल्ली मुझे न पकड़े
+ja 迷路：私はネズミでチーズを探す、猫に捕まってはいけない
+zh 迷宫：我是一只老鼠，在找奶酪，不能被猫抓到

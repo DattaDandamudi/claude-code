@@ -89,6 +89,7 @@ test "the flock" { provide { std.sys.Host } { example("flock")? } }
 test "the coast" { provide { std.sys.Host } { example("coast")? } }
 test "the gallery" { provide { std.sys.Host } { example("gallery")? } }
 test "the dandelions" { provide { std.sys.Host } { example("models")? } }
+test "a day in the town" { provide { std.sys.Host } { example("town_life")? } }
 
 /// Calculations and their known results.
 const RESULTS: [(str, f64); 32] = [

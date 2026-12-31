@@ -87,6 +87,14 @@ fn ask_surface(m: Model, s: u64, n: u64) needs { std.Unsafe, Work } {
     if m.surface != 0 { Work.surface(m.surface, m.part, s) }
 }
 
+/// The color and roughness that came back for place k, as in `corner_look`.
+@overflow(wrap)
+fn look_at(s: u64, k: u64) -> u32 needs { std.Unsafe } {
+    let c = s + SURF_COLOR + k * 4
+    eight_bits(std.f32.sqrt(most(player.f32_at(c), 0.0))) | eight_bits(std.f32.sqrt(most(player.f32_at(c + 64), 0.0))) << 8 |
+        eight_bits(std.f32.sqrt(most(player.f32_at(c + 128), 0.0))) << 16 | eight_bits(player.f32_at(s + SURF_ROUGH + k * 4)) << 24
+}
+
 // ---------------------------------------------------------------- the directions
 /// Everything the jobs share. A slice is a run of `SLICE_OF` points or directions.
 @derive(Copy)
@@ -236,7 +244,8 @@ fn Baking.unlike(b: Baking, u: u32, v: u32) -> i32 needs { std.Unsafe } {
 /// The direction of triangle t, as long as twice its area.
 @overflow(wrap) @inline(always)
 fn Baking.face(b: Baking, t: u64) -> Point needs { std.Unsafe } {
-    across(b.points.get(b.corners.get(t * 3).to_u64()), b.points.get(b.corners.get(t * 3 + 1).to_u64()), b.points.get(b.corners.get(t * 3 + 2).to_u64()))
+    across(b.points.get(b.corners.get(t * 3).to_u64()), b.points.get(b.corners.get(t * 3 + 1).to_u64()),
+        b.points.get(b.corners.get(t * 3 + 2).to_u64()))
 }
 /// The directions of a slice of points. First the change of the distance around each point. Where a triangle there looks
 /// another way, the shape is asked again a little inside of each triangle, and those that look alike become one side.
@@ -393,10 +402,7 @@ pub fn bake_looks(index: i64, argument: u64) {
             }
             ask_surface(b.tree.model, surf, n)
             for k in 0..n {
-                let c = surf + SURF_COLOR + k * 4
-                let look = eight_bits(std.f32.sqrt(most(player.f32_at(c), 0.0))) | eight_bits(std.f32.sqrt(most(player.f32_at(c + 64), 0.0))) << 8 |
-                    eight_bits(std.f32.sqrt(most(player.f32_at(c + 128), 0.0))) << 16 | eight_bits(player.f32_at(surf + SURF_ROUGH + k * 4)) << 24
-                b.dress.look.set(i + k, look)
+                b.dress.look.set(i + k, look_at(surf, k))
                 b.dress.more.set(i + k, eight_bits(player.f32_at(surf + SURF_METAL + k * 4)))
             }
             i += n

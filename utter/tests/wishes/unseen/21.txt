@@ -1,0 +1,9 @@
+facts place:room thing:table count:chair:4 thing:lamp mood:cozy
+en a room with a table, four chairs and a lamp, cozy
+es una habitación con una mesa, cuatro sillas y una lámpara, acogedora
+fr une pièce avec une table, quatre chaises et une lampe, chaleureuse
+de ein Zimmer mit einem Tisch, vier Stühlen und einer Lampe, gemütlich
+pt um quarto com uma mesa, quatro cadeiras e um candeeiro, acolhedor
+hi एक कमरा जिसमें एक मेज़, चार कुर्सियाँ और एक लैंप हो, आरामदायक
+ja テーブルと椅子四つとランプのある部屋、居心地よく
+zh 一个房间，有一张桌子、四把椅子和一盏灯，温馨

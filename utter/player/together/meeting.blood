@@ -1,0 +1,653 @@
+/// Several programs run one world together. Every one of them computes the whole world; only what the players press
+/// travels. One of them, the host, passes on what each player does, so only the host must be reachable for the others.
+///
+/// What a player presses counts a few ticks later (`delay`), so that it is mostly known everywhere in time. When it is
+/// late, a program goes on as if the player held what they held before, up to `back` ticks; when the truth differs, it goes
+/// back to that tick and runs again. The world is exact to the last bit, so everybody comes to the same one. Once a
+/// second the programs compare a sum of it.
+///
+/// This file knows neither sockets nor clocks nor worlds: letters and the time in milliseconds come in, letters go out.
+/// Everything that comes from outside may be wrong, late, doubled or missing.
+namespace player.together
+
+pub const MOST_SEATS: u64 = 8
+const MARK: u32 = 0x7274_7475
+const VERSION: u8 = 1
+/// A letter stays below what every network carries in one piece.
+const MOST_BYTES: u64 = 1200
+/// A world travels in pieces of this size, and so many are asked for at a time.
+const PIECE: u64 = 1024
+const ASKED: u64 = 16
+/// So many pieces may be under way at once.
+const UNDER_WAY: u64 = 64
+
+const HELLO: u8 = 1
+const WELCOME: u8 = 2
+const NO: u8 = 3
+const PLAY: u8 = 4
+const ASK: u8 = 5
+const PART: u8 = 6
+const BYE: u8 = 7
+const DIFFERS: u8 = 8
+
+const OTHER_PROGRAM: u8 = 1
+const FULL: u8 = 2
+const OTHER_VERSION: u8 = 3
+const FORGOTTEN: u8 = 4
+
+/// Milliseconds: between two calls, until nobody answers, until a silent player or host counts as gone.
+const CALL_AGAIN: f64 = 200.0
+const NOBODY: f64 = 20000.0
+const SILENT: f64 = 5000.0
+/// Every so many ticks the worlds are compared.
+pub const COMPARED: u64 = 60
+/// Late comers get so many ticks to be ready before their own input counts.
+const HAND_OVER: u64 = 30
+
+pub struct Letter { pub to: std.sys.SocketAddr, pub bytes: Vec<u8> }
+@derive(Eq, Copy)
+pub enum Stage {
+    /// asks the host for a seat
+    Calling
+    /// gets the world of the host
+    Fetching
+    /// has a world and waits for the others
+    Waiting
+    Playing
+    Over
+}
+/// Somebody at the other end: for the host each player, for a player the host.
+struct Link {
+    to: std.sys.SocketAddr
+    /// what the caller chose, so that an old letter is not taken for a new one
+    call: u64
+    seat: u64
+    ready: bool
+    /// from this tick on the player's own input counts; 0: not settled yet
+    first: u64
+    /// how much of every seat's input has arrived there
+    has: [u64; 8]
+    heard: f64
+    /// the world it fetches, by its tick; NOTHING_ASKED when it has one
+    asks: u64
+    /// where it was, by its newest letter, the clock written there, and when that came
+    tick: u64
+    stamp: u32
+    stamped: f64
+    /// milliseconds there and back
+    travel: f64
+}
+fn Link.new(to: std.sys.SocketAddr, call: u64, seat: u64, tick: u64, now: f64) -> Link {
+    Link { to, call, seat, ready: false, first: 0, has: [tick; 8], heard: now, asks: tick, tick, stamp: 0, stamped: now, travel: 0.0 }
+}
+const NOTHING_ASKED: u64 = 0xffff_ffff_ffff
+/// So many ticks a world is kept for somebody who fetches it; afterwards the inputs since then would be forgotten.
+const PATIENCE: u64 = RING * 3 / 4
+/// A world at the beginning of a tick, as bytes, and the sum of them.
+pub struct Moment { pub tick: u64, pub sum: u64, pub bytes: Vec<u8> }
+/// A world on its way here.
+struct Fetch { tick: u64, total: u64, bytes: Vec<u8>, have: Vec<bool>, missing: u64, asked: Vec<f64> }
+
+pub struct Meeting {
+    pub hosts: bool
+    /// the same for the same program
+    program: u64
+    session: u64
+    pub seats: u64
+    /// how many must be there before it begins
+    wanted: u64
+    pub me: u64
+    pub delay: u64
+    pub back: u64
+    pub stage: Stage
+    /// the next tick to run
+    pub tick: u64
+    pub rows: Vec<Row>
+    /// what was taken for each player's input in the last ticks
+    ran: Vec<Vec<Held>>
+    /// Input arrived that is different from what was taken for it: run again from this tick.
+    pub redo: Option<u64>
+    links: Vec<Link>
+    out: Vec<Letter>
+    /// worlds that others may ask for: the first one, and the last few that were compared
+    moments: Vec<Moment>
+    /// sums of the host that wait for ours
+    theirs: Vec<(u64, u64)>
+    fetch: Option<Fetch>
+    /// the world of the host, once it is here
+    pub arrived: Option<Moment>
+    /// The worlds differ at the beginning of this tick.
+    pub differs: Option<u64>
+    began: f64
+    called: f64
+    /// what the player should know, a sentence each
+    pub told: Vec<str>
+    /// why it ended
+    pub why: str
+    /// for measuring: ticks that ran again, the longest way back
+    pub again: u64
+    pub deepest: u64
+}
+const REMEMBERED: u64 = 64
+
+fn Meeting.new(hosts: bool, program: u64, seats: u64, now: f64) -> Meeting {
+    Meeting {
+        hosts, program, session: 0, seats, wanted: 1, me: 0, delay: 2, back: 8, stage: .Calling, tick: 0, rows: [], ran: [], redo: .None
+        links: [], out: [], moments: [], theirs: [], fetch: .None, arrived: .None, differs: .None, began: now, called: now - CALL_AGAIN, told: []
+        why: "", again: 0, deepest: 0
+    }
+}
+fn Meeting.sit(mut m: Meeting, tick: u64) {
+    m.tick = tick
+    m.rows = []
+    m.ran = []
+    for _ in 0..m.seats {
+        m.rows.push(Row.new(tick))
+        m.ran.push(Vec.filled(REMEMBERED, NOTHING))
+    }
+}
+/// Opens a world for others. It begins when `wanted` players are there; until all `seats` are taken others can come later.
+/// `first` is the world to begin with; without bytes it is the one that every program begins with by itself.
+pub fn Meeting.host(program: u64, session: u64, seats: u64, wanted: u64, delay: u64, back: u64, move first: Moment, now: f64) -> Meeting {
+    let m = Meeting.new(true, program, std.num.clamp(seats, 1, MOST_SEATS), now)
+    m.session = session
+    m.wanted = std.num.clamp(wanted, 1, m.seats)
+    m.delay = std.num.min(delay, 30u64)
+    m.back = std.num.clamp(back, 1, REMEMBERED - 4)
+    m.stage = .Waiting
+    m.sit(first.tick)
+    for p in 0..m.seats { for _ in 0..m.delay { m.rows[p].add(NOTHING) } }
+    m.moments.push(move first)
+    m.gather()
+    m
+}
+/// Takes part in the world of the host at `to`. `call` should be a number nobody can guess.
+pub fn Meeting.join(program: u64, call: u64, to: std.sys.SocketAddr, now: f64) -> Meeting {
+    let m = Meeting.new(false, program, 1, now)
+    m.sit(0)
+    m.links.push(Link.new(to, call, 0, 0, now))
+    m
+}
+fn Meeting.end(mut m: Meeting, why: str) {
+    if m.stage == .Over { return }
+    m.stage = .Over
+    m.why = why.clone()
+}
+
+// ---------------------------------------------------------------- ticks
+fn Meeting.least(m: Meeting) -> u64 {
+    let n = m.rows[0].known
+    for r in m.rows { n = std.num.min(n, r.known) }
+    n
+}
+/// Before this tick nothing can change any more.
+pub fn Meeting.settled(m: Meeting) -> u64 { std.num.min(m.least(), m.tick) }
+/// Is the next tick allowed, or has somebody been silent for too long?
+pub fn Meeting.may_run(m: Meeting) -> bool { m.stage == .Playing && m.differs is .None && m.redo is .None && m.tick < m.least() + m.back }
+/// The next input of a seat is settled. If it is not what was taken for it, the way back is noted.
+fn Meeting.learn(mut m: Meeting, seat: u64, h: Held) {
+    let t = m.rows[seat].known
+    m.rows[seat].add(h)
+    if t < m.tick && m.ran[seat][t % REMEMBERED] != h { m.redo = .Some(std.num.min(m.redo ?? t, t)) }
+}
+/// What the player at this machine holds now. It counts from `delay` ticks later on.
+pub fn Meeting.press(mut m: Meeting, h: Held) {
+    if m.stage != .Playing { return }
+    let end = m.tick + m.delay + 1
+    if m.hosts {
+        // Empty seats hold nothing; the host says so for all.
+        for p in 1..m.seats {
+            let to = end
+            for l in m.links { if l.seat == p && l.first > 0 { to = std.num.min(to, l.first) } }
+            while m.rows[p].known < to { m.learn(p, NOTHING) }
+        }
+    } else if m.links[0].first == 0 || m.rows[m.me].known < m.links[0].first {
+        return
+    }
+    let next = h
+    next.here = true
+    while m.rows[m.me].known < end {
+        m.learn(m.me, next)
+        next = next.later()
+    }
+}
+/// The input of the player at a seat for tick `t`, which is about to run.
+pub fn Meeting.input(mut m: Meeting, seat: u64, t: u64) -> Held {
+    let h = m.rows[seat].guess(t)
+    m.ran[seat][t % REMEMBERED] = h
+    h
+}
+/// The next tick has run.
+pub fn Meeting.done(mut m: Meeting) { m.tick += 1 }
+/// The way back for `redo`: the tick to begin with. Everything up to `tick` must run again.
+pub fn Meeting.go_back(mut m: Meeting) -> Option<u64> {
+    let .Some(t) = m.redo else { return .None }
+    m.redo = .None
+    m.again += m.tick - t
+    m.deepest = std.num.max(m.deepest, m.tick - t)
+    .Some(t)
+}
+/// How many ticks this machine is ahead of the host; the host is the clock of all.
+pub fn Meeting.ahead(m: Meeting, now: f64) -> f64 {
+    if m.hosts || m.links.is_empty() || m.stage != .Playing { return 0.0 }
+    let l = m.links[0]
+    m.tick.to_f64() - (l.tick.to_f64() + (now - l.stamped + l.travel * 0.5) * 0.06)
+}
+/// Has everybody everything they need to come to the beginning of tick `until`?
+pub fn Meeting.all_have(m: Meeting, until: u64) -> bool {
+    if m.least() < until { return false }
+    for l in m.links {
+        if !m.hosts { return l.has[m.me] >= until }
+        for p in 0..m.seats { if l.has[p] < until { return false } }
+    }
+    true
+}
+pub fn Meeting.players(m: Meeting) -> u64 {
+    let n: u64 = 1
+    for l in m.links { if l.ready { n += 1 } }
+    n
+}
+/// The world at the beginning of a tick that is settled: kept for others, and compared with theirs.
+pub fn Meeting.keep(mut m: Meeting, move w: Moment) {
+    let (tick, sum) = (w.tick, w.sum)
+    m.moments.push(move w)
+    let i: u64 = 0
+    while i + 3 < m.moments.len() {
+        let t = m.moments[i].tick
+        let wanted = false
+        for l in m.links { wanted = wanted || l.asks == t && t + PATIENCE > m.tick }
+        if wanted { i += 1 } else { let _ = m.moments.remove(i) }
+    }
+    let waiting = m.theirs.clone()
+    for x in waiting { if x.0 == tick { m.compare(tick, sum, x.1) } }
+    m.theirs.retain { x => x.0 > tick }
+}
+fn Meeting.compare(mut m: Meeting, tick: u64, ours: u64, theirs: u64) {
+    if ours == theirs || m.differs is .Some(_) { return }
+    m.differs = .Some(tick)
+}
+pub fn Meeting.has_kept(m: Meeting, tick: u64) -> bool {
+    for w in m.moments { if w.tick == tick { return true } }
+    false
+}
+pub fn Meeting.moment(m: Meeting, tick: u64) -> Option<Moment> {
+    for w in m.moments { if w.tick == tick { return .Some(Moment { tick, sum: w.sum, bytes: w.bytes.clone() }) } }
+    .None
+}
+
+// ---------------------------------------------------------------- letters in
+fn letter(kind: u8, session: u64) -> Vec<u8> {
+    let b: Vec<u8> = []
+    b.push_u32_le(MARK)
+    b.push(VERSION)
+    b.push(kind)
+    b.push_u64_le(session)
+    b
+}
+fn Meeting.send(mut m: Meeting, to: std.sys.SocketAddr, move bytes: Vec<u8>) { m.out.push(Letter { to, bytes: move bytes }) }
+fn Meeting.refuse(mut m: Meeting, to: std.sys.SocketAddr, call: u64, reason: u8) {
+    let b = letter(NO, 0)
+    b.push_u64_le(call)
+    b.push(reason)
+    m.send(to, move b)
+}
+fn Meeting.link_of(m: Meeting, from: std.sys.SocketAddr) -> Option<u64> {
+    for i in 0..m.links.len() { if m.links[i].to == from { return .Some(i) } }
+    .None
+}
+/// Takes a letter from the network.
+pub fn Meeting.receive(mut m: Meeting, from: std.sys.SocketAddr, bytes: [u8], now: f64) {
+    if m.stage == .Over { return }
+    let p = Parcel.of(bytes)
+    if p.u32() != MARK { return }
+    let version = p.u8()
+    let kind = p.u8()
+    let session = p.u64()
+    if kind == HELLO {
+        // A caller must send as much as the answer has, so that nobody can use this to flood others.
+        if m.hosts && bytes.len() >= 96 { m.hello(from, mut p, version, now) }
+        return
+    }
+    if version != VERSION { return }
+    let link = m.link_of(from)
+    if link is .None {
+        // Somebody who was silent for too long, and is back.
+        if m.hosts && session == m.session && kind == PLAY { m.refuse(from, 0, FORGOTTEN) }
+        return
+    }
+    let .Some(i) = link else { return }
+    if kind == WELCOME || kind == NO {
+        if !m.hosts { m.answered(kind, session, mut p, now) }
+        return
+    }
+    if session != m.session || m.stage == .Calling { return }
+    m.links[i].heard = now
+    match kind {
+        PLAY => m.play(i, mut p, now)
+        ASK => m.asked(i, mut p)
+        PART => m.part(mut p)
+        BYE => {
+            if !m.hosts { return m.end("the host has ended the game") }
+            let seat = m.links[i].seat
+            let _ = m.links.remove(i)
+            m.told.push("player ${seat + 1} has left")
+        }
+        DIFFERS => {
+            let n = std.num.min(p.left(), 1000u64)
+            m.told.push("player ${m.links[i].seat + 1} has come to a different world: ${std.text.from_utf8_lossy(p.take(n))}")
+            let _ = m.links.remove(i)
+        }
+        _ => ()
+    }
+}
+/// Somebody wants to take part.
+fn Meeting.hello(mut m: Meeting, from: std.sys.SocketAddr, mut p: Parcel, version: u8, now: f64) {
+    let call = p.u64()
+    let program = p.u64()
+    if !p.good { return }
+    if version != VERSION { return m.refuse(from, call, OTHER_VERSION) }
+    if program != m.program { return m.refuse(from, call, OTHER_PROGRAM) }
+    if m.link_of(from) is .Some(i) {
+        if m.links[i].call == call {
+            // The welcome was lost.
+            m.links[i].heard = now
+            return m.welcome(i)
+        }
+        let _ = m.links.remove(i)
+    }
+    let seat: u64 = 0
+    for s in 1..m.seats {
+        let free = seat == 0
+        for l in m.links { free = free && l.seat != s }
+        if free { seat = s }
+    }
+    if seat == 0 { return m.refuse(from, call, FULL) }
+    m.links.push(Link.new(from, call, seat, m.moments[m.moments.len() - 1].tick, now))
+    m.welcome(m.links.len() - 1)
+}
+fn Meeting.welcome(mut m: Meeting, i: u64) {
+    // It gets the world it was told about before, or else the newest one.
+    let w = m.moments.len()
+    for k in 0..m.moments.len() { if m.moments[k].tick == m.links[i].asks { w = k } }
+    if w == m.moments.len() {
+        w -= 1
+        let old = m.links[i]
+        m.links[i] = Link.new(old.to, old.call, old.seat, m.moments[w].tick, old.heard)
+    }
+    let l = m.links[i]
+    let b = letter(WELCOME, m.session)
+    b.push_u64_le(l.call)
+    for v in [l.seat, m.seats, m.delay, m.back] { b.push(v.to_u8()) }
+    b.push_u32_le(m.moments[w].tick.to_u32())
+    b.push_u32_le(m.moments[w].bytes.len().to_u32())
+    b.push_u64_le(m.moments[w].sum)
+    m.send(l.to, move b)
+}
+fn Meeting.answered(mut m: Meeting, kind: u8, session: u64, mut p: Parcel, now: f64) {
+    let call = p.u64()
+    if kind == NO {
+        let reason = p.u8()
+        if !p.good || m.stage != .Calling && reason != FORGOTTEN || reason != FORGOTTEN && call != m.links[0].call { return }
+        return m.end(match reason {
+            OTHER_PROGRAM => "the host runs another program, or another version of it"
+            FULL => "all seats are taken"
+            OTHER_VERSION => "the host was made with another version of Utter"
+            _ => "the connection was away for too long, and the others went on"
+        })
+    }
+    let (seat, seats) = (p.u8().to_u64(), p.u8().to_u64())
+    let (delay, back) = (p.u8().to_u64(), p.u8().to_u64())
+    let (tick, total) = (p.u32().to_u64(), p.u32().to_u64())
+    let sum = p.u64()
+    if !p.good || m.stage != .Calling || call != m.links[0].call { return }
+    if seat == 0 || seat >= seats || seats > MOST_SEATS || back == 0 || back > REMEMBERED - 4 || delay > 30 { return }
+    m.session = session
+    m.me = seat
+    m.seats = seats
+    m.delay = delay
+    m.back = back
+    m.links[0].heard = now
+    m.links[0].has = [tick; 8]
+    m.sit(tick)
+    if total == 0 {
+        m.stage = .Waiting
+        return
+    }
+    m.stage = .Fetching
+    m.want(tick, total)
+    let _ = sum
+}
+/// More than this no world has.
+const LARGEST: u64 = 1 << 30
+fn Meeting.want(mut m: Meeting, tick: u64, total: u64) {
+    if total == 0 || total > LARGEST { return m.end("the host has sent something strange") }
+    let pieces = (total + PIECE - 1) / PIECE
+    m.fetch = .Some(Fetch {
+        tick, total, bytes: Vec.filled(total, 0), have: Vec.filled(pieces, false), missing: pieces, asked: Vec.filled(pieces, -1.0e9)
+    })
+}
+fn Meeting.asked(mut m: Meeting, i: u64, mut p: Parcel) {
+    let tick = p.u32().to_u64()
+    let count = std.num.min(p.u8().to_u64(), ASKED)
+    let k = m.moments.len()
+    for w in 0..m.moments.len() { if m.moments[w].tick == tick { k = w } }
+    if !p.good || k == m.moments.len() { return }
+    if m.links[i].ready { m.links[i].asks = tick }
+    let total = m.moments[k].bytes.len()
+    for _ in 0..count {
+        let n = p.u32().to_u64()
+        if !p.good || n >= (total + PIECE - 1) / PIECE { return }
+        let b = letter(PART, m.session)
+        b.push_u32_le(tick.to_u32())
+        b.push_u32_le(total.to_u32())
+        b.push_u32_le(n.to_u32())
+        for x in n * PIECE..std.num.min(total, (n + 1) * PIECE) { b.push(m.moments[k].bytes[x]) }
+        m.send(m.links[i].to, move b)
+    }
+}
+fn Meeting.part(mut m: Meeting, mut p: Parcel) {
+    let tick = p.u32().to_u64()
+    let total = p.u32().to_u64()
+    let n = p.u32().to_u64()
+    if m.fetch is .None && m.differs == .Some(tick) && m.arrived is .None { m.want(tick, total) }
+    let .Some(f) = std.mem.take(mut m.fetch) else { return }
+    let want = std.num.min(total - std.num.min(total, n * PIECE), PIECE)
+    if p.good && f.tick == tick && f.total == total && n < f.have.len() && !f.have[n] && p.left() == want {
+        let b = p.take(want)
+        for x in 0..want { f.bytes[n * PIECE + x] = b[x] }
+        f.have[n] = true
+        f.missing -= 1
+        if f.missing == 0 {
+            m.arrived = .Some(Moment { tick: f.tick, sum: 0, bytes: move f.bytes })
+            return
+        }
+    }
+    m.fetch = .Some(move f)
+}
+/// The world of the host is in place.
+pub fn Meeting.ready(mut m: Meeting) {
+    if m.stage == .Fetching { m.stage = .Waiting }
+    m.arrived = .None
+}
+/// What the others press, and what they have of ours.
+fn Meeting.play(mut m: Meeting, i: u64, mut p: Parcel, now: f64) {
+    let started = p.u8() & 1 == 1
+    let tick = p.u32().to_u64()
+    let stamp = p.u32()
+    let echo = p.u32()
+    let age = p.u32()
+    let first = p.u32().to_u64()
+    let has: [u64; 8] = [0; 8]
+    for s in 0..m.seats { has[s] = p.u32().to_u64() }
+    let (sum_tick, sum) = (p.u32().to_u64(), p.u64())
+    if !p.good { return }
+    if tick >= m.links[i].tick {
+        // The newest letter says where the other one is; older ones may arrive later.
+        m.links[i].tick = tick
+        m.links[i].stamp = stamp
+        m.links[i].stamped = now
+    }
+    if age != NEVER {
+        let took = clock_of(now).wrapping_sub(echo).to_f64() - age.to_f64()
+        if took >= 0.0 && took < 60000.0 {
+            let t = m.links[i].travel
+            m.links[i].travel = if t == 0.0 { took } else { t + (took - t) * 0.1 }
+        }
+    }
+    for s in 0..m.seats { m.links[i].has[s] = std.num.max(m.links[i].has[s], std.num.min(has[s], m.rows[s].known)) }
+    if m.hosts {
+        if !m.links[i].ready {
+            m.links[i].ready = true
+            m.links[i].asks = NOTHING_ASKED
+            m.told.push("player ${m.links[i].seat + 1} is here")
+            m.gather()
+        }
+    } else {
+        if m.links[0].first == 0 { m.links[0].first = first }
+        if started && m.stage == .Waiting { m.stage = .Playing }
+        if sum_tick > 0 { m.sum_from_host(sum_tick, sum) }
+    }
+    let runs = p.u8()
+    for _ in 0..runs {
+        let seat = p.u8().to_u64()
+        let .Some(r) = read_run(mut p) else { return }
+        if seat >= m.seats { return }
+        for k in 0..r.held.len() {
+            let t = r.from + k
+            // Nobody speaks for others, and the host only for a seat whose player has not begun.
+            let theirs = if m.hosts { seat == m.links[i].seat && m.links[i].first > 0 && t >= m.links[i].first } else {
+                seat != m.me || m.links[0].first == 0 || t < m.links[0].first
+            }
+            if !theirs || t != m.rows[seat].known || t > m.tick + RING / 4 { continue }
+            m.learn(seat, r.held[k])
+        }
+    }
+}
+fn Meeting.sum_from_host(mut m: Meeting, tick: u64, sum: u64) {
+    for x in m.theirs { if x.0 == tick { return } }
+    for k in 0..m.moments.len() {
+        if m.moments[k].tick == tick { return m.compare(tick, m.moments[k].sum, sum) }
+    }
+    if tick > m.settled() && m.theirs.len() < 100 { m.theirs.push((tick, sum)) }
+}
+/// Begins when enough players are ready.
+fn Meeting.gather(mut m: Meeting) {
+    if m.stage != .Waiting || m.players() < m.wanted { return }
+    m.stage = .Playing
+    for l in mut m.links { if l.ready { l.first = m.tick + m.delay } }
+}
+
+// ---------------------------------------------------------------- letters out
+const NEVER: u32 = 0xffff_ffff
+fn clock_of(now: f64) -> u32 { (now.to_u64() & 0xffff_ffff).to_u32() }
+/// Everything that should go out now. Call it after every tick, and at least twenty times a second while nothing moves.
+pub fn Meeting.letters(mut m: Meeting, now: f64) -> Vec<Letter> {
+    if m.stage == .Over { return std.mem.take(mut m.out) }
+    if m.hosts {
+        let i: u64 = 0
+        while i < m.links.len() {
+            if now - m.links[i].heard > SILENT {
+                m.told.push("player ${m.links[i].seat + 1} is not heard any more")
+                let _ = m.links.remove(i)
+                continue
+            }
+            if m.stage == .Playing && m.links[i].ready && m.links[i].first == 0 && m.links[i].tick + HAND_OVER >= m.tick {
+                m.links[i].first = m.rows[m.links[i].seat].known + HAND_OVER
+            }
+            if m.links[i].ready { m.send_play(i, now) }
+            i += 1
+        }
+        return std.mem.take(mut m.out)
+    }
+    if m.stage == .Calling {
+        if now - m.began > NOBODY {
+            m.end("nobody answers")
+        } else if now - m.called >= CALL_AGAIN {
+            m.called = now
+            let b = letter(HELLO, 0)
+            b.push_u64_le(m.links[0].call)
+            b.push_u64_le(m.program)
+            while b.len() < 96 { b.push(0) }
+            m.send(m.links[0].to, move b)
+        }
+        return std.mem.take(mut m.out)
+    }
+    if now - m.links[0].heard > SILENT * 2.0 { m.end("the host is not heard any more") }
+    if m.fetch is .Some(_) || m.differs is .Some(_) && m.arrived is .None { m.ask(now) }
+    m.send_play(0, now)
+    std.mem.take(mut m.out)
+}
+/// Asks for pieces of a world that have not come for a while.
+fn Meeting.ask(mut m: Meeting, now: f64) {
+    let patience = std.f64.max(60.0, m.links[0].travel * 1.5)
+    let list: Vec<u64> = []
+    let tick = m.differs ?? 0
+    if std.mem.take(mut m.fetch) is .Some(f) {
+        tick = f.tick
+        let way: u64 = 0
+        for n in 0..f.have.len() { if !f.have[n] && now - f.asked[n] < patience { way += 1 } }
+        for n in 0..f.have.len() {
+            if list.len() == ASKED || way + list.len() >= UNDER_WAY { break }
+            if !f.have[n] && now - f.asked[n] >= patience {
+                f.asked[n] = now
+                list.push(n)
+            }
+        }
+        m.fetch = .Some(move f)
+    } else {
+        list.push(0)
+    }
+    if list.is_empty() { return }
+    let b = letter(ASK, m.session)
+    b.push_u32_le(tick.to_u32())
+    b.push(list.len().to_u8())
+    for n in list { b.push_u32_le(n.to_u32()) }
+    m.send(m.links[0].to, move b)
+}
+fn Meeting.send_play(mut m: Meeting, i: u64, now: f64) {
+    // While the world is on its way there is nothing to say; hearing a player speak means that they are ready.
+    if !m.hosts && m.stage == .Fetching { return }
+    let l = m.links[i]
+    let b = letter(PLAY, m.session)
+    b.push(if m.stage == .Playing { 1 } else { 0 })
+    b.push_u32_le(m.tick.to_u32())
+    b.push_u32_le(clock_of(now))
+    b.push_u32_le(l.stamp)
+    b.push_u32_le(if l.stamp == 0 { NEVER } else { clock_of(now) - clock_of(l.stamped) })
+    b.push_u32_le(l.first.to_u32())
+    for s in 0..m.seats { b.push_u32_le(m.rows[s].known.to_u32()) }
+    let w = m.moments.len()
+    let comparable = w > 0 && m.moments[w - 1].tick > 0 && m.moments[w - 1].tick < m.tick
+    b.push_u32_le(if comparable { m.moments[w - 1].tick.to_u32() } else { 0 })
+    b.push_u64_le(if comparable { m.moments[w - 1].sum } else { 0 })
+    let place = b.len()
+    b.push(0)
+    let runs: u8 = 0
+    for s in 0..m.seats {
+        let end = m.rows[s].known
+        if m.hosts { if s == l.seat && l.first > 0 { end = std.num.min(end, l.first) } } else if s != m.me { continue }
+        if l.has[s] >= end { continue }
+        let room = (MOST_BYTES - 120 - std.num.min(b.len(), MOST_BYTES - 200)) / (m.seats - s)
+        b.push(s.to_u8())
+        write_run(mut b, m.rows[s], l.has[s], end, room)
+        runs += 1
+    }
+    b[place] = runs
+    m.send(l.to, move b)
+}
+/// Tells everybody that this program ends. Letters get lost, so send these more than once.
+pub fn Meeting.farewell(m: Meeting) -> Vec<Letter> {
+    let out: Vec<Letter> = []
+    if m.session == 0 { return out }
+    for l in m.links { out.push(Letter { to: l.to, bytes: letter(BYE, m.session) }) }
+    out
+}
+/// The worlds differ: says so to the host, in words, and ends.
+pub fn Meeting.part_ways(mut m: Meeting, words: str) -> Vec<Letter> {
+    let b = letter(DIFFERS, m.session)
+    for c in std.bytes.of_str(words) { if b.len() < MOST_BYTES { b.push(c) } }
+    let out: Vec<Letter> = []
+    for l in m.links { out.push(Letter { to: l.to, bytes: b.clone() }) }
+    m.end(words)
+    out
+}

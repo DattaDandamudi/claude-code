@@ -1,0 +1,19 @@
+facts mood:busy place:city hour:13-17.9 thing:car thing:bus thing:bicycle thing:person camera:above
+also place:road
+en A busy crossing in a big city, afternoon, cars, buses, bicycles, pedestrians, seen from above
+es Un cruce muy transitado en una gran ciudad, por la tarde, coches, autobuses, bicicletas, peatones, visto desde arriba
+fr Un carrefour animé dans une grande ville, l'après-midi, voitures, bus, vélos, piétons, vu d'en haut
+de Eine belebte Kreuzung in einer Großstadt, Nachmittag, Autos, Busse, Fahrräder, Fußgänger, von oben gesehen
+pt Um cruzamento movimentado numa grande cidade, à tarde, carros, autocarros, bicicletas, peões, visto de cima
+hi बड़े शहर का एक व्यस्त चौराहा, दोपहर बाद, कारें, बसें, साइकिलें, पैदल लोग, ऊपर से देखा हुआ
+ja 大都市のにぎやかな交差点、午後、車、バス、自転車、歩行者、上から見た様子
+zh 大城市里繁忙的十字路口，下午，汽车、公交车、自行车、行人，从上往下看
+then hour:17-22 fewer:car
+en make it evening, and fewer cars
+es que sea de noche temprano, y menos coches
+fr mets-le le soir, et moins de voitures
+de mach es abends, und weniger Autos
+pt que seja ao anoitecer, e menos carros
+hi इसे शाम कर दो, और कारें कम
+ja 夕方にして、車を減らして
+zh 改成傍晚，车少一点

@@ -1,0 +1,9 @@
+facts place:space does:planet:circle thing:sun many:star
+en space!! planets circling a sun, lots of stars
+es espacio!! planetas girando alrededor de un sol, muchas estrellas
+fr l'espace !! des planètes qui tournent autour d'un soleil, plein d'étoiles
+de Weltraum!! Planeten kreisen um eine Sonne, ganz viele Sterne
+pt espaço!! planetas a girar em volta de um sol, muitas estrelas
+hi अंतरिक्ष!! सूरज के चारों ओर घूमते ग्रह, ढेर सारे तारे
+ja 宇宙！！太陽の周りを回る惑星、星がいっぱい
+zh 太空！！行星绕着太阳转，好多星星

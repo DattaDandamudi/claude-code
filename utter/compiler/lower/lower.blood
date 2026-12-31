@@ -284,6 +284,8 @@ struct Low {
     words: [u64; 2]
     ticks: u64
     empty_text: u64
+    /// makes what pictures need from the world as it is
+    ready: u64
     models: Models
     /// work out equal calculations of a picture only once
     shares: bool

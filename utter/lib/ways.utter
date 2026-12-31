@@ -1,0 +1,165 @@
+[ Ways for walkers: over the pavements and zebras of a town, around things in a drawn map, and past each other. ]
+
+[ The town of "There is a city": a street every 100 meters, its roadway 9 meters to both sides of its middle, zebras where pavements meet a roadway. Walkers keep to lines 11.4 meters beside the middle of each street, which run straight on over the zebras. ]
+To find "the walking line near (v)":
+    Let middle be (the whole part of (v divided by 100 plus 0.5)) times 100.
+    The answer is either, when v is less than middle, middle minus 11.4 or else middle plus 11.4.
+To find "the walking line after (v)":
+    Let block be (the whole part of ((v minus 0.05) divided by 100)) times 100.
+    Let rest be v minus 0.05 minus block.
+    The answer is block plus (either, when rest is at most 11.4, 11.4 or else (either, when rest is at most 88.6, 88.6 or else 111.4)).
+To find "the walking line before (v)", use minus (the walking line after (minus v)).
+To find "the pavement nearest to (place)":
+    Let a be (the walking line near (the x of place), 0, the z of place).
+    Let b be (the x of place, 0, the walking line near (the z of place)).
+    The answer is either, when the absolute value of (the x of place minus the x of a) is at most the absolute value of (the z of place minus the z of b), a or else b.
+
+[ A place on a pavement where a house can have its door: never on a zebra or at a corner. ]
+To find "the house front nearest to (place)":
+    Let p be the pavement nearest to place.
+    Let block x be (the whole part of ((the x of place) divided by 100)) times 100.
+    Let block z be (the whole part of ((the z of place) divided by 100)) times 100.
+    If the x of p is the walking line near (the x of place) and (the absolute value of (the x of p minus the x of place)) is at most (the absolute value of ((the walking line near (the z of place)) minus the z of place)):
+        The answer is (the x of p, 0, the larger of (block z plus 16) and (the smaller of (block z plus 84) and (the z of p))).
+    The answer is (the larger of (block x plus 16) and (the smaller of (block x plus 84) and (the x of p)), 0, the z of p).
+
+[ Where a walker on a line along z turns off to get to a goal: x is the place along the line, z is not used. Of equally short ways, a taste below 0.5 takes the first turn, any other the last. ]
+To find "the turn from (from) to (to), ending on a line across at (across), with taste (taste)":
+    If (the absolute value of (to minus the walking line near to)) is less than 0.05 and across is less than 0.5, the answer is the walking line near to.
+    Let after be the walking line after from.
+    Let before be the walking line before from.
+    If to is at least from:
+        If after is at most to, the answer is either, when taste is less than 0.5, after or else (the walking line before to).
+    Otherwise:
+        If before is at least to, the answer is either, when taste is less than 0.5, before or else (the walking line after to).
+    The answer is either, when (after minus from plus after minus to) is less than (from minus before plus to minus before), after or else before.
+[ Straight on from a place to the next corner on a shortest way. Both places lie on walking lines. ]
+To find "the next corner from (place) to (goal) with taste (taste)":
+    Let x be the walking line near (the x of place).
+    Let z be the walking line near (the z of place).
+    Let up be the walking line near (the x of goal).
+    Let over be the walking line near (the z of goal).
+    [ How far off the lines the goal is: 0 for a goal on a line along z, or along x. ]
+    Let off x be the absolute value of (the x of goal minus up).
+    Let off z be the absolute value of (the z of goal minus over).
+    Let along z be whether the absolute value of (the x of place minus x) is less than 0.05.
+    Let along x be whether the absolute value of (the z of place minus z) is less than 0.05.
+    If along z is true and off x is less than 0.05 and the absolute value of (up minus x) is less than 0.05, the answer is (x, 0, the z of goal).
+    If along x is true and off z is less than 0.05 and the absolute value of (over minus z) is less than 0.05, the answer is (the x of goal, 0, z).
+    If along z is true:
+        Let turn be the turn from (the z of place) to (the z of goal), ending on a line across at off z, with taste taste.
+        If the absolute value of (turn minus the z of place) is greater than 0.1, the answer is (x, 0, turn).
+        If off x is less than 0.05, the answer is (up, 0, turn).
+        The answer is (the turn from (the x of place) to (the x of goal), ending on a line across at off x, with taste taste, 0, turn).
+    Let turn be the turn from (the x of place) to (the x of goal), ending on a line across at off x, with taste taste.
+    The answer is (turn, 0, z).
+[ The first corner for somebody who thinks of a new goal on the way to an old corner: from here, but first over the road. ]
+To find "the next corner on the way from (place) by (corner) to (goal) with taste (taste)":
+    Let here be the pavement nearest to place.
+    If place lies on a roadway:
+        If (the absolute value of (the x of corner minus the x of place)) is greater than (the absolute value of (the z of corner minus the z of place)):
+            The answer is (either, when the x of corner is greater than the x of place, (the walking line after (the x of place)) or else (the walking line before (the x of place)), 0, the walking line near (the z of place)).
+        The answer is (the walking line near (the x of place), 0, either, when the z of corner is greater than the z of place, (the walking line after (the z of place)) or else (the walking line before (the z of place))).
+    The answer is the next corner from here to goal with taste taste.
+To find "the walk from (place) to (goal)":
+    Let start be the pavement nearest to place.
+    Let end be the pavement nearest to goal.
+    Let total be 0.
+    6 times:
+        If the distance between start and end is greater than 0.05:
+            Let corner be the next corner from start to end with taste 0.
+            Total becomes total plus the distance between start and corner.
+            Start becomes corner.
+    The answer is total.
+
+[ How far it is to the next roadway on the straight way to a corner; negative on a roadway, 1000 without one. ]
+To find "the room before the road from (place) to (corner)":
+    Let way be corner minus place.
+    Let sideways be whether the absolute value of (the x of way) is greater than the absolute value of (the z of way).
+    Let here be either, when sideways is true, the x of place or else the z of place.
+    Let there be either, when sideways is true, the x of corner or else the z of corner.
+    If there is less than here:
+        Here becomes minus here.
+        There becomes minus there.
+    Let road be (the whole part of ((here plus 91) divided by 100)) times 100.
+    If there is less than road, the answer is 1000.
+    The answer is road minus 9 minus here.
+[ 0 on blocks and where streets meet; 1 and more on a zebra. Every meeting of streets has four: 1 and 2 over the street along z, 3 and 4 over the street along x. ]
+To find "the zebra under (place) in a town (width) wide":
+    Let rows be (the whole part of (width divided by 100 plus 0.5)) plus 1.
+    Let column be the whole part of ((the x of place) divided by 100 plus 0.5).
+    Let row be the whole part of ((the z of place) divided by 100 plus 0.5).
+    Let x be the x of place minus column times 100.
+    Let z be the z of place minus row times 100.
+    Let meeting be ((row plus the whole part of (rows divided by 2)) times rows plus column plus the whole part of (rows divided by 2)) times 4.
+    If the absolute value of x is less than 9 and (the absolute value of z) is between 9 and 14, the answer is meeting plus (either, when z is less than 0, 1 or else 2).
+    If the absolute value of z is less than 9 and (the absolute value of x) is between 9 and 14, the answer is meeting plus (either, when x is less than 0, 3 or else 4).
+    The answer is 0.
+To decide whether "(place) lies on a roadway":
+    Let x be the absolute value of (the x of place minus (the whole part of ((the x of place) divided by 100 plus 0.5)) times 100).
+    Let z be the absolute value of (the z of place minus (the whole part of ((the z of place) divided by 100 plus 0.5)) times 100).
+    The answer is whether x is less than 9 or z is less than 9.
+[ Blocks lie 15 centimeters above the roads; feet take the curb within 30 centimeters. ]
+To find "the height of the pavement at (place)":
+    Let x be the absolute value of (the x of place minus (the whole part of ((the x of place) divided by 100 plus 0.5)) times 100).
+    Let z be the absolute value of (the z of place minus (the whole part of ((the z of place) divided by 100 plus 0.5)) times 100).
+    The answer is (the smaller of 0.15 and (the larger of 0 and (((the smaller of x and z) minus 8.85) times 0.5))).
+
+[ Past each other. Speeds are meters per second; the right-hand side is where the traffic keeps. ]
+To find "the right of (way)", use (the z of way, 0, minus the x of way).
+To find "the stride from (place) at (speed) to (corner) at (pace), (side) to the right":
+    Let way be corner minus place.
+    Let ahead be either, when the absolute value of (the x of way) is greater than the absolute value of (the z of way), (the direction of (the x of way, 0, 0)) or else (the direction of (0, 0, the z of way)).
+    Let right be the right of ahead.
+    Let off be (the x of way) times (the x of right) plus (the z of way) times (the z of right) plus side.
+    Let wanted be ahead times pace plus right times (the larger of -0.6 and (the smaller of 0.6 and off)).
+    The answer is the blend from speed to wanted by 0.06.
+[ However others push: not into the front of a house, not off the curb beside a zebra, and not off a zebra. ]
+To find "(wish) kept on the pavements at (place)":
+    Let x be the x of place minus (the whole part of ((the x of place) divided by 100 plus 0.5)) times 100.
+    Let z be the z of place minus (the whole part of ((the z of place) divided by 100 plus 0.5)) times 100.
+    Let far x be the absolute value of x.
+    Let far z be the absolute value of z.
+    [ Away from the middle of the street counts as more than 0. ]
+    Let out x be (the x of wish) times (either, when x is less than 0, -1 or else 1).
+    Let out z be (the z of wish) times (either, when z is less than 0, -1 or else 1).
+    If far x is greater than 12.7 and far z is greater than 12.7:
+        If far x is less than far z, out x becomes the smaller of 0 and out x.
+        If far x is at least far z, out z becomes the smaller of 0 and out z.
+    If far z is greater than 13.6 and far x is less than 9.3, out x becomes the larger of 0 and out x.
+    If far x is greater than 13.6 and far z is less than 9.3, out z becomes the larger of 0 and out z.
+    If far x is less than 9:
+        If far z is less than 9.3, out z becomes the larger of 0 and out z.
+        If far z is greater than 13.5, out z becomes the smaller of 0 and out z.
+    If far z is less than 9:
+        If far x is less than 9.3, out x becomes the larger of 0 and out x.
+        If far x is greater than 13.5, out x becomes the smaller of 0 and out x.
+    The answer is (out x times (either, when x is less than 0, -1 or else 1), 0, out z times (either, when z is less than 0, -1 or else 1)).
+[ How a walker gives way to one other, in meters per second each second: the sooner both would meet, the more (Karamouzas, Skinner and Guy 2014). Add it up over everybody near. Closer than 70 centimeters it is a push. ]
+To find "the giving way at (place) with (stride) to somebody at (other) with (step)":
+    Let gap be (the x of other minus the x of place, 0, the z of other minus the z of place).
+    Let closing be stride minus step.
+    Let near be (the x of gap) times (the x of gap) plus (the z of gap) times (the z of gap) minus 0.49.
+    If near is less than 0, the answer is gap times (8 times near).
+    Let a be (the x of closing) times (the x of closing) plus (the z of closing) times (the z of closing).
+    Let b be (the x of gap) times (the x of closing) plus (the z of gap) times (the z of closing).
+    Let d be b times b minus a times near.
+    If b is at most 0 or d is at most 0.0001, the answer is (0, 0, 0).
+    Let root be the square root of d.
+    Let seconds be the larger of 0.2 and ((b minus root) divided by a).
+    If seconds is greater than 5, the answer is (0, 0, 0).
+    Let bend be closing minus (closing times b minus gap times a) divided by root.
+    The answer is bend times (-1.5 times (the exponential of (minus seconds divided by 3)) times (2 divided by seconds plus 0.333) divided by (a times seconds times seconds)).
+To find "(stride) changed by (push)", use stride plus (the direction of push) times ((the smaller of 6 and (the length of push)) divided by 60).
+[ No two bodies can ever meet: each one closes at most half of a gap, whoever is near. Bodies are half a meter wide.
+  First take the sum of "the part of the wish …" over everybody within 1 meter off a wish: it slides along others in place of pressing against them. Then hold it back by the sum of "the crowding …". ]
+To find "the speed toward (gap) with (wish)", use ((the x of gap) times (the x of wish) plus (the z of gap) times (the z of wish)) divided by (the larger of 0.01 and (the length of gap)).
+To find "the part of the wish (wish) at (place) against somebody at (other)":
+    Let gap be (the x of other minus the x of place, 0, the z of other minus the z of place).
+    [ Whoever is closer than 0.505 meters steps back a little. ]
+    Let room be 25 times (the length of gap minus 0.505).
+    The answer is the direction of gap times (the larger of 0 and (the speed toward gap with wish minus room)).
+To find "the crowding at (place) by somebody at (other) for the wish (wish)":
+    Let gap be (the x of other minus the x of place, 0, the z of other minus the z of place).
+    The answer is (the larger of 0 and (the speed toward gap with wish plus (either, when the length of gap is less than 0.5007, 0.0005 or else 0))) divided by (29 times (the larger of 0.0000000001 and (the length of gap minus 0.5005))).
+To find "(wish) held back by a crowding of (crowding)", use wish divided by (the larger of 1 and crowding).

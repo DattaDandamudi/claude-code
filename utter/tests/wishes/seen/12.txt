@@ -1,0 +1,19 @@
+facts place:desert hour:12 count:camel:3 does:camel:walk slow:camel x:row
+also does:camel:row
+en desert, noon, three camels walking slowly one behind the other
+es desierto, mediodía, tres camellos caminando despacio uno detrás de otro
+fr désert, midi, trois chameaux qui marchent lentement l'un derrière l'autre
+de Wüste, Mittag, drei Kamele gehen langsam hintereinander
+pt deserto, meio-dia, três camelos a andar devagar um atrás do outro
+hi रेगिस्तान, दोपहर, तीन ऊँट एक के पीछे एक धीरे-धीरे चलते हुए
+ja 砂漠、正午、三頭のラクダが一列でゆっくり歩く
+zh 沙漠，正午，三只骆驼一只接一只慢慢地走
+then hour:21-4 count:camel:5
+en at night please, and five camels
+es de noche por favor, y cinco camellos
+fr la nuit s'il te plaît, et cinq chameaux
+de bitte bei Nacht, und fünf Kamele
+pt à noite por favor, e cinco camelos
+hi रात में प्लीज़, और पाँच ऊँट
+ja 夜にしてください、ラクダは五頭
+zh 请改成夜晚，五只骆驼

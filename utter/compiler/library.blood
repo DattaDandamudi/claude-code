@@ -7,9 +7,9 @@ pub struct Library {
     /// its name and its phrases in other languages: the English wording, then one indented line for each language
     pub wording: str
 }
-const LIBRARIES: [str; 17] = [
+const LIBRARIES: [str; 23] = [
     "mathematics", "statistics", "lists", "texts", "chance", "easing", "geometry", "shapes", "colors", "patterns", "motion", "music",
-    "grids", "data", "dates", "codes", "matrices",
+    "grids", "data", "dates", "codes", "matrices", "ways", "traffic", "residents", "senses", "minds", "learning",
 ]
 
 /// Its name in a language, if there is one of its own.

@@ -1,0 +1,10 @@
+facts x:waterfall place:forest thing:parrot weather:fog
+also thing:waterfall
+en waterfall in the jungle, parrots, mist
+es cascada en la selva, loros, neblina
+fr cascade dans la jungle, perroquets, brume
+de Wasserfall im Dschungel, Papageien, Dunst
+pt cascata na selva, papagaios, neblina
+hi जंगल में झरना, तोते, धुंध
+ja ジャングルの滝、オウム、霧
+zh 丛林里的瀑布，鹦鹉，薄雾

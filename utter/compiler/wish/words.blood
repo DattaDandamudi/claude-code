@@ -1,0 +1,259 @@
+/// A wish taken apart: which words name a thing, a place, a color, a number, and which say nothing that can be made.
+namespace utter.wish
+
+/// What a piece of a wish can be.
+@derive(Copy, Eq)
+enum Sort {
+    /// a real thing; `i` is its place in the table
+    Thing
+    /// a meaning of grammar/wishes.txt, or a color
+    Idea
+    /// a number; `v`, with `i` for the unit
+    Number
+    /// a comma or a full stop
+    Mark
+    /// a word that nobody explained
+    Strange
+}
+struct Sense {
+    sort: Sort
+    name: str
+    i: u64
+    v: f64
+    cost: f64
+}
+/// Some words that belong together, and all that they can mean, the likeliest first.
+struct Piece {
+    /// from which token to which
+    a: u64
+    b: u64
+    senses: Vec<Sense>
+    /// Did it find its way into the wish?
+    used: bool
+    /// "and" between two things, where a language has a word for just that
+    is_and: bool
+}
+/// Everything that is needed to read wishes in one language.
+pub struct Ear {
+    pub l: utter.syntax.Lang
+    x: utter.understand.Lexicon
+    names: utter.syntax.Names
+    /// for each name the thing it stands for
+    things: Vec<u64>
+    /// names of ideas by their numbers in `x`
+    ideas: Map<u32, str>
+    /// does a color stand in front of its thing?
+    before: bool
+    /// does the verb come last?
+    last: bool
+}
+const COLORS: [str; 17] = [
+    "red", "green", "blue", "yellow", "orange", "white", "black", "gray", "brown", "pink", "purple", "turquoise", "beige", "darkblue", "darkgreen", "darkred", "lightblue",
+]
+/// Is this line of grammar/meanings.txt about numbers, units or colors?
+fn shared(line: str) -> bool {
+    if line.starts_with("unit.none") { return false }
+    if line.starts_with("@") || line.starts_with(".item") || line.starts_with("#") && !line.starts_with("# ") || line.starts_with("unit.") { return true }
+    if line.starts_with("oclock = ") || line.starts_with("pm = ") { return true }
+    for c in COLORS { if line.starts_with("$c = ") { return true } }
+    false
+}
+/// `words` is grammar/wishes.txt, `meanings` is grammar/meanings.txt.
+pub fn Ear.new(words: str, meanings: str, things: utter.Things, l: utter.syntax.Lang) -> Ear {
+    // only words of this language: "sea" is a verb in Spanish
+    let table = ""
+    let on = false
+    for line in words.lines() {
+        if line.starts_with("@") { on = line == "@${l.code}" }
+        if on { table.push("$line\n") }
+    }
+    for line in meanings.lines() {
+        if line.starts_with("@") { on = line == "@${l.code}" || line == "@all" }
+        if on && shared(line) && (l.spaced || !line.starts_with("pm = ")) { table.push("$line\n") }
+        // counting words; "点" and "分" are points here
+        if on && !l.spaced && line.starts_with("unit.none = ") {
+            table.push("unit.none = 个")
+            let all = line["unit.none = ".len()..].clone()
+            for w in all.split(", ") { if w != "点" && w != "分" { table.push(", $w") } }
+            table.push("\n")
+        }
+    }
+    let x = utter.understand.Lexicon.load(table, l)
+    let ideas: Map<u32, str> = Map.new()
+    for (k, v) in x.names.entries() { ideas.insert(v, k.clone()) }
+    let names = utter.syntax.Names.new()
+    let which: Vec<u64> = []
+    for i in 0..things.len() {
+        for forms in things.names(i, l.code) {
+            let _ = names.add(.Kind, forms.clone())
+            which.push(i)
+        }
+    }
+    let before = match l.code { "es" | "fr" | "pt" => false, _ => true }
+    Ear { l: l.clone(), x: move x, names: move names, things: move which, ideas: move ideas, before, last: l.code == "ja" || l.code == "hi" }
+}
+/// A piece of the text as it was written, for a piece of the text with its long words taken apart.
+struct Seam { a: u64, b: u64, text: str }
+/// Words and what they can be.
+struct Heard {
+    t: utter.understand.Lattice
+    list: Vec<Piece>
+    /// the letters of the text
+    cs: Vec<u32>
+}
+/// A German word that nobody knows may be two that somebody knows: "Herbstpark".
+fn Ear.parted(e: Ear, text: str) -> (str, Vec<Seam>) {
+    let seams: Vec<Seam> = []
+    if e.l.code != "de" { return (text.clone(), move seams) }
+    let out = ""
+    let at: u64 = 0
+    let cs = utter.syntax.chars(text)
+    let i: u64 = 0
+    while i < cs.len() {
+        let j = i
+        while j < cs.len() && utter.syntax.is_word(cs[j]) { j += 1 }
+        if j == i {
+            out.push(utter.syntax.text_of(cs.view_of()[i..i + 1]))
+            i += 1
+            at += 1
+            continue
+        }
+        let word = cs.view_of()[i..j].to_vec()
+        let whole = utter.syntax.text_of(word)
+        let new = e.cut(word) ?? whole.clone()
+        let n = utter.syntax.chars(new).len()
+        if new != whole { seams.push(Seam { a: at, b: at + n, text: move whole }) }
+        out.push(new)
+        at += n
+        i = j
+    }
+    (move out, move seams)
+}
+fn Ear.knows(e: Ear, cs: [u32]) -> bool {
+    let text = utter.syntax.text_of(cs)
+    if e.names.find(.Kind, text) is .Some(_) { return true }
+    e.x.has(utter.understand.folded(cs))
+}
+fn Ear.cut(e: Ear, w: Vec<u32>) -> Option<str> {
+    if w.len() < 8 || e.knows(w) { return .None }
+    let i = w.len() - 3
+    while i >= 3 {
+        let back = w.view_of()[i..]
+        i -= 1
+        if !e.knows(back) { continue }
+        let front = w.view_of()[..i + 1]
+        // "Weihnachts-markt", "Wiesen-blume"
+        for less in 0..3u64 {
+            if front.len() < 3 + less { continue }
+            let end = utter.syntax.text_of(front[front.len() - less..])
+            if less > 0 && end != "s" && end != "n" && end != "en" && end != "es" && end != "e" { continue }
+            if e.knows(front[..front.len() - less]) { return .Some("${utter.syntax.text_of(front[..front.len() - less])} ${utter.syntax.text_of(back)}") }
+        }
+        // the first part is news, the second is not
+        if back.len() >= 4 && front.len() >= 4 { return .Some("${utter.syntax.text_of(front)} ${utter.syntax.text_of(back)}") }
+    }
+    .None
+}
+/// Finds the cheapest way to cover all words with meanings.
+fn Ear.hear(e: Ear, text: str) -> Heard {
+    let s = utter.syntax.Source.new(text, e.l) catch { _ => return Heard { t: utter.understand.Lattice.nothing(), list: [], cs: [] } }
+    let t = utter.understand.Lattice.new(e.x, s, 0, s.cs.len(), e.names, e.l)
+    let n = t.len()
+    let cost: Vec<f64> = Vec.filled(n + 1, 1.0e9)
+    let from: Vec<u64> = Vec.filled(n + 1, 0)
+    cost[0] = 0.0
+    for i in 0..n {
+        for c in e.senses(t, i) {
+            // a long name says more than the words in it
+            let all = cost[i] + c.1.cost + 0.35
+            if all < cost[c.0] - 1.0e-9 {
+                cost[c.0] = all
+                from[c.0] = i
+            }
+        }
+    }
+    let list: Vec<Piece> = []
+    let at = n
+    while at > 0 {
+        let a = from[at]
+        let senses: Vec<Sense> = []
+        for c in e.senses(t, a) { if c.0 == at { senses.push(c.1.clone()) } }
+        std.slice.sort_by(mut senses, { x, y => if x.cost < y.cost { .Less } else if x.cost > y.cost { .Greater } else { .Equal } })
+        let word = t.word(a)
+        let both = at == a + 1 && (word == "と" || word == "や" || word == "और" || word == "एवं" || word == "व")
+        list.push(Piece { a, b: at, senses: move senses, used: false, is_and: both })
+        at = a
+    }
+    let right: Vec<Piece> = []
+    while list.try_pop() is .Some(p) { right.push(move p) }
+    Heard { t: move t, list: move right, cs: s.cs.clone() }
+}
+/// Everything that can begin at a word, with its end.
+const SMALL: [str; 9] = ["fill", "on", "it", "not", "when", "around", "one", "me", "without"]
+fn katakana(s: str) -> bool {
+    for c in utter.syntax.chars(s) { if (c < 0x30a0 || c > 0x30ff) && c != 0x30fc { return false } }
+    !s.is_empty()
+}
+fn Ear.senses(e: Ear, t: utter.understand.Lattice, i: u64) -> Vec<(u64, Sense)> {
+    let out: Vec<(u64, Sense)> = []
+    if t.is_mark(i) {
+        out.push((i + 1, Sense { sort: .Mark, name: t.word(i), i: 0, v: 0.0, cost: 0.0 }))
+        return move out
+    }
+    for m in t.named(i) {
+        // a guess needs enough letters
+        if m.2 >= 0.4 && t.letters(i) < 6 { continue }
+        if m.2 > 0.0 && t.letters(i) < 3 && e.l.spaced { continue }
+        // no squirrel in "クリスマス"
+        if e.l.code == "ja" && m.0 < i + 4 && katakana(t.word(i)) && (i > 0 && katakana(t.word(i - 1)) || katakana(t.after(m.0))) { continue }
+        out.push((m.0, Sense { sort: .Thing, name: "", i: e.things[m.1], v: 0.0, cost: m.2 + 0.02 }))
+    }
+    for a in t.numbers(i) { out.push((a.0, Sense { sort: .Number, name: "", i: a.2, v: a.1, cost: a.3 + (if a.1 == 1.0 { 0.3 } else { 0.0 }) })) }
+    for h in t.meanings(i) {
+        let name = e.ideas.get_cloned(h.1) ?? ""
+        if name.starts_with("#") || name.starts_with("unit.") || name.is_empty() { continue }
+        if name.starts_with("mat.") || name.starts_with("prop.") { continue }
+        if h.2 >= 0.4 && t.letters(i) < 6 { continue }
+        if e.l.code == "ja" && h.0 < i + 3 && katakana(t.word(i)) && (i > 0 && katakana(t.word(i - 1)) || katakana(t.after(h.0))) { continue }
+        out.push((h.0, Sense { sort: .Idea, name: move name, i: 0, v: 0.0, cost: h.2 }))
+    }
+    // small words are what they are, and whoever is written right is not a typing mistake
+    let small = false
+    let exact = false
+    for o in out {
+        if o.0 != i + 1 { continue }
+        exact = exact || o.1.cost < 0.03
+        for s in SMALL { small = small || o.1.sort == .Idea && o.1.cost < 0.1 && o.1.name == s }
+    }
+    if small || exact {
+        let keep: Vec<(u64, Sense)> = []
+        for o in out { if o.1.cost < (if exact && o.0 == i + 1 { 0.05 } else { 0.4 }) && !(small && o.0 == i + 1 && o.1.sort == .Thing) { keep.push(o.clone()) } }
+        out = move keep
+    }
+    // a word that nobody explained
+    out.push((i + 1, Sense { sort: .Strange, name: t.word(i), i: 0, v: 0.0, cost: if e.l.spaced { 1.2 } else { 0.9 } }))
+    out
+}
+fn Piece.is(p: Piece, sort: Sort) -> bool { !p.senses.is_empty() && p.senses[0].sort == sort }
+/// Does it have this meaning, or one that begins so?
+fn Piece.idea(p: Piece, name: str) -> Option<str> {
+    for s in p.senses { if s.sort == .Idea && (s.name == name || name.ends_with(".") && s.name.starts_with(name)) { return .Some(s.name.clone()) } }
+    .None
+}
+fn Piece.has(p: Piece, name: str) -> bool { p.idea(name) is .Some(_) }
+fn Piece.thing(p: Piece) -> Option<u64> {
+    for s in p.senses { if s.sort == .Thing { return .Some(s.i) } }
+    .None
+}
+fn Piece.number(p: Piece) -> Option<(f64, u64)> {
+    for s in p.senses { if s.sort == .Number { return .Some((s.v, s.i)) } }
+    .None
+}
+fn Piece.color(p: Piece) -> Option<str> {
+    for s in p.senses {
+        if s.sort != .Idea { continue }
+        if s.name.starts_with("near.color.") { return .Some(s.name["near.color.".len()..].clone()) }
+        for c in COLORS { if s.name == c { return .Some(c.clone()) } }
+    }
+    .None
+}
