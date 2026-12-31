@@ -11,10 +11,6 @@ static char** s_argv;
   u8 n[401];
   n[num_format(a, -1, n)] = 0;
   complain("%s: ", where);
-  if (t) {
-    print_flush();
-    os_write(2, t->d, t->bytes);
-  }
   for (; *f; f++) {
     if (*f == '#')
       complain("%s", (const char*)n);
@@ -23,23 +19,27 @@ static char** s_argv;
     else
       complain("%c", *f);
   }
+  if (t) {
+    print_flush();
+    os_write(2, t->d, t->bytes);
+  }
   complain("\n");
   os_exit(1);
 }
 void rt_stop(const Text* why, const char* where) { fail(where, "", why); }
 void rt_fail_index(double i, i64 n, const char* where) {
-  fail(where, n ? "there is no item #; the items are numbered 1 to @" : "there is no item #; the list is empty", 0, i, n);
+  fail(where, n ? SAY("there is no item #; the items are numbered 1 to @") : SAY("there is no item #; the list is empty"), 0, i, n);
 }
 void rt_fail_thing(double i, i64 n, const char* where) {
-  fail(where, n ? "there is no number #; they are numbered 1 to @" : "there is no number #; there are none", 0, i, n);
+  fail(where, n ? SAY("there is no number #; they are numbered 1 to @") : SAY("there is no number #; there are none"), 0, i, n);
 }
-void rt_fail_deep(const char* where) { fail(where, "this calculation uses itself too many times; it may never end"); }
-void rt_fail_answer(const char* where) { fail(where, "this calculation ended without an answer"); }
-void rt_fail_step(double i, const char* where) { fail(where, "a step of # would never get to the end", 0, i); }
-void rt_fail_whole(double i, const char* where) { fail(where, "counting needs whole numbers, but this is #", 0, i); }
+void rt_fail_deep(const char* where) { fail(where, SAY("this calculation uses itself too many times; it may never end")); }
+void rt_fail_answer(const char* where) { fail(where, SAY("this calculation ended without an answer")); }
+void rt_fail_step(double i, const char* where) { fail(where, SAY("a step of # would never get to the end"), 0, i); }
+void rt_fail_whole(double i, const char* where) { fail(where, SAY("counting needs whole numbers, but this is #"), 0, i); }
 void rt_quit() { os_exit(0); }
 void rt_fail_check(const char* where, const char* what) {
-  complain("%s: this should be true, but it is not%s\n", where, what);
+  complain("%s: %s%s\n", where, SAY("this should be true, but it is not"), what);
   os_exit(1);
 }
 
@@ -53,7 +53,7 @@ static void* arena(size_t n) {
   u8* p = g_arena;
   n = (n + 15) & ~(size_t)15;
   if (n > (size_t)(s_arena_end - p)) {
-    complain("out of memory\n");
+    complain("%s\n", SAY("out of memory"));
     os_exit(3);
   }
   g_arena = p + n;
@@ -99,7 +99,7 @@ void rt_begin(int argc, char** argv) {
   size_t n = (size_t)1 << 40;
   while (!(s_arena = (u8*)os_map(n)) && n > 1 << 20) n >>= 1;
   if (!s_arena) {
-    complain("out of memory\n");
+    complain("%s\n", SAY("out of memory"));
     os_exit(3);
   }
   s_arena_end = s_arena + n;
@@ -215,7 +215,7 @@ Text* rt_part(const Text* t, double from, double to) {
 }
 Text* rt_char(const Text* t, double i, const char* where) {
   if (!(i >= 1 && i < (double)t->chars + 1))
-    fail(where, t->chars ? "there is no character #; the text has @" : "there is no character #; the text is empty", 0, i,
+    fail(where, t->chars ? SAY("there is no character #; the text has @") : SAY("there is no character #; the text is empty"), 0, i,
          t->chars);
   return rt_part(t, i, i);
 }
@@ -336,8 +336,7 @@ static bool number_in(const Text* t, double& v) {
 double rt_parse(const Text* t, const char* where) {
   double v;
   if (!number_in(t, v)) {
-    complain("%s: \"", where);
-    fail("", "\" is not a number", t);
+    fail(where, SAY("this is not a number: "), t);
   }
   return v;
 }
@@ -346,12 +345,12 @@ i64 rt_is_number(const Text* t) {
   return number_in(t, v);
 }
 double rt_code(const Text* t, const char* where) {
-  if (!t->bytes) fail(where, "an empty text has no first character");
+  if (!t->bytes) fail(where, SAY("an empty text has no first character"));
   i64 i = 0;
   return decode(t->d, t->bytes, i);
 }
 Text* rt_from_code(double c, const char* where) {
-  if (!(c >= 1 && c < 0x110000) || (c >= 0xd800 && c < 0xe000)) fail(where, "there is no character with the code #", 0, c);
+  if (!(c >= 1 && c < 0x110000) || (c >= 0xd800 && c < 0xe000)) fail(where, SAY("there is no character with the code #"), 0, c);
   u8 b[4];
   return text_of(b, encode(b, (u32)c));
 }
@@ -689,7 +688,7 @@ u8* rt_grow(List* l) {
   return p;
 }
 u8* rt_insert(List* l, double at, const char* where) {
-  if (!(at >= 1 && at < (double)l->len + 2)) fail(where, "the place # does not exist; it can be 1 to @", 0, at, l->len + 1);
+  if (!(at >= 1 && at < (double)l->len + 2)) fail(where, SAY("the place # does not exist; it can be 1 to @"), 0, at, l->len + 1);
   rt_grow(l);
   i64 z = size_of(l->item), i = (i64)at - 1;
   memmove(l->data + (i + 1) * z, l->data + i * z, (l->len - 1 - i) * z);
@@ -745,8 +744,7 @@ u8* rt_entry(Table* t, i64 key, i64 make, const char* where) {
   i64 e = table_find(t, key, h);
   if (e >= 0) return t->data[e].value;
   if (!make) {
-    complain("%s: there is no entry for ", where);
-    fail("", "", show_item((const u8*)&key, key_type(t)));
+    fail(where, SAY("there is no entry for "), show_item((const u8*)&key, key_type(t)));
   }
   e = table_add(t, key_type(t) == T_TEXT ? (i64)copy((void*)key, T_TEXT, t->owned) : key, h);
   if (is_ref(value_type(t))) *(void**)t->data[e].value = rt_empty(value_type(t), t->owned);
@@ -852,8 +850,7 @@ Text* rt_read_file(const Text* path, const char* where) {
   Text* t = f < 0 ? 0 : read_all(f, err);
   if (f >= 0) os_close(f);
   if (!t) {
-    complain("%s: cannot read ", where);
-    complain("%s: %s\n", (const char*)path->d, os_error((int)err));
+    complain("%s: %s%s: %s\n", where, SAY("cannot read "), (const char*)path->d, os_error((int)err));
     os_exit(1);
   }
   return t;
@@ -861,7 +858,7 @@ Text* rt_read_file(const Text* path, const char* where) {
 void rt_write_file(const Text* path, const Text* t, i64 append, const char* where) {
   int f = os_open((const char*)path->d, true, append);
   if (f < 0 || !os_write(f, t->d, t->bytes) || !os_close(f)) {
-    complain("%s: cannot write %s: %s\n", where, (const char*)path->d, os_error(f));
+    complain("%s: %s%s: %s\n", where, SAY("cannot write "), (const char*)path->d, os_error(f));
     os_exit(1);
   }
 }

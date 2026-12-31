@@ -1,5 +1,6 @@
 //! Source text: characters, quotes, comments, and how sentences and blocks lie in it.
 use super::*;
+use crate::{say, say::Say};
 
 /// One character in, one character out, so error positions stay true.
 pub fn normal(c: char) -> char {
@@ -54,7 +55,7 @@ enum Is {
     Text,
     Close,
 }
-fn mark(cs: &[char], line: impl Fn(usize) -> usize) -> Result<Vec<Is>, (usize, String)> {
+fn mark(cs: &[char], line: impl Fn(usize) -> usize) -> Result<Vec<Is>, (usize, Say)> {
     let mut v = Vec::with_capacity(cs.len());
     let (mut depth, mut opened) = (0, 0);
     let mut ends: Option<&[char]> = None;
@@ -84,7 +85,7 @@ fn mark(cs: &[char], line: impl Fn(usize) -> usize) -> Result<Vec<Is>, (usize, S
         });
     }
     match (ends, depth) {
-        (Some(e), _) => Err((line(opened), format!("this text never ends; {} is missing", e[0]))),
+        (Some(e), _) => Err((line(opened), say!("this text never ends; {} is missing", e[0].to_string()))),
         (_, 1..) => Err((line(opened), "this comment never ends; ] is missing".into())),
         _ => Ok(v),
     }
@@ -111,7 +112,7 @@ pub struct Source {
     zh: bool,
 }
 impl Source {
-    pub fn new(s: &str, l: &Lang) -> Result<Source, (usize, String)> {
+    pub fn new(s: &str, l: &Lang) -> Result<Source, (usize, Say)> {
         let orig: Vec<char> = s.chars().filter(|c| *c != '\r' && *c != '\u{feff}').collect();
         let line = |i: usize| orig[..i].iter().filter(|c| **c == '\n').count() + 1;
         // Hidden direction marks can make a program read differently from what it does.
@@ -202,11 +203,11 @@ impl Source {
     }
     /// The sentences of the file. A line that ends with a colon opens a block; the lines below it that stand
     /// further to the right belong to it.
-    pub fn parts(&self) -> Result<Vec<Part>, (usize, String)> {
+    pub fn parts(&self) -> Result<Vec<Part>, (usize, Say)> {
         let mut at = 0;
         self.block(&mut at, -1)
     }
-    fn block(&self, at: &mut usize, outer: i64) -> Result<Vec<Part>, (usize, String)> {
+    fn block(&self, at: &mut usize, outer: i64) -> Result<Vec<Part>, (usize, Say)> {
         let mut out = vec![];
         let mut own = None;
         loop {
@@ -237,9 +238,15 @@ impl Source {
                     break;
                 } else if c == ':' && next.is_whitespace() {
                     let n = self.skip(j + 1);
-                    if n < self.cs.len() && self.line(n) > self.line(j) && self.indent(n) > ind {
+                    if n == self.cs.len() || self.line(n) > self.line(j) {
                         *at = n;
-                        let kids = self.block(at, ind)?;
+                        let kids = if n < self.cs.len() { self.block(at, ind)? } else { vec![] };
+                        if kids.is_empty() {
+                            return Err((
+                                s,
+                                "a line that ends with a colon needs lines below it that begin further to the right".into(),
+                            ));
+                        }
                         out.push(Part { a: s, b: j + 1, kids });
                         break;
                     }

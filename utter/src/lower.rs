@@ -9,7 +9,7 @@
 //! order, on any number of threads, with one possible result.
 use crate::ir::{at, mem, ptr, Build, Func, Mem, Op, Ty, B, NONE, V};
 use crate::link::{Module, Patch};
-use crate::{ops::*, program::*, syntax::*};
+use crate::{ops::*, program::*, say, say::Say, syntax::*};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 mod acts;
@@ -36,24 +36,24 @@ fn is_ref(t: T) -> bool {
 fn is_box(t: T) -> bool {
     t & 15 >= LIST
 }
-pub fn type_name(t: T) -> String {
+pub fn type_name(t: T) -> &'static str {
     match t & 15 {
-        NUM => "a number".into(),
-        VEC => "three parts (x, y, z)".into(),
-        TRUTH => "yes or no".into(),
-        TEXT => "a text".into(),
+        NUM => "a number",
+        VEC => "three parts (x, y, z)",
+        TRUTH => "yes or no",
+        TEXT => "a text",
         LIST => match t >> 4 {
-            NUM => "a list of numbers".into(),
-            VEC => "a list of positions".into(),
-            TRUTH => "a list of truths".into(),
-            TEXT => "a list of texts".into(),
-            _ => "a list of lists".into(),
+            NUM => "a list of numbers",
+            VEC => "a list of positions",
+            TRUTH => "a list of truths",
+            TEXT => "a list of texts",
+            _ => "a list of lists",
         },
-        _ => "a table".into(),
+        _ => "a table",
     }
 }
-type R<T> = Result<T, String>;
-fn e<T>(s: impl Into<String>) -> R<T> {
+type R<T> = Result<T, Say>;
+fn e<T>(s: impl Into<Say>) -> R<T> {
     Err(s.into())
 }
 
@@ -201,7 +201,7 @@ enum UnitKind {
 pub struct Lowered {
     pub funcs: Vec<Func>,
     pub module: Module,
-    pub warnings: Vec<String>,
+    pub warnings: Vec<Say>,
     /// megabytes the program may have
     pub fit: Option<f64>,
 }
@@ -239,44 +239,44 @@ pub struct Low<'a> {
     words: [u32; 2],
     ticks: u32,
     empty_text: u32,
-    pub warnings: Vec<String>,
+    pub warnings: Vec<Say>,
 }
 /// What each settled number may be: sentence, slot, kind of quantity, least, most, whole numbers only.
 type Limit = (&'static str, usize, &'static str, f64, f64, bool);
 const LIMITS: &[Limit] = &[
-    ("seed", 0, "number", 0.0, 4294967295.0, true),
-    ("city", 0, "distance", 200.0, 8000.0, false),
-    ("city", 1, "distance", 8.0, 900.0, false),
-    ("fog", 0, "distance", 1.0, 1e6, false),
-    ("fogdeep", 0, "distance", 1.0, 1e5, false),
-    ("wet", 0, "share", 0.0, 1.0, false),
-    ("clouds", 0, "share", 0.0, 1.0, false),
-    ("bloom", 0, "number", 0.0, 10.0, false),
-    ("exposure", 0, "number", 0.01, 100.0, false),
-    ("water", 0, "distance", -1e4, 1e4, false),
-    ("fit", 0, "file size", 0.0, 1e6, false),
-    ("frametime", 0, "short time", 0.0, 1e6, false),
-    ("lens", 0, "angle", 0.01745, 2.9671, false),
-    ("count", 0, "number", 0.0, 1e7, true),
-    ("reach", 1, "distance", 0.001, 1e4, false),
-    ("shine", 2, "distance", 0.01, 1000.0, false),
-    ("check", 0, "time", 0.0, 86400.0, false),
-    ("near", 1, "distance", 0.001, 1e4, false),
-    ("countnear", 1, "distance", 0.001, 1e4, false),
-    ("avgnear", 2, "distance", 0.001, 1e4, false),
-    ("nearest", 2, "distance", 0.001, 1e4, false),
-    ("distnear", 1, "distance", 0.001, 1e4, false),
-    ("pushnear", 1, "distance", 0.001, 1e4, false),
+    ("seed", 0, "a number", 0.0, 4294967295.0, true),
+    ("city", 0, "a distance", 200.0, 8000.0, false),
+    ("city", 1, "a distance", 8.0, 900.0, false),
+    ("fog", 0, "a distance", 1.0, 1e6, false),
+    ("fogdeep", 0, "a distance", 1.0, 1e5, false),
+    ("wet", 0, "a share", 0.0, 1.0, false),
+    ("clouds", 0, "a share", 0.0, 1.0, false),
+    ("bloom", 0, "a number", 0.0, 10.0, false),
+    ("exposure", 0, "a number", 0.01, 100.0, false),
+    ("water", 0, "a distance", -1e4, 1e4, false),
+    ("fit", 0, "a file size", 0.0, 1e6, false),
+    ("frametime", 0, "a short time", 0.0, 1e6, false),
+    ("lens", 0, "an angle", 0.01745, 2.9671, false),
+    ("count", 0, "a number", 0.0, 1e7, true),
+    ("reach", 1, "a distance", 0.001, 1e4, false),
+    ("shine", 2, "a distance", 0.01, 1000.0, false),
+    ("check", 0, "a time", 0.0, 86400.0, false),
+    ("near", 1, "a distance", 0.001, 1e4, false),
+    ("countnear", 1, "a distance", 0.001, 1e4, false),
+    ("avgnear", 2, "a distance", 0.001, 1e4, false),
+    ("nearest", 2, "a distance", 0.001, 1e4, false),
+    ("distnear", 1, "a distance", 0.001, 1e4, false),
+    ("pushnear", 1, "a distance", 0.001, 1e4, false),
 ];
 fn quantity(op: &str) -> Option<&'static str> {
     Some(match op {
-        "m" | "km" | "cm" => "distance",
-        "sec" | "minute" => "time",
-        "ms" => "short time",
-        "deg" => "angle",
-        "kmh" => "speed",
-        "pct" => "share",
-        "mb" => "file size",
+        "m" | "km" | "cm" => "a distance",
+        "sec" | "minute" => "a time",
+        "ms" => "a short time",
+        "deg" => "an angle",
+        "kmh" => "a speed",
+        "pct" => "a share",
+        "mb" => "a file size",
         _ => return None,
     })
 }
@@ -293,31 +293,32 @@ fn limits(n: &N) -> R<()> {
         units(k, &mut u);
         let v = constant(k).ok_or("this number cannot be worked out: it divides by zero")?;
         if let Some(b) = u.iter().find(|b| *b != want) {
-            let a = |w: &str| if w.starts_with('a') { "an" } else { "a" };
-            return e(format!("{} {want} is needed here, not {} {b}", a(want), a(b)));
+            return e(say!("{} is needed here, not {}", *want, *b));
         }
-        if u.is_empty() && matches!(*want, "angle" | "file size" | "short time") {
+        if u.is_empty() && matches!(*want, "an angle" | "a file size" | "a short time") {
             let unit = match *want {
-                "angle" => "degrees",
-                "file size" => "megabytes",
+                "an angle" => "degrees",
+                "a file size" => "megabytes",
                 _ => "milliseconds",
             };
-            return e(format!("say the unit: {unit}"));
+            return e(say!("say the unit: {}", unit));
         }
         if *whole && v.fract() != 0.0 {
-            return e(format!("a whole number is needed here, not {v}"));
+            return e(say!("a whole number is needed here, not {}", v));
         }
         if !(v >= *lo && v <= *hi) {
             let (s, p) = match *want {
-                "angle" => (180.0 / std::f64::consts::PI, ""),
-                "share" => (100.0, " percent"),
+                "an angle" => (180.0 / std::f64::consts::PI, ""),
+                "a share" => (100.0, "%"),
                 _ => (1.0, ""),
             };
-            return e(format!(
-                "{}{p} is outside what works here: {} to {}{p}",
+            return e(say!(
+                "{}{} is outside what works here: {} to {}{}",
                 (v * s * 1000.0).round() / 1000.0,
+                p.to_string(),
                 (lo * s * 100.0).round() / 100.0,
-                (hi * s).round()
+                (hi * s).round(),
+                p.to_string()
             ));
         }
     }
@@ -384,7 +385,7 @@ impl<'a> Low<'a> {
     // ------------------------------------------------------------------ names and places
     fn pname(&self, i: usize) -> String {
         if i < PROPS.len() {
-            PROPS[i].into()
+            self.lang.props[PROPS[i]].clone()
         } else {
             self.p.names.name(Sym::Prop, i, false)
         }
@@ -393,13 +394,13 @@ impl<'a> Low<'a> {
         self.p.names.name(Sym::Kind, i, false)
     }
     fn pty(&self, i: usize) -> R<T> {
-        self.prop_ty[i].ok_or_else(|| format!("\"{}\" is used before it is introduced", self.pname(i)))
+        self.prop_ty[i].ok_or_else(|| say!("\"{}\" is used before it is introduced", self.pname(i)))
     }
     fn has(&self, k: usize, p: usize) -> R<()> {
         if self.p.kind_props[k].contains(&p) {
             return Ok(());
         }
-        e(format!("a {} has no {}", self.kname(k), self.pname(p)))
+        e(say!("a {} has no {}", self.kname(k), self.pname(p)))
     }
     fn parts(t: T) -> usize {
         if t == VEC {
@@ -443,7 +444,12 @@ impl<'a> Low<'a> {
         let scope: Vec<String> = cx.vars.iter().map(|v| v.map_or("?".into(), |v| self.called[v.name].clone())).collect();
         let w = Writer { l: self.lang, names: &self.p.names, parens: false, quoted: false, blocks: false };
         let t = w.any(n, &scope);
-        format!(": {}", t.trim_end_matches(['.', '。', '।']))
+        let colon = match &self.lang.code[..] {
+            "fr" => " : ",
+            "ja" | "zh" => "：",
+            _ => ": ",
+        };
+        colon.to_string() + t.trim_end_matches(['.', '。', '।'])
     }
 
     // ------------------------------------------------------------------ building functions

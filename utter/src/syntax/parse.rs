@@ -1,7 +1,7 @@
 //! The parser. Every rule returns all the ways it can match; a sentence is accepted only if what survives
 //! has a single meaning.
 use super::*;
-use crate::ops::*;
+use crate::{ops::*, say};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeSet, HashMap};
 use std::rc::Rc;
@@ -493,7 +493,11 @@ impl<'a> Parser<'a> {
                         if introduces(&n).is_some_and(|v| self.var(sc, v).is_some()) {
                             self.trouble(Failure::Say(
                                 p,
-                                format!("\"{}\" already has a value here; choose another name, or change it", n.kids[0].text),
+                                say!(
+                                    "\"{}\" already has a value here; choose another name, or change it",
+                                    n.kids[0].text.clone()
+                                )
+                                .to(self.l),
                             ));
                             continue;
                         }

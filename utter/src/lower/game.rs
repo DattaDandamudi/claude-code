@@ -391,7 +391,7 @@ impl Low<'_> {
     }
 
     /// Compiles the whole program. Mistakes come with the file and line they are in.
-    pub fn run(mut self, texts: &dyn Fn(usize) -> String) -> Result<Lowered, Vec<(usize, usize, String)>> {
+    pub fn run(mut self, texts: &dyn Fn(usize) -> String) -> Result<Lowered, Vec<(usize, usize, Say)>> {
         let p = self.p;
         let nk = p.names.count(Sym::Kind);
         for s in &p.sents {
@@ -508,10 +508,10 @@ impl Low<'_> {
                             me.ex(&k[2], &mut cx)?.t
                         };
                         if t > VEC {
-                            return e(format!("things can have numbers and positions, but this is {}", type_name(t)));
+                            return e(say!("things can have numbers and positions, but this is {}", type_name(t)));
                         }
                         if me.prop_ty[pr].is_some_and(|o| o != t) {
-                            return e(format!("\"{}\" was a different kind of value before", me.pname(pr)));
+                            return e(say!("\"{}\" was a different kind of value before", me.pname(pr)));
                         }
                         me.prop_ty[pr] = Some(t);
                         me.site = 1000 + si as u32 * 64;
@@ -621,7 +621,7 @@ impl Low<'_> {
                         checks.push((if n.op == "check" { constant(&k[0]).unwrap() } else { -1.0 }, sym, si));
                     }
                     o if is_unit(o) => {}
-                    o => return e(format!("internal: {o}")),
+                    o => return e(say!("internal: {}", o.to_string())),
                 }
                 Ok(())
             })();
@@ -638,7 +638,7 @@ impl Low<'_> {
             }
         }
         if !errs.is_empty() {
-            errs.sort();
+            errs.sort_by_key(|x: &(usize, usize, Say)| (x.0, x.1));
             return Err(errs);
         }
         // Omissions are the most common mistake in natural-language programs, so look for them.
@@ -646,13 +646,13 @@ impl Low<'_> {
         for k in 0..nk {
             let many = p.names.name(Sym::Kind, k, true);
             if self.count[k] == 0 {
-                self.warnings.push(format!("there are no {many}: no sentence says how many exist"));
+                self.warnings.push(say!("there are no {}: no sentence says how many exist", many.to_string()));
             }
             if !has_shape(k) && !has_light(k) {
-                self.warnings.push(format!("{many} are invisible: they have no shape and do not shine"));
+                self.warnings.push(say!("{} are invisible: they have no shape and do not shine", many.to_string()));
             }
             if has_shape(k) && reach[k] == 0.0 {
-                self.warnings.push(format!("no sentence says how big a {} can be; assuming 5 meters", self.kname(k)));
+                self.warnings.push(say!("no sentence says how big a {} can be; assuming 5 meters", self.kname(k)));
                 reach[k] = 5.0;
             }
         }
@@ -665,7 +665,7 @@ impl Low<'_> {
                 && !p.sents.iter().any(|s| within(&s.n, &mut |n| matches!(n.op, "call" | "do") && n.kids[0].id() == i))
             {
                 self.warnings
-                    .push(format!("\"{}\" is never used, so its meaning was not checked", p.names.name(Sym::Func, i, false)));
+                    .push(say!("\"{}\" is never used, so its meaning was not checked", p.names.name(Sym::Func, i, false)));
             }
         }
         if !seen.contains_key("camera") {
@@ -751,11 +751,7 @@ impl Low<'_> {
             if n.op == "global" {
                 self.num(&n.kids[1], &mut cx)?;
             }
-            return e(format!(
-                "this starts as {}, which does not fit the sentence{}",
-                type_name(v.t),
-                self.quote(&cx, &n.kids[1])
-            ));
+            return e(say!("this starts as {}, which does not fit the sentence{}", type_name(v.t), self.quote(&cx, &n.kids[1])));
         }
         let g = n.kids[0].id();
         let room = match v.t & 15 {
@@ -860,6 +856,12 @@ impl Low<'_> {
         info.extend(yes(!world));
         let t = self.m.constant(format!("{title}\0").as_bytes());
         self.m.patch("g_game", 0, Patch::Addr(t, 0));
+        if self.lang.code != "en" {
+            for (i, t) in crate::say::running(self.lang).into_iter().enumerate() {
+                let t = self.m.constant(format!("{t}\0").as_bytes());
+                self.m.patch("g_says", i * 8, Patch::Addr(t, 0));
+            }
+        }
         self.m.patch("g_game", 8, Patch::Bytes(info));
 
         let mut kinds = vec![];

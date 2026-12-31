@@ -1,5 +1,5 @@
 //! A whole program: sentences in order, plus the names they introduced.
-use crate::{ops::*, syntax::*};
+use crate::{ops::*, say, say::Say, syntax::*};
 use std::collections::HashSet;
 use std::rc::Rc;
 
@@ -51,9 +51,9 @@ pub fn listed(v: &[Fault]) -> String {
     v.iter().map(|f| f.to_string()).collect::<Vec<_>>().join("\n\n")
 }
 
-fn define(names: &mut Names, c: Sym, forms: Vec<String>) -> Result<usize, String> {
+fn define(names: &mut Names, c: Sym, forms: Vec<String>) -> Result<usize, Say> {
     match forms.iter().find(|f| names.find(c, f).is_some()) {
-        Some(f) => Err(format!("\"{f}\" already exists")),
+        Some(f) => Err(say!("\"{}\" already exists", f.clone())),
         None => Ok(names.add(c, forms)),
     }
 }
@@ -82,7 +82,7 @@ impl Program {
         Program { names, sents: vec![], kind_props: vec![] }
     }
     /// Registers what a sentence introduces; gives what stands for the new word from now on.
-    pub fn declare(&mut self, n: &N, l: &Lang) -> Result<N, String> {
+    pub fn declare(&mut self, n: &N, l: &Lang) -> Result<N, Say> {
         let new = &n.kids[introduced(n.op).unwrap()];
         let t = &new.text;
         Ok(match n.op {
@@ -102,7 +102,7 @@ impl Program {
                 if !mine.contains(&i) {
                     mine.push(i);
                 } else if i >= PROPS.len() {
-                    return Err(format!("\"{t}\" already exists"));
+                    return Err(say!("\"{}\" already exists", t.clone()));
                 }
                 Node::sym("prop#", i)
             }
@@ -114,13 +114,13 @@ impl Program {
                 };
                 let names = inputs(n);
                 if let Some(i) = (1..names.len()).find(|i| names[..*i].contains(&names[*i])) {
-                    return Err(format!("\"{}\" is the name of two inputs", names[i]));
+                    return Err(say!("\"{}\" is the name of two inputs", names[i].clone()));
                 }
                 let i = define(&mut self.names, Sym::Func, vec![t.clone()])?;
                 self.names.funcs.push(if new.op == "phrase" {
                     let ph = Phrase::new(t, l, role).0;
                     if !ph.pat.iter().any(|p| matches!(p, Pat::Lit(_))) {
-                        return Err(format!("\"{t}\" needs at least one word beside its inputs"));
+                        return Err(say!("\"{}\" needs at least one word beside its inputs", t.clone()));
                     }
                     Func::Phrase(role, vec![ph])
                 } else {
@@ -150,7 +150,7 @@ impl Program {
             });
             match r {
                 Ok(x) => srcs.push(x),
-                Err((line, m)) => errs.push(Fault::new(&f.name, line, m)),
+                Err((line, m)) => errs.push(Fault::new(&f.name, line, m.to(f.lang))),
             }
         }
         if !errs.is_empty() {
@@ -166,7 +166,10 @@ impl Program {
                         continue;
                     }
                     found[f.0][i] = Some(self.declare(&n, f.1.lang).map_err(|e| {
-                        errs.push(Fault { span: Some(src.span(part.a, part.b)), ..Fault::new(&f.1.name, src.line(part.a), e) });
+                        errs.push(Fault {
+                            span: Some(src.span(part.a, part.b)),
+                            ..Fault::new(&f.1.name, src.line(part.a), e.to(f.1.lang))
+                        });
                     }));
                 }
             }
@@ -373,8 +376,8 @@ impl Program {
             meaning(&n.with(k))
         };
         let back = |t: &str| -> Result<N, String> {
-            let src = Source::new(t, l).map_err(|e| e.1)?;
-            let parts = src.parts().map_err(|e| e.1)?;
+            let src = Source::new(t, l).map_err(|e| e.1.to(l))?;
+            let parts = src.parts().map_err(|e| e.1.to(l))?;
             let [part] = &parts[..] else { return Err(format!("this became {} sentences", parts.len())) };
             Parser::new(l, &src, &names, part, vec![])
                 .sentence(part.a)

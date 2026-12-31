@@ -421,14 +421,7 @@ impl<'a> Writer<'a> {
                 }
                 .to_string(),
             };
-            let mut t = String::new();
-            for w in p.iter().map(word) {
-                if !t.is_empty() && self.l.spaced && !matches!(w.as_str(), "," | ":" | "'" | ";" | "%") && !t.ends_with('\'') {
-                    t.push(' ');
-                }
-                t += &w;
-            }
-            t
+            self.l.joined(&p.iter().map(word).collect::<Vec<_>>())
         };
         let mut s: String =
             OPS.iter().map(|d| format!("{:<12} {}\n", d.name, show(&self.l.entry(d.class, d.name).alts[0]))).collect();

@@ -4,7 +4,7 @@
 //!   image for AVX2      from 0x0040_0000, its compiled code from 0x0800_0000
 //!   image for AVX-512   from 0x1000_0000, its compiled code from 0x1800_0000
 //!   memory of the game  from 0x2000_0000 (up to 1.5 GB, shared by both)
-use crate::{asm::Reloc, ir, x86};
+use crate::{asm::Reloc, ir, say, say::Say, x86};
 use std::collections::HashMap;
 
 /// The runtime for each processor level, built by build.rs.
@@ -166,12 +166,10 @@ impl Image {
 }
 
 /// Compiles everything for the processors asked for and returns the executable file.
-pub fn executable(funcs: &[ir::Func], module: &Module, cpu: Cpu) -> Result<Vec<u8>, String> {
+pub fn executable(funcs: &[ir::Func], module: &Module, cpu: Cpu) -> Result<Vec<u8>, Say> {
     if ROOM_AT + module.room > ROOM_END {
-        return Err(format!(
-            "the things of this program need {:.1} GB of memory; the most a program can have is 1.6 GB",
-            module.room as f64 / 1e9
-        ));
+        let gb = format!("{:.1}", module.room as f64 / 1e9);
+        return Err(say!("the things of this program need {} GB of memory; the most a program can have is 1.6 GB", gb));
     }
     let levels: &[usize] = match cpu {
         Cpu::Any => &[0, 1],
@@ -180,7 +178,7 @@ pub fn executable(funcs: &[ir::Func], module: &Module, cpu: Cpu) -> Result<Vec<u
     };
     let done: Vec<(Vec<Seg>, u64)> = std::thread::scope(|s| {
         let jobs: Vec<_> = levels.iter().map(|l| s.spawn(move || level(funcs, module, *l))).collect();
-        jobs.into_iter().map(|j| j.join().unwrap()).collect::<Result<_, String>>()
+        jobs.into_iter().map(|j| j.join().unwrap()).collect::<Result<_, Say>>()
     })?;
     let entries: Vec<u64> = done.iter().map(|d| d.1).collect();
     let mut segs: Vec<Seg> = done.into_iter().flat_map(|d| d.0).collect();
@@ -195,7 +193,7 @@ pub fn executable(funcs: &[ir::Func], module: &Module, cpu: Cpu) -> Result<Vec<u
 fn compile_all(funcs: &[ir::Func], v4: bool, m: &mut Module) -> Vec<(Vec<u8>, Vec<Reloc>)> {
     funcs.iter().map(|f| x86::compile(f, v4, m)).collect()
 }
-fn level(funcs: &[ir::Func], module: &Module, l: usize) -> Result<(Vec<Seg>, u64), String> {
+fn level(funcs: &[ir::Func], module: &Module, l: usize) -> Result<(Vec<Seg>, u64), Say> {
     let mut m = module.clone();
     let mut image = Image::read(IMAGES[l]);
     let code = compile_all(funcs, l == 1, &mut m);
@@ -225,7 +223,7 @@ fn level(funcs: &[ir::Func], module: &Module, l: usize) -> Result<(Vec<Seg>, u64
     for (i, s) in m.syms.iter().enumerate() {
         place[i] = match s {
             Sym::Runtime(n) => {
-                *image.names.get(&m.names[*n]).ok_or_else(|| format!("internal: the runtime has no {}", m.names[*n]))?
+                *image.names.get(&m.names[*n]).ok_or_else(|| say!("internal: the runtime has no {}", m.names[*n].clone()))?
             }
             Sym::Code(c) => code_at[*c],
             Sym::Blob(b) => blob_at[*b],
@@ -254,7 +252,7 @@ fn level(funcs: &[ir::Func], module: &Module, l: usize) -> Result<(Vec<Seg>, u64
         }
     }
     for (name, off, p) in &m.patches {
-        let a = image.names.get(name).ok_or_else(|| format!("internal: the runtime has no {name}"))? + *off as u64;
+        let a = image.names.get(name).ok_or_else(|| say!("internal: the runtime has no {}", name.clone()))? + *off as u64;
         let b = match p {
             Patch::Bytes(b) => b.clone(),
             Patch::Addr(s, add) => (place[*s as usize] as i64 + add).to_le_bytes().to_vec(),
@@ -263,7 +261,7 @@ fn level(funcs: &[ir::Func], module: &Module, l: usize) -> Result<(Vec<Seg>, u64
             .segs
             .iter_mut()
             .find(|s| a >= s.at && a + b.len() as u64 <= s.at + s.bytes.len() as u64)
-            .ok_or_else(|| format!("internal: {name} is not in the file"))?;
+            .ok_or_else(|| say!("internal: {} is not in the file", name.clone()))?;
         let o = (a - s.at) as usize;
         s.bytes[o..o + b.len()].copy_from_slice(&b);
     }

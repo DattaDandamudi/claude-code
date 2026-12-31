@@ -252,8 +252,13 @@ fn every_version_of_a_mesh_is_closed() {
     let flags = "-std=c++20 -O2 -ffp-contract=off -fno-math-errno -fno-trapping-math -fno-exceptions -fno-rtti -fno-pic \
         -fno-threadsafe-statics -fno-stack-protector -Wno-psabi -march=x86-64-v3 -nostdlib -static";
     let clang = |a: &[&str]| {
-        let o =
-            Command::new("clang++").current_dir(ROOT).args(flags.split(' ').filter(|f| !f.is_empty())).args(a).output().unwrap();
+        let o = Command::new("clang++")
+            .current_dir(ROOT)
+            .args(flags.split(' ').filter(|f| !f.is_empty()))
+            .arg(concat!("-I", env!("OUT_DIR")))
+            .args(a)
+            .output()
+            .unwrap();
         assert!(o.status.success(), "{}", text(&o));
     };
     let (os, exe) = (os.to_str().unwrap(), exe.to_str().unwrap());

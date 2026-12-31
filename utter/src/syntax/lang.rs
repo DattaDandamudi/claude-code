@@ -342,7 +342,18 @@ impl Lang {
         self.lengthen(&c, |_| true, |c, _| o.push(c));
         o
     }
-    /// The reverse, for writing: whole words only.
+    /// Words of a sentence form, one after the other.
+    pub fn joined(&self, words: &[String]) -> String {
+        let mut t = String::new();
+        for w in words {
+            if !t.is_empty() && self.spaced && !matches!(&w[..], "," | ":" | "'" | ";" | "%") && !t.ends_with('\'') {
+                t.push(' ');
+            }
+            t += w;
+        }
+        self.shorten(&t)
+    }
+    /// The reverse of `lengthen`, for writing: whole words only.
     pub fn shorten(&self, s: &str) -> String {
         if self.contract.is_empty() && self.rewrite.is_empty() {
             return s.into();

@@ -45,44 +45,44 @@ impl Low<'_> {
         let v = self.ex(n, cx)?;
         match v.t {
             NUM => Ok(v.v[0]),
-            VEC => e(format!("a single number is needed here, but this has three parts (x, y, z){}", self.quote(cx, n))),
-            t => e(format!("a single number is needed here, but this is {}{}", type_name(t), self.quote(cx, n))),
+            VEC => e(say!("a single number is needed here, but this has three parts (x, y, z){}", self.quote(cx, n))),
+            t => e(say!("a single number is needed here, but this is {}{}", type_name(t), self.quote(cx, n))),
         }
     }
     pub(super) fn vec(&mut self, n: &N, cx: &mut Cx) -> R<Val> {
         let v = self.ex(n, cx)?;
         match v.t {
             VEC => Ok(v),
-            NUM => e(format!("three parts (x, y, z) are needed here, but this is a single number{}", self.quote(cx, n))),
-            t => e(format!("three parts (x, y, z) are needed here, but this is {}{}", type_name(t), self.quote(cx, n))),
+            NUM => e(say!("three parts (x, y, z) are needed here, but this is a single number{}", self.quote(cx, n))),
+            t => e(say!("three parts (x, y, z) are needed here, but this is {}{}", type_name(t), self.quote(cx, n))),
         }
     }
     /// A number, or three.
     fn parts_of(&mut self, n: &N, cx: &mut Cx) -> R<Val> {
         let v = self.ex(n, cx)?;
         if v.t > VEC {
-            return e(format!("a number is needed here, but this is {}{}", type_name(v.t), self.quote(cx, n)));
+            return e(say!("a number is needed here, but this is {}{}", type_name(v.t), self.quote(cx, n)));
         }
         Ok(v)
     }
     pub(super) fn text(&mut self, n: &N, cx: &mut Cx) -> R<V> {
         let v = self.ex(n, cx)?;
         if v.t != TEXT {
-            return e(format!("a text is needed here, but this is {}{}", type_name(v.t), self.quote(cx, n)));
+            return e(say!("a text is needed here, but this is {}{}", type_name(v.t), self.quote(cx, n)));
         }
         Ok(v.v[0])
     }
     fn list(&mut self, n: &N, cx: &mut Cx) -> R<Val> {
         let v = self.ex(n, cx)?;
         if v.t & 15 != LIST {
-            return e(format!("a list is needed here, but this is {}{}", type_name(v.t), self.quote(cx, n)));
+            return e(say!("a list is needed here, but this is {}{}", type_name(v.t), self.quote(cx, n)));
         }
         Ok(v)
     }
     pub(super) fn table(&mut self, n: &N, cx: &mut Cx) -> R<Val> {
         let v = self.ex(n, cx)?;
         if v.t & 15 != TABLE {
-            return e(format!("a table is needed here, but this is {}{}", type_name(v.t), self.quote(cx, n)));
+            return e(say!("a table is needed here, but this is {}{}", type_name(v.t), self.quote(cx, n)));
         }
         Ok(v)
     }
@@ -127,7 +127,7 @@ impl Low<'_> {
     pub(super) fn key(&mut self, cx: &mut Cx, v: Val, n: &N, table: T) -> R<V> {
         let want = table >> 4 & 15;
         if v.t != want {
-            return e(format!(
+            return e(say!(
                 "the entries of this table are found by {}, not by {}{}",
                 type_name(want),
                 type_name(v.t),
@@ -307,7 +307,7 @@ impl Low<'_> {
         self.has(kd, p)?;
         let t = self.pty(p)?;
         if n.op == "first" && self.count[kd] == 0 {
-            return e(format!("there are no {}", self.p.names.name(Sym::Kind, kd, true)));
+            return e(say!("there are no {}", self.p.names.name(Sym::Kind, kd, true)));
         }
         let mut v = [NONE; 3];
         for (c, x) in v.iter_mut().enumerate().take(Self::parts(t)) {
@@ -395,10 +395,7 @@ impl Low<'_> {
             "plus" | "minus" => {
                 let (a, b) = (self.parts_of(&k[0], cx)?, self.parts_of(&k[1], cx)?);
                 if a.t != b.t {
-                    return e(format!(
-                        "a single number and a triple (x, y, z) cannot be added or subtracted{}",
-                        self.quote(cx, n)
-                    ));
+                    return e(say!("a single number and a triple (x, y, z) cannot be added or subtracted{}", self.quote(cx, n)));
                 }
                 Self::op2(cx, if n.op == "plus" { Op::Add } else { Op::Sub }, a, b)
             }
@@ -616,7 +613,7 @@ impl Low<'_> {
                 let a = self.ex(&k[0], cx)?;
                 match a.t & 15 {
                     NUM | VEC => one(NUM, Self::length(cx, a)),
-                    TRUTH => return e(format!("yes or no has no length{}", self.quote(cx, n))),
+                    TRUTH => return e(say!("yes or no has no length{}", self.quote(cx, n))),
                     t => {
                         // Texts count characters, lists items, tables entries.
                         let l = cx.b.load(
@@ -762,11 +759,7 @@ impl Low<'_> {
             "part" => {
                 let v = self.ex(&k[0], cx)?;
                 if v.t != TEXT && v.t & 15 != LIST {
-                    return e(format!(
-                        "a text or a list is needed here, but this is {}{}",
-                        type_name(v.t),
-                        self.quote(cx, &k[0])
-                    ));
+                    return e(say!("a text or a list is needed here, but this is {}{}", type_name(v.t), self.quote(cx, &k[0])));
                 }
                 let (a, b) = (self.num(&k[1], cx)?, self.num(&k[2], cx)?);
                 one(v.t, self.rt(cx, if v.t == TEXT { "rt_part" } else { "rt_slice" }, vec![v.v[0], a, b], &[Ty::L]))
@@ -785,7 +778,7 @@ impl Low<'_> {
                 let items = k.iter().map(|x| self.ex(x, cx)).collect::<R<Vec<_>>>()?;
                 let t = items[0].t;
                 if let Some((x, i)) = items.iter().zip(k).find(|x| x.0.t != t) {
-                    return e(format!(
+                    return e(say!(
                         "all items of a list must be alike: the first is {}, but this is {}{}",
                         type_name(t),
                         type_name(x.t),
@@ -825,10 +818,10 @@ impl Low<'_> {
             "item" => {
                 let (i, l) = (self.num(&k[0], cx)?, self.ex(&k[1], cx)?);
                 if l.t == TEXT {
-                    return e(format!("a text has characters, not items: say \"character … of\"{}", self.quote(cx, n)));
+                    return e(say!("a text has characters, not items: say \"character … of\"{}", self.quote(cx, n)));
                 }
                 if l.t & 15 != LIST {
-                    return e(format!("a list is needed here, but this is {}{}", type_name(l.t), self.quote(cx, &k[1])));
+                    return e(say!("a list is needed here, but this is {}{}", type_name(l.t), self.quote(cx, &k[1])));
                 }
                 let m = self.item(cx, l, i);
                 Self::load_item(cx, m, l.t >> 4)
@@ -862,7 +855,7 @@ impl Low<'_> {
                     |me, cx| {
                         let v = me.ex(&k[2], cx)?;
                         if v.t != vt {
-                            return e(format!(
+                            return e(say!(
                                 "the entries of this table are {}, but this is {}{}",
                                 type_name(vt),
                                 type_name(v.t),
@@ -889,14 +882,14 @@ impl Low<'_> {
                     return Ok(one(TEXT, self.rt(cx, r[2], vec![v, none], &[Ty::L])));
                 }
                 if l.t & 15 != LIST {
-                    return e(format!("a list is needed here, but this is {}{}", type_name(l.t), self.quote(cx, &k[0])));
+                    return e(say!("a list is needed here, but this is {}{}", type_name(l.t), self.quote(cx, &k[0])));
                 }
                 if n.op == "sorted" && !matches!(l.t >> 4, NUM | TEXT) {
-                    return e(format!("only lists of numbers and lists of texts can be sorted{}", self.quote(cx, n)));
+                    return e(say!("only lists of numbers and lists of texts can be sorted{}", self.quote(cx, n)));
                 }
                 one(l.t, self.rt(cx, if n.op == "sorted" { "rt_sorted" } else { "rt_reversed" }, vec![l.v[0]], &[Ty::L]))
             }
-            o => return e(format!("\"{o}\" cannot be used as a value")),
+            o => return e(say!("internal: {} is not a value", o.to_string())),
         })
     }
     /// Lists and tables may nest, up to the depth their type number can hold.
@@ -918,9 +911,9 @@ impl Low<'_> {
         let i = cx.b.cvt(n, Ty::D);
         self.item(cx, l, i)
     }
-    pub(super) fn only_scripts(cx: &Cx, what: &str) -> R<()> {
+    pub(super) fn only_scripts(cx: &Cx, what: &'static str) -> R<()> {
         if Self::lanes(cx) {
-            return e(format!("{what} works in rules without \"for each\", not in what happens to all things at once"));
+            return e(say!("{} works in rules without \"for each\", not in what happens to all things at once", what));
         }
         Ok(())
     }
@@ -928,15 +921,15 @@ impl Low<'_> {
     pub(super) fn place_in(&mut self, cx: &mut Cx, x: Val, v: Val, what: &N, whole: &N) -> R<V> {
         if v.t == TEXT {
             if x.t != TEXT {
-                return e(format!("only a text can be looked for in a text{}", self.quote(cx, what)));
+                return e(say!("only a text can be looked for in a text{}", self.quote(cx, what)));
             }
             return Ok(self.rt(cx, "rt_find", vec![v.v[0], x.v[0]], &[Ty::D]));
         }
         if v.t & 15 != LIST {
-            return e(format!("a text or a list is needed here, but this is {}{}", type_name(v.t), self.quote(cx, whole)));
+            return e(say!("a text or a list is needed here, but this is {}{}", type_name(v.t), self.quote(cx, whole)));
         }
         if x.t != v.t >> 4 {
-            return e(format!(
+            return e(say!(
                 "this list holds {}, so it cannot contain {}{}",
                 type_name(v.t >> 4),
                 type_name(x.t),
@@ -1201,7 +1194,7 @@ impl Low<'_> {
     fn same(&mut self, n: &N, cx: &mut Cx) -> R<V> {
         let (a, b) = (self.ex(&n.kids[0], cx)?, self.ex(&n.kids[1], cx)?);
         if a.t != b.t {
-            return e(format!("{} and {} can never be equal{}", type_name(a.t), type_name(b.t), self.quote(cx, n)));
+            return e(say!("{} and {} can never be equal{}", type_name(a.t), type_name(b.t), self.quote(cx, n)));
         }
         if is_ref(a.t) {
             Self::texts_only_in_scripts(cx)?;
@@ -1258,7 +1251,7 @@ impl Low<'_> {
                     "left" => 3,
                     "right" => 4,
                     s if s.len() == 1 => s.as_bytes()[0],
-                    _ => return e(format!("unknown key \"{c}\"")),
+                    _ => return e(say!("unknown key \"{}\"", c.to_string())),
                 };
                 let s = self.m.runtime("g_keys");
                 let v = cx.b.load8(at(s, code as i64, mem::FIXED));
@@ -1272,7 +1265,7 @@ impl Low<'_> {
             "istrue" => {
                 let v = self.ex(&k[0], cx)?;
                 if v.t != TRUTH {
-                    return e(format!("only yes or no can be true, but this is {}{}", type_name(v.t), self.quote(cx, &k[0])));
+                    return e(say!("only yes or no can be true, but this is {}{}", type_name(v.t), self.quote(cx, &k[0])));
                 }
                 v.v[0]
             }
@@ -1293,7 +1286,7 @@ impl Low<'_> {
                 Self::texts_only_in_scripts(cx)?;
                 let v = self.ex(&k[0], cx)?;
                 if !is_ref(v.t) {
-                    return e(format!("only a text, a list or a table can be empty{}", self.quote(cx, &k[0])));
+                    return e(say!("only a text, a list or a table can be empty{}", self.quote(cx, &k[0])));
                 }
                 let (n, z) = (cx.b.load(Ty::L, ptr(v.v[0], 0, if v.t == TEXT { mem::ITEM } else { mem::HEAD })), cx.b.cl(0));
                 cx.b.bin(Op::Eq, n, z)
@@ -1326,7 +1319,7 @@ impl Low<'_> {
                 self.branch(n, cx, yes, no)?;
                 self.either(cx, yes, no, |_, cx| Ok(one(TRUTH, cx.b.cl(1))), |_, cx| Ok(one(TRUTH, cx.b.cl(0))))?.v[0]
             }
-            o => return e(format!("\"{o}\" is not a condition")),
+            o => return e(say!("internal: {} is not a condition", o.to_string())),
         })
     }
 }

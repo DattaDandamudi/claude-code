@@ -1,5 +1,5 @@
 //! The files of a program: reads them with everything they ask for, and turns them into meaning.
-use crate::{library, lower, program::*, syntax::*};
+use crate::{library, lower, program::*, say, syntax::*};
 use std::path::Path;
 
 /// A program that was read, the language of its first file, and all files with their text; libraries come first.
@@ -31,7 +31,7 @@ pub fn load(files: &[String], force: Option<&'static Lang>, open: Open) -> Resul
     let (mut i, mut j) = (0, 0);
     while i < own.len() || j < libs.len() {
         let f = if i < own.len() { &own[i] } else { &libs[j] };
-        let (name, asks) = (f.name.clone(), Program::uses(&f.text, f.lang));
+        let (name, lang, asks) = (f.name.clone(), f.lang, Program::uses(&f.text, f.lang));
         if i < own.len() {
             i += 1
         } else {
@@ -47,7 +47,11 @@ pub fn load(files: &[String], force: Option<&'static Lang>, open: Open) -> Resul
             }
             let Some(l) = library::find(&what) else {
                 let there = library::names().join(", ");
-                return Err(vec![Fault::new(&name, line, format!("there is no library \"{what}\"; there are: {there}"))]);
+                return Err(vec![Fault::new(
+                    &name,
+                    line,
+                    say!("there is no library \"{}\"; there are: {}", what, there).to(lang),
+                )]);
             };
             if !libs.iter().any(|x| x.name == l.name) {
                 libs.push(l.input());
@@ -67,6 +71,6 @@ impl Loaded {
         let w = Writer { l: self.lang, names: &p.names, parens: false, quoted: false, blocks: false };
         lower::Low::new(p, &self.files, self.lang)
             .run(&|i| w.sentence(&p.sents[i].n).replace('\n', " "))
-            .map_err(|es| es.into_iter().map(|(f, l, m)| Fault::new(&self.files[f], l, m)).collect())
+            .map_err(|es| es.into_iter().map(|(f, l, m)| Fault::new(&self.files[f], l, m.to(self.lang))).collect())
     }
 }

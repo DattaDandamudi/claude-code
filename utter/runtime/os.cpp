@@ -174,7 +174,7 @@ void* os_alloc(size_t bytes) {
   }
   s_mem.give();
   if (!p) {
-    complain("out of memory\n");
+    complain("%s\n", SAY("out of memory"));
     os_exit(3);
   }
   *(int*)p = c;
@@ -242,25 +242,28 @@ bool os_write(int fd, const void* p, size_t n) {
 }
 bool os_close(int fd) { return sys(CLOSE, fd) == 0; }
 bool os_exists(const char* path) { return sys(ACCESS, (long)path, 0) == 0; }
+extern "C" const char* g_says[] = {
+#include "says.inc"
+};
 const char* os_error(int c) {
   switch (c < 0 ? -c : c) {
     case 2:
-      return "no such file or folder";
+      return SAY("no such file or folder");
     case 13:
     case 1:
-      return "permission denied";
+      return SAY("permission denied");
     case 21:
-      return "it is a folder";
+      return SAY("it is a folder");
     case 28:
-      return "the disk is full";
+      return SAY("the disk is full");
     case 30:
-      return "the disk is read-only";
+      return SAY("the disk is read-only");
     case 20:
-      return "a folder on the way is a file";
+      return SAY("a folder on the way is a file");
     case 24:
-      return "too many open files";
+      return SAY("too many open files");
   }
-  return "the system refused";
+  return SAY("the system refused");
 }
 static int put(char* o, size_t cap, int at, const char* s, int n, int width, char pad) {
   for (int i = n; i < width; i++) {

@@ -224,10 +224,10 @@ impl Low<'_> {
                 Self::only_scripts(cx, "changing a list")?;
                 let i = if n.op == "item" { Some(self.num(&k[0], cx)?) } else { None };
                 let Place::Box(p, t) = self.place_of(&k[k.len() - 1], cx, make)? else {
-                    return e(format!("a list is needed here{}", self.quote(cx, n)));
+                    return e(say!("a list is needed here{}", self.quote(cx, n)));
                 };
                 if t & 15 != LIST {
-                    return e(format!("a list is needed here, but this is {}{}", type_name(t), self.quote(cx, &k[k.len() - 1])));
+                    return e(say!("a list is needed here, but this is {}{}", type_name(t), self.quote(cx, &k[k.len() - 1])));
                 }
                 let l = one(t, p);
                 let m = match i {
@@ -240,10 +240,10 @@ impl Low<'_> {
                 Self::only_scripts(cx, "changing a table")?;
                 let key = self.ex(&k[0], cx)?;
                 let Place::Box(p, t) = self.place_of(&k[1], cx, make)? else {
-                    return e(format!("a table is needed here{}", self.quote(cx, n)));
+                    return e(say!("a table is needed here{}", self.quote(cx, n)));
                 };
                 if t & 15 != TABLE {
-                    return e(format!("a table is needed here, but this is {}{}", type_name(t), self.quote(cx, &k[1])));
+                    return e(say!("a table is needed here, but this is {}{}", type_name(t), self.quote(cx, &k[1])));
                 }
                 let (key, m, w) = (self.key(cx, key, &k[0], t)?, cx.b.cl(make as i64), self.here(cx));
                 let p = self.rt(cx, "rt_entry", vec![p, key, m, w], &[Ty::L]);
@@ -261,7 +261,7 @@ impl Low<'_> {
                 let (t, m) = self.thing(cx, k[1].id(), k[0].id(), i)?;
                 Place::Thing(m, t)
             }
-            _ => return e(format!("only something with a name can be changed{}", self.quote(cx, n))),
+            _ => return e(say!("only something with a name can be changed{}", self.quote(cx, n))),
         })
     }
     fn value_at(&mut self, cx: &mut Cx, p: &Place) -> Val {
@@ -288,7 +288,7 @@ impl Low<'_> {
             Place::Shared(_) => return e("many things would write this shared number at once, and only one could win; use \"increases by\", or change it in a rule without \"for each\""),
         };
         if t != v.t {
-            return e(format!("this holds {}, so it cannot become {}{}", type_name(t), type_name(v.t), self.quote(cx, n)));
+            return e(say!("this holds {}, so it cannot become {}{}", type_name(t), type_name(v.t), self.quote(cx, n)));
         }
         match p {
             Place::Cells(c, _) => {
@@ -478,7 +478,7 @@ impl Low<'_> {
                 }
                 let old = self.value_at(cx, &p);
                 if old.t > VEC || old.t != v.t {
-                    return e(format!(
+                    return e(say!(
                         "this holds {}, so {} cannot be added to it{}",
                         type_name(old.t),
                         type_name(v.t),
@@ -512,7 +512,7 @@ impl Low<'_> {
                 }
                 let v = self.ex(&k[0], cx)?;
                 if let Some(t) = cx.ret.filter(|t| *t != v.t) {
-                    return e(format!(
+                    return e(say!(
                         "this calculation answers with {} elsewhere, but this is {}{}",
                         type_name(t),
                         type_name(v.t),
@@ -617,7 +617,7 @@ impl Low<'_> {
                 Self::only_scripts(cx, "changing a list")?;
                 let i = self.num(&k[0], cx)?;
                 let Place::Box(l, t) = self.place_of(&k[1], cx, false)? else {
-                    return e(format!("a list is needed here{}", self.quote(cx, &k[1])));
+                    return e(say!("a list is needed here{}", self.quote(cx, &k[1])));
                 };
                 if t & 15 != LIST {
                     return e("a table has entries, not items: say \"remove the entry …\"");
@@ -629,7 +629,7 @@ impl Low<'_> {
                 Self::only_scripts(cx, "changing a table")?;
                 let key = self.ex(&k[0], cx)?;
                 let Place::Box(l, t) = self.place_of(&k[1], cx, false)? else {
-                    return e(format!("a table is needed here{}", self.quote(cx, &k[1])));
+                    return e(say!("a table is needed here{}", self.quote(cx, &k[1])));
                 };
                 if t & 15 != TABLE {
                     return e("a list has items, not entries: say \"remove item …\"");
@@ -648,7 +648,7 @@ impl Low<'_> {
                         let v = one(TEXT, cx.b.addr(self.empty_text, 0));
                         self.change(cx, p, v, n)?;
                     }
-                    _ => return e(format!("only a text, a list or a table can be emptied{}", self.quote(cx, &k[0]))),
+                    _ => return e(say!("only a text, a list or a table can be emptied{}", self.quote(cx, &k[0]))),
                 }
             }
             "write" | "appendfile" => {
@@ -691,19 +691,19 @@ impl Low<'_> {
                 cx.b.cur = yes;
                 cx.b.meet();
             }
-            o => return e(format!("\"{o}\" is not an action")),
+            o => return e(say!("internal: {} is not an action", o.to_string())),
         }
         Ok(())
     }
     fn list_place(&mut self, n: &N, cx: &mut Cx, item: T, what: &N) -> R<(V, T)> {
         let Place::Box(l, t) = self.place_of(n, cx, true)? else {
-            return e(format!("a list is needed here{}", self.quote(cx, n)));
+            return e(say!("a list is needed here{}", self.quote(cx, n)));
         };
         if t & 15 != LIST {
-            return e(format!("a list is needed here, but this is {}{}", type_name(t), self.quote(cx, n)));
+            return e(say!("a list is needed here, but this is {}{}", type_name(t), self.quote(cx, n)));
         }
         if t >> 4 != item {
-            return e(format!("this is {}, so {} cannot be added to it{}", type_name(t), type_name(item), self.quote(cx, what)));
+            return e(say!("this is {}, so {} cannot be added to it{}", type_name(t), type_name(item), self.quote(cx, what)));
         }
         Ok((l, t))
     }
@@ -799,7 +799,7 @@ impl Low<'_> {
                     list = one(list_of(list.t >> 4 & 15), self.rt(cx, "rt_keys", vec![list.v[0]], &[Ty::L]));
                     safe = true;
                 } else if list.t & 15 != LIST {
-                    return e(format!(
+                    return e(say!(
                         "a list, a table or a text is needed here, but this is {}{}",
                         type_name(list.t),
                         self.quote(cx, &k[1])
@@ -1124,7 +1124,7 @@ impl Low<'_> {
             return e("this calculation is used before it is introduced");
         };
         if kind == UnitKind::Proc {
-            return e(format!(
+            return e(say!(
                 "\"{}\" does something but has no answer, so it is not a value",
                 self.p.names.name(Sym::Func, f, false)
             ));
@@ -1200,12 +1200,12 @@ impl Low<'_> {
         let name = self.p.names.name(Sym::Func, f, false);
         match self.units[f].as_ref().map(|u| u.kind) {
             Some(UnitKind::Proc) => {}
-            Some(_) => return e(format!("\"{name}\" is a calculation: use its answer in a sentence")),
+            Some(_) => return e(say!("\"{}\" is a calculation: use its answer in a sentence", name.to_string())),
             None => return e("this procedure is used before it is introduced"),
         }
         Self::only_scripts(cx, "a procedure")?;
         if cx.in_calc && self.effects[f].shared {
-            return e(format!("a calculation may not change shared values, but \"{name}\" does"));
+            return e(say!("a calculation may not change shared values, but \"{}\" does", name.to_string()));
         }
         self.call_unit(f, &n.kids[1..], cx).map(|_| ())
     }

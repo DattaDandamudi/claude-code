@@ -12,8 +12,8 @@ fn starts(parts: &[Part], depth: usize, out: &mut Vec<(usize, usize)>) {
 /// Four spaces for each block, one space between words, a capital letter at the beginning of each sentence that does not
 /// begin with a name of the author's own, and never two empty lines in a row.
 pub fn tidy(text: &str, l: &Lang, own: &HashSet<String>) -> Result<String, (usize, String)> {
-    let src = Source::new(text, l)?;
-    let parts = src.parts().map_err(|(at, m)| (src.line(at), m))?;
+    let src = Source::new(text, l).map_err(|(line, m)| (line, m.to(l)))?;
+    let parts = src.parts().map_err(|(at, m)| (src.line(at), m.to(l)))?;
     let mut at = vec![];
     starts(&parts, 0, &mut at);
     let begins: Vec<(usize, usize)> = at.iter().map(|(p, d)| (src.span(*p, *p).0, *d)).collect();

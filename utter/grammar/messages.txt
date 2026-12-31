@@ -1,0 +1,1331 @@
+# What the compiler and running programs say about mistakes: the English text, then one line for each language.
+# {} is filled in, in order; {0} {1} choose. [answer] is the sentence form of that name, taken from the grammar.
+a number
+  es un número
+  fr un nombre
+  de eine Zahl
+  pt um número
+  hi संख्या
+  ja 数
+  zh 数
+three parts (x, y, z)
+  es tres partes (x, y, z)
+  fr trois parties (x, y, z)
+  de drei Teile (x, y, z)
+  pt três partes (x, y, z)
+  hi तीन भाग (x, y, z)
+  ja 三つの成分 (x, y, z)
+  zh 三个分量 (x, y, z)
+yes or no
+  es sí o no
+  fr oui ou non
+  de ja oder nein
+  pt sim ou não
+  hi हाँ या ना
+  ja 真偽値
+  zh 是非值
+a text
+  es un texto
+  fr un texte
+  de ein Text
+  pt um texto
+  hi पाठ
+  ja テキスト
+  zh 文本
+a table
+  es una tabla
+  fr un tableau
+  de eine Tabelle
+  pt uma tabela
+  hi तालिका
+  ja 表
+  zh 表格
+a list of numbers
+  es una lista de números
+  fr une liste de nombres
+  de eine Liste von Zahlen
+  pt uma lista de números
+  hi संख्याओं की सूची
+  ja 数のリスト
+  zh 数的列表
+a list of positions
+  es una lista de posiciones
+  fr une liste de positions
+  de eine Liste von Positionen
+  pt uma lista de posições
+  hi स्थितियों की सूची
+  ja 位置のリスト
+  zh 位置的列表
+a list of truths
+  es una lista de valores sí o no
+  fr une liste de oui ou non
+  de eine Liste von Ja-oder-Nein-Werten
+  pt uma lista de valores sim ou não
+  hi हाँ-ना की सूची
+  ja 真偽値のリスト
+  zh 是非值的列表
+a list of texts
+  es una lista de textos
+  fr une liste de textes
+  de eine Liste von Texten
+  pt uma lista de textos
+  hi पाठों की सूची
+  ja テキストのリスト
+  zh 文本的列表
+a list of lists
+  es una lista de listas
+  fr une liste de listes
+  de eine Liste von Listen
+  pt uma lista de listas
+  hi सूचियों की सूची
+  ja リストのリスト
+  zh 列表的列表
+a distance
+  es una distancia
+  fr une distance
+  de eine Entfernung
+  pt uma distância
+  hi दूरी
+  ja 距離
+  zh 距离
+a time
+  es un tiempo
+  fr une durée
+  de eine Zeit
+  pt um tempo
+  hi समय
+  ja 時間
+  zh 时间
+a short time
+  es un tiempo corto
+  fr une courte durée
+  de eine kurze Zeit
+  pt um tempo curto
+  hi छोटा समय
+  ja 短い時間
+  zh 很短的时间
+an angle
+  es un ángulo
+  fr un angle
+  de ein Winkel
+  pt um ângulo
+  hi कोण
+  ja 角度
+  zh 角度
+a speed
+  es una velocidad
+  fr une vitesse
+  de eine Geschwindigkeit
+  pt uma velocidade
+  hi वेग
+  ja 速さ
+  zh 速度
+a share
+  es un porcentaje
+  fr un pourcentage
+  de ein Anteil in Prozent
+  pt uma porcentagem
+  hi प्रतिशत
+  ja 割合
+  zh 百分比
+a file size
+  es un tamaño de archivo
+  fr une taille de fichier
+  de eine Dateigröße
+  pt um tamanho de arquivo
+  hi फ़ाइल का आकार
+  ja ファイルの大きさ
+  zh 文件大小
+degrees
+  es grados
+  fr degrés
+  de Grad
+  pt graus
+  hi डिग्री
+  ja 度
+  zh 度
+megabytes
+  es megabytes
+  fr mégaoctets
+  de Megabyte
+  pt megabytes
+  hi मेगाबाइट
+  ja メガバイト
+  zh 兆字节
+milliseconds
+  es milisegundos
+  fr millisecondes
+  de Millisekunden
+  pt milissegundos
+  hi मिलीसेकंड
+  ja ミリ秒
+  zh 毫秒
+changing a list
+  es cambiar una lista
+  fr modifier une liste
+  de eine Liste ändern
+  pt mudar uma lista
+  hi सूची बदलना
+  ja リストの変更
+  zh 更改列表
+changing a table
+  es cambiar una tabla
+  fr modifier un tableau
+  de eine Tabelle ändern
+  pt mudar uma tabela
+  hi तालिका बदलना
+  ja 表の変更
+  zh 更改表格
+changing a thing chosen by its number
+  es cambiar una cosa elegida por su número
+  fr modifier une chose choisie par son numéro
+  de ein Ding ändern, das durch seine Nummer gewählt ist
+  pt mudar uma coisa escolhida pelo seu número
+  hi क्रमांक से चुनी चीज़ को बदलना
+  ja 番号で選んだものの変更
+  zh 更改按编号选出的东西
+a thing chosen by its number
+  es una cosa elegida por su número
+  fr une chose choisie par son numéro
+  de ein Ding, das durch seine Nummer gewählt ist
+  pt uma coisa escolhida pelo seu número
+  hi क्रमांक से चुनी चीज़
+  ja 番号で選んだもの
+  zh 按编号选出的东西
+ending the program
+  es terminar el programa
+  fr terminer le programme
+  de das Programm beenden
+  pt terminar o programa
+  hi प्रोग्राम समाप्त करना
+  ja プログラムの終了
+  zh 结束程序
+"make sure that"
+  es «[assert]»
+  fr « [assert] »
+  de „[assert]“
+  pt "[assert]"
+  hi "[assert]"
+  ja 「[assert]」
+  zh “[assert]”
+this number cannot be worked out: it divides by zero
+  es este número no se puede calcular: divide entre cero
+  fr ce nombre ne peut pas être calculé : il divise par zéro
+  de diese Zahl lässt sich nicht berechnen: sie teilt durch null
+  pt este número não pode ser calculado: divide por zero
+  hi यह संख्या नहीं निकाली जा सकती: इसमें शून्य से भाग है
+  ja この数は計算できません。ゼロで割っています
+  zh 无法算出这个数：它除以零
+{} is needed here, not {}
+  es aquí hace falta {}, no {}
+  fr il faut ici {}, pas {}
+  de hier wird {} gebraucht, nicht {}
+  pt aqui é preciso {}, não {}
+  hi यहाँ {} चाहिए, {} नहीं
+  ja ここには{}が必要です。{}ではありません
+  zh 这里需要{}，而不是{}
+say the unit: {}
+  es di la unidad: {}
+  fr indiquez l'unité : {}
+  de nenne die Einheit: {}
+  pt diga a unidade: {}
+  hi इकाई बताइए: {}
+  ja 単位を書いてください：{}
+  zh 请写出单位：{}
+a whole number is needed here, not {}
+  es aquí hace falta un número entero, no {}
+  fr il faut ici un nombre entier, pas {}
+  de hier wird eine ganze Zahl gebraucht, nicht {}
+  pt aqui é preciso um número inteiro, não {}
+  hi यहाँ पूर्णांक चाहिए, {} नहीं
+  ja ここには整数が必要です。{}ではありません
+  zh 这里需要整数，而不是{}
+{}{} is outside what works here: {} to {}{}
+  es {0}{1} está fuera de lo que funciona aquí: de {2} a {3}{4}
+  fr {0}{1} est hors de ce qui fonctionne ici : de {2} à {3}{4}
+  de {0}{1} liegt außerhalb dessen, was hier geht: {2} bis {3}{4}
+  pt {0}{1} está fora do que funciona aqui: de {2} a {3}{4}
+  hi {0}{1} यहाँ की सीमा से बाहर है: {2} से {3}{4} तक
+  ja {0}{1}はここで使える範囲の外です：{2}から{3}{4}まで
+  zh {0}{1}超出了这里可用的范围：{2}到{3}{4}
+"{}" is used before it is introduced
+  es «{}» se usa antes de presentarlo
+  fr « {} » est utilisé avant d'être introduit
+  de „{}“ wird benutzt, bevor es eingeführt ist
+  pt "{}" é usado antes de ser apresentado
+  hi "{}" बताए जाने से पहले इस्तेमाल हुआ है
+  ja 「{}」は、紹介される前に使われています
+  zh “{}”在介绍之前就被使用了
+this can never happen: what comes before it always leaves
+  es esto nunca puede ocurrir: lo anterior siempre sale antes
+  fr ceci ne peut jamais arriver : ce qui précède sort toujours avant
+  de das kann nie geschehen: was davor steht, verlässt die Stelle immer
+  pt isto nunca pode acontecer: o que vem antes sempre sai
+  hi यह कभी नहीं हो सकता: इससे पहले की पंक्ति हमेशा बाहर निकल जाती है
+  ja ここには決して来ません。前の行で必ず抜けます
+  zh 这里永远执行不到：前面的句子总会离开
+this name has no value yet
+  es este nombre todavía no tiene valor
+  fr ce nom n'a pas encore de valeur
+  de dieser Name hat noch keinen Wert
+  pt este nome ainda não tem valor
+  hi इस नाम का अभी कोई मान नहीं है
+  ja この名前にはまだ値がありません
+  zh 这个名字还没有值
+a calculation may not change what it was given; make a copy first ("let … be …"), or write a procedure
+  es un cálculo no puede cambiar lo que recibe; haz antes una copia («[let]») o escribe un procedimiento
+  fr un calcul ne peut pas modifier ce qu'il reçoit ; faites d'abord une copie (« [let] ») ou écrivez une procédure
+  de eine Berechnung darf nicht ändern, was sie bekommt; mach erst eine Kopie („[let]“) oder schreibe einen Ablauf
+  pt um cálculo não pode mudar o que recebe; faça antes uma cópia ("[let]") ou escreva um procedimento
+  hi गणना अपने इनपुट को नहीं बदल सकती; पहले प्रति बनाइए ("[let]"), या प्रक्रिया लिखिए
+  ja 計算は受け取ったものを変えられません。先に写しを作る（「[let]」）か、手順として書いてください
+  zh 计算不能更改传给它的东西；请先复制（“[let]”），或者写成过程
+this name stands for an item that belongs to the list; change "item … of" the list instead
+  es este nombre representa un elemento que pertenece a la lista; cambia «[item]» en su lugar
+  fr ce nom désigne un élément qui appartient à la liste ; modifiez plutôt « [item] »
+  de dieser Name steht für ein Element, das zur Liste gehört; ändere stattdessen „[item]“
+  pt este nome representa um item que pertence à lista; mude "[item]" em vez disso
+  hi यह नाम सूची के एक तत्व का है; इसके बजाय "[item]" को बदलिए
+  ja この名前はリストの中の要素を指します。代わりに「[item]」を変えてください
+  zh 这个名字代表列表中的一项；请改为更改“[item]”
+this number is used before it is introduced
+  es este número se usa antes de presentarlo
+  fr ce nombre est utilisé avant d'être introduit
+  de diese Zahl wird benutzt, bevor sie eingeführt ist
+  pt este número é usado antes de ser apresentado
+  hi यह संख्या बताए जाने से पहले इस्तेमाल हुई है
+  ja この数は、紹介される前に使われています
+  zh 这个数在介绍之前就被使用了
+a calculation may not change shared values, so that it always gives the same answer; write a procedure for this
+  es un cálculo no puede cambiar valores compartidos, para dar siempre la misma respuesta; escribe un procedimiento
+  fr un calcul ne peut pas modifier de valeurs partagées, afin de toujours donner la même réponse ; écrivez une procédure
+  de eine Berechnung darf keine gemeinsamen Werte ändern, damit sie immer dieselbe Antwort gibt; schreibe dafür einen Ablauf
+  pt um cálculo não pode mudar valores compartilhados, para dar sempre a mesma resposta; escreva um procedimento
+  hi गणना साझा मान नहीं बदल सकती, ताकि उत्तर हमेशा वही रहे; इसके लिए प्रक्रिया लिखिए
+  ja 計算は共有の値を変えられません。答えがいつも同じになるためです。手順として書いてください
+  zh 计算不能更改共享的值，这样答案才始终相同；请写成过程
+a calculation may not change shared values, but "{}" does
+  es un cálculo no puede cambiar valores compartidos, pero «{}» lo hace
+  fr un calcul ne peut pas modifier de valeurs partagées, mais « {} » le fait
+  de eine Berechnung darf keine gemeinsamen Werte ändern, „{}“ tut es aber
+  pt um cálculo não pode mudar valores compartilhados, mas "{}" muda
+  hi गणना साझा मान नहीं बदल सकती, पर "{}" बदलती है
+  ja 計算は共有の値を変えられませんが、「{}」は変えています
+  zh 计算不能更改共享的值，但“{}”更改了
+a list is needed here{}
+  es aquí hace falta una lista{}
+  fr il faut ici une liste{}
+  de hier wird eine Liste gebraucht{}
+  pt aqui é preciso uma lista{}
+  hi यहाँ सूची चाहिए{}
+  ja ここにはリストが必要です{}
+  zh 这里需要列表{}
+a list is needed here, but this is {}{}
+  es aquí hace falta una lista, pero esto es {}{}
+  fr il faut ici une liste, mais ceci est {}{}
+  de hier wird eine Liste gebraucht, aber das ist {}{}
+  pt aqui é preciso uma lista, mas isto é {}{}
+  hi यहाँ सूची चाहिए, पर यह {} है{}
+  ja ここにはリストが必要ですが、これは{}です{}
+  zh 这里需要列表，但这是{}{}
+a table is needed here{}
+  es aquí hace falta una tabla{}
+  fr il faut ici un tableau{}
+  de hier wird eine Tabelle gebraucht{}
+  pt aqui é preciso uma tabela{}
+  hi यहाँ तालिका चाहिए{}
+  ja ここには表が必要です{}
+  zh 这里需要表格{}
+a table is needed here, but this is {}{}
+  es aquí hace falta una tabla, pero esto es {}{}
+  fr il faut ici un tableau, mais ceci est {}{}
+  de hier wird eine Tabelle gebraucht, aber das ist {}{}
+  pt aqui é preciso uma tabela, mas isto é {}{}
+  hi यहाँ तालिका चाहिए, पर यह {} है{}
+  ja ここには表が必要ですが、これは{}です{}
+  zh 这里需要表格，但这是{}{}
+a calculation may not change things; write a procedure for this
+  es un cálculo no puede cambiar cosas; escribe un procedimiento
+  fr un calcul ne peut pas modifier des choses ; écrivez une procédure
+  de eine Berechnung darf keine Dinge ändern; schreibe dafür einen Ablauf
+  pt um cálculo não pode mudar coisas; escreva um procedimento
+  hi गणना चीज़ों को नहीं बदल सकती; इसके लिए प्रक्रिया लिखिए
+  ja 計算はものを変えられません。手順として書いてください
+  zh 计算不能更改东西；请写成过程
+a calculation may not change things
+  es un cálculo no puede cambiar cosas
+  fr un calcul ne peut pas modifier des choses
+  de eine Berechnung darf keine Dinge ändern
+  pt um cálculo não pode mudar coisas
+  hi गणना चीज़ों को नहीं बदल सकती
+  ja 計算はものを変えられません
+  zh 计算不能更改东西
+only something with a name can be changed{}
+  es solo se puede cambiar algo que tenga nombre{}
+  fr on ne peut modifier que ce qui a un nom{}
+  de nur etwas mit einem Namen kann geändert werden{}
+  pt só se pode mudar algo que tenha nome{}
+  hi केवल नाम वाली वस्तु ही बदली जा सकती है{}
+  ja 名前のあるものだけを変えられます{}
+  zh 只有有名字的东西才能更改{}
+many things would write this shared number at once, and only one could win; use "increases by", or change it in a rule without "for each"
+  es muchas cosas escribirían a la vez este número compartido y solo una ganaría; usa «[gadd]» o cámbialo en «[tick]»
+  fr beaucoup de choses écriraient ce nombre partagé en même temps et une seule gagnerait ; utilisez « [gadd] » ou modifiez-le dans « [tick] »
+  de viele Dinge würden diese gemeinsame Zahl gleichzeitig schreiben, und nur eines könnte gewinnen; nimm „[gadd]“ oder ändere sie in „[tick]“
+  pt muitas coisas escreveriam este número compartilhado ao mesmo tempo e só uma ganharia; use "[gadd]" ou mude-o em "[tick]"
+  hi कई चीज़ें इस साझा संख्या को एक साथ लिखेंगी और केवल एक जीतेगी; "[gadd]" लिखिए, या इसे "[tick]" में बदलिए
+  ja 多くのものがこの共有の数を同時に書き、一つしか残りません。「[gadd]」を使うか、「[tick]」の中で変えてください
+  zh 许多东西会同时写入这个共享的数，只有一个能生效；请用“[gadd]”，或在“[tick]”中更改
+this holds {}, so it cannot become {}{}
+  es esto contiene {}, así que no puede pasar a ser {}{}
+  fr ceci contient {}, donc ne peut pas devenir {}{}
+  de darin steht {}, daher kann es nicht {} werden{}
+  pt isto contém {}, então não pode passar a ser {}{}
+  hi इसमें {} है, इसलिए यह {} नहीं बन सकता{}
+  ja これには{}が入っているので、{}にはできません{}
+  zh 这里存放的是{}，所以不能变成{}{}
+this holds {}, so {} cannot be added to it{}
+  es esto contiene {}, así que no se le puede añadir {}{}
+  fr ceci contient {}, donc on ne peut pas y ajouter {}{}
+  de darin steht {}, daher kann {} nicht hinzukommen{}
+  pt isto contém {}, então não se pode acrescentar {}{}
+  hi इसमें {} है, इसलिए इसमें {} नहीं जोड़ा जा सकता{}
+  ja これには{}が入っているので、{}は加えられません{}
+  zh 这里存放的是{}，所以不能加入{}{}
+this is {}, so {} cannot be added to it{}
+  es esto es {}, así que no se le puede añadir {}{}
+  fr ceci est {}, donc on ne peut pas y ajouter {}{}
+  de das ist {}, daher kann {} nicht hinzukommen{}
+  pt isto é {}, então não se pode acrescentar {}{}
+  hi यह {} है, इसलिए इसमें {} नहीं जोड़ा जा सकता{}
+  ja これは{}なので、{}は加えられません{}
+  zh 这是{}，所以不能加入{}{}
+this list holds {}, so it cannot contain {}{}
+  es esta lista contiene {}, así que no puede tener {}{}
+  fr cette liste contient {}, donc elle ne peut pas contenir {}{}
+  de diese Liste enthält {}, daher kann {} nicht darin sein{}
+  pt esta lista contém {}, então não pode ter {}{}
+  hi इस सूची में {} है, इसलिए इसमें {} नहीं हो सकता{}
+  ja このリストには{}が入るので、{}は入りません{}
+  zh 这个列表存放的是{}，所以不会含有{}{}
+"its" needs a thing: write this inside "for each"
+  es falta una cosa a la que referirse: escribe esto dentro de «[each]»
+  fr il manque une chose à laquelle se référer : écrivez ceci dans « [each] »
+  de es fehlt ein Ding, auf das sich das bezieht: schreibe es in „[each]“
+  pt falta uma coisa a que se referir: escreva isto dentro de "[each]"
+  hi यह किस चीज़ की बात है? इसे "[each]" के अंदर लिखिए
+  ja どのもののことか分かりません。「[each]」の中に書いてください
+  zh 不知道指的是哪个东西：请写在“[each]”里面
+"its" needs a thing: use it inside "for each" or in the look of a thing
+  es falta una cosa a la que referirse: úsalo dentro de «[each]» o en el aspecto de una cosa
+  fr il manque une chose à laquelle se référer : utilisez-le dans « [each] » ou dans l'aspect d'une chose
+  de es fehlt ein Ding, auf das sich das bezieht: benutze es in „[each]“ oder im Aussehen eines Dings
+  pt falta uma coisa a que se referir: use dentro de "[each]" ou na aparência de uma coisa
+  hi यह किस चीज़ की बात है? इसे "[each]" के अंदर या किसी चीज़ के रूप में लिखिए
+  ja どのもののことか分かりません。「[each]」の中か、ものの見た目の中で使ってください
+  zh 不知道指的是哪个东西：请用在“[each]”里面或东西的外观中
+only a thing can appear or disappear
+  es solo una cosa puede aparecer o desaparecer
+  fr seule une chose peut apparaître ou disparaître
+  de nur ein Ding kann erscheinen oder verschwinden
+  pt só uma coisa pode aparecer ou desaparecer
+  hi केवल कोई चीज़ ही प्रकट या गायब हो सकती है
+  ja 現れたり消えたりできるのは、ものだけです
+  zh 只有东西才能出现或消失
+things can only add to shared numbers
+  es las cosas solo pueden sumar a números compartidos
+  fr les choses ne peuvent qu'ajouter à des nombres partagés
+  de Dinge können gemeinsame Zahlen nur erhöhen
+  pt as coisas só podem somar a números compartilhados
+  hi चीज़ें साझा संख्याओं में केवल जोड़ सकती हैं
+  ja ものは共有の数に足すことしかできません
+  zh 东西只能给共享的数做加法
+there is no loop here to leave or to go on with
+  es aquí no hay ningún bucle del que salir ni que continuar
+  fr il n'y a ici aucune boucle à quitter ou à poursuivre
+  de hier ist keine Schleife, die man verlassen oder fortsetzen könnte
+  pt aqui não há laço para sair nem para continuar
+  hi यहाँ कोई चक्र नहीं है जिससे निकलें या जिसे आगे बढ़ाएँ
+  ja ここには抜けたり続けたりするループがありません
+  zh 这里没有可以离开或继续的循环
+only a calculation has an answer ("to find the … of …:")
+  es solo un cálculo tiene respuesta («[calc]»)
+  fr seul un calcul a une réponse (« [calc] »)
+  de nur eine Berechnung hat eine Antwort („[calc]“)
+  pt só um cálculo tem resposta ("[calc]")
+  hi केवल गणना का उत्तर होता है ("[calc]")
+  ja 答えがあるのは計算だけです（「[calc]」）
+  zh 只有计算才有答案（“[calc]”）
+this calculation answers with {} elsewhere, but this is {}{}
+  es este cálculo responde con {} en otro lugar, pero esto es {}{}
+  fr ce calcul répond ailleurs par {}, mais ceci est {}{}
+  de diese Berechnung antwortet an anderer Stelle mit {}, aber das ist {}{}
+  pt este cálculo responde com {} em outro lugar, mas isto é {}{}
+  hi इस गणना का उत्तर दूसरी जगह {} है, पर यह {} है{}
+  ja この計算は別の所では{}を答えますが、ここでは{}です{}
+  zh 这个计算在别处的答案是{}，但这是{}{}
+a calculation ends with "the answer is …"
+  es un cálculo termina con «[answer]»
+  fr un calcul se termine par « [answer] »
+  de eine Berechnung endet mit „[answer]“
+  pt um cálculo termina com "[answer]"
+  hi गणना "[answer]" पर समाप्त होती है
+  ja 計算は「[answer]」で終わります
+  zh 计算以“[answer]”结束
+a table has entries, not items: say "remove the entry …"
+  es una tabla tiene entradas, no elementos: di «[drop]»
+  fr un tableau a des entrées, pas des éléments : dites « [drop] »
+  de eine Tabelle hat Einträge, keine Elemente: sage „[drop]“
+  pt uma tabela tem entradas, não itens: diga "[drop]"
+  hi तालिका में प्रविष्टियाँ होती हैं, तत्व नहीं: "[drop]" लिखिए
+  ja 表には番号ではなく項目があります。「[drop]」と書いてください
+  zh 表格里是条目，不是项：请写“[drop]”
+a list has items, not entries: say "remove item …"
+  es una lista tiene elementos, no entradas: di «[remove]»
+  fr une liste a des éléments, pas des entrées : dites « [remove] »
+  de eine Liste hat Elemente, keine Einträge: sage „[remove]“
+  pt uma lista tem itens, não entradas: diga "[remove]"
+  hi सूची में तत्व होते हैं, प्रविष्टियाँ नहीं: "[remove]" लिखिए
+  ja リストには項目ではなく番号があります。「[remove]」と書いてください
+  zh 列表里是项，不是条目：请写“[remove]”
+only a text, a list or a table can be emptied{}
+  es solo se puede vaciar un texto, una lista o una tabla{}
+  fr on ne peut vider qu'un texte, une liste ou un tableau{}
+  de nur ein Text, eine Liste oder eine Tabelle kann geleert werden{}
+  pt só se pode esvaziar um texto, uma lista ou uma tabela{}
+  hi केवल पाठ, सूची या तालिका खाली की जा सकती है{}
+  ja 空にできるのは、テキスト、リスト、表だけです{}
+  zh 只有文本、列表或表格可以清空{}
+only a text, a list or a table can be empty{}
+  es solo puede estar vacío un texto, una lista o una tabla{}
+  fr seul un texte, une liste ou un tableau peut être vide{}
+  de nur ein Text, eine Liste oder eine Tabelle kann leer sein{}
+  pt só um texto, uma lista ou uma tabela pode estar vazio{}
+  hi केवल पाठ, सूची या तालिका खाली हो सकती है{}
+  ja 空かどうかを調べられるのは、テキスト、リスト、表だけです{}
+  zh 只有文本、列表或表格可以为空{}
+files can only be written when the program starts, and in procedures called from there
+  es solo se pueden escribir archivos en «[begin]» y en los procedimientos llamados desde ahí
+  fr on ne peut écrire des fichiers que dans « [begin] » et dans les procédures appelées de là
+  de Dateien lassen sich nur in „[begin]“ schreiben und in Abläufen, die von dort aufgerufen werden
+  pt só se pode escrever arquivos em "[begin]" e nos procedimentos chamados dali
+  hi फ़ाइलें केवल "[begin]" में और वहाँ से बुलाई प्रक्रियाओं में लिखी जा सकती हैं
+  ja ファイルに書けるのは「[begin]」の中と、そこから呼ばれる手順の中だけです
+  zh 只能在“[begin]”中以及从那里调用的过程中写入文件
+files and input can only be used when the program starts, and in what is called from there
+  es los archivos y la entrada solo se pueden usar en «[begin]» y en lo que se llame desde ahí
+  fr les fichiers et l'entrée ne s'utilisent que dans « [begin] » et dans ce qui est appelé de là
+  de Dateien und Eingaben lassen sich nur in „[begin]“ benutzen und in dem, was von dort aufgerufen wird
+  pt arquivos e entrada só podem ser usados em "[begin]" e no que for chamado dali
+  hi फ़ाइलें और इनपुट केवल "[begin]" में और वहाँ से बुलाए हिस्सों में इस्तेमाल हो सकते हैं
+  ja ファイルと入力を使えるのは「[begin]」の中と、そこから呼ばれるものの中だけです
+  zh 文件和输入只能在“[begin]”中以及从那里调用的部分中使用
+files, input and the clock can only be used when the program starts, and in what is called from there: rules must give the same result every time
+  es los archivos, la entrada y el reloj solo se pueden usar en «[begin]» y en lo que se llame desde ahí: las reglas deben dar siempre el mismo resultado
+  fr les fichiers, l'entrée et l'horloge ne s'utilisent que dans « [begin] » et dans ce qui est appelé de là : les règles doivent toujours donner le même résultat
+  de Dateien, Eingaben und die Uhr lassen sich nur in „[begin]“ benutzen und in dem, was von dort aufgerufen wird: Regeln müssen immer dasselbe ergeben
+  pt arquivos, entrada e o relógio só podem ser usados em "[begin]" e no que for chamado dali: as regras devem dar sempre o mesmo resultado
+  hi फ़ाइलें, इनपुट और घड़ी केवल "[begin]" में और वहाँ से बुलाए हिस्सों में इस्तेमाल हो सकते हैं: नियमों का नतीजा हर बार वही होना चाहिए
+  ja ファイル、入力、時計を使えるのは「[begin]」の中と、そこから呼ばれるものの中だけです。規則の結果はいつも同じでなければなりません
+  zh 文件、输入和时钟只能在“[begin]”中以及从那里调用的部分中使用：规则每次的结果都必须相同
+this program writes files, so it must say so: write "this program may write files" near the top
+  es este programa escribe archivos, así que debe decirlo: escribe «[allowwrite]» al principio
+  fr ce programme écrit des fichiers, il doit donc le dire : écrivez « [allowwrite] » vers le début
+  de dieses Programm schreibt Dateien, also muss es das sagen: schreibe „[allowwrite]“ an den Anfang
+  pt este programa escreve arquivos, então precisa dizer isso: escreva "[allowwrite]" no começo
+  hi यह प्रोग्राम फ़ाइलें लिखता है, इसलिए इसे यह कहना होगा: शुरू में "[allowwrite]" लिखिए
+  ja このプログラムはファイルに書くので、そう断る必要があります。初めの方に「[allowwrite]」と書いてください
+  zh 本程序会写入文件，因此必须说明：请在开头写“[allowwrite]”
+this program reads files, so it must say so: write "this program may read files" near the top
+  es este programa lee archivos, así que debe decirlo: escribe «[allowread]» al principio
+  fr ce programme lit des fichiers, il doit donc le dire : écrivez « [allowread] » vers le début
+  de dieses Programm liest Dateien, also muss es das sagen: schreibe „[allowread]“ an den Anfang
+  pt este programa lê arquivos, então precisa dizer isso: escreva "[allowread]" no começo
+  hi यह प्रोग्राम फ़ाइलें पढ़ता है, इसलिए इसे यह कहना होगा: शुरू में "[allowread]" लिखिए
+  ja このプログラムはファイルを読むので、そう断る必要があります。初めの方に「[allowread]」と書いてください
+  zh 本程序会读取文件，因此必须说明：请在开头写“[allowread]”
+a list, a table or a text is needed here, but this is {}{}
+  es aquí hace falta una lista, una tabla o un texto, pero esto es {}{}
+  fr il faut ici une liste, un tableau ou un texte, mais ceci est {}{}
+  de hier wird eine Liste, eine Tabelle oder ein Text gebraucht, aber das ist {}{}
+  pt aqui é preciso uma lista, uma tabela ou um texto, mas isto é {}{}
+  hi यहाँ सूची, तालिका या पाठ चाहिए, पर यह {} है{}
+  ja ここにはリスト、表、テキストのどれかが必要ですが、これは{}です{}
+  zh 这里需要列表、表格或文本，但这是{}{}
+this calculation is used before it is introduced
+  es este cálculo se usa antes de presentarlo
+  fr ce calcul est utilisé avant d'être introduit
+  de diese Berechnung wird benutzt, bevor sie eingeführt ist
+  pt este cálculo é usado antes de ser apresentado
+  hi यह गणना बताए जाने से पहले इस्तेमाल हुई है
+  ja この計算は、紹介される前に使われています
+  zh 这个计算在介绍之前就被使用了
+this procedure is used before it is introduced
+  es este procedimiento se usa antes de presentarlo
+  fr cette procédure est utilisée avant d'être introduite
+  de dieser Ablauf wird benutzt, bevor er eingeführt ist
+  pt este procedimento é usado antes de ser apresentado
+  hi यह प्रक्रिया बताए जाने से पहले इस्तेमाल हुई है
+  ja この手順は、紹介される前に使われています
+  zh 这个过程在介绍之前就被使用了
+"{}" does something but has no answer, so it is not a value
+  es «{}» hace algo pero no tiene respuesta, así que no es un valor
+  fr « {} » fait quelque chose mais n'a pas de réponse, ce n'est donc pas une valeur
+  de „{}“ tut etwas, hat aber keine Antwort und ist daher kein Wert
+  pt "{}" faz algo mas não tem resposta, então não é um valor
+  hi "{}" कुछ करती है पर उसका उत्तर नहीं है, इसलिए वह मान नहीं है
+  ja 「{}」は何かをしますが答えがないので、値ではありません
+  zh “{}”会做事但没有答案，所以不是值
+"{}" is a calculation: use its answer in a sentence
+  es «{}» es un cálculo: usa su respuesta en una frase
+  fr « {} » est un calcul : utilisez sa réponse dans une phrase
+  de „{}“ ist eine Berechnung: benutze ihre Antwort in einem Satz
+  pt "{}" é um cálculo: use a resposta em uma frase
+  hi "{}" एक गणना है: उसके उत्तर को वाक्य में इस्तेमाल कीजिए
+  ja 「{}」は計算です。その答えを文の中で使ってください
+  zh “{}”是计算：请在句子中使用它的答案
+a calculation that uses itself needs steps: write "to find the … of …:" and below it the simplest case first ("if …, the answer is …")
+  es un cálculo que se usa a sí mismo necesita pasos: escribe «[calc]» y debajo primero el caso más simple («[if]», «[answer]»)
+  fr un calcul qui s'utilise lui-même a besoin d'étapes : écrivez « [calc] » et, dessous, d'abord le cas le plus simple (« [if] », « [answer] »)
+  de eine Berechnung, die sich selbst benutzt, braucht Schritte: schreibe „[calc]“ und darunter zuerst den einfachsten Fall („[if]“, „[answer]“)
+  pt um cálculo que usa a si mesmo precisa de passos: escreva "[calc]" e abaixo primeiro o caso mais simples ("[if]", "[answer]")
+  hi अपने आप को इस्तेमाल करने वाली गणना को चरण चाहिए: "[calc]" लिखिए और नीचे सबसे पहले सबसे आसान स्थिति ("[if]", "[answer]")
+  ja 自分自身を使う計算には手順が必要です。「[calc]」と書き、その下にまず一番簡単な場合（「[if]」「[answer]」）を書いてください
+  zh 使用自身的计算需要分步骤：请写“[calc]”，并在下面先写最简单的情况（“[if]”，“[answer]”）
+a calculation can only use itself in rules without "for each"
+  es un cálculo solo puede usarse a sí mismo fuera de «[each]»
+  fr un calcul ne peut s'utiliser lui-même qu'en dehors de « [each] »
+  de eine Berechnung kann sich selbst nur außerhalb von „[each]“ benutzen
+  pt um cálculo só pode usar a si mesmo fora de "[each]"
+  hi गणना अपने आप को केवल "[each]" के बाहर इस्तेमाल कर सकती है
+  ja 計算が自分自身を使えるのは「[each]」の外だけです
+  zh 计算只能在“[each]”之外使用自身
+calculations are nested too deeply
+  es los cálculos están anidados demasiado
+  fr les calculs sont trop imbriqués
+  de Berechnungen sind zu tief verschachtelt
+  pt os cálculos estão aninhados demais
+  hi गणनाएँ बहुत गहराई तक एक दूसरे के अंदर हैं
+  ja 計算の入れ子が深すぎます
+  zh 计算嵌套得太深
+this calculation never gives an answer
+  es este cálculo nunca da una respuesta
+  fr ce calcul ne donne jamais de réponse
+  de diese Berechnung gibt nie eine Antwort
+  pt este cálculo nunca dá uma resposta
+  hi यह गणना कभी उत्तर नहीं देती
+  ja この計算は答えを出しません
+  zh 这个计算从不给出答案
+this calculation never gives an answer ("the answer is …")
+  es este cálculo nunca da una respuesta («[answer]»)
+  fr ce calcul ne donne jamais de réponse (« [answer] »)
+  de diese Berechnung gibt nie eine Antwort („[answer]“)
+  pt este cálculo nunca dá uma resposta ("[answer]")
+  hi यह गणना कभी उत्तर नहीं देती ("[answer]")
+  ja この計算は答えを出しません（「[answer]」）
+  zh 这个计算从不给出答案（“[answer]”）
+this procedure changes shared lists, so it cannot be given a part of one to change
+  es este procedimiento cambia listas compartidas, así que no puede recibir una parte de una para cambiarla
+  fr cette procédure modifie des listes partagées, elle ne peut donc pas en recevoir une partie à modifier
+  de dieser Ablauf ändert gemeinsame Listen, daher kann er keinen Teil einer solchen zum Ändern bekommen
+  pt este procedimento muda listas compartilhadas, então não pode receber uma parte de uma para mudar
+  hi यह प्रक्रिया साझा सूचियाँ बदलती है, इसलिए इसे किसी सूची का हिस्सा बदलने के लिए नहीं दिया जा सकता
+  ja この手順は共有のリストを変えるので、その一部を変えるために渡すことはできません
+  zh 这个过程会更改共享的列表，所以不能把其中一部分交给它更改
+this calculation uses itself before any answer is known; give the simplest case first ("if …: the answer is …")
+  es este cálculo se usa a sí mismo antes de conocer ninguna respuesta; da primero el caso más simple («[if]», «[answer]»)
+  fr ce calcul s'utilise avant qu'aucune réponse soit connue ; donnez d'abord le cas le plus simple (« [if] », « [answer] »)
+  de diese Berechnung benutzt sich selbst, bevor eine Antwort bekannt ist; gib zuerst den einfachsten Fall an („[if]“, „[answer]“)
+  pt este cálculo usa a si mesmo antes de haver resposta; dê primeiro o caso mais simples ("[if]", "[answer]")
+  hi यह गणना कोई उत्तर पता होने से पहले अपने आप को इस्तेमाल करती है; पहले सबसे आसान स्थिति दीजिए ("[if]", "[answer]")
+  ja この計算は、答えが一つも決まらないうちに自分自身を使っています。まず一番簡単な場合を書いてください（「[if]」「[answer]」）
+  zh 这个计算在有任何答案之前就使用了自身；请先给出最简单的情况（“[if]”，“[answer]”）
+a single number is needed here, but this has three parts (x, y, z){}
+  es aquí hace falta un solo número, pero esto tiene tres partes (x, y, z){}
+  fr il faut ici un seul nombre, mais ceci a trois parties (x, y, z){}
+  de hier wird eine einzelne Zahl gebraucht, aber das hat drei Teile (x, y, z){}
+  pt aqui é preciso um único número, mas isto tem três partes (x, y, z){}
+  hi यहाँ एक अकेली संख्या चाहिए, पर इसके तीन भाग (x, y, z) हैं{}
+  ja ここには一つの数が必要ですが、これには三つの成分 (x, y, z) があります{}
+  zh 这里需要单个数，但这有三个分量 (x, y, z){}
+a single number is needed here, but this is {}{}
+  es aquí hace falta un solo número, pero esto es {}{}
+  fr il faut ici un seul nombre, mais ceci est {}{}
+  de hier wird eine einzelne Zahl gebraucht, aber das ist {}{}
+  pt aqui é preciso um único número, mas isto é {}{}
+  hi यहाँ एक अकेली संख्या चाहिए, पर यह {} है{}
+  ja ここには一つの数が必要ですが、これは{}です{}
+  zh 这里需要单个数，但这是{}{}
+three parts (x, y, z) are needed here, but this is a single number{}
+  es aquí hacen falta tres partes (x, y, z), pero esto es un solo número{}
+  fr il faut ici trois parties (x, y, z), mais ceci est un seul nombre{}
+  de hier werden drei Teile (x, y, z) gebraucht, aber das ist eine einzelne Zahl{}
+  pt aqui são precisas três partes (x, y, z), mas isto é um único número{}
+  hi यहाँ तीन भाग (x, y, z) चाहिए, पर यह एक अकेली संख्या है{}
+  ja ここには三つの成分 (x, y, z) が必要ですが、これは一つの数です{}
+  zh 这里需要三个分量 (x, y, z)，但这是单个数{}
+three parts (x, y, z) are needed here, but this is {}{}
+  es aquí hacen falta tres partes (x, y, z), pero esto es {}{}
+  fr il faut ici trois parties (x, y, z), mais ceci est {}{}
+  de hier werden drei Teile (x, y, z) gebraucht, aber das ist {}{}
+  pt aqui são precisas três partes (x, y, z), mas isto é {}{}
+  hi यहाँ तीन भाग (x, y, z) चाहिए, पर यह {} है{}
+  ja ここには三つの成分 (x, y, z) が必要ですが、これは{}です{}
+  zh 这里需要三个分量 (x, y, z)，但这是{}{}
+a number is needed here, but this is {}{}
+  es aquí hace falta un número, pero esto es {}{}
+  fr il faut ici un nombre, mais ceci est {}{}
+  de hier wird eine Zahl gebraucht, aber das ist {}{}
+  pt aqui é preciso um número, mas isto é {}{}
+  hi यहाँ संख्या चाहिए, पर यह {} है{}
+  ja ここには数が必要ですが、これは{}です{}
+  zh 这里需要数，但这是{}{}
+a text is needed here, but this is {}{}
+  es aquí hace falta un texto, pero esto es {}{}
+  fr il faut ici un texte, mais ceci est {}{}
+  de hier wird ein Text gebraucht, aber das ist {}{}
+  pt aqui é preciso um texto, mas isto é {}{}
+  hi यहाँ पाठ चाहिए, पर यह {} है{}
+  ja ここにはテキストが必要ですが、これは{}です{}
+  zh 这里需要文本，但这是{}{}
+a text or a list is needed here, but this is {}{}
+  es aquí hace falta un texto o una lista, pero esto es {}{}
+  fr il faut ici un texte ou une liste, mais ceci est {}{}
+  de hier wird ein Text oder eine Liste gebraucht, aber das ist {}{}
+  pt aqui é preciso um texto ou uma lista, mas isto é {}{}
+  hi यहाँ पाठ या सूची चाहिए, पर यह {} है{}
+  ja ここにはテキストかリストが必要ですが、これは{}です{}
+  zh 这里需要文本或列表，但这是{}{}
+only yes or no can be true, but this is {}{}
+  es solo un sí o no puede ser cierto, pero esto es {}{}
+  fr seul un oui ou non peut être vrai, mais ceci est {}{}
+  de nur ein Ja oder Nein kann wahr sein, aber das ist {}{}
+  pt só um sim ou não pode ser verdade, mas isto é {}{}
+  hi केवल हाँ या ना ही सच हो सकता है, पर यह {} है{}
+  ja 真か偽かを問えるのは真偽値だけですが、これは{}です{}
+  zh 只有是非值才能为真，但这是{}{}
+texts, lists and tables work in rules without "for each", not in what happens to all things at once
+  es los textos, listas y tablas funcionan fuera de «[each]», no en lo que les pasa a todas las cosas a la vez
+  fr les textes, listes et tableaux fonctionnent en dehors de « [each] », pas dans ce qui arrive à toutes les choses à la fois
+  de Texte, Listen und Tabellen gehen außerhalb von „[each]“, nicht in dem, was mit allen Dingen zugleich geschieht
+  pt textos, listas e tabelas funcionam fora de "[each]", não no que acontece com todas as coisas ao mesmo tempo
+  hi पाठ, सूचियाँ और तालिकाएँ "[each]" के बाहर चलती हैं, उसमें नहीं जो सब चीज़ों के साथ एक साथ होता है
+  ja テキスト、リスト、表が使えるのは「[each]」の外です。すべてのものに一度に起こることの中では使えません
+  zh 文本、列表和表格要用在“[each]”之外，不能用在所有东西同时发生的事情里
+{} works in rules without "for each", not in what happens to all things at once
+  es {} funciona fuera de «[each]», no en lo que les pasa a todas las cosas a la vez
+  fr {} fonctionne en dehors de « [each] », pas dans ce qui arrive à toutes les choses à la fois
+  de {} geht außerhalb von „[each]“, nicht in dem, was mit allen Dingen zugleich geschieht
+  pt {} funciona fora de "[each]", não no que acontece com todas as coisas ao mesmo tempo
+  hi {} "[each]" के बाहर चलता है, उसमें नहीं जो सब चीज़ों के साथ एक साथ होता है
+  ja {}ができるのは「[each]」の外です。すべてのものに一度に起こることの中ではできません
+  zh {}要用在“[each]”之外，不能用在所有东西同时发生的事情里
+the entries of this table are found by {}, not by {}{}
+  es las entradas de esta tabla se buscan con {}, no con {}{}
+  fr les entrées de ce tableau se trouvent avec {}, pas avec {}{}
+  de die Einträge dieser Tabelle findet man über {}, nicht über {}{}
+  pt as entradas desta tabela são achadas com {}, não com {}{}
+  hi इस तालिका की प्रविष्टियाँ {} से मिलती हैं, {} से नहीं{}
+  ja この表の項目は{}で探します。{}ではありません{}
+  zh 这个表格的条目用{}查找，而不是{}{}
+the entries of this table are {}, but this is {}{}
+  es las entradas de esta tabla son {}, pero esto es {}{}
+  fr les entrées de ce tableau sont {}, mais ceci est {}{}
+  de die Einträge dieser Tabelle sind {}, aber das ist {}{}
+  pt as entradas desta tabela são {}, mas isto é {}{}
+  hi इस तालिका की प्रविष्टियाँ {} हैं, पर यह {} है{}
+  ja この表の項目は{}ですが、これは{}です{}
+  zh 这个表格的条目是{}，但这是{}{}
+the entries of a table are found by a number or a text
+  es las entradas de una tabla se buscan con un número o un texto
+  fr les entrées d'un tableau se trouvent avec un nombre ou un texte
+  de die Einträge einer Tabelle findet man über eine Zahl oder einen Text
+  pt as entradas de uma tabela são achadas com um número ou um texto
+  hi तालिका की प्रविष्टियाँ संख्या या पाठ से मिलती हैं
+  ja 表の項目は数かテキストで探します
+  zh 表格的条目用数或文本查找
+looking around only works inside "for each"
+  es mirar alrededor solo funciona dentro de «[each]»
+  fr regarder autour ne fonctionne que dans « [each] »
+  de sich umsehen geht nur in „[each]“
+  pt olhar em volta só funciona dentro de "[each]"
+  hi आसपास देखना केवल "[each]" के अंदर चलता है
+  ja 周りを見られるのは「[each]」の中だけです
+  zh 查看周围只能在“[each]”里面进行
+a distance must be more than zero
+  es una distancia debe ser mayor que cero
+  fr une distance doit être supérieure à zéro
+  de eine Entfernung muss größer als null sein
+  pt uma distância deve ser maior que zero
+  hi दूरी शून्य से ज़्यादा होनी चाहिए
+  ja 距離はゼロより大きくなければなりません
+  zh 距离必须大于零
+there are no {}
+  es no hay {}
+  fr il n'y a pas de {}
+  de es gibt keine {}
+  pt não há {}
+  hi कोई {} नहीं है
+  ja {}がありません
+  zh 没有{}
+a {} has no {}
+  es {} no tiene {}
+  fr {} n'a pas de {}
+  de {} hat kein {}
+  pt {} não tem {}
+  hi {} में {} नहीं है
+  ja {}に{}はありません
+  zh {}没有{}
+a single number and a triple (x, y, z) cannot be added or subtracted{}
+  es un número suelto y una terna (x, y, z) no se pueden sumar ni restar{}
+  fr un nombre seul et un triplet (x, y, z) ne peuvent être ni additionnés ni soustraits{}
+  de eine einzelne Zahl und ein Tripel (x, y, z) lassen sich nicht addieren oder subtrahieren{}
+  pt um número só e um trio (x, y, z) não podem ser somados nem subtraídos{}
+  hi एक संख्या और तीन की तिकड़ी (x, y, z) को जोड़ा या घटाया नहीं जा सकता{}
+  ja 一つの数と三つ組 (x, y, z) は足したり引いたりできません{}
+  zh 单个数和三元组 (x, y, z) 不能相加减{}
+the right side of "modulo" must be a single number here
+  es el lado derecho de «[mod]» debe ser aquí un solo número
+  fr le côté droit de « [mod] » doit être ici un seul nombre
+  de die rechte Seite von „[mod]“ muss hier eine einzelne Zahl sein
+  pt o lado direito de "[mod]" deve ser aqui um único número
+  hi यहाँ "[mod]" में भाजक एक अकेली संख्या होनी चाहिए
+  ja 「[mod]」の割る方は、ここでは一つの数でなければなりません
+  zh “[mod]”中的除数在这里必须是单个数
+shapes, colors and the ground can be moved, turned, scaled, repeated or mirrored; other values cannot
+  es las formas, los colores y el suelo se pueden mover, girar, escalar, repetir o reflejar; otros valores no
+  fr les formes, les couleurs et le sol peuvent être déplacés, tournés, agrandis, répétés ou reflétés ; pas les autres valeurs
+  de Formen, Farben und der Boden lassen sich verschieben, drehen, skalieren, wiederholen oder spiegeln; andere Werte nicht
+  pt formas, cores e o chão podem ser movidos, girados, escalados, repetidos ou espelhados; outros valores não
+  hi आकार, रंग और ज़मीन को खिसकाया, घुमाया, छोटा-बड़ा, दोहराया या उलटा जा सकता है; दूसरे मानों को नहीं
+  ja 移動、回転、拡大縮小、繰り返し、反転ができるのは、形、色、地面だけです
+  zh 形状、颜色和地面可以移动、旋转、缩放、重复或镜像；其他值不行
+shapes can only be used in "the shape of …"
+  es las formas solo se pueden usar en «[shape]»
+  fr les formes ne s'utilisent que dans « [shape] »
+  de Formen lassen sich nur in „[shape]“ benutzen
+  pt formas só podem ser usadas em "[shape]"
+  hi आकार केवल "[shape]" में इस्तेमाल हो सकते हैं
+  ja 形を使えるのは「[shape]」の中だけです
+  zh 形状只能用在“[shape]”中
+"its direction" only works inside "for each"
+  es «[facing]» solo funciona dentro de «[each]»
+  fr « [facing] » ne fonctionne que dans « [each] »
+  de „[facing]“ geht nur in „[each]“
+  pt "[facing]" só funciona dentro de "[each]"
+  hi "[facing]" केवल "[each]" के अंदर चलता है
+  ja 「[facing]」が使えるのは「[each]」の中だけです
+  zh “[facing]”只能用在“[each]”里面
+"its number" needs a thing
+  es «[number]» necesita una cosa
+  fr « [number] » a besoin d'une chose
+  de „[number]“ braucht ein Ding
+  pt "[number]" precisa de uma coisa
+  hi "[number]" को कोई चीज़ चाहिए
+  ja 「[number]」には、ものが必要です
+  zh “[number]”需要一个东西
+the time of the game runs only in rules; use "the clock in seconds" to measure time here
+  es el tiempo del juego solo corre en las reglas; para medir el tiempo aquí usa «[stopwatch]»
+  fr le temps du jeu ne s'écoule que dans les règles ; pour mesurer le temps ici, utilisez « [stopwatch] »
+  de die Zeit des Spiels läuft nur in Regeln; nimm „[stopwatch]“, um hier Zeit zu messen
+  pt o tempo do jogo só corre nas regras; para medir o tempo aqui, use "[stopwatch]"
+  hi खेल का समय केवल नियमों में चलता है; यहाँ समय नापने के लिए "[stopwatch]" इस्तेमाल कीजिए
+  ja ゲームの時間は規則の中でだけ進みます。ここで時間を測るには「[stopwatch]」を使ってください
+  zh 游戏的时间只在规则中流逝；要在这里计时，请用“[stopwatch]”
+"the point" only works in shapes, colors and the ground
+  es «[point]» solo funciona en formas, colores y el suelo
+  fr « [point] » ne fonctionne que dans les formes, les couleurs et le sol
+  de „[point]“ geht nur in Formen, Farben und beim Boden
+  pt "[point]" só funciona em formas, cores e no chão
+  hi "[point]" केवल आकारों, रंगों और ज़मीन में चलता है
+  ja 「[point]」が使えるのは、形、色、地面の中だけです
+  zh “[point]”只能用在形状、颜色和地面中
+"the surface direction" only works in colors
+  es «[normal]» solo funciona en colores
+  fr « [normal] » ne fonctionne que dans les couleurs
+  de „[normal]“ geht nur in Farben
+  pt "[normal]" só funciona em cores
+  hi "[normal]" केवल रंगों में चलता है
+  ja 「[normal]」が使えるのは色の中だけです
+  zh “[normal]”只能用在颜色中
+yes or no has no length{}
+  es un sí o no no tiene longitud{}
+  fr un oui ou non n'a pas de longueur{}
+  de ein Ja oder Nein hat keine Länge{}
+  pt um sim ou não não tem comprimento{}
+  hi हाँ या ना की लंबाई नहीं होती{}
+  ja 真偽値に長さはありません{}
+  zh 是非值没有长度{}
+both sides must be the same kind of value
+  es los dos lados deben ser el mismo tipo de valor
+  fr les deux côtés doivent être du même type de valeur
+  de beide Seiten müssen dieselbe Art von Wert sein
+  pt os dois lados devem ser o mesmo tipo de valor
+  hi दोनों तरफ़ एक ही तरह का मान होना चाहिए
+  ja 両側は同じ種類の値でなければなりません
+  zh 两边必须是同一种值
+a distance needs two positions
+  es una distancia necesita dos posiciones
+  fr une distance a besoin de deux positions
+  de eine Entfernung braucht zwei Positionen
+  pt uma distância precisa de duas posições
+  hi दूरी के लिए दो स्थितियाँ चाहिए
+  ja 距離には二つの位置が必要です
+  zh 距离需要两个位置
+both ends of a blend must be the same kind of value
+  es los dos extremos de una mezcla deben ser el mismo tipo de valor
+  fr les deux bouts d'un mélange doivent être du même type de valeur
+  de beide Enden einer Mischung müssen dieselbe Art von Wert sein
+  pt as duas pontas de uma mistura devem ser o mesmo tipo de valor
+  hi मिश्रण के दोनों सिरे एक ही तरह के मान होने चाहिए
+  ja 混ぜる両端は同じ種類の値でなければなりません
+  zh 混合的两端必须是同一种值
+both choices must be the same kind of value
+  es las dos opciones deben ser el mismo tipo de valor
+  fr les deux choix doivent être du même type de valeur
+  de beide Möglichkeiten müssen dieselbe Art von Wert sein
+  pt as duas opções devem ser o mesmo tipo de valor
+  hi दोनों विकल्प एक ही तरह के मान होने चाहिए
+  ja どちらを選んでも同じ種類の値でなければなりません
+  zh 两个选择必须是同一种值
+all items of a list must be alike: the first is {}, but this is {}{}
+  es todos los elementos de una lista deben ser iguales en tipo: el primero es {}, pero esto es {}{}
+  fr tous les éléments d'une liste doivent être du même type : le premier est {}, mais ceci est {}{}
+  de alle Elemente einer Liste müssen gleicher Art sein: das erste ist {}, aber das ist {}{}
+  pt todos os itens de uma lista devem ser do mesmo tipo: o primeiro é {}, mas isto é {}{}
+  hi सूची के सब तत्व एक जैसे होने चाहिए: पहला {} है, पर यह {} है{}
+  ja リストの要素はすべて同じ種類でなければなりません。最初は{}ですが、これは{}です{}
+  zh 列表的各项必须是同一种：第一项是{}，但这是{}{}
+a text has characters, not items: say "character … of"{}
+  es un texto tiene caracteres, no elementos: di «[char]»{}
+  fr un texte a des caractères, pas des éléments : dites « [char] »{}
+  de ein Text hat Zeichen, keine Elemente: sage „[char]“{}
+  pt um texto tem caracteres, não itens: diga "[char]"{}
+  hi पाठ में अक्षर होते हैं, तत्व नहीं: "[char]" लिखिए{}
+  ja テキストにあるのは要素ではなく文字です。「[char]」と書いてください{}
+  zh 文本里是字符，不是项：请写“[char]”{}
+only lists of numbers and lists of texts can be sorted{}
+  es solo se pueden ordenar listas de números y listas de textos{}
+  fr on ne peut trier que des listes de nombres et des listes de textes{}
+  de nur Listen von Zahlen und Listen von Texten lassen sich sortieren{}
+  pt só se podem ordenar listas de números e listas de textos{}
+  hi केवल संख्याओं और पाठों की सूचियाँ क्रम में लगाई जा सकती हैं{}
+  ja 並べ替えられるのは、数のリストとテキストのリストだけです{}
+  zh 只有数的列表和文本的列表可以排序{}
+lists inside lists go too deep here
+  es aquí hay demasiadas listas dentro de listas
+  fr il y a ici trop de listes dans des listes
+  de hier stecken zu viele Listen ineinander
+  pt aqui há listas demais dentro de listas
+  hi यहाँ सूचियों के अंदर बहुत ज़्यादा सूचियाँ हैं
+  ja リストの中のリストが深すぎます
+  zh 这里列表嵌套得太深
+only a text can be looked for in a text{}
+  es en un texto solo se puede buscar un texto{}
+  fr dans un texte, on ne peut chercher qu'un texte{}
+  de in einem Text kann man nur einen Text suchen{}
+  pt em um texto só se pode procurar um texto{}
+  hi पाठ में केवल पाठ ही ढूँढा जा सकता है{}
+  ja テキストの中で探せるのはテキストだけです{}
+  zh 在文本中只能查找文本{}
+{} and {} can never be equal{}
+  es {} y {} nunca pueden ser iguales{}
+  fr {} et {} ne peuvent jamais être égaux{}
+  de {} und {} können nie gleich sein{}
+  pt {} e {} nunca podem ser iguais{}
+  hi {} और {} कभी बराबर नहीं हो सकते{}
+  ja {}と{}が等しくなることはありません{}
+  zh {}和{}永远不会相等{}
+things can have numbers and positions, but this is {}
+  es las cosas pueden tener números y posiciones, pero esto es {}
+  fr les choses peuvent avoir des nombres et des positions, mais ceci est {}
+  de Dinge können Zahlen und Positionen haben, aber das ist {}
+  pt as coisas podem ter números e posições, mas isto é {}
+  hi चीज़ों की संख्याएँ और स्थितियाँ हो सकती हैं, पर यह {} है
+  ja ものが持てるのは数と位置ですが、これは{}です
+  zh 东西可以有数和位置，但这是{}
+"{}" was a different kind of value before
+  es «{}» era antes otro tipo de valor
+  fr « {} » était auparavant un autre type de valeur
+  de „{}“ war vorher eine andere Art von Wert
+  pt "{}" era antes outro tipo de valor
+  hi "{}" पहले दूसरी तरह का मान था
+  ja 「{}」は前には別の種類の値でした
+  zh “{}”之前是另一种值
+this must be a single number
+  es esto debe ser un solo número
+  fr ceci doit être un seul nombre
+  de das muss eine einzelne Zahl sein
+  pt isto deve ser um único número
+  hi यह एक अकेली संख्या होनी चाहिए
+  ja これは一つの数でなければなりません
+  zh 这必须是单个数
+this starts as {}, which does not fit the sentence{}
+  es esto empieza como {}, y eso no encaja con la frase{}
+  fr ceci commence par {}, ce qui ne va pas avec la phrase{}
+  de das beginnt als {}, und das passt nicht zum Satz{}
+  pt isto começa como {}, e isso não combina com a frase{}
+  hi यह {} से शुरू होता है, जो इस वाक्य से मेल नहीं खाता{}
+  ja これの最初の値は{}で、文と合いません{}
+  zh 它的初始值是{}，与句子不符{}
+there are no {}: no sentence says how many exist
+  es no hay {}: ninguna frase dice cuántos existen
+  fr il n'y a pas de {} : aucune phrase ne dit combien il en existe
+  de es gibt keine {}: kein Satz sagt, wie viele da sind
+  pt não há {}: nenhuma frase diz quantos existem
+  hi कोई {} नहीं है: किसी वाक्य में नहीं लिखा कि कितने हैं
+  ja {}がありません。いくつあるかを述べた文がありません
+  zh 没有{}：没有句子说明有多少个
+{} are invisible: they have no shape and do not shine
+  es {} no se ven: no tienen forma ni brillan
+  fr {} : invisibles, car sans forme ni lumière
+  de {} sind unsichtbar: sie haben keine Form und leuchten nicht
+  pt {} não aparecem: não têm forma nem brilham
+  hi {} दिखाई नहीं देंगे: उनका न आकार है, न चमक
+  ja {}は見えません。形がなく、光りもしません
+  zh {}是看不见的：没有形状，也不发光
+no sentence says how big a {} can be; assuming 5 meters
+  es ninguna frase dice cuánto mide como máximo: {}; se suponen 5 metros
+  fr aucune phrase ne dit la taille maximale : {} ; on suppose 5 mètres
+  de kein Satz sagt, wie groß höchstens ist: {}; angenommen werden 5 Meter
+  pt nenhuma frase diz o tamanho máximo: {}; supõem-se 5 metros
+  hi किसी वाक्य में {} की सबसे बड़ी नाप नहीं लिखी; 5 मीटर मान लिया गया
+  ja {}の最大の大きさを述べた文がありません。5メートルとします
+  zh 没有句子说明{}最大有多大；按5米处理
+unknown key "{}"
+  es tecla desconocida «{}»
+  fr touche inconnue « {} »
+  de unbekannte Taste „{}“
+  pt tecla desconhecida "{}"
+  hi अनजान कुंजी "{}"
+  ja 「{}」というキーはありません
+  zh 没有名为“{}”的键
+no camera: using a default view
+  es no hay cámara: se usa una vista por defecto
+  fr pas de caméra : une vue par défaut est utilisée
+  de keine Kamera: eine Standardansicht wird benutzt
+  pt não há câmera: usa-se uma vista padrão
+  hi कैमरा नहीं है: सामान्य दृश्य इस्तेमाल होगा
+  ja カメラがありません。標準の視点を使います
+  zh 没有镜头：使用默认视角
+"{}" is never used, so its meaning was not checked
+  es «{}» no se usa nunca, así que no se ha comprobado su significado
+  fr « {} » n'est jamais utilisé, son sens n'a donc pas été vérifié
+  de „{}“ wird nie benutzt, daher wurde die Bedeutung nicht geprüft
+  pt "{}" nunca é usado, então seu significado não foi verificado
+  hi "{}" कभी इस्तेमाल नहीं हुआ, इसलिए उसका अर्थ जाँचा नहीं गया
+  ja 「{}」は一度も使われていないので、意味は調べていません
+  zh “{}”从未使用，因此没有检查它的含义
+"{}" already has a value here; choose another name, or change it
+  es «{}» ya tiene un valor aquí; elige otro nombre o cámbialo
+  fr « {} » a déjà une valeur ici ; choisissez un autre nom ou modifiez-la
+  de „{}“ hat hier schon einen Wert; wähle einen anderen Namen oder ändere ihn
+  pt "{}" já tem um valor aqui; escolha outro nome ou mude-o
+  hi "{}" का यहाँ पहले से मान है; दूसरा नाम चुनिए, या उसे बदलिए
+  ja 「{}」にはここでもう値があります。別の名前にするか、値を変えてください
+  zh “{}”在这里已经有值；请换个名字，或者更改它
+"{}" already exists
+  es «{}» ya existe
+  fr « {} » existe déjà
+  de „{}“ gibt es schon
+  pt "{}" já existe
+  hi "{}" पहले से मौजूद है
+  ja 「{}」はもうあります
+  zh “{}”已经存在
+"{}" is the name of two inputs
+  es «{}» es el nombre de dos entradas
+  fr « {} » est le nom de deux entrées
+  de „{}“ ist der Name von zwei Eingaben
+  pt "{}" é o nome de duas entradas
+  hi "{}" दो इनपुट का नाम है
+  ja 「{}」が二つの入力の名前になっています
+  zh “{}”是两个输入的名字
+"{}" needs at least one word beside its inputs
+  es «{}» necesita al menos una palabra además de sus entradas
+  fr « {} » a besoin d'au moins un mot en plus de ses entrées
+  de „{}“ braucht mindestens ein Wort neben den Eingaben
+  pt "{}" precisa de pelo menos uma palavra além das entradas
+  hi "{}" में इनपुट के अलावा कम से कम एक शब्द चाहिए
+  ja 「{}」には、入力のほかに少なくとも一つの言葉が必要です
+  zh “{}”除了输入之外至少还需要一个词
+there is no library "{}"; there are: {}
+  es no hay ninguna biblioteca «{}»; las que hay son: {}
+  fr il n'y a pas de bibliothèque « {} » ; il y a : {}
+  de es gibt keine Bibliothek „{}“; es gibt: {}
+  pt não há biblioteca "{}"; as que há são: {}
+  hi "{}" नाम की कोई लाइब्रेरी नहीं है; ये हैं: {}
+  ja ライブラリ「{}」はありません。あるのは：{}
+  zh 没有库“{}”；现有的库：{}
+this text never ends; {} is missing
+  es este texto no termina; falta {}
+  fr ce texte ne se termine jamais ; il manque {}
+  de dieser Text endet nie; es fehlt {}
+  pt este texto não termina; falta {}
+  hi यह पाठ कभी समाप्त नहीं होता; {} नहीं है
+  ja このテキストは終わっていません。{}がありません
+  zh 这段文本没有结束；缺少{}
+this comment never ends; ] is missing
+  es este comentario no termina; falta ]
+  fr ce commentaire ne se termine jamais ; il manque ]
+  de dieser Kommentar endet nie; es fehlt ]
+  pt este comentário não termina; falta ]
+  hi यह टिप्पणी कभी समाप्त नहीं होती; ] नहीं है
+  ja この注釈は終わっていません。] がありません
+  zh 这段注释没有结束；缺少 ]
+hidden text-direction character; remove it
+  es carácter oculto de dirección de texto; quítalo
+  fr caractère caché de direction du texte ; retirez-le
+  de verstecktes Zeichen für die Schreibrichtung; entferne es
+  pt caractere oculto de direção de texto; retire-o
+  hi लिखने की दिशा का छिपा अक्षर; इसे हटाइए
+  ja 文字の向きを変える隠れた文字があります。取り除いてください
+  zh 有隐藏的文字方向字符；请删除
+this line should begin exactly below the other lines of its block
+  es esta línea debe empezar justo debajo de las otras líneas de su bloque
+  fr cette ligne doit commencer exactement sous les autres lignes de son bloc
+  de diese Zeile muss genau unter den anderen Zeilen ihres Blocks beginnen
+  pt esta linha deve começar exatamente abaixo das outras linhas do bloco
+  hi यह पंक्ति अपने खंड की दूसरी पंक्तियों के ठीक नीचे शुरू होनी चाहिए
+  ja この行は、同じまとまりの他の行と同じ位置から始めてください
+  zh 这一行应与同一块中的其他行对齐
+a line that ends with a colon needs lines below it that begin further to the right
+  es una línea que acaba en dos puntos necesita debajo líneas que empiecen más a la derecha
+  fr une ligne qui finit par deux points a besoin, dessous, de lignes qui commencent plus à droite
+  de eine Zeile, die mit einem Doppelpunkt endet, braucht darunter Zeilen, die weiter rechts beginnen
+  pt uma linha que termina em dois-pontos precisa, abaixo, de linhas que comecem mais à direita
+  hi कोलन (:) पर समाप्त पंक्ति के नीचे की पंक्तियाँ और दाईं ओर से शुरू होनी चाहिए
+  ja コロンで終わる行の下には、もっと右から始まる行が必要です
+  zh 以冒号结尾的行，下面需要有更靠右开始的行
+the things of this program need {} GB of memory; the most a program can have is 1.6 GB
+  es las cosas de este programa necesitan {} GB de memoria; un programa puede tener como máximo 1.6 GB
+  fr les choses de ce programme demandent {} Go de mémoire ; un programme peut en avoir au plus 1.6 Go
+  de die Dinge dieses Programms brauchen {} GB Speicher; ein Programm kann höchstens 1.6 GB haben
+  pt as coisas deste programa precisam de {} GB de memória; um programa pode ter no máximo 1.6 GB
+  hi इस प्रोग्राम की चीज़ों को {} GB मेमोरी चाहिए; एक प्रोग्राम के पास ज़्यादा से ज़्यादा 1.6 GB हो सकती है
+  ja このプログラムのものには {} GB のメモリーが必要です。使えるのは最大 1.6 GB です
+  zh 本程序的东西需要 {} GB 内存；一个程序最多可用 1.6 GB
+size budget broken: the program is {} MB, but it may have only {} MB
+  es presupuesto de tamaño superado: el programa ocupa {} MB, pero solo puede ocupar {} MB
+  fr budget de taille dépassé : le programme fait {} Mo, mais ne peut faire que {} Mo
+  de Größenbudget überschritten: das Programm hat {} MB, darf aber nur {} MB haben
+  pt limite de tamanho excedido: o programa tem {} MB, mas só pode ter {} MB
+  hi आकार की सीमा टूटी: प्रोग्राम {} MB का है, पर केवल {} MB हो सकता है
+  ja 大きさの上限を超えました。プログラムは {} MB ですが、許されるのは {} MB までです
+  zh 超出大小预算：程序为 {} MB，但最多只能有 {} MB
+# While a program runs: # and @ are filled in.
+there is no item #; the items are numbered 1 to @
+  es no hay elemento #; los elementos van del 1 al @
+  fr il n'y a pas d'élément # ; les éléments vont de 1 à @
+  de es gibt kein Element #; die Elemente haben die Nummern 1 bis @
+  pt não há item #; os itens vão de 1 a @
+  hi तत्व # नहीं है; तत्व 1 से @ तक हैं
+  ja #番目はありません。番号は1から@までです
+  zh 没有第#项；各项编号为1到@
+there is no item #; the list is empty
+  es no hay elemento #; la lista está vacía
+  fr il n'y a pas d'élément # ; la liste est vide
+  de es gibt kein Element #; die Liste ist leer
+  pt não há item #; a lista está vazia
+  hi तत्व # नहीं है; सूची खाली है
+  ja #番目はありません。リストは空です
+  zh 没有第#项；列表为空
+there is no number #; they are numbered 1 to @
+  es no hay número #; van del 1 al @
+  fr il n'y a pas de numéro # ; ils vont de 1 à @
+  de es gibt keine Nummer #; die Nummern gehen von 1 bis @
+  pt não há número #; vão de 1 a @
+  hi क्रमांक # नहीं है; क्रमांक 1 से @ तक हैं
+  ja 番号 # はありません。番号は1から@までです
+  zh 没有编号#；编号为1到@
+there is no number #; there are none
+  es no hay número #; no hay ninguno
+  fr il n'y a pas de numéro # ; il n'y en a aucun
+  de es gibt keine Nummer #; es gibt gar keine
+  pt não há número #; não há nenhum
+  hi क्रमांक # नहीं है; एक भी नहीं है
+  ja 番号 # はありません。一つもありません
+  zh 没有编号#；一个也没有
+this calculation uses itself too many times; it may never end
+  es este cálculo se usa a sí mismo demasiadas veces; quizá no termine nunca
+  fr ce calcul s'utilise lui-même trop de fois ; il ne finit peut-être jamais
+  de diese Berechnung benutzt sich selbst zu oft; vielleicht endet sie nie
+  pt este cálculo usa a si mesmo vezes demais; talvez nunca termine
+  hi यह गणना अपने आप को बहुत बार इस्तेमाल करती है; शायद यह कभी समाप्त न हो
+  ja この計算は自分自身を使いすぎています。終わらないかもしれません
+  zh 这个计算使用自身的次数太多；可能永远不会结束
+this calculation ended without an answer
+  es este cálculo terminó sin respuesta
+  fr ce calcul s'est terminé sans réponse
+  de diese Berechnung endete ohne Antwort
+  pt este cálculo terminou sem resposta
+  hi यह गणना बिना उत्तर के समाप्त हुई
+  ja この計算は答えを出さずに終わりました
+  zh 这个计算没有给出答案就结束了
+a step of # would never get to the end
+  es con pasos de # nunca se llegaría al final
+  fr un pas de # n'arriverait jamais à la fin
+  de mit einer Schrittweite von # käme man nie ans Ende
+  pt com passos de # nunca se chegaria ao fim
+  hi # के कदम से कभी अंत तक नहीं पहुँचेंगे
+  ja #ずつ進むと、終わりに着きません
+  zh 以#为步长永远到不了终点
+counting needs whole numbers, but this is #
+  es para contar hacen falta números enteros, pero esto es #
+  fr pour compter, il faut des nombres entiers, mais ceci est #
+  de zum Zählen braucht man ganze Zahlen, aber das ist #
+  pt para contar são precisos números inteiros, mas isto é #
+  hi गिनने के लिए पूर्णांक चाहिए, पर यह # है
+  ja 数えるには整数が必要ですが、これは # です
+  zh 计数需要整数，但这是#
+this should be true, but it is not
+  es esto debería ser cierto, pero no lo es
+  fr ceci devrait être vrai, mais ne l'est pas
+  de das sollte wahr sein, ist es aber nicht
+  pt isto deveria ser verdade, mas não é
+  hi यह सच होना चाहिए, पर नहीं है
+  ja これは真であるはずですが、違います
+  zh 这应当为真，但并非如此
+there is no character #; the text has @
+  es no hay carácter #; el texto tiene @
+  fr il n'y a pas de caractère # ; le texte en a @
+  de es gibt kein Zeichen #; der Text hat @
+  pt não há caractere #; o texto tem @
+  hi अक्षर # नहीं है; पाठ में @ हैं
+  ja #文字目はありません。テキストは@文字です
+  zh 没有第#个字符；文本有@个
+there is no character #; the text is empty
+  es no hay carácter #; el texto está vacío
+  fr il n'y a pas de caractère # ; le texte est vide
+  de es gibt kein Zeichen #; der Text ist leer
+  pt não há caractere #; o texto está vazio
+  hi अक्षर # नहीं है; पाठ खाली है
+  ja #文字目はありません。テキストは空です
+  zh 没有第#个字符；文本为空
+this is not a number: 
+  es esto no es un número: 
+  fr ceci n'est pas un nombre : 
+  de das ist keine Zahl: 
+  pt isto não é um número: 
+  hi यह संख्या नहीं है: 
+  ja これは数ではありません：
+  zh 这不是数：
+an empty text has no first character
+  es un texto vacío no tiene primer carácter
+  fr un texte vide n'a pas de premier caractère
+  de ein leerer Text hat kein erstes Zeichen
+  pt um texto vazio não tem primeiro caractere
+  hi खाली पाठ का पहला अक्षर नहीं होता
+  ja 空のテキストに最初の文字はありません
+  zh 空文本没有第一个字符
+there is no character with the code #
+  es no hay ningún carácter con el código #
+  fr il n'y a pas de caractère de code #
+  de es gibt kein Zeichen mit dem Code #
+  pt não há caractere com o código #
+  hi कोड # वाला कोई अक्षर नहीं है
+  ja コード # の文字はありません
+  zh 没有代码为#的字符
+the place # does not exist; it can be 1 to @
+  es el lugar # no existe; puede ser del 1 al @
+  fr la place # n'existe pas ; elle peut aller de 1 à @
+  de den Platz # gibt es nicht; möglich ist 1 bis @
+  pt o lugar # não existe; pode ser de 1 a @
+  hi स्थान # नहीं है; यह 1 से @ तक हो सकता है
+  ja 位置 # はありません。1から@までです
+  zh 位置#不存在；可以是1到@
+there is no entry for 
+  es no hay entrada para 
+  fr il n'y a pas d'entrée pour 
+  de es gibt keinen Eintrag für 
+  pt não há entrada para 
+  hi इसकी कोई प्रविष्टि नहीं है: 
+  ja 次の項目はありません：
+  zh 没有这个条目：
+cannot read 
+  es no se puede leer 
+  fr impossible de lire 
+  de kann nicht gelesen werden: 
+  pt não é possível ler 
+  hi पढ़ा नहीं जा सकता: 
+  ja 読めません：
+  zh 无法读取 
+cannot write 
+  es no se puede escribir 
+  fr impossible d'écrire 
+  de kann nicht geschrieben werden: 
+  pt não é possível escrever 
+  hi लिखा नहीं जा सकता: 
+  ja 書けません：
+  zh 无法写入 
+out of memory
+  es no queda memoria
+  fr plus de mémoire
+  de der Speicher ist voll
+  pt a memória acabou
+  hi मेमोरी समाप्त हो गई
+  ja メモリーが足りません
+  zh 内存不足
+no such file or folder
+  es no existe ese archivo o carpeta
+  fr ce fichier ou dossier n'existe pas
+  de Datei oder Ordner nicht vorhanden
+  pt não existe esse arquivo ou pasta
+  hi ऐसी कोई फ़ाइल या फ़ोल्डर नहीं है
+  ja そのファイルやフォルダーはありません
+  zh 没有这个文件或文件夹
+permission denied
+  es permiso denegado
+  fr permission refusée
+  de keine Berechtigung
+  pt permissão negada
+  hi अनुमति नहीं है
+  ja 許可がありません
+  zh 没有权限
+it is a folder
+  es es una carpeta
+  fr c'est un dossier
+  de es ist ein Ordner
+  pt é uma pasta
+  hi यह एक फ़ोल्डर है
+  ja フォルダーです
+  zh 它是文件夹
+the disk is full
+  es el disco está lleno
+  fr le disque est plein
+  de die Festplatte ist voll
+  pt o disco está cheio
+  hi डिस्क भर गई है
+  ja ディスクがいっぱいです
+  zh 磁盘已满
+the disk is read-only
+  es el disco es de solo lectura
+  fr le disque est en lecture seule
+  de der Datenträger ist schreibgeschützt
+  pt o disco é somente leitura
+  hi डिस्क पर लिखा नहीं जा सकता
+  ja ディスクは読み取り専用です
+  zh 磁盘是只读的
+a folder on the way is a file
+  es una carpeta de la ruta es un archivo
+  fr un dossier du chemin est un fichier
+  de ein Ordner im Pfad ist eine Datei
+  pt uma pasta do caminho é um arquivo
+  hi रास्ते का एक फ़ोल्डर असल में फ़ाइल है
+  ja 途中のフォルダーがファイルです
+  zh 路径中的某个文件夹其实是文件
+too many open files
+  es hay demasiados archivos abiertos
+  fr trop de fichiers ouverts
+  de zu viele Dateien sind offen
+  pt há arquivos abertos demais
+  hi बहुत ज़्यादा फ़ाइलें खुली हैं
+  ja 開いているファイルが多すぎます
+  zh 打开的文件太多
+the system refused
+  es el sistema lo rechazó
+  fr le système a refusé
+  de das System hat abgelehnt
+  pt o sistema recusou
+  hi सिस्टम ने मना कर दिया
+  ja システムに拒まれました
+  zh 系统拒绝了

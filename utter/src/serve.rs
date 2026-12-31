@@ -122,11 +122,8 @@ impl Server {
     /// Looks for mistakes in a file and in those it uses.
     fn review(&mut self, path: &str) -> Vec<J> {
         let r = self.load(path);
-        let faults = match r.and_then(|p| p.lower()) {
-            Ok(l) => {
-                let note = |w: &String| (2, Fault::new(path, 1, &w[..]));
-                l.warnings.iter().map(note).collect()
-            }
+        let faults = match r.and_then(|p| Ok((p.lower()?, p.lang))) {
+            Ok(l) => l.0.warnings.iter().map(|w| (2, Fault::new(path, 1, w.to(l.1)))).collect(),
             Err(e) => e.into_iter().map(|f| (1, f)).collect::<Vec<_>>(),
         };
         let mut per: HashMap<String, Vec<J>> = HashMap::from([(path.into(), vec![])]);

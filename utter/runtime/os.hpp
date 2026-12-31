@@ -36,6 +36,21 @@ const char* os_error(int code);
 int format(char* out, size_t cap, const char* f, ...);
 void print(const char* f, ...);     // standard output, buffered
 void complain(const char* f, ...);  // standard error
+
+// ---------------------------------------------------------------- messages
+// The texts of grammar/messages.txt for running programs. The compiler puts those of another language in their place.
+extern "C" const char* g_says[];
+inline constexpr const char* ENGLISH[] = {
+#include "says.inc"
+};
+consteval int which(const char* s) {
+  for (int i = 0;; i++) {  // a text that is not there is a mistake while compiling
+    int k = 0;
+    while (s[k] && s[k] == ENGLISH[i][k]) k++;
+    if (s[k] == ENGLISH[i][k]) return i;
+  }
+}
+#define SAY(text) (g_says[which(text)])
 void print_raw(const void* p, size_t n);
 void print_flush();
 [[noreturn]] void os_exit(int code);

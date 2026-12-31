@@ -186,6 +186,9 @@ fn mistakes_are_found_before_the_program_runs() {
         ("When the program starts: say the first item of 3.", "I do not understand"),
         ("When the program starts: say its position.", "for each"),
         ("When the program starts: say x.", "I do not understand"),
+        ("For each n from 1 to 3:\nSay n.", "begin further to the right"),
+        ("When the program starts:\n    Say 1.\n    If 1 is 2:\n", "begin further to the right"),
+        ("When the program starts:\n    Say 1.\n     Say 2.\n", "exactly below"),
     ]
     .iter()
     .enumerate()
@@ -223,6 +226,43 @@ fn running_mistakes_stop_with_a_reason() {
         let e = say(&o.stderr);
         assert_eq!(o.status.code(), Some(1), "{src}: {e}");
         assert!(e.contains(want) && e.contains(".utter:"), "{src}\nwanted: {want}\ngot: {e}");
+    }
+}
+/// The same mistakes, found while reading and while running, explained in the language of the program.
+#[test]
+fn mistakes_speak_every_language() {
+    let d = dir("speak");
+    let reading = "To find the half of x: say x. When the program starts: say the half of 1.";
+    let running = "When the program starts: let xs be a list of 1, 2 and 3, then say item 4 of xs.";
+    fs::write(d.join("reading.utter"), reading).unwrap();
+    fs::write(d.join("running.utter"), running).unwrap();
+    for (l, one, two) in [
+        ("es", "este cálculo nunca da una respuesta («la respuesta es …»)", "no hay elemento 4; los elementos van del 1 al 3"),
+        (
+            "fr",
+            "ce calcul ne donne jamais de réponse (« la réponse est … »)",
+            "il n'y a pas d'élément 4 ; les éléments vont de 1 à 3",
+        ),
+        (
+            "de",
+            "diese Berechnung gibt nie eine Antwort („die Antwort ist …“)",
+            "es gibt kein Element 4; die Elemente haben die Nummern 1 bis 3",
+        ),
+        ("pt", "este cálculo nunca dá uma resposta (\"a resposta é …\")", "não há item 4; os itens vão de 1 a 3"),
+        ("hi", "यह गणना कभी उत्तर नहीं देती (\"उत्तर … है\")", "तत्व 4 नहीं है; तत्व 1 से 3 तक हैं"),
+        ("ja", "この計算は答えを出しません（「答えは…です」）", "4番目はありません。番号は1から3までです"),
+        ("zh", "这个计算从不给出答案（“答案是…”）", "没有第4项；各项编号为1到3"),
+    ] {
+        for (from, want) in [("reading", one), ("running", two)] {
+            let o = utter(&["translate", d.join(format!("{from}.utter")).to_str().unwrap(), "--to", l]);
+            let name = format!("{from}_{l}");
+            fs::write(d.join(format!("{name}.utter")), o.stdout).unwrap();
+            let e = match build(&d, &name, &[]) {
+                Err(e) => e,
+                Ok(exe) => say(&run(&d, &exe, &[], b"").stderr),
+            };
+            assert!(e.contains(want), "{l}\nwanted: {want}\ngot: {e}");
+        }
     }
 }
 #[test]

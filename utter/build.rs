@@ -15,7 +15,13 @@ fn run(c: &mut Command) {
 fn main() {
     println!("cargo:rerun-if-changed=runtime");
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=grammar/messages.txt");
     let out = env::var("OUT_DIR").unwrap();
+    // The messages of a running program, in English; the compiler replaces them in other languages.
+    let says = fs::read_to_string("grammar/messages.txt").unwrap();
+    let says = says.split_once("\n# While a program runs").unwrap().1.lines().skip(1);
+    let says: String = says.filter(|l| !l.starts_with("  ")).map(|l| format!("{l:?},\n")).collect();
+    fs::write(Path::new(&out).join("says.inc"), says).unwrap();
     let rustc = env::var("RUSTC").unwrap_or("rustc".into());
     let flags = "-std=c++20 -O3 -ffp-contract=off -fno-math-errno -fno-trapping-math -fno-exceptions -fno-rtti -fno-pic \
         -fno-threadsafe-statics -ffunction-sections -fdata-sections -fno-asynchronous-unwind-tables -fno-stack-protector \
@@ -27,10 +33,10 @@ fn main() {
         let mut parts = vec![];
         for u in UNITS {
             let (dir, flags, u) = (dir.clone(), flags.to_string(), u.to_string());
-            let cpu = cpu.to_string();
+            let (cpu, says) = (cpu.to_string(), format!("-I{out}"));
             parts.push(thread::spawn(move || {
                 let mut c = Command::new("clang++");
-                c.args(flags.split_whitespace()).arg(format!("-march={cpu}"));
+                c.args(flags.split_whitespace()).arg(says).arg(format!("-march={cpu}"));
                 if u == "os" {
                     c.arg("-fno-builtin");
                 }

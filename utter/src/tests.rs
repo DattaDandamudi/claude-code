@@ -253,7 +253,9 @@ fn lower(t: &str) -> Result<Vec<String>, String> {
     let p = read("en", t)?;
     let files = ["t".to_string()];
     let r = crate::lower::Low::new(&p, &files, crate::language("en").unwrap()).run(&|_| String::new());
-    r.map(|r| r.warnings).map_err(|e| e.into_iter().map(|x| x.2).collect::<Vec<_>>().join("\n"))
+    let en = crate::language("en").unwrap();
+    r.map(|r| r.warnings.iter().map(|w| w.to(en)).collect())
+        .map_err(|e| e.into_iter().map(|x| x.2.to(en)).collect::<Vec<_>>().join("\n"))
 }
 
 /// Eight programs written by hand with natural names, one per language, are one program.
@@ -326,7 +328,7 @@ fn numbers_must_make_sense() {
         ("After 5 meters, it must be true that 1 is less than 2.", "a time is needed here, not a distance"),
         ("The camera sees 68.", "degrees"),
         ("The camera sees 200 degrees.", "1 to 170"),
-        ("The streets are 70 wet.", "0 to 100 percent"),
+        ("The streets are 70 wet.", "0 to 100%"),
         ("The streets are 70 percent wet.", ""),
         ("There is fog with a visibility of (5 divided by 0).", "⟦?⟧"),
         ("Every tick, for each car: if there is another car within 3 seconds, it disappears.", "a distance is needed"),

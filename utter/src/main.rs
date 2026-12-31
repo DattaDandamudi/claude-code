@@ -11,6 +11,7 @@ mod link;
 mod lower;
 mod ops;
 mod program;
+mod say;
 mod serve;
 mod start;
 mod syntax;
@@ -84,8 +85,14 @@ fn pick(c: &str) -> &'static Lang {
 
 fn lower(p: &Loaded) -> lower::Lowered {
     let r = p.lower().unwrap_or_else(|e| die(listed(&e)));
-    r.warnings.iter().for_each(|w| eprintln!("note: {w}"));
+    r.warnings.iter().for_each(|w| eprintln!("note: {}", w.to(p.lang)));
     r
+}
+fn size(p: &Loaded) -> String {
+    match p.program.own().count() {
+        1 => "1 sentence".into(),
+        n => format!("{n} sentences"),
+    }
 }
 fn host() -> link::Cpu {
     let four = ["avx512f", "avx512bw", "avx512cd", "avx512dq", "avx512vl"];
@@ -108,12 +115,12 @@ fn build(p: &Loaded, out: &str, cpu: &str) -> PathBuf {
     let start = Instant::now();
     let r = lower(p);
     let middle = Instant::now();
-    let b = link::executable(&r.funcs, &r.module, cpu).unwrap_or_else(|e| die(e));
+    let b = link::executable(&r.funcs, &r.module, cpu).unwrap_or_else(|e| die(e.to(p.lang)));
     let end = Instant::now();
     let ms = |a: Instant, b: Instant| b.duration_since(a).as_secs_f64() * 1e3;
     let mb = b.len() as f64 / 1e6;
     if let Some(m) = r.fit.filter(|m| mb > *m) {
-        die(format!("size budget broken: the program is {mb:.2} MB, but it may have only {m} MB"));
+        die(say!("size budget broken: the program is {} MB, but it may have only {} MB", format!("{mb:.2}"), m).to(p.lang));
     }
     let exe = PathBuf::from(out);
     if let Some(d) = exe.parent() {
@@ -129,8 +136,8 @@ fn build(p: &Loaded, out: &str, cpu: &str) -> PathBuf {
     put().unwrap_or_else(|e: std::io::Error| die(format!("{out}: {e}")));
     let budget = r.fit.map(|m| format!(" of the {m} MB allowed")).unwrap_or_default();
     eprintln!(
-        "{out}: {} sentences ({}), meaning {:016x}, {:.0} KB{budget}, {:.1} MB of things in memory; meaning {:.1} ms, machine code {:.1} ms",
-        p.program.own().count(),
+        "{out}: {} ({}), meaning {:016x}, {:.0} KB{budget}, {:.1} MB of things in memory; meaning {:.1} ms, machine code {:.1} ms",
+        size(p),
         p.lang.name,
         p.program.hash(),
         b.len() as f64 / 1024.0,
@@ -221,7 +228,7 @@ fn main() {
         "check" => {
             let p = read(&a, &from);
             lower(&p);
-            println!("{}: {} sentences, meaning {:016x}", p.lang.name, p.program.own().count(), p.program.hash());
+            println!("{}: {}, meaning {:016x}", p.lang.name, size(&p), p.program.hash());
         }
         "explain" => {
             let p = read(&a, &from);
