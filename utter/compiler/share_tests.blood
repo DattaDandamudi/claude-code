@@ -13,7 +13,7 @@ fn own_folder(name: str) -> str needs { std.sys.Fs, std.sys.Env } fails { std.sy
 }
 
 test "a program with an archive has every file, also when it is packed again" {
-    provide { std.sys.Host } {
+    provide { std.sys.Host, std.tasks.PoolTasks } {
         let s = known()?
         let folder = own_folder("archive")?
         let path = "$folder/packed"
@@ -22,7 +22,7 @@ test "a program with an archive has every file, also when it is packed again" {
         let packed = Store { program: path.clone(), list: [], folder: "" }
         for x in o.list { packed.list.push(Stored { name: x.name.clone(), at: x.at, bytes: x.bytes }) }
         let names = shared_files()
-        assert o.list.len() >= names.len()
+        assert o.list.len() >= names.len() + 1 && packed.has(STEPS)
         for name in names { assert packed.bytes(name)? == s.store.bytes(name)? }
         // what is in front of the archive is this program, byte by byte
         let me = std.sys.Fs.read("/proc/self/exe")?

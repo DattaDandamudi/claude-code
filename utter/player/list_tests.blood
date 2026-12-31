@@ -119,3 +119,64 @@ test "zero and minus zero are one key, and lists inside a table are copies" {
         free_value(copy, GROUPS)
     }
 }
+/// A text with `n` letters that ends exactly before `end`.
+fn text_before(end: u64, n: u64, fill: u8) -> u64 needs { std.Unsafe, Machine } {
+    let t = end - LETTERS - n - 1
+    put_u64(t, n)
+    put_u64(t + CHARS, n)
+    put_u64(t + TEXT_ROOM, 0)
+    for i in 0..n { put_u8(t + LETTERS + i, fill) }
+    put_u8(t + LETTERS + n, 0)
+    t
+}
+test "keys of every length are found, wherever they stand, and whatever stands behind them" {
+    provide { std.Unsafe, Machine } {
+        ready()
+        let places = TABLE | TEXT << 4 | POSITION << 8
+        for kind in [COUNTS, places] {
+            let t = empty_value(kind, true)
+            // the end of a page is where reading too far would show
+            let page = (arena(16384) + 8191) & 0xffff_ffff_ffff_f000
+            for n in 0..40u64 {
+                for fill in [0u8, 'a', 255] {
+                    let key = text_before(page, n, fill)
+                    let slot = entry(t, key, true, 0)
+                    put_f64(slot, f64_at(slot) + n.to_f64() * 3.0 + 1.0)
+                }
+            }
+            // without letters all three are the same text
+            assert u64_at(t) == 118 && f64_at(look(t, NO_TEXT)) == 3.0
+            for n in 1..40u64 {
+                for fill in [0u8, 'a', 255] {
+                    for end in [page, page - 5, page + 100] {
+                        for i in 0..64u64 { put_u8(end + i, 0x77) }
+                        assert f64_at(look(t, text_before(end, n, fill))) == n.to_f64() * 3.0 + 1.0
+                    }
+                    let other = text_before(page, n, fill)
+                    put_u8(other + LETTERS + n - 1, 'b')
+                    assert look(t, other) == 0
+                }
+            }
+            let again = copy_value(t, kind, true)
+            assert same_value(t, again, kind)
+            for n in 1..40u64 { drop_entry(again, text_before(page, n, 'a')) }
+            assert u64_at(again) == 79 && !same_value(t, again, kind) && look(again, text_before(page, 9, 'a')) == 0
+            assert f64_at(look(again, text_before(page, 9, 255))) == 28.0
+            free_value(t, kind)
+            free_value(again, kind)
+        }
+    }
+}
+test "both zeros are one key, and what is no number is never found" {
+    provide { std.Unsafe, Machine } {
+        ready()
+        let t = empty_value(TABLE | NUMBER << 4 | NUMBER << 8, true)
+        put_f64(entry(t, number_key(0.0), true, 0), 5.0)
+        assert f64_at(look(t, number_key(-0.0))) == 5.0
+        put_f64(entry(t, number_key(std.f64.NAN), true, 0), 6.0)
+        assert look(t, number_key(std.f64.NAN)) == 0 && u64_at(t) == 2
+        for i in 1..3000u64 { put_f64(entry(t, number_key(i.to_f64() * 0.5), true, 0), i.to_f64()) }
+        for i in 1..3000u64 { assert f64_at(look(t, number_key(i.to_f64() * 0.5))) == i.to_f64() }
+        assert look(t, number_key(1500.0)) == 0
+    }
+}

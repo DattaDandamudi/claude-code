@@ -92,6 +92,13 @@ pub struct Grown {
     leaf: Row<u32>
     leaves: Row<Leaf>
     leaf_side: f32
+    /// see `Mesh`
+    dress: Row<Dress>
+    /// 1 for each point that is only the outline of a leaf (normals.blood)
+    outline: Row<u8>
+    has_outlines: bool
+    /// there are leaves without an outline
+    has_plain: bool
 }
 /// Everything the jobs share: the meshes, and the list of what is to be done, mesh << 32 | piece.
 @derive(Copy)
@@ -123,6 +130,7 @@ pub fn grow(meshes: Row<Mesh>, count: u64) -> Row<Grown> needs { std.Unsafe, pla
         g.materials = m.materials.row()
         g.nt = m.materials.count
         g.apart = m.apart
+        g.dress = m.dress
         grown.set(i, g)
         largest.push((0xffff_ffff - g.nt) << 32 | i)
     }
@@ -217,7 +225,16 @@ pub fn Grown.release(g: Grown) needs { std.Unsafe, player.Machine } {
     g.normals.release()
     g.packed.release()
     g.leaf.release()
+    g.outline.release()
     g.leaves.release()
+    if g.dress.at != 0 {
+        let d = g.dress.get(0)
+        // The other rows are those of the mesh by now, and gone already
+        d.first = row(0)
+        d.ways = row(0)
+        d.release()
+    }
+    g.dress.release()
 }
 pub fn Grown.clusters(g: Grown) -> u64 needs { std.Unsafe } {
     let n: u64 = 0
@@ -253,14 +270,14 @@ pub fn prepare_mesh(index: i64, argument: u64) {
             return
         }
         let round = if g.apart { row<u8>(0) } else { row<u8>(claim(g.nt)) }
-        weld(mut g, round)
+        if g.dress.at == 0 { weld(mut g, round) }
         if g.nt == 0 {
             g.done = true
             round.release()
             w.grown.set(i, g)
             return
         }
-        find_normals(mut g, round)
+        if g.dress.at == 0 { find_normals(mut g, round) } else { take_dress(mut g) }
         round.release()
         find_leaves(mut g)
         let b = if g.apart { box_of_all(g.points, g.np) } else { box_of(g.points, g.corners, g.nt * 3) }
@@ -441,7 +458,7 @@ fn cut(g: Grown, points: Row<Point>, np: u64, corners: Row<u32>, materials: Row<
         for k in 0..3u64 {
             let o = if names.at == 0 { v[k] } else { names.get(v[k]).to_u64() }
             let (near, fits) = g.nearest_normal(o, way)
-            if fits < TOO_FAR {
+            if fits < TOO_FAR && g.dress.at == 0 {
                 splits.set(t * 3 + k, packed.count.to_u32())
                 packed.push(packed_normal(if fits < -0.7 { way } else { way.plus(g.normals.get(near.to_u64())).unit() }))
                 continue
@@ -916,7 +933,7 @@ pub fn simplify_group(index: i64, argument: u64) {
         // Leaves stand behind everything else, so that `simplify` does not see them
         let g = Group {
             corners: s.take<u32>(nt * 3), materials: s.take<u8>(nt), triangles: 0, points: s.take<Point>(most_points),
-            fixed: s.take<u8>(most_points), count: 0,
+            fixed: s.take<u8>(most_points), count: 0, dress: m.dress, names: own.names,
         }
         let corners = s.take<u32>(nt * 3)
         let materials = s.take<u8>(nt)
@@ -953,6 +970,8 @@ pub fn simplify_group(index: i64, argument: u64) {
                     if which != NONE {
                         had_leaves = true
                         if !m.stays(which, m.count) { continue }
+                        if m.has_outlines && (m.outline.get(own.names.get(a.to_u64()).to_u64()) | m.outline.get(own.names.get(b.to_u64()).to_u64())
+                            | m.outline.get(own.names.get(d.to_u64()).to_u64())) != 0 { continue }
                         leaf_corners.set(leaves * 3, a)
                         leaf_corners.set(leaves * 3 + 1, b)
                         leaf_corners.set(leaves * 3 + 2, d)
@@ -982,7 +1001,7 @@ pub fn simplify_group(index: i64, argument: u64) {
                 e = merge_cells(mut g, solid / 2)
             }
         }
-        if had_leaves { e = most(e, m.leaf_side * grown_by(m.count) * LEAF_ERROR) }
+        if had_leaves { e = most(e, m.leaf_error(m.count)) }
         player.copy_bytes(g.corners.at + g.triangles * 12, leaf_corners.at, leaves * 12)
         player.copy_bytes(g.materials.at + g.triangles, leaf_materials.at, leaves)
         g.triangles += leaves

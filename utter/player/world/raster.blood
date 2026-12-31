@@ -73,7 +73,8 @@ fn Canvas.draw(mut c: Canvas, w: World, camera: Camera, error: f32, from: u64, t
     c.second = false
     c.visible = 0
     c.seen = 0
-    let pieces = (to - from + THINGS - 1) / THINGS
+    c.list_groups(w)
+    let pieces = (c.groups.count + THINGS - 1) / THINGS
     if pieces > c.lists {
         c.now = row(longer_lists(c.now.at, c.lists, pieces))
         c.late = row(longer_lists(c.late.at, c.lists, pieces))
@@ -114,7 +115,7 @@ fn Canvas.draw(mut c: Canvas, w: World, camera: Camera, error: f32, from: u64, t
 const ALONE: u64 = 1024
 @overflow(wrap)
 fn Canvas.cull(c: Canvas, me: u64, pieces: u64) needs { std.Unsafe, player.Machine, Work } {
-    if c.to - c.from <= ALONE {
+    if c.groups.count * GROUP <= ALONE {
         for q in 0..pieces { look_at_things(q, me) }
     } else {
         player.parallel(Work.cull_things().raw(), me, pieces)

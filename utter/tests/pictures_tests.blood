@@ -1,0 +1,212 @@
+/// Pictures: the same to the last bit however they are made, close to the picture with every triangle, and written into
+/// files that others can read.
+namespace tests
+
+const WIDE: u64 = 320
+const HIGH: u64 = 180
+
+/// The bytes that a program writes to its standard output: pictures of WIDE x HIGH, three bytes for each pixel.
+fn film(program: str, more: [str], folder: str) -> Vec<u8> needs { std.sys.Host, std.test.Asserts } fails { std.sys.IoError } {
+    let words: Vec<str> = ["--stream", "--size", "${WIDE}x$HIGH"]
+    for w in more { words.push(w.clone()) }
+    let r = std.sys.run_bytes(command(program, words, folder), 400_000_000)?
+    let one = WIDE * HIGH * 3
+    let good = ending(r.status) == 0 && r.stdout.len() >= one && r.stdout.len() % one == 0
+    let said = std.text.from_utf8_lossy(r.stderr)
+    std.test.assert_msg(good, "$program ended with ${ending(r.status)} after ${r.stdout.len()} bytes: $said")
+    // One color everywhere would make all comparisons true.
+    let colors: Vec<u32> = []
+    for i in 0..WIDE * HIGH {
+        if colors.len() > 50 { break }
+        let c = r.stdout[i * 3].to_u32() << 16 | r.stdout[i * 3 + 1].to_u32() << 8 | r.stdout[i * 3 + 2].to_u32()
+        if !colors.contains(c) { colors.push(c) }
+    }
+    std.test.assert_msg(colors.len() > 50, "the picture has only ${colors.len()} colors")
+    r.stdout.clone()
+}
+/// The last picture of a film.
+fn last_of(film: [u8]) -> Vec<u8> { film[film.len() - WIDE * HIGH * 3..film.len()].to_vec() }
+/// How many bytes differ, and by how much at most.
+fn same_pictures(a: [u8], b: [u8], what: str) needs { std.test.Asserts } {
+    let (n, most) = (0u64, 0u8)
+    if a.len() == b.len() {
+        for i in 0..a.len() {
+            if a[i] != b[i] { n += 1 }
+            most = std.num.max(most, if a[i] > b[i] { a[i] - b[i] } else { b[i] - a[i] })
+        }
+    }
+    std.test.assert_msg(a.len() == b.len() && n == 0, "$what: $n of ${a.len()} bytes differ, by up to $most (${b.len()} bytes)")
+}
+/// How much stronger the picture is than the difference, in decibels.
+fn signal_to_noise(a: [u8], b: [u8]) -> f64 {
+    let sum: f64 = 0.0
+    for i in 0..a.len() {
+        let d = a[i].to_f64() - b[i].to_f64()
+        sum += d * d
+    }
+    10.0 * std.f64.log10(255.0 * 255.0 / std.f64.max(sum / a.len().to_f64(), 1.0e-9))
+}
+/// The examples, made for every processor (`any`) and for those without AVX-512 (`v3`).
+fn made_twice(name: str, d: str) needs { std.sys.Host, std.test.Asserts } fails { std.sys.IoError } {
+    for cpu in ["any", "v3"] { made("${project()?}/examples/$name.utter", "$d/$cpu", ["--cpu", "$cpu"])? }
+}
+/// `--quality 2`: the picture of the first second depends on nothing but the program; not on the number of threads, not on
+/// the processor, and not on the pictures before it.
+fn still_pictures(name: str) needs { std.sys.Host, std.test.Asserts } fails { std.sys.IoError } {
+    let d = own_folder("still_$name")?
+    made_twice(name, d)?
+    let still = film("$d/any", ["--quality", "2", "--at", "1"], d)?
+    same_pictures(still, film("$d/any", ["--quality", "2", "--at", "1", "--threads", "1"], d)?, "$name with one thread")
+    same_pictures(still, film("$d/v3", ["--quality", "2", "--at", "1", "--threads", "3"], d)?, "$name without AVX-512")
+    let ended = film("$d/any", ["--quality", "2", "--at", "0.95", "--frames", "4"], d)?
+    assert ended.len() == still.len() * 4
+    same_pictures(still, last_of(ended), "$name after other pictures")
+    std.sys.Fs.remove_tree(d)?
+}
+/// In real time a picture builds on those before it, but is as independent of threads and processor.
+fn live_pictures(name: str) needs { std.sys.Host, std.test.Asserts } fails { std.sys.IoError } {
+    let d = own_folder("live_$name")?
+    made_twice(name, d)?
+    let live = film("$d/any", ["--live", "--at", "1", "--frames", "3"], d)?
+    assert live.len() == WIDE * HIGH * 9
+    same_pictures(live, film("$d/v3", ["--live", "--at", "1", "--frames", "3", "--threads", "1"], d)?, "$name in real time")
+    std.sys.Fs.remove_tree(d)?
+}
+@tag("pictures") @timeout(secs: 300)
+test "pictures of the harbor are always the same" { provide { std.sys.Host } { still_pictures("harbor")? } }
+@tag("pictures") @timeout(secs: 300)
+test "pictures of the flock are always the same" { provide { std.sys.Host } { still_pictures("flock")? } }
+@tag("pictures") @timeout(secs: 300)
+test "pictures of the coast are always the same" { provide { std.sys.Host } { still_pictures("coast")? } }
+@tag("pictures") @timeout(secs: 300)
+test "pictures of the gallery are always the same" { provide { std.sys.Host } { still_pictures("gallery")? } }
+@tag("pictures") @timeout(secs: 300)
+test "pictures of the harbor in real time" { provide { std.sys.Host } { live_pictures("harbor")? } }
+@tag("pictures") @timeout(secs: 300)
+test "pictures of the flock in real time" { provide { std.sys.Host } { live_pictures("flock")? } }
+@tag("pictures") @timeout(secs: 300)
+test "pictures of the coast in real time" { provide { std.sys.Host } { live_pictures("coast")? } }
+@tag("pictures") @timeout(secs: 300)
+test "pictures of the gallery in real time" { provide { std.sys.Host } { live_pictures("gallery")? } }
+
+/// The same game in two languages looks the same.
+@tag("pictures") @timeout(secs: 300)
+test "pictures do not depend on the language" {
+    provide { std.sys.Host } {
+        let d = own_folder("pictures_hello")?
+        for l in ["en", "zh"] { made("${project()?}/examples/hello/$l.utter", "$d/$l", [])? }
+        let one = film("$d/en", ["--quality", "2", "--at", "1"], d)?
+        same_pictures(one, film("$d/zh", ["--quality", "2", "--at", "1"], d)?, "English and Chinese")
+        std.sys.Fs.remove_tree(d)?
+    }
+}
+/// Shapes are drawn with as few triangles as nobody should see: errors of a pixel at most. `--detail 0` draws them all.
+fn close_to_all_triangles(name: str) needs { std.sys.Host, std.test.Asserts } fails { std.sys.IoError } {
+    let d = own_folder("detail_$name")?
+    made("${project()?}/examples/$name.utter", "$d/p", [])?
+    let few = film("$d/p", ["--quality", "2", "--at", "1", "--detail", "1"], d)?
+    let all = film("$d/p", ["--quality", "2", "--at", "1", "--detail", "0"], d)?
+    let ratio = signal_to_noise(few, all)
+    let shown = std.text.fmt_f64_fixed(ratio, 1)
+    std.sys.Stdio.eprintln("$name: $shown dB between automatic detail and every triangle")
+    std.test.assert_msg(ratio > 27.0, "$name: automatic detail strays from every triangle: $shown dB")
+    // If both were the same, the option would do nothing.
+    std.test.assert_msg(ratio < 80.0, "$name: automatic detail draws every triangle")
+    std.sys.Fs.remove_tree(d)?
+}
+@tag("pictures") @timeout(secs: 300)
+test "detail of the harbor is enough" { provide { std.sys.Host } { close_to_all_triangles("harbor")? } }
+@tag("pictures") @timeout(secs: 300)
+test "detail of the gallery is enough" { provide { std.sys.Host } { close_to_all_triangles("gallery")? } }
+
+fn big_number(b: [u8], at: u64) -> u64 {
+    b[at].to_u64() << 24 | b[at + 1].to_u64() << 16 | b[at + 2].to_u64() << 8 | b[at + 3].to_u64()
+}
+fn far(a: i64, b: i64) -> i64 { if a > b { a - b } else { b - a } }
+/// Reads a PNG file as another program would: every piece has its sum, the pixels unpack to exactly the right number of
+/// bytes, and each row is taken from the ones around it as its first byte says. Gives the pixels, three bytes for each.
+fn read_png(p: [u8], wide: u64, high: u64) -> Vec<u8> needs { std.test.Asserts } {
+    let mark: [u8; 8] = [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]
+    for i in 0..8u64 { std.test.assert_msg(p[i] == mark[i], "this is no PNG") }
+    let (at, packed) = (8u64, Vec<u8>.new())
+    let kinds: Vec<str> = []
+    while at < p.len() {
+        let size = big_number(p, at)
+        std.test.assert_msg(at + 12 + size <= p.len(), "a piece ends outside of the file")
+        let kind = std.text.from_utf8_lossy(p[at + 4..at + 8])
+        let body = p[at + 8..at + 8 + size]
+        let sum = std.hash.crc32(p[at + 4..at + 8 + size]).to_u64()
+        std.test.assert_msg(big_number(p, at + 8 + size) == sum, "wrong sum of $kind")
+        if kind == "IHDR" {
+            std.test.assert_msg(big_number(body, 0) == wide && big_number(body, 4) == high, "wrong size")
+            // 8 bits for each color, three colors, the usual way to pack and to filter, not interlaced
+            let how: [u8; 5] = [8, 2, 0, 0, 0]
+            for i in 0..5u64 { std.test.assert_msg(body[8 + i] == how[i], "wrong kind of colors") }
+        }
+        if kind == "IDAT" { for b in body { packed.push(b) } }
+        kinds.push(kind)
+        at += 12 + size
+    }
+    std.test.assert_msg(kinds[0] == "IHDR" && kinds[kinds.len() - 1] == "IEND", "pieces: ${std.text.join(kinds, " ")}")
+    let row = wide * 3
+    let whole = std.compress.deflate.Options { max_out: (row + 1) * high, max_blocks: 1_000_000, size_hint: (row + 1) * high }
+    let raw = std.compress.deflate.inflate_zlib(packed, whole) ?? []
+    std.test.assert_msg(raw.len() == (row + 1) * high, "the pixels unpack to ${raw.len()} bytes")
+    let out: Vec<u8> = []
+    for y in 0..high {
+        let how = raw[y * (row + 1)]
+        std.test.assert_msg(how <= 4, "row $y has the unknown filter $how")
+        for x in 0..row {
+            let left = if x >= 3 { out[y * row + x - 3].to_i64() } else { 0 }
+            let above = if y > 0 { out[(y - 1) * row + x].to_i64() } else { 0 }
+            let corner = if x >= 3 && y > 0 { out[(y - 1) * row + x - 3].to_i64() } else { 0 }
+            let guess = match how {
+                0 => 0
+                1 => left
+                2 => above
+                3 => (left + above) / 2
+                _ => {
+                    let g = left + above - corner
+                    let (a, b, c) = (far(g, left), far(g, above), far(g, corner))
+                    if a <= b && a <= c { left } else if b <= c { above } else { corner }
+                }
+            }
+            out.push(((raw[y * (row + 1) + 1 + x].to_i64() + guess) % 256).to_u8())
+        }
+    }
+    out
+}
+@tag("pictures") @timeout(secs: 300)
+test "picture files hold the picture" {
+    provide { std.sys.Host } {
+        let d = own_folder("files")?
+        made("${project()?}/examples/coast.utter", "$d/coast", ["--cpu", "any"])?
+        let r = run("$d/coast", ["--size", "${WIDE}x$HIGH", "--quality", "2", "--out", "one.png"], d)?
+        std.test.assert_msg(r.code == 0, "${r.out}${r.err}")
+        let pixels = read_png(std.sys.Fs.read("$d/one.png")?, WIDE, HIGH)
+        same_pictures(pixels, film("$d/coast", ["--quality", "2"], d)?, "file and stream")
+        // a size that is not a multiple of anything, and several pictures with numbers in their names
+        game(d, "sky", "The time of day is 12:00.")?
+        let r = run("$d/sky", ["--size", "317x211", "--quality", "2", "--frames", "2", "--out", "sky.png"], d)?
+        std.test.assert_msg(r.code == 0 && !there("$d/sky.png"), "${r.out}${r.err}")
+        for n in 1..3u64 { let _ = read_png(std.sys.Fs.read("$d/sky_000$n.png")?, 317, 211) }
+        // a folder that is not there
+        let r = run("$d/sky", ["--size", "64x64", "--quality", "2", "--out", "no/such/sky.png"], d)?
+        std.test.assert_msg(r.code == 1 && r.err.contains("no/such/sky.png"), "${r.code}: ${r.out}${r.err}")
+        std.sys.Fs.remove_tree(d)?
+    }
+}
+/// No machine makes a picture in a thousandth of a millisecond.
+@tag("pictures") @timeout(secs: 300)
+test "a budget for the time of a picture can fail" {
+    provide { std.sys.Host } {
+        let d = own_folder("late")?
+        game(d, "late", "The seed is 1. A frame must take less than 0.001 milliseconds.")?
+        let r = run("$d/late", ["--test", "--size", "64x64"], d)?
+        std.test.assert_msg(r.code == 1 && r.out.contains("frame budget"), "${r.code}: ${r.out}${r.err}")
+        game(d, "soon", "The seed is 1. A frame must take less than 60000 milliseconds.")?
+        let r = run("$d/soon", ["--test", "--size", "64x64"], d)?
+        std.test.assert_msg(r.code == 0 && r.out.contains("pass  frame budget"), "${r.code}: ${r.out}${r.err}")
+        std.sys.Fs.remove_tree(d)?
+    }
+}

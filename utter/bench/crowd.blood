@@ -1,0 +1,138 @@
+/// The rule of bench/crowd.utter, written by hand in plain Blood: a grid of cells, things sorted into it by counting,
+/// one list for each number of the neighbors, the same number of threads.
+namespace bench
+
+const REACH: f32 = 5.0
+const TICK: f32 = 0.016666668
+const TICKS: u64 = 31
+
+/// One thing: where it is, how fast it moves, and how many neighbors it has seen.
+struct Walker { x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32, seen: u64 }
+/// Everyone, sorted by cell, and where each cell starts.
+struct Grid {
+    left: f32, front: f32, wide: u64, deep: u64
+    start: Vec<u32>, who: Vec<u32>
+    x: Vec<f32>, y: Vec<f32>, z: Vec<f32>, vx: Vec<f32>, vy: Vec<f32>, vz: Vec<f32>
+}
+/// A number between two others; the usual generator of 64 bits, once a call.
+@overflow(wrap)
+fn chance(mut seed: u64, from: f32, to: f32) -> f32 {
+    seed = seed * 6364136223846793005 + 1442695040888963407
+    from + (to - from) * ((seed >> 40).to_f32() / 16777216.0)
+}
+fn Grid.cell(g: Grid, x: f32, z: f32) -> u64 {
+    ((z - g.front) / REACH).to_u64() * g.wide + ((x - g.left) / REACH).to_u64()
+}
+fn Grid.sort(mut g: Grid, all: [Walker]) {
+    let (right, back) = (all[0].x, all[0].z)
+    g.left = right
+    g.front = back
+    for w in all {
+        g.left = std.f32.min(g.left, w.x)
+        g.front = std.f32.min(g.front, w.z)
+        right = std.f32.max(right, w.x)
+        back = std.f32.max(back, w.z)
+    }
+    g.wide = ((right - g.left) / REACH).to_u64() + 1
+    g.deep = ((back - g.front) / REACH).to_u64() + 1
+    g.start = Vec.filled(g.wide * g.deep + 2, 0u32)
+    for w in all {
+        let c = g.cell(w.x, w.z)
+        g.start[c + 2] += 1
+    }
+    for i in 2..g.start.len() { g.start[i] += g.start[i - 1] }
+    for i in 0..all.len() {
+        let c = g.cell(all[i].x, all[i].z) + 1
+        let to = g.start[c].to_u64()
+        g.start[c] += 1
+        g.who[to] = i.to_u32()
+        g.x[to] = all[i].x
+        g.y[to] = all[i].y
+        g.z[to] = all[i].z
+        g.vx[to] = all[i].vx
+        g.vy[to] = all[i].vy
+        g.vz[to] = all[i].vz
+    }
+}
+/// One tick for one of them.
+fn Walker.step(mut w: Walker, me: u32, g: Grid) {
+    let (x, y, z) = (w.x, w.y, w.z)
+    let (ux, uy, uz) = (0.0f32, 0.0f32, 0.0f32)
+    let (sx, sy, sz) = (0.0f32, 0.0f32, 0.0f32)
+    let (px, py, pz) = (0.0f32, 0.0f32, 0.0f32)
+    let near: u64 = 0
+    let column = ((x - g.left) / REACH).to_u64()
+    let row = ((z - g.front) / REACH).to_u64()
+    for r in row - std.num.min(row, 1)..std.num.min(row + 2, g.deep) {
+        let from = g.start[r * g.wide + column - std.num.min(column, 1)].to_u64()
+        let to = g.start[r * g.wide + std.num.min(column + 1, g.wide - 1) + 1].to_u64()
+        let (xs, ys, zs) = (g.x[from..to], g.y[from..to], g.z[from..to])
+        let (vxs, vys, vzs, who) = (g.vx[from..to], g.vy[from..to], g.vz[from..to], g.who[from..to])
+        for j in 0..to - from {
+            let (dx, dy, dz) = (xs[j] - x, ys[j] - y, zs[j] - z)
+            let far = dx * dx + dy * dy + dz * dz
+            if far >= REACH * REACH || who[j] == me { continue }
+            let push = 1.0 / std.f32.max(far, 0.0001)
+            ux -= dx * push
+            uy -= dy * push
+            uz -= dz * push
+            px += xs[j]
+            py += ys[j]
+            pz += zs[j]
+            sx += vxs[j]
+            sy += vys[j]
+            sz += vzs[j]
+            near += 1
+        }
+    }
+    let share = 1.0f32
+    if near > 0 {
+        share = 1.0 / near.to_f32()
+    } else {
+        sx = w.vx
+        sy = w.vy
+        sz = w.vz
+        px = x
+        py = y
+        pz = z
+    }
+    w.seen += near
+    let (vx, vy, vz) = (w.vx + ux * 0.01, w.vy + uy * 0.01, w.vz + uz * 0.01)
+    vx += (sx * share - vx) * 0.05
+    vy += (sy * share - vy) * 0.05
+    vz += (sz * share - vz) * 0.05
+    w.vx = vx + (px * share - x) * 0.002
+    w.vy = vy + (py * share - y) * 0.002
+    w.vz = vz + (pz * share - z) * 0.002
+    w.x += w.vx * TICK
+    w.y += w.vy * TICK
+    w.z += w.vz * TICK
+}
+/// Milliseconds for each tick, and how many neighbors a thing has on average.
+fn crowd(count: u64, threads: u64, half: f64) -> str needs { std.tasks.Tasks } {
+    let all: Vec<Walker> = []
+    let seed: u64 = 5
+    let h = half.to_f32()
+    for _ in 0..count {
+        let (x, y, z) = (chance(mut seed, -h, h), chance(mut seed, 0.0, 10.0), chance(mut seed, -h, h))
+        let (vx, vz) = (chance(mut seed, -2.0, 2.0), chance(mut seed, -2.0, 2.0))
+        all.push(Walker { x, y, z, vx, vy: 0.0, vz, seen: 0 })
+    }
+    let none: Vec<f32> = std.Vec.filled(count, 0.0f32)
+    let g = Grid {
+        left: 0.0, front: 0.0, wide: 1, deep: 1, start: [], who: std.Vec.filled(count, 0u32)
+        x: none.clone(), y: none.clone(), z: none.clone(), vx: none.clone(), vy: none.clone(), vz: none.clone()
+    }
+    let piece = (count + threads - 1) / threads
+    let began = std.perf.now_ns()
+    for _ in 0..TICKS {
+        g.sort(all)
+        std.tasks.par_for_chunks_mut(mut all, piece, |k: u64, mut some: [Walker]| {
+            for i in 0..some.len() { some[i].step((k * piece + i).to_u32(), g) }
+        })
+    }
+    let time = (std.perf.now_ns() - began).to_f64() / 1.0e6 / TICKS.to_f64()
+    let seen: u64 = 0
+    for w in all { seen += w.seen }
+    "${std.text.fmt_f64_fixed(time, 3)} ${std.text.fmt_f64_fixed(seen.to_f64() / count.to_f64() / TICKS.to_f64(), 1)}"
+}

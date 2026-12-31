@@ -8,16 +8,18 @@ sentences ──► tree ──► checks and steps ──► optimizer ──�
 
 | Part | Where | Written in |
 |---|---|---|
-| Reading and writing sentences | `src/syntax/`, `grammar/` | Rust, text |
-| From trees to steps | `src/lower/` | Rust |
-| Optimizer | `src/ir.rs`, `src/ir/` | Rust |
-| Machine code and program file | `src/x86.rs`, `src/asm.rs`, `src/link.rs` | Rust |
-| Runtime: memory, texts, tables, renderer | `runtime/` | C++, a little Rust |
+| Reading and writing sentences | `compiler/syntax/`, `grammar/` | Blood, text |
+| From trees to steps | `compiler/lower/` | Blood |
+| Optimizer | `compiler/ir/` | Blood |
+| Machine code and program file | `compiler/x86/`, `compiler/link/` | Blood |
+| What finished programs carry: memory, texts, tables, worlds, meshes | `player/` | Blood |
+| Light, materials, sky, film: the steps of a picture | `renderer/` | Utter's own formulas |
+| What both sides agree on | `contract/` | Blood |
 | Libraries | `lib/` | Utter |
 
 ## One meaning, many wordings
 
-`src/ops.rs` lists every construct without a word of any human language. Each `grammar/*.txt` gives those constructs a wording, and the same file is used to read and to write. Adding a language means writing one grammar, the messages, and the phrases of the libraries; the compiler refuses a grammar that misses a construct.
+`compiler/syntax/ops.blood` lists every construct without a word of any human language. Each `grammar/*.txt` gives those constructs a wording, and the same file is used to read and to write. Adding a language means writing one grammar, the messages, and the phrases of the libraries; the compiler refuses a grammar that misses a construct.
 
 - **All readings are found.** Those that cannot mean anything, such as the square root of a text, are dropped. If two are left that mean different things, the program is refused and both are shown. A fluent guess is the worst failure a language like this can have.
 - **Writing is proven.** Every translated sentence is read back. If the plain wording would be misread, parentheses are added.
@@ -40,9 +42,9 @@ The optimizer works on single-assignment form with block parameters. It folds co
 
 A calculation that makes a list hands it over instead of copying it. Temporary texts and lists lie in one region that is given back after each statement, so there is no garbage collector and no pause.
 
-`utter cpp` prints the steps as C++. That form is only for checking: tests compile it with clang and compare the results with Utter's own code, bit by bit.
+The steps of a picture are formulas in `renderer/`. The same optimizer turns them into code for the processor, 8 or 16 pixels at a time, together with the shapes and colors of your program, and can turn them into code for graphics cards.
 
-The runtime is compiled once, when Utter itself is built, into an image with fixed addresses. `utter build` adds the new code to a copy of that image and writes the file. That is why it takes milliseconds and why programs start in under one.
+The player is compiled once, when Utter itself is built. `utter build` puts the new code and its tables behind a copy of it, and the player loads them to fixed addresses when it starts. No linker is needed.
 
 ## Safety
 
@@ -61,7 +63,10 @@ Neighbours are found through a grid rebuilt every tick, and all neighbour questi
 - **Geometry.** Formulas become meshes, meshes become clusters of up to 128 triangles in a hierarchy of detail. For each cluster, the version whose error is under one pixel is drawn. Edges between clusters are locked while simplifying, and a test checks that every version of a mesh is closed.
 - **Visibility.** A software rasterizer stores only which triangle covers each pixel; shading happens once per visible pixel. What the last frame hid is tested again, so nothing pops in late.
 - **Shadows.** Four nested maps. Still scenery is kept between frames; only tiles touched by moving things are redrawn.
-- **Light.** Precomputed sky, 160×90×64 fog cells lit by sun and lamps, lamps sorted into cells, rooms drawn behind windows by formula.
+- **Leaves** become fewer and larger with distance, so that a crown keeps its area.
+- **Light.** Precomputed sky with clouds, a grid of places that know the light around them, fog cells lit by sun and lamps, lamps sorted into cells, rooms drawn behind windows by formula.
+- **Reuse.** Each picture is made from a smaller one, a part of a pixel aside from the last, and what was gathered before. A still gathers 16 rounds, so it does not depend on how one got there.
+- **Fine structure.** Materials add bumps in four sizes, each as steep as the others. The next finer one comes in when a pixel is small enough for it.
 
 A picture depends only on the program, the time and the settings. That makes image tests possible and lets many machines render parts of one film.
 
@@ -69,8 +74,7 @@ A picture depends only on the program, the time and the settings. That makes ima
 
 1. **Graphics cards.** The rules are already free of side effects for each thing. The processor must stay the authority for the state of a game, because division and square root on graphics cards are not exact across vendors.
 2. **Native speakers** for every grammar.
-3. **Reuse of samples between frames.** The largest quality gain per millisecond, at the cost of pictures depending on earlier ones, so it should stay optional.
-4. **Bounced light and shadowed lamps.**
-5. **Characters.** Skeletons and animation. This is where rules stop being enough and recorded data, and so size, comes in.
-6. **Rigid bodies**, then **networking**, which exact determinism makes much easier: send inputs, not states.
-7. **ARM and other systems.**
+3. **Finer geometry made while the program runs**, from the same formulas, wherever the eye comes close.
+4. **Characters.** Skeletons and animation. This is where rules stop being enough and recorded data, and so size, comes in.
+5. **Rigid bodies**, then **networking**, which exact determinism makes much easier: send inputs, not states.
+6. **ARM and other systems.**

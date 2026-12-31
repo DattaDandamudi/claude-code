@@ -1,0 +1,676 @@
+/// The looks of finely made models, baked into the corners of their meshes.
+///
+/// A point has one direction where the surface is smooth, and one for each side where it has a hard edge. Every such
+/// direction gets looks of its own, so that the paint of one side never runs over an edge onto the other. The levels of
+/// detail keep points where they are (levels.blood), so the looks are found once and stay right on every level; what
+/// may be left out from afar is decided by how much of the looks would be lost (`Likeness`).
+namespace player.world
+
+/// What a mesh knows about its directions: those of point v have the numbers first[v]..first[v + 1]. Rows that are not
+/// there have address 0.
+@derive(Copy)
+pub struct Dress {
+    first: Row<u32>
+    ways: Row<Point>
+    count: u64
+    /// u32: red, green, blue, 8 bits each from the lowest on, stored as square roots; roughness in the top 8 bits
+    look: Row<u32>
+    /// u32, 8 bits each from the lowest on:
+    /// metalness;
+    /// how open the place is, 255 under the open sky and 0 deep inside of something;
+    /// how curved it is: 255 * sqrt(1 / radius / 2000), so 255 is a radius of 0.5 mm or a hard edge, 114 one of 2.5 mm,
+    /// 36 one of 25 mm, 11 one of 0.25 m, 0 flat;
+    /// how much light comes through from behind: 255 where the thing is thinner than 1 mm, 0 from 12 mm on
+    more: Row<u32>
+    /// u32: four bones, their numbers within the kind, 8 bits each; and their weights, which add up to 255
+    bones: Row<u32>
+    weights: Row<u32>
+    /// the point around which the corner turns when the bones move, see bones.blood
+    pivots: Row<Point>
+    /// ENTITY + the number of the part through all kinds. This one is exact; `materials` of the mesh have only 8 bits
+    material: u32
+}
+pub fn Dress.none() -> Dress {
+    Dress { first: row(0), ways: row(0), count: 0, look: row(0), more: row(0), bones: row(0), weights: row(0), pivots: row(0), material: 0 }
+}
+pub fn Dress.release(d: Dress) needs { std.Unsafe, player.Machine } {
+    d.first.release()
+    d.ways.release()
+    d.look.release()
+    d.more.release()
+    d.bones.release()
+    d.weights.release()
+    d.pivots.release()
+}
+
+// ---------------------------------------------------------------- questions to the program
+/// A tree without cells, good for asking a model's shape and nothing else.
+fn Tree.only_for(m: Model) -> Tree needs { std.Unsafe, player.Machine } {
+    let at = claim_zeros(std.mem.size_of<Tree>())
+    let t = std.ffi.MutPtr.from_raw<Tree>(at).read()
+    release(at)
+    t.model = m
+    t.asked = row(claim_zeros(64))
+    t
+}
+/// The record that `surface` gets, 16 places at a time: rows of 64 bytes.
+const SURF_BYTES: u64 = 1216
+const SURF_WORLD: u64 = 192
+const SURF_WAY: u64 = 384
+const SURF_NUMBER: u64 = 576
+const SURF_COLOR: u64 = 640
+const SURF_ROUGH: u64 = 832
+const SURF_METAL: u64 = 896
+const SURF_GLOW: u64 = 960
+const SURF_VARIANT: u64 = 1152
+
+@overflow(wrap) @inline(always)
+fn put_place(at: u64, k: u64, p: Point) needs { std.Unsafe } {
+    player.put_f32(at + k * 4, p.x)
+    player.put_f32(at + 64 + k * 4, p.y)
+    player.put_f32(at + 128 + k * 4, p.z)
+}
+/// Asks the program how the first `n` places of a record look; their places and directions are filled in already.
+@overflow(wrap)
+fn ask_surface(m: Model, s: u64, n: u64) needs { std.Unsafe, Work } {
+    for k in n..16 {
+        for r in 0..3u64 {
+            player.put_f32(s + r * 64 + k * 4, player.f32_at(s + r * 64 + (n - 1) * 4))
+            player.put_f32(s + SURF_WAY + r * 64 + k * 4, player.f32_at(s + SURF_WAY + r * 64 + (n - 1) * 4))
+        }
+    }
+    player.copy_bytes(s + SURF_WORLD, s, 192)
+    player.zero_bytes(s + SURF_NUMBER, 64)
+    for r in 0..4u64 { put_same(s + SURF_COLOR + r * 64, 0.6) }
+    for r in 0..4u64 { put_same(s + SURF_METAL + r * 64, 0.0) }
+    put_same(s + SURF_VARIANT, m.variant)
+    if m.surface != 0 { Work.surface(m.surface, m.part, s) }
+}
+
+// ---------------------------------------------------------------- the directions
+/// Everything the jobs share. A slice is a run of `SLICE_OF` points or directions.
+@derive(Copy)
+struct Baking {
+    tree: Tree
+    points: Row<Point>
+    corners: Row<u32>
+    np: u64
+    sizes: Row<f32>
+    /// the triangles at each point, see `list_triangles`
+    first: Row<u32>
+    at: Row<u32>
+    /// what each slice of points found, and u8 for each point: how many directions
+    found: Row<Pile<Way>>
+    counts: Row<u8>
+    dress: Dress
+    list: Row<Way>
+    near: Row<Neighbor>
+    near_count: u64
+    far: f32
+}
+const SLICE_OF: u64 = 512
+/// A direction, where to ask for its looks, how much the distance grows there with each meter, and its point.
+@derive(Copy)
+struct Way { ahead: Point, at: Point, steep: f32, point: u32, alone: bool }
+/// Another part of the same thing, and the box that holds it.
+@derive(Copy)
+pub struct Neighbor { model: Model, box: Box3 }
+
+/// Faces whose directions differ by more than about 25 degrees right beside a point stand at a hard edge.
+const SAME_FACE: f32 = 0.905
+
+/// Finds the directions of all points of a mesh and, if the model has one, bakes its look. `near` lists the other parts
+/// of the same thing, which can stand in the light.
+@overflow(wrap)
+pub fn dressed(d: Detailed, model: Model, near: Row<Neighbor>, near_count: u64) -> Dress needs { std.Unsafe, player.Machine, Work } {
+    let np = d.mesh.points.count
+    let nt = d.mesh.materials.count
+    let t = Tree.only_for(model)
+    let none = Dress {
+        first: row(claim((np + 1) * 4)), ways: row(0), count: 0, look: row(0), more: row(0), bones: row(0), weights: row(0), pivots: row(0),
+        material: model.material,
+    }
+    let slices = (np + SLICE_OF - 1) / SLICE_OF
+    let work = row<Baking>(claim(std.mem.size_of<Baking>()))
+    let b = Baking {
+        tree: t, points: d.mesh.points.row(), corners: d.mesh.corners.row(), np: np, sizes: d.sizes, first: row(claim((np + 2) * 4)),
+        at: row(claim(nt * 12 + 4)), found: row(claim_zeros(slices * std.mem.size_of<Pile<Way>>() + 8)), counts: row(claim(np + 1)), dress: none,
+        list: row(0), near: near, near_count: near_count, far: clamp(model.reach * 0.4, 0.01, 0.5),
+    }
+    list_triangles(b.corners, nt, np, b.first, b.at)
+    work.set(0, b)
+    player.parallel(Work.find_ways().raw(), work.at, slices)
+    let sum: u64 = 0
+    for i in 0..slices { sum += b.found.get(i).count }
+    b.list = row(claim(sum * std.mem.size_of<Way>() + 64))
+    b.dress.count = sum
+    b.dress.ways = row(claim(sum * 12 + 64))
+    b.dress.look = row(claim(sum * 4 + 64))
+    b.dress.more = row(claim(sum * 4 + 64))
+    let n: u64 = 0
+    for i in 0..slices {
+        let p = b.found.get(i)
+        player.copy_bytes(b.list.at + n * std.mem.size_of<Way>(), p.row().at, p.count * std.mem.size_of<Way>())
+        n += p.count
+        p.release()
+    }
+    let k: u32 = 0
+    for p in 0..np {
+        b.dress.first.set(p, k)
+        k += b.counts.get(p).to_u32()
+    }
+    b.dress.first.set(np, k)
+    for i in 0..sum { b.dress.ways.set(i, b.list.get(i).ahead) }
+    work.set(0, b)
+    player.parallel(Work.bake_looks().raw(), work.at, (sum + SLICE_OF - 1) / SLICE_OF)
+    if model.surface != 0 { b.turn_diagonals(nt) }
+    t.asked.release()
+    b.first.release()
+    b.at.release()
+    b.found.release()
+    b.counts.release()
+    b.list.release()
+    work.release()
+    b.dress
+}
+/// Most triangles come in pairs that make a square. Where the line between them runs across the edge of a color and the
+/// other one would run along it, that one is better.
+@overflow(wrap)
+fn Baking.turn_diagonals(b: Baking, nt: u64) needs { std.Unsafe } {
+    let t: u64 = 0
+    while t + 1 < nt {
+        let i = t
+        t += 1
+        // a, b, c and a, c, d with a and c on the line between them
+        let k: u64 = 0
+        let v = [b.corners.get(i * 3), b.corners.get(i * 3 + 1), b.corners.get(i * 3 + 2)]
+        let w = [b.corners.get(i * 3 + 3), b.corners.get(i * 3 + 4), b.corners.get(i * 3 + 5)]
+        let d = NONE
+        while k < 3 {
+            for j in 0..3u64 { if w[j] == v[(k + 2) % 3] && w[(j + 2) % 3] == v[k] { d = w[(j + 1) % 3] } }
+            for j in 0..3u64 { if w[j] == v[k] && w[(j + 1) % 3] == v[(k + 2) % 3] { d = w[(j + 2) % 3] } }
+            if d != NONE { break }
+            k += 1
+        }
+        if d == NONE { continue }
+        let a = v[k]
+        let e = v[(k + 1) % 3]
+        let c = v[(k + 2) % 3]
+        t += 1
+        let single = true
+        for q in [a, e, c, d] { if b.counts.get(q.to_u64()) != 1 { single = false } }
+        if !single { continue }
+        if b.unlike(e, d) + 24 >= b.unlike(a, c) { continue }
+        let n0 = b.face(i).plus(b.face(i + 1)).unit()
+        let pa = b.points.get(a.to_u64())
+        let pe = b.points.get(e.to_u64())
+        let pc = b.points.get(c.to_u64())
+        let pd = b.points.get(d.to_u64())
+        let n1 = across(pa, pe, pd)
+        let n2 = across(pe, pc, pd)
+        if n1.dot(n0) < 0.97 * n1.length() || n2.dot(n0) < 0.97 * n2.length() || n1.length() < 1.0e-14 || n2.length() < 1.0e-14 { continue }
+        if least(n1.length(), n2.length()) < 0.2 * most(n1.length(), n2.length()) { continue }
+        // The line must not be there already
+        let there = false
+        for q in b.first.get(e.to_u64()).to_u64()..b.first.get(e.to_u64() + 1).to_u64() {
+            let o = b.at.get(q).to_u64() * 3
+            for j in 0..3u64 { if b.corners.get(o + j) == d { there = true } }
+        }
+        if there { continue }
+        let fresh = [a, e, d, e, c, d]
+        for j in 0..6u64 { b.corners.set(i * 3 + j, fresh[j]) }
+    }
+}
+/// How much the colors of two points with one direction each differ, 0 to 765.
+@overflow(wrap)
+fn Baking.unlike(b: Baking, u: u32, v: u32) -> i32 needs { std.Unsafe } {
+    let x = b.dress.look.get(b.dress.first.get(u.to_u64()).to_u64())
+    let y = b.dress.look.get(b.dress.first.get(v.to_u64()).to_u64())
+    let sum: i32 = 0
+    for k in 0..3u32 {
+        let d = (x >> k * 8 & 255).to_i32() - (y >> k * 8 & 255).to_i32()
+        sum += if d < 0 { -d } else { d }
+    }
+    sum
+}
+/// The direction of triangle t, as long as twice its area.
+@overflow(wrap) @inline(always)
+fn Baking.face(b: Baking, t: u64) -> Point needs { std.Unsafe } {
+    across(b.points.get(b.corners.get(t * 3).to_u64()), b.points.get(b.corners.get(t * 3 + 1).to_u64()), b.points.get(b.corners.get(t * 3 + 2).to_u64()))
+}
+/// The directions of a slice of points. First the change of the distance around each point. Where a triangle there looks
+/// another way, the shape is asked again a little inside of each triangle, and those that look alike become one side.
+@c_fn("player_find_ways") @overflow(wrap)
+pub fn find_ways(index: i64, argument: u64) {
+    provide { std.Unsafe, player.Machine, Work } {
+        let b = row<Baking>(argument).get(0)
+        let from = index.to_u64() * SLICE_OF
+        let to = std.num.min(from + SLICE_OF, b.np)
+        let p = Places { at: claim(places_bytes(SLICE_OF * 4)), count: 0 }
+        let out = row<f32>(claim(SLICE_OF * 16 + 64))
+        for v in from..to {
+            let q = b.points.get(v)
+            p.push_around(q.x, q.y, q.z, b.sizes.get(v) * 0.25)
+        }
+        b.tree.ask(p, out)
+        let list = Pile.new<Way>()
+        let sides = Pile.new<Way>()
+        for v in from..to {
+            let g = slope(out, (v - from) * 4).times(1.0 / b.sizes.get(v))
+            let steep = g.length()
+            let one = Way { ahead: g.times(1.0 / most(steep, 1.0e-20)), at: b.points.get(v), steep: steep, point: v.to_u32(), alone: true }
+            let smooth = steep > 0.4
+            for e in b.first.get(v).to_u64()..b.first.get(v + 1).to_u64() {
+                let n = b.face(b.at.get(e).to_u64())
+                if n.dot(one.ahead) < 0.9 * n.length() { smooth = false }
+            }
+            if smooth {
+                b.counts.set(v, 1)
+                list.push(one)
+                continue
+            }
+            sides.count = 0
+            b.find_sides(v, one, mut sides)
+            for k in 0..sides.count { list.push(sides.get(k)) }
+            b.counts.set(v, sides.count.to_u8())
+        }
+        b.found.set(index.to_u64(), list)
+        sides.release()
+        release(p.at)
+        out.release()
+    }
+}
+/// The sides of the surface at a point where it seems to have a hard edge.
+@overflow(wrap)
+fn Baking.find_sides(b: Baking, v: u64, one: Way, mut sides: Pile<Way>) needs { std.Unsafe, player.Machine, Work } {
+    let from = b.first.get(v).to_u64()
+    let n = std.num.min(b.first.get(v + 1).to_u64() - from, 64)
+    let block = claim(places_bytes(n * 4) + n * 16 + 128)
+    let p = Places { at: block, count: 0 }
+    let out = row<f32>(block + places_bytes(n * 4))
+    let o = b.points.get(v)
+    let e = b.sizes.get(v) * 0.03
+    for i in 0..n {
+        let q = b.beside(v, b.at.get(from + i).to_u64())
+        p.push_around(q.x, q.y, q.z, e)
+    }
+    b.tree.ask(p, out)
+    for i in 0..n {
+        let t = b.at.get(from + i).to_u64()
+        let g = slope(out, i * 4).times(0.25 / e)
+        let l = g.length()
+        let face = b.face(t)
+        let n0 = face.unit()
+        // Between two sides that are very near each other the distance says nothing
+        let ahead = if l > 0.5 && g.dot(n0) > 0.5 * l { g.times(1.0 / l) } else { n0 }
+        if !(ahead.dot(ahead) > 0.5) { continue }
+        let share = b.angle(v, t)
+        let best: f32 = SAME_FACE
+        let side = NONE.to_u64()
+        for k in 0..sides.count {
+            let d = sides.get(k).ahead.unit().dot(ahead)
+            if d > best {
+                best = d
+                side = k
+            }
+        }
+        if side == NONE.to_u64() {
+            if sides.count < 8 { sides.push(Way { ahead: ahead.times(share), at: b.beside(v, t).times(share), steep: share, point: v.to_u32(), alone: false }) }
+            continue
+        }
+        let s = sides.get(side)
+        s.ahead = s.ahead.plus(ahead.times(share))
+        s.at = s.at.plus(b.beside(v, t).times(share))
+        s.steep += share
+        sides.row().set(side, s)
+    }
+    release(block)
+    if sides.count == 0 {
+        let w = one
+        if !(w.ahead.dot(w.ahead) > 0.5) { w.ahead = point(0.0, 1.0, 0.0) }
+        w.steep = 1.0
+        sides.push(w)
+        return
+    }
+    for k in 0..sides.count {
+        let s = sides.get(k)
+        s.at = if sides.count == 1 { o } else { s.at.times(1.0 / most(s.steep, 1.0e-20)) }
+        s.ahead = s.ahead.unit()
+        s.alone = sides.count == 1
+        s.steep = 1.0
+        sides.row().set(k, s)
+    }
+}
+/// A place near point v inside triangle t.
+@overflow(wrap)
+fn Baking.beside(b: Baking, v: u64, t: u64) -> Point needs { std.Unsafe } {
+    let o = b.points.get(v)
+    let m = b.points.get(b.corners.get(t * 3).to_u64()).plus(b.points.get(b.corners.get(t * 3 + 1).to_u64())).plus(b.points.get(b.corners.get(t * 3 + 2).to_u64())).times(1.0 / 3.0)
+    let d = m.minus(o)
+    let l = d.length()
+    o.plus(d.times(least(b.sizes.get(v) * 0.1 / most(l, 1.0e-12), 0.5)))
+}
+/// About the angle of triangle t at point v, as a share of a half turn.
+@overflow(wrap)
+fn Baking.angle(b: Baking, v: u64, t: u64) -> f32 needs { std.Unsafe } {
+    let k: u64 = if b.corners.get(t * 3).to_u64() == v { 0 } else if b.corners.get(t * 3 + 1).to_u64() == v { 1 } else { 2 }
+    let o = b.points.get(v)
+    let x = b.points.get(b.corners.get(t * 3 + (k + 1) % 3).to_u64()).minus(o).unit()
+    let y = b.points.get(b.corners.get(t * 3 + (k + 2) % 3).to_u64()).minus(o).unit()
+    most(0.5 - 0.5 * x.dot(y), 0.001)
+}
+
+// ---------------------------------------------------------------- the looks
+@overflow(wrap) @inline(always)
+fn eight_bits(x: f32) -> u32 { (clamp(x, 0.0, 1.0) * 255.0 + 0.5).to_u32() }
+/// Five ways to look out from a place: straight ahead, and four that lean by 54 degrees. x and y along the surface.
+const OUT_X: [f32; 5] = [0.0, 0.809, 0.0, -0.809, 0.0]
+const OUT_Y: [f32; 5] = [0.0, 0.0, 0.809, 0.0, -0.809]
+const OUT_AHEAD: [f32; 5] = [1.0, 0.588, 0.588, 0.588, 0.588]
+const OUT_SHARE: [f32; 5] = [0.32, 0.17, 0.17, 0.17, 0.17]
+/// How deep below the surface the shape is asked how thick it is.
+const DEEP_AT: f32 = 0.006
+
+@c_fn("player_bake_looks") @overflow(wrap)
+pub fn bake_looks(index: i64, argument: u64) {
+    provide { std.Unsafe, player.Machine, Work } {
+        let b = row<Baking>(argument).get(0)
+        let from = index.to_u64() * SLICE_OF
+        let to = std.num.min(from + SLICE_OF, b.dress.count)
+        let block = claim(SURF_BYTES + places_bytes(SLICE_OF * 16) + SLICE_OF * 128 + 256)
+        let s = Shelf { at: block }
+        let surf = s.take<u8>(SURF_BYTES).at
+        let p = Places { at: s.take<u8>(places_bytes(SLICE_OF * 16)).at, count: 0 }
+        let out = s.take<f32>(SLICE_OF * 16)
+        let other = s.take<f32>(SLICE_OF * 16)
+        let i = from
+        while i < to {
+            let n = std.num.min(to - i, 16)
+            for k in 0..n {
+                let w = b.list.get(i + k)
+                put_place(surf, k, w.at)
+                put_place(surf + SURF_WAY, k, w.ahead)
+            }
+            ask_surface(b.tree.model, surf, n)
+            for k in 0..n {
+                let c = surf + SURF_COLOR + k * 4
+                let look = eight_bits(std.f32.sqrt(most(player.f32_at(c), 0.0))) | eight_bits(std.f32.sqrt(most(player.f32_at(c + 64), 0.0))) << 8 |
+                    eight_bits(std.f32.sqrt(most(player.f32_at(c + 128), 0.0))) << 16 | eight_bits(player.f32_at(surf + SURF_ROUGH + k * 4)) << 24
+                b.dress.look.set(i + k, look)
+                b.dress.more.set(i + k, eight_bits(player.f32_at(surf + SURF_METAL + k * 4)))
+            }
+            i += n
+        }
+        // How open: three places on each of five ways out, and one place below
+        let seen = Box3.empty()
+        let r = b.steps_out()
+        for i in from..to {
+            let w = b.list.get(i)
+            let side = (if std.f32.abs(w.ahead.y) < 0.7 { point(w.ahead.z, 0.0, -w.ahead.x) } else { point(0.0, -w.ahead.z, w.ahead.y) }).unit()
+            let up = w.ahead.cross(side)
+            seen.add(w.at)
+            for k in 0..15u64 {
+                let o = k % 5
+                let d = side.times(OUT_X[o]).plus(up.times(OUT_Y[o])).plus(w.ahead.times(OUT_AHEAD[o])).times(r[k / 5])
+                p.push(w.at.x + d.x, w.at.y + d.y, w.at.z + d.z)
+            }
+            p.push(w.at.x - w.ahead.x * DEEP_AT, w.at.y - w.ahead.y * DEEP_AT, w.at.z - w.ahead.z * DEEP_AT)
+        }
+        b.tree.ask(p, out)
+        // Other parts that are near enough
+        for j in 0..b.near_count {
+            let q = b.near.get(j)
+            if !apart_by(q.box, seen, b.far) { continue }
+            let t = b.tree
+            t.model = q.model
+            t.ask(p, other)
+            for k in 0..p.count { if k & 15 != 15 { out.set(k, least(out.get(k), other.get(k))) } }
+        }
+        for i in from..to {
+            let w = b.list.get(i)
+            let d = out.from((i - from) * 16)
+            let open: f32 = 0.0
+            for o in 0..5u64 {
+                let free: f32 = 1.0
+                for k in 0..3u64 { free = least(free, d.get(k * 5 + o) / (r[k] * OUT_AHEAD[o] * clamp(w.steep, 0.5, 1.0) * 0.96)) }
+                open += OUT_SHARE[o] * most(free, 0.0)
+            }
+            let thick = DEEP_AT - d.get(15) / clamp(w.steep, 0.5, 1.0)
+            let through = clamp((0.012 - thick) / 0.011, 0.0, 1.0)
+            let bent = std.f32.sqrt(b.curved(i, w) / 2000.0)
+            b.dress.more.set(i, b.dress.more.get(i) | eight_bits(open) << 8 | eight_bits(bent) << 16 | eight_bits(through) << 24)
+        }
+        release(block)
+    }
+}
+/// How far out the shape is asked: from three of the finest cells to a good part of the thing.
+@overflow(wrap)
+fn Baking.steps_out(b: Baking) -> [f32; 3] {
+    let near = least(b.tree.model.detail() * 3.0, b.far * 0.3)
+    [near, std.f32.sqrt(near * b.far), b.far]
+}
+/// Whether two boxes are nearer to each other than `far`.
+fn apart_by(a: Box3, b: Box3, far: f32) -> bool {
+    a.low.x - far < b.high.x && b.low.x - far < a.high.x && a.low.y - far < b.high.y && b.low.y - far < a.high.y &&
+        a.low.z - far < b.high.z && b.low.z - far < a.high.z
+}
+/// 1 / radius of the strongest bend at a direction, in 1 / meters: how much the directions of its neighbours differ.
+@overflow(wrap)
+fn Baking.curved(b: Baking, i: u64, w: Way) -> f32 needs { std.Unsafe } {
+    if !w.alone { return 2000.0 }
+    let v = w.point.to_u64()
+    let p = b.points.get(v)
+    let most_bent: f32 = 0.0
+    for e in b.first.get(v).to_u64()..b.first.get(v + 1).to_u64() {
+        let t = b.at.get(e).to_u64() * 3
+        for k in 0..3u64 {
+            let u = b.corners.get(t + k).to_u64()
+            if u == v { continue }
+            let far = b.points.get(u).minus(p).length()
+            if far < b.sizes.get(v) * 0.4 { continue }
+            let n = b.dress.ways.get(b.dress.nearest(u, w.ahead).to_u64())
+            most_bent = most(most_bent, n.minus(w.ahead).length() / far)
+        }
+    }
+    most_bent
+}
+/// Which direction of point v is most like `way`.
+@overflow(wrap) @inline(always)
+fn Dress.nearest(d: Dress, v: u64, way: Point) -> u32 needs { std.Unsafe } {
+    let from = d.first.get(v)
+    let to = d.first.get(v + 1)
+    if to - from < 2 { return from }
+    let found = from
+    let best: f32 = -9.0
+    for i in from..to {
+        let s = d.ways.get(i.to_u64()).dot(way)
+        if s > best {
+            best = s
+            found = i
+        }
+    }
+    found
+}
+
+// ---------------------------------------------------------------- what may be left out from afar
+/// The numbers that count when a point is left out: color, roughness, metalness, openness, direction; and two that tell
+/// the bones apart. The first eleven are shares of the full contrast: an error of e on an area of a square meters counts
+/// like a surface that is off by e * sqrt(a) meters, because that is about how large the wrong spot looks.
+const TRAITS: u64 = 13
+const TRAITS_SEEN: u64 = 9
+/// Triangles of a group say with which slope each of these numbers grows. Moving a point onto another one is as bad as
+/// the difference between what the triangles around it say about the new place and what stands there. (Hoppe, New
+/// quadric metric for simplifying meshes with appearance attributes, 1999.) Every direction of a point has its own sums.
+@derive(Copy)
+struct Likeness {
+    /// where the directions of each point of the group begin
+    first: Row<u32>
+    ways: Row<Point>
+    /// f64, SUMS for each direction
+    sums: Row<f64>
+    /// f32, TRAITS for each direction
+    traits: Row<f32>
+    block: u64
+}
+/// Two symmetric matrices, vectors and numbers for what is seen and for the bones, the area, then slope and value for each.
+const SUMS: u64 = 73
+
+@overflow(wrap)
+fn Likeness.of(g: Group, p: Row<Point>) -> Likeness needs { std.Unsafe, player.Machine } {
+    let d = g.dress.get(0)
+    let count: u64 = 0
+    for v in 0..g.count {
+        let o = g.names.get(v).to_u64()
+        count += (d.first.get(o + 1) - d.first.get(o)).to_u64()
+    }
+    let block = claim((g.count + 1) * 4 + count * (12 + SUMS * 8 + TRAITS * 4) + 512)
+    let s = Shelf { at: block }
+    let l = Likeness {
+        first: s.take<u32>(g.count + 1), ways: s.take<Point>(count), sums: s.take<f64>(count * SUMS), traits: s.take<f32>(count * TRAITS), block: block,
+    }
+    player.zero_bytes(l.sums.at, count * SUMS * 8)
+    let n: u64 = 0
+    for v in 0..g.count {
+        l.first.set(v, n.to_u32())
+        let o = g.names.get(v).to_u64()
+        for i in d.first.get(o).to_u64()..d.first.get(o + 1).to_u64() {
+            l.ways.set(n, d.ways.get(i))
+            d.traits_of(i, l.traits.from(n * TRAITS))
+            n += 1
+        }
+    }
+    l.first.set(g.count, n.to_u32())
+    for t in 0..g.triangles { l.measure(g, p, t) }
+    l
+}
+fn Likeness.release(l: Likeness) needs { std.Unsafe, player.Machine } { release(l.block) }
+@overflow(wrap)
+fn Dress.traits_of(d: Dress, i: u64, to: Row<f32>) needs { std.Unsafe } {
+    let look = if d.look.at == 0 { 0 } else { d.look.get(i) }
+    let more = if d.more.at == 0 { 0 } else { d.more.get(i) }
+    for k in 0..3u32 { to.set(k.to_u64(), (look >> k * 8 & 255).to_f32() / 255.0) }
+    to.set(3, (look >> 24).to_f32() / 255.0 * 0.4)
+    to.set(4, (more & 255).to_f32() / 255.0 * 0.5)
+    to.set(5, (more >> 8 & 255).to_f32() / 255.0 * 0.4)
+    let n = d.ways.get(i).times(0.6)
+    to.set(6, n.x)
+    to.set(7, n.y)
+    to.set(8, n.z)
+    // Any two bones get clearly different numbers
+    for k in 9..TRAITS { to.set(k, 0.0) }
+    if d.bones.at == 0 { return }
+    for b in 0..4u32 {
+        let h = mix((d.bones.get(i) >> b * 8 & 255) + 77)
+        let w = (d.weights.get(i) >> b * 8 & 255).to_f32() / 255.0
+        for k in 0..4u32 { to.set(9 + k.to_u64(), to.get(9 + k.to_u64()) + w * (if h >> k * 5 + 3 & 1 != 0 { 1.0 } else { -1.0 })) }
+    }
+}
+/// The direction of point v that is most like `way`.
+@overflow(wrap) @inline(always)
+fn Likeness.nearest(l: Likeness, v: u64, way: Point) -> u64 needs { std.Unsafe } {
+    let from = l.first.get(v).to_u64()
+    let to = l.first.get(v + 1).to_u64()
+    if to - from < 2 { return from }
+    let found = from
+    let best: f32 = -9.0
+    for i in from..to {
+        let s = l.ways.get(i).dot(way)
+        if s > best {
+            best = s
+            found = i
+        }
+    }
+    found
+}
+/// Adds what triangle t says to the sums of the directions at its corners.
+@overflow(wrap)
+fn Likeness.measure(l: Likeness, g: Group, p: Row<Point>, t: u64) needs { std.Unsafe } {
+    let v = [g.corners.get(t * 3).to_u64(), g.corners.get(t * 3 + 1).to_u64(), g.corners.get(t * 3 + 2).to_u64()]
+    let a = p.get(v[0])
+    let e = p.get(v[1]).minus(a)
+    let f = p.get(v[2]).minus(a)
+    let n = e.cross(f)
+    let twice = n.length()
+    let longest = most(e.dot(e), most(f.dot(f), f.minus(e).dot(f.minus(e))))
+    if twice < 1.0e-14 || longest <= 0.0 { return }
+    let way = n.times(1.0 / twice)
+    // Slopes across very thin triangles say little
+    let thin = least(twice / longest / 0.15, 1.0)
+    let area = (twice * 0.5 * thin * thin).to_f64()
+    let ge = f.cross(way).times(1.0 / twice)
+    let gf = way.cross(e).times(1.0 / twice)
+    let w = [l.nearest(v[0], way), l.nearest(v[1], way), l.nearest(v[2], way)]
+    let r: [f64; 73] = [0.0; 73]
+    let ta = l.traits.from(w[0] * TRAITS)
+    let tb = l.traits.from(w[1] * TRAITS)
+    let tc = l.traits.from(w[2] * TRAITS)
+    for k in 0..TRAITS {
+        let s = ta.get(k)
+        let de = tb.get(k) - s
+        let df = tc.get(k) - s
+        let gx = (ge.x * de + gf.x * df).to_f64()
+        let gy = (ge.y * de + gf.y * df).to_f64()
+        let gz = (ge.z * de + gf.z * df).to_f64()
+        let d = s.to_f64() - gx * a.x.to_f64() - gy * a.y.to_f64() - gz * a.z.to_f64()
+        let to: u64 = if k < TRAITS_SEEN { 0 } else { 10 }
+        r[to] += area * gx * gx
+        r[to + 1] += area * gy * gy
+        r[to + 2] += area * gz * gz
+        r[to + 3] += area * gx * gy
+        r[to + 4] += area * gx * gz
+        r[to + 5] += area * gy * gz
+        r[to + 6] += area * gx * d
+        r[to + 7] += area * gy * d
+        r[to + 8] += area * gz * d
+        r[to + 9] += area * d * d
+        r[21 + k * 4] = area * gx
+        r[22 + k * 4] = area * gy
+        r[23 + k * 4] = area * gz
+        r[24 + k * 4] = area * d
+    }
+    r[20] = area
+    for i in 0..3u64 {
+        let to = l.sums.from(w[i] * SUMS)
+        for k in 0..SUMS { to.set(k, to.get(k) + r[k]) }
+    }
+}
+/// How far a point with skin moves from where it should be when all its weight goes to another bone, in meters: about as
+/// far as the surface of a limb is from its bone.
+const LIMB: f64 = 0.05
+/// What it costs, in square meters, to move point a onto point b at place p.
+@overflow(wrap)
+fn Likeness.cost(l: Likeness, a: u64, b: u64, p: Point) -> f64 needs { std.Unsafe } {
+    let x = p.x.to_f64()
+    let y = p.y.to_f64()
+    let z = p.z.to_f64()
+    let total: f64 = 0.0
+    for i in l.first.get(a).to_u64()..l.first.get(a + 1).to_u64() {
+        let q = l.sums.from(i * SUMS)
+        let area = q.get(20)
+        if area <= 0.0 { continue }
+        let s = l.traits.from(l.nearest(b, l.ways.get(i)) * TRAITS)
+        for part in 0..2u64 {
+            let o = part * 10
+            let e = q.get(o) * x * x + q.get(o + 1) * y * y + q.get(o + 2) * z * z +
+                2.0 * (q.get(o + 3) * x * y + q.get(o + 4) * x * z + q.get(o + 5) * y * z + q.get(o + 6) * x + q.get(o + 7) * y + q.get(o + 8) * z) + q.get(o + 9)
+            let from: u64 = if part == 0 { 0 } else { TRAITS_SEEN }
+            let to: u64 = if part == 0 { TRAITS_SEEN } else { TRAITS }
+            for k in from..to {
+                let v = s.get(k).to_f64()
+                let r = q.from(21 + k * 4)
+                e += v * (v * area - 2.0 * (r.get(0) * x + r.get(1) * y + r.get(2) * z + r.get(3)))
+            }
+            if e > 0.0 { total += if part == 0 { e } else { e / area * LIMB * LIMB * 0.25 } }
+        }
+    }
+    total
+}
+/// Point a has moved onto point b.
+@overflow(wrap)
+fn Likeness.join(l: Likeness, a: u64, b: u64) needs { std.Unsafe } {
+    for i in l.first.get(a).to_u64()..l.first.get(a + 1).to_u64() {
+        let from = l.sums.from(i * SUMS)
+        let to = l.sums.from(l.nearest(b, l.ways.get(i)) * SUMS)
+        for k in 0..SUMS { to.set(k, to.get(k) + from.get(k)) }
+    }
+}

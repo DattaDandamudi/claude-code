@@ -96,7 +96,7 @@ pub fn World.build() -> World needs { std.Unsafe, player.Machine, Work } {
     if city { fill_town(mut things, town, mut r) }
     plans.release()
     houses.release()
-    place_still(mut w, things)
+    place_still(mut w, mut things)
     things.release()
     w.refresh()
     w.memory = new_memory()
@@ -200,7 +200,8 @@ fn longer(at: u64, have: u64, room: u64) -> u64 needs { std.Unsafe, player.Machi
     to
 }
 @overflow(wrap)
-fn place_still(mut w: World, things: Pile<Thing>) needs { std.Unsafe, player.Machine } {
+fn place_still(mut w: World, mut things: Pile<Thing>) needs { std.Unsafe, player.Machine } {
+    sort_still(w, mut things)
     make_room(mut w, things.count + 1)
     for i in 0..things.count {
         let t = things.get(i)
@@ -224,6 +225,7 @@ fn place_still(mut w: World, things: Pile<Thing>) needs { std.Unsafe, player.Mac
     w.still = things.count
     w.things = things.count
     find_balls(w, 0, things.count)
+    find_groups(mut w)
 }
 /// The balls around things from..to where they stand.
 @overflow(wrap)

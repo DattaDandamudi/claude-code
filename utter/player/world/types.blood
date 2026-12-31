@@ -77,6 +77,13 @@ pub struct World {
     still: u64
     things: u64
     things_room: u64
+    /// f32: a box around each group of still things (x of all groups, y, then z, `group_step` bytes each) and the largest
+    /// radius in it, see still.blood
+    group_low: u64
+    group_high: u64
+    group_r: u64
+    group_step: u64
+    groups: u64
 
     // ---- the view of the camera
     /// f32: 1 / distance along the view, 0 where nothing is; u32: ((place in the visible clusters + 1) << 7) | triangle
@@ -138,6 +145,18 @@ pub struct World {
 
     /// what the last picture left behind for the next, see raster.blood and shadows.blood
     memory: u64
+
+    // ---- finely made models. Rows as long as vx; only the corners of meshes with a `Dress` are filled in, and a row is
+    // ---- 0 if no mesh has one
+    /// u32: the baked look and what else is known about a corner, see `Dress` in looks.blood
+    corner_look: u64
+    corner_more: u64
+    /// u32: four bones and their weights; f32: the point around which the corner turns, see bones.blood
+    corner_bones: u64
+    corner_weights: u64
+    pivot_x: u64
+    pivot_y: u64
+    pivot_z: u64
 }
 pub const SHADE: u64 = 2048
 pub const ROOFS: u64 = 512

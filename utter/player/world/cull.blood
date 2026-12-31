@@ -37,7 +37,8 @@ struct Canvas {
     /// keep it up to date
     far_wanted: bool
 
-    // ---- lists of culling, one of each for every piece of THINGS things
+    // ---- lists of culling: groups of things that the camera may see, and two lists for every THINGS of these groups
+    groups: Pile<u32>
     from: u64
     to: u64
     lists: u64
@@ -106,10 +107,12 @@ struct Canvas {
     looked_twice: u64
     rejected: u64
 }
-/// Things in one piece of culling.
-const THINGS: u64 = 256
-/// Stands in a list for all clusters of a thing.
-const ALL_OF_IT: u64 = 0xffff_ffff
+/// Groups in one piece of culling.
+const THINGS: u64 = 8
+/// What the last picture hid, to be looked at again: thing << 36 | clusters / 8 << 8 | which of these 8. Without any of the
+/// 8 it stands for the whole thing, or for the group that begins with it.
+const ALL_OF_IT: u64 = 0
+const ALL_OF_THEM: u64 = 256
 
 /// The planes around what the camera sees.
 @overflow(wrap)
@@ -140,28 +143,63 @@ fn Canvas.look_through(mut c: Canvas, camera: Camera) {
     c.distances[4] -= camera.near
     c.plane_count = 5
 }
-/// Whether a ball is behind everything the picture in `far` shows.
+/// The camera of the picture in `far`, seen from the world or from the space of a mesh.
+@derive(Copy)
+struct Looking { at: Point, right: Point, up: Point, ahead: Point, scale: f32 }
+fn Canvas.looking(c: Canvas) -> Looking {
+    let e = c.far_camera
+    Looking { at: e.at, right: e.right, up: e.up, ahead: e.ahead, scale: 1.0 }
+}
+@overflow(wrap) @inline
+fn Canvas.looking_from(c: Canvas, w: World, thing: u64) -> Looking needs { std.Unsafe } {
+    let e = c.far_camera
+    let s = row<f32>(w.inst_sin).get(thing)
+    let co = row<f32>(w.inst_cos).get(thing)
+    let scale = row<f32>(w.inst_scale).get(thing)
+    let place = point(row<f32>(w.inst_at_x).get(thing), row<f32>(w.inst_at_y).get(thing), row<f32>(w.inst_at_z).get(thing))
+    Looking {
+        at: turned_back(e.at.minus(place), s, co).times(1.0 / scale), right: turned_back(e.right, s, co), up: turned_back(e.up, s, co)
+        ahead: turned_back(e.ahead, s, co), scale: scale
+    }
+}
+/// Which of 8 balls are behind everything the picture in `far` shows. Only those in `bits` are looked at.
+@overflow(wrap) @inline
+fn Canvas.hidden_of(c: Canvas, e: Looking, bits: u32, x: simd<f32, 8>, y: simd<f32, 8>, z: simd<f32, 8>, r: simd<f32, 8>) -> u32
+    needs { std.Unsafe }
+{
+    let dx = x - f(e.at.x)
+    let dy = y - f(e.at.y)
+    let dz = z - f(e.at.z)
+    let away = dx * f(e.ahead.x) + dy * f(e.ahead.y) + dz * f(e.ahead.z)
+    let near = f(1.0) / (away - r)
+    let k = f(c.far_camera.focus * 0.125) / away
+    let cx = f(c.far_camera.middle_x * 0.125) + k * (dx * f(e.right.x) + dy * f(e.right.y) + dz * f(e.right.z))
+    let cy = f(c.far_camera.middle_y * 0.125) - k * (dx * f(e.up.x) + dy * f(e.up.y) + dz * f(e.up.z))
+    let wide = f(c.far_camera.focus * 0.125 * 1.25) * r * near + f(0.25)
+    let x0 = cx - wide
+    let x1 = cx + wide
+    let y0 = cy - wide
+    let y1 = cy + wide
+    let inside = ((away - r) * f(e.scale) > f(c.far_camera.near)) & (x0 >= f(0.0)) & (y0 >= f(0.0)) & (x1 < f(c.far_width.to_f32())) &
+        (y1 < f(c.far_height.to_f32()))
+    let left = bits & std.simd.boolx8.bitmask(inside)
+    if left == 0 { return 0 }
+    let hidden: u32 = 0
+    let ax = std.simd.f32x8.to_array(x0)
+    let bx = std.simd.f32x8.to_array(x1)
+    let ay = std.simd.f32x8.to_array(y0)
+    let by = std.simd.f32x8.to_array(y1)
+    let nears = std.simd.f32x8.to_array(near)
+    while left != 0 {
+        let l = left.trailing_zeros().to_u64()
+        left &= left - 1
+        if c.covers(ax[l].to_u64(), ay[l].to_u64(), bx[l].to_u64(), by[l].to_u64(), nears[l] / e.scale) { hidden |= 1u32 << l.to_u32() }
+    }
+    hidden
+}
+/// Whether the picture in `far` shows something nearer than `near` (1 / distance) in all these of its places.
 @overflow(wrap)
-fn Canvas.hides(c: Canvas, p: Point, r: f32) -> bool needs { std.Unsafe } {
-    let d = p.minus(c.far_camera.at)
-    let z = d.dot(c.far_camera.ahead)
-    if z - r <= c.far_camera.near { return false }
-    let x = d.dot(c.far_camera.right)
-    let y = d.dot(c.far_camera.up)
-    let near = 1.0 / (z - r)
-    let k = c.far_camera.focus
-    let cx = c.far_camera.middle_x + k * x / z
-    let cy = c.far_camera.middle_y - k * y / z
-    let wide = k * r * near * 1.25 + 2.0
-    let fx0 = (cx - wide) / 8.0
-    let fx1 = (cx + wide) / 8.0
-    let fy0 = (cy - wide) / 8.0
-    let fy1 = (cy + wide) / 8.0
-    if fx0 < 0.0 || fy0 < 0.0 || fx1 >= c.far_width.to_f32() || fy1 >= c.far_height.to_f32() { return false }
-    let x0 = fx0.to_u64()
-    let x1 = fx1.to_u64()
-    let y0 = fy0.to_u64()
-    let y1 = fy1.to_u64()
+fn Canvas.covers(c: Canvas, x0: u64, y0: u64, x1: u64, y1: u64, near: f32) -> bool needs { std.Unsafe } {
     if (x1 - x0) * (y1 - y0) > 256 { return false }
     let n8 = f(near)
     let last = n((x1 - x0).to_i32())
@@ -187,7 +225,7 @@ fn seen_error(error: simd<f32, 8>, from: u64, step: u64, eye: Point, k: f32, nea
     let away = std.simd.f32x8.sqrt(dx * dx + dy * dy + dz * dz) - lanes(from + step * 3)
     error * f(k) / std.simd.f32x8.max(away, f(near))
 }
-/// Things index * THINGS .. of the canvas.
+/// Groups index * THINGS .. of the canvas.
 @c_fn("player_cull_things")
 pub fn cull_things(index: i64, argument: u64) {
     provide { std.Unsafe, player.Machine } { look_at_things(index.to_u64(), argument) }
@@ -202,20 +240,49 @@ fn look_at_things(q: u64, argument: u64) needs { std.Unsafe, player.Machine } {
     if c.second {
         for i in 0..late.count {
             let v = late.get(i)
-            let thing = v >> 32
-            if v & 0xffff_ffff == ALL_OF_IT {
-                let p = point(row<f32>(w.ball_x).get(thing), row<f32>(w.ball_y).get(thing), row<f32>(w.ball_z).get(thing))
-                if !c.hides(p, row<f32>(w.ball_r).get(thing)) { cull_thing(c, w, thing, mut now, mut late) }
-            } else if !cluster_hidden(c, w, thing, v & 0xffff_ffff) {
-                now.push(v)
+            let thing = v >> 36
+            let which = (v & 255).to_u32()
+            if which != 0 {
+                let block = v >> 8 & 0xfff_ffff
+                let at = w.nodes + block / 2 * NODE_BYTES + (block & 1) * 32 + AROUND
+                let left = which & ~c.hidden_of(c.looking_from(w, thing), which, lanes(at), lanes(at + 64), lanes(at + 128), lanes(at + 192))
+                while left != 0 {
+                    now.push(thing << 32 | block * 8 + left.trailing_zeros().to_u64())
+                    left &= left - 1
+                }
+            } else if v & ALL_OF_THEM != 0 {
+                look_at_group(c, w, thing, mut now, mut late)
+            } else {
+                let at = thing * 4
+                if c.hidden_of(c.looking(), 1, lanes(w.ball_x + at), lanes(w.ball_y + at), lanes(w.ball_z + at), lanes(w.ball_r + at)) == 0 {
+                    cull_thing(c, w, thing, mut now, mut late)
+                }
             }
         }
         c.now.set(q, now)
         return
     }
     late.count = 0
-    let i = c.from + q * THINGS
-    let to = std.num.min(i + THINGS, c.to)
+    for g in q * THINGS..std.num.min((q + 1) * THINGS, c.groups.count) { look_at_group(c, w, c.groups.get(g).to_u64(), mut now, mut late) }
+    c.now.set(q, now)
+    c.late.set(q, late)
+}
+/// The group whose first thing is `i`.
+@overflow(wrap)
+fn look_at_group(c: Canvas, w: World, first: u64, mut now: Pile<u64>, mut late: Pile<u64>) needs { std.Unsafe, player.Machine } {
+    let i = first
+    let to = std.num.min(i + GROUP, if i < w.still { w.still } else { c.to })
+    if c.far_known && i < w.still {
+        let low = w.group_low + i / GROUP * 4
+        let high = w.group_high + i / GROUP * 4
+        let step = w.group_step
+        if c.hides_box(point(player.f32_at(low), player.f32_at(low + step), player.f32_at(low + step * 2)),
+            point(player.f32_at(high), player.f32_at(high + step), player.f32_at(high + step * 2)))
+        {
+            if !c.second { late.push(i << 36 | ALL_OF_THEM) }
+            return
+        }
+    }
     while i < to {
         let x = lanes(w.ball_x + i * 4)
         let y = lanes(w.ball_y + i * 4)
@@ -228,6 +295,15 @@ fn look_at_things(q: u64, argument: u64) needs { std.Unsafe, player.Machine } {
         }
         if c.camera.parallel { m = m & (r * f(c.camera.scale) >= f(0.7)) }
         let bits = std.simd.boolx8.bitmask(m)
+        if c.far_known && bits != 0 {
+            let hidden = c.hidden_of(c.looking(), bits, x, y, z, r)
+            bits &= ~hidden
+            if c.second { hidden = 0 }
+            while hidden != 0 {
+                late.push(i + hidden.trailing_zeros().to_u64() << 36 | ALL_OF_IT)
+                hidden &= hidden - 1
+            }
+        }
         while bits != 0 {
             let thing = i + bits.trailing_zeros().to_u64()
             bits &= bits - 1
@@ -237,26 +313,10 @@ fn look_at_things(q: u64, argument: u64) needs { std.Unsafe, player.Machine } {
                 // Seen from straight above, for the light in the open: trees and poles let it through
                 if c.camera.ahead.y < -0.9999 && (material == BARK.to_u32() || material == TRUNK.to_u32() || material == LAMP.to_u32()) { continue }
             }
-            let p = point(row<f32>(w.ball_x).get(thing), row<f32>(w.ball_y).get(thing), row<f32>(w.ball_z).get(thing))
-            if c.far_known && c.hides(p, row<f32>(w.ball_r).get(thing)) {
-                late.push(thing << 32 | ALL_OF_IT)
-                continue
-            }
             cull_thing(c, w, thing, mut now, mut late)
         }
         i += 8
     }
-    c.now.set(q, now)
-    c.late.set(q, late)
-}
-@overflow(wrap)
-fn cluster_hidden(c: Canvas, w: World, i: u64, cluster: u64) -> bool needs { std.Unsafe } {
-    let at = w.nodes + cluster / 16 * NODE_BYTES + (cluster & 15) * 4 + AROUND
-    let k = row<f32>(w.inst_scale).get(i)
-    let p = point(player.f32_at(at), player.f32_at(at + 64), player.f32_at(at + 128)).times(k)
-    let q = turned(p, row<f32>(w.inst_sin).get(i), row<f32>(w.inst_cos).get(i))
-    let place = point(row<f32>(w.inst_at_x).get(i), row<f32>(w.inst_at_y).get(i), row<f32>(w.inst_at_z).get(i))
-    c.hides(q.plus(place), player.f32_at(at + 192) * k)
 }
 /// The clusters of one thing whose own error is fine and whose parent's is not, and that the camera may see.
 @overflow(wrap)
@@ -277,6 +337,7 @@ fn cull_thing(c: Canvas, w: World, i: u64, mut now: Pile<u64>, mut late: Pile<u6
     let flat = c.camera.parallel
     let k = if flat { c.camera.scale * scale } else { c.camera.focus }
     let near = c.camera.near / scale
+    let looking = c.looking_from(w, i)
     let step = w.node_count * 4
     let b = g.first_node.to_u64()
     let end = b + g.nodes.to_u64()
@@ -304,19 +365,21 @@ fn cull_thing(c: Canvas, w: World, i: u64, mut now: Pile<u64>, mut late: Pile<u6
                 let x = lanes(at + AROUND)
                 let y = lanes(at + AROUND + 64)
                 let z = lanes(at + AROUND + 128)
-                let r = f(0.0) - lanes(at + AROUND + 192)
+                let ball = lanes(at + AROUND + 192)
+                let r = f(0.0) - ball
                 for p in 0..c.plane_count {
                     v = v & (f(planes[p].x) * x + f(planes[p].y) * y + f(planes[p].z) * z + f(distances[p]) >= r)
                 }
                 let seen = std.simd.boolx8.bitmask(v)
+                let block = node * 2 + half
+                if c.far_known && seen != 0 {
+                    let hidden = c.hidden_of(looking, seen, x, y, z, ball)
+                    seen &= ~hidden
+                    if hidden != 0 && !c.second { late.push(i << 36 | block << 8 | hidden.to_u64()) }
+                }
                 while seen != 0 {
-                    let cluster = node * 16 + half * 8 + seen.trailing_zeros().to_u64()
+                    now.push(i << 32 | block * 8 + seen.trailing_zeros().to_u64())
                     seen &= seen - 1
-                    if c.far_known && cluster_hidden(c, w, i, cluster) {
-                        if !c.second { late.push(i << 32 | cluster) }
-                    } else {
-                        now.push(i << 32 | cluster)
-                    }
                 }
             }
         }

@@ -20,14 +20,20 @@ const FOG_HIGH: u64 = 54
 const FOG_DEEP: u64 = 56
 const SPILLS: u64 = 6
 const SUN_POWER: f32 = 20.0
-const CLOUD_TURNS: u64 = 2048
-const CLOUD_RISES: u64 = 384
+const CLOUD_TURNS: u64 = 4096
+const CLOUD_RISES: u64 = 512
 const PROBES_WIDE: u64 = 64
 const PROBE_ROWS: u64 = 640
 /// Six numbers for each place where light is gathered, once as they are and once as they become.
 const PROBES: [str; 6] = ["sky", "sky_way", "wall", "wall_way", "mark", "rounds"]
 const PROBE_BYTES: u64 = PROBES_WIDE * PROBE_ROWS * 4
 const CLOUD_PLACES: u64 = CLOUD_TURNS * (CLOUD_RISES + 1)
+/// The table of clouds is worked out in pieces of 256 places side by side; the rough one is a quarter as fine.
+const CLOUD_PIECE: u64 = 256
+const CLOUD_PIECES: u64 = CLOUD_TURNS / CLOUD_PIECE
+const ROUGH_PLACES: u64 = CLOUD_PLACES / 16 + CLOUD_TURNS
+/// Lines of one piece made anew for each picture in real time: all of the sky in 1024 pictures.
+const CLOUD_PACE: u64 = 8
 
 shareable extern service Steps {
     @c_symbol("player_step_piece") fn piece() -> std.ffi.CFn<fn(i64, u64) -> u64>
@@ -66,6 +72,8 @@ struct Sheet { at: u64, wide: u64, high: u64, stride: u64 }
 
 struct Painter {
     given: u64
+    /// f64: the milliseconds that each step has taken so far
+    spent: u64
     places: Map<str, u64>
     steps: Map<str, u64>
     /// the finished picture
@@ -90,7 +98,12 @@ struct Painter {
     many: u64
     sky: u64
     mirror: u64
-    clouds: [u64; 2]
+    /// as worked out, rough, and the two finished tables: five numbers for each place
+    clouds: [u64; 3]
+    /// when each line of the two finished tables was made
+    cloud_clock: u64
+    /// how many times a few lines of a piece have been made since the start
+    cloud_next: u64
     samples: u64
     ambient: u64
     spills: [Sheet; 6]
@@ -166,7 +179,23 @@ fn Painter.run_part(p: Painter, name: str, wide: u64, high: u64, rows: u64, from
     put_u64(STEP_WIDE, wide)
     put_u64(STEP_HIGH, high)
     put_u64(STEP_ROWS, rows)
+    let start = now_ms()
     parallel(Steps.piece().raw(), from, to)
+    let at = p.spent + step_number(name) * 8
+    put_f64(at, f64_at(at) + now_ms() - start)
+}
+/// Which steps have taken time, times `k`; those under a tenth of a millisecond are left out.
+fn Painter.steps_spent(p: Painter, k: f64) -> str needs { std.Unsafe } {
+    let line = ""
+    for i in 0..contract.STEPS.len() {
+        let ms = f64_at(p.spent + i * 8) * k
+        if ms >= 0.1 { line = "$line${if line.is_empty() { "" } else { ", " }}${contract.STEPS[i]} ${decimals(ms, 1)}" }
+    }
+    line
+}
+fn step_number(name: str) -> u64 {
+    for i in 0..contract.STEPS.len() { if contract.STEPS[i] == name { return i } }
+    0
 }
 fn round_up(n: u64) -> u64 { (n + 15) / 16 * 16 }
 fn Sheet.new(wide: u64, high: u64, numbers: u64) -> Sheet needs { std.Unsafe, Machine } {
@@ -213,12 +242,13 @@ fn Painter.new(wide: u64, high: u64, small_wide: u64, small_high: u64) -> Painte
     }
     let nowhere: [f32; 3] = [0.0; 3]
     let p = Painter {
-        given: blank(PLACES_BYTES), places: move places, steps: move steps,
+        given: blank(PLACES_BYTES), spent: blank(contract.STEPS.len() * 8), places: move places, steps: move steps,
         joined: [full.at, Sheet.new(wide, high, 1).at], weights: [Sheet.new(wide, high, 1).at, Sheet.new(wide, high, 1).at], now: 0,
         usual: blank(n), varied: blank(n), moved_x: blank(n), moved_y: blank(n), bright: blank(n), near_shade: blank(n), near_light: blank(n),
         fog: blank(FOG_WIDE * FOG_HIGH * (FOG_DEEP + 1) * 12), fog_left: blank(FOG_WIDE * FOG_HIGH * (FOG_DEEP + 1) * 4),
         air: blank(256 * 65 * 12), many: blank(32 * 33 * 12), sky: blank(192 * 105 * 12), mirror: blank(384 * 97 * 12),
-        clouds: [blank(CLOUD_PLACES * 16), blank(CLOUD_PLACES * 16)],
+        clouds: [blank(CLOUD_PLACES * 20), blank(ROUGH_PLACES * 20), blank(CLOUD_PLACES * 40)],
+        cloud_clock: blank((CLOUD_RISES + 1) * 8 + 64), cloud_next: 0,
         probes: blank(PROBE_BYTES * 12), probes_from: [1 << 40, 0],
         samples: blank(1040 * 12), ambient: blank(256), folded: blank(spills[0].stride * (spills[0].high + 1) * 4), spills,
         screen: blank(full.stride * (high + 1) * 4), full, small, turn: 0, joined_count: 0, exposure: 1.0, was_exposed: 1.0, clear: false,
@@ -234,10 +264,10 @@ fn Painter.fixed(p: Painter) needs { std.Unsafe, Machine } {
     p.rows("many_is", p.many, 32 * 33)
     p.rows("sky_is", p.sky, 192 * 105)
     p.rows("mirror_is", p.mirror, 384 * 97)
-    p.rows("cloud_raw", p.clouds[0], CLOUD_PLACES)
-    p.whole("cloud_raw_covers", p.clouds[0] + CLOUD_PLACES * 12)
-    p.rows("cloud_is", p.clouds[1], CLOUD_PLACES)
-    p.whole("cloud_covers", p.clouds[1] + CLOUD_PLACES * 12)
+    p.sky_table("cloud_raw", "cloud_raw_covers", "cloud_raw_far", p.clouds[0], 0, CLOUD_PLACES)
+    p.sky_table("cloud_rough", "cloud_rough_covers", "cloud_rough_far", p.clouds[1], 0, ROUGH_PLACES)
+    p.sky_table("cloud_is", "cloud_covers", "cloud_far", p.clouds[2], 0, CLOUD_PLACES * 2)
+    p.whole("cloud_clock", p.cloud_clock)
     p.rows("ambient_light", p.ambient, 9)
     p.number("sun_power", SUN_POWER)
     p.whole("wide", p.small.wide)
@@ -288,7 +318,7 @@ fn sine(x: f64) -> f64 { circular(x, 0) }
 fn cosine(x: f64) -> f64 { circular(x, 1) }
 
 /// The sun moves in steps of 10 seconds; the clouds drift all the time.
-fn Painter.sky_at(mut p: Painter, time: f64, hour: f32, cover: f32) needs { std.Unsafe, Machine, Steps } {
+fn Painter.sky_at(mut p: Painter, time: f64, hour: f32, cover: f32, e: Eye) needs { std.Unsafe, Machine, Steps } {
     p.number("clouds", cover)
     let step = std.f64.floor(time / 10.0) * 10.0
     p.number("sky_clock", time.to_f32())
@@ -339,7 +369,7 @@ fn Painter.sky_at(mut p: Painter, time: f64, hour: f32, cover: f32) needs { std.
         p.number("clouds", 0.0)
         p.whole_sky()
         p.number("clouds", cover)
-        p.cloudy(true)
+        p.new_clouds(e, time, cover)
     }
     p.whole_sky()
 }
@@ -413,17 +443,103 @@ fn Painter.eye(p: Painter, at: [f32; 3], to: [f32; 3], view: f32) -> Eye {
         wide: p.small.wide, high: p.small.high
     }
 }
-/// The clouds: all of them, or the next few rows. They drift so slowly that a 96th of them each time is enough.
-fn Painter.cloudy(p: Painter, all: bool) needs { std.Unsafe, Machine, Steps } {
-    let part = p.turn % 96
-    let (from, upto) = if all { (0u64, CLOUD_RISES) } else { (part * 4, part * 4 + 4) }
-    p.rows("to", p.clouds[0], CLOUD_PLACES)
-    p.whole("to_cover", p.clouds[0] + CLOUD_PLACES * 12)
-    p.run_part("cloud_table", CLOUD_TURNS, CLOUD_RISES, 1, from, upto)
-    p.rows("to", p.clouds[1], CLOUD_PLACES)
-    p.whole("to_cover", p.clouds[1] + CLOUD_PLACES * 12)
-    // Each row is taken together with its neighbors, so the rows beside the new ones change as well.
-    p.run_part("cloud_soft", CLOUD_TURNS, CLOUD_RISES, 1, from - std.num.min(from, 1), std.num.min(upto + 1, CLOUD_RISES))
+/// Gives the steps a table of clouds, `at` + `from` places on: its light, how much it covers, and how far away it is.
+@overflow(wrap)
+fn Painter.sky_table(p: Painter, light: str, covers: str, far: str, at: u64, from: u64, places: u64) needs { std.Unsafe, Machine } {
+    p.rows(light, at + from * 4, places)
+    p.whole(covers, at + (places * 3 + from) * 4)
+    p.whole(far, at + (places * 4 + from) * 4)
+}
+/// Where in a table of clouds the next step works.
+fn Painter.cloud_part(p: Painter, wide: u64, high: u64, first: u64, fill: bool) needs { std.Unsafe, Machine } {
+    p.whole("cloud_wide", wide)
+    p.whole("cloud_high", high)
+    p.whole("cloud_first", first)
+    p.whole("cloud_fill", if fill { 1 } else { 0 })
+}
+/// The clouds of a fresh start: rough all around, fine where the eye looks.
+@overflow(wrap)
+fn Painter.new_clouds(mut p: Painter, e: Eye, time: f64, cover: f32) needs { std.Unsafe, Machine, Steps } {
+    p.cloud_next = 0
+    for i in 0..CLOUD_RISES + 1 {
+        put_f32(p.cloud_clock + i * 4, time.to_f32())
+        put_f32(p.cloud_clock + (CLOUD_RISES + 1 + i) * 4, -1.0e9)
+    }
+    if cover <= 0.0 { return }
+    p.sky_table("to", "to_cover", "to_far", p.clouds[1], 0, ROUGH_PLACES)
+    p.cloud_part(CLOUD_TURNS / 4, CLOUD_RISES / 4, 0, false)
+    p.run("cloud_table", CLOUD_TURNS / 4, CLOUD_RISES / 4, 1)
+    p.sky_table("to", "to_cover", "to_far", p.clouds[0], 0, CLOUD_PLACES)
+    p.cloud_part(CLOUD_TURNS, CLOUD_RISES, 0, true)
+    p.run("cloud_table", CLOUD_TURNS, CLOUD_RISES, 8)
+    let (first, count, from, upto) = sky_in_view(e)
+    for i in 0..count {
+        p.cloud_part(CLOUD_TURNS, CLOUD_RISES, (first + i) % CLOUD_PIECES * CLOUD_PIECE, false)
+        p.run_part("cloud_table", CLOUD_PIECE, CLOUD_RISES, 2, from / 2, (upto + 1) / 2)
+    }
+    p.sky_table("to", "to_cover", "to_far", p.clouds[2], 0, CLOUD_PLACES * 2)
+    p.run("cloud_soft", CLOUD_TURNS, CLOUD_RISES, 8)
+}
+/// The part of the sky that a picture can show: the first piece, how many beside each other, and lines from .. to.
+fn sky_in_view(e: Eye) -> (u64, u64, u64, u64) {
+    let seen: [bool; 16] = [false; 16]
+    let (from, upto) = (CLOUD_RISES, 0u64)
+    for i in 0..41u64 {
+        for j in 0..25u64 {
+            let a = (i.to_f32() / 40.0 * e.wide.to_f32() - e.middle_x) / e.focus
+            let b = (e.middle_y - j.to_f32() / 24.0 * e.high.to_f32()) / e.focus
+            let d: [f64; 3] = [0.0; 3]
+            for c in 0..3u64 { d[c] = (e.ahead[c] + e.right[c] * a + e.up[c] * b).to_f64() }
+            let flat = std.f64.sqrt(d[0] * d[0] + d[2] * d[2])
+            let high = arctan2(d[1], flat) / (TURN * 0.25)
+            if high < -0.03 { continue }
+            let line = (std.f64.sqrt(std.f64.max(high, 0.0)) * CLOUD_RISES.to_f64()).to_u64()
+            from = std.num.min(from, if line > 24 { line - 24 } else { 0 })
+            upto = std.num.max(upto, std.num.min(line + 24, CLOUD_RISES))
+            // Near the point overhead, a small step sideways is a large turn.
+            let around = arctan2(d[0], d[2]) / TURN + 1.0
+            let reach = if high > 0.8 { 0.5 } else { 0.012 / std.f64.max(1.0 - high, 0.2) }
+            let k = (std.f64.floor((around - reach) * 16.0)).to_i64()
+            while k.to_f64() <= (around + reach) * 16.0 {
+                seen[k.to_u64() & 15] = true
+                k += 1
+            }
+        }
+    }
+    // The longest run of pieces that nobody sees is left out.
+    let (best, best_from) = (0u64, 0u64)
+    for start in 0..16u64 {
+        let n: u64 = 0
+        while n < 16 && !seen[(start + n) & 15] { n += 1 }
+        if n > best {
+            best = n
+            best_from = start
+        }
+    }
+    ((best_from + best) & 15, 16 - best, std.num.min(from, upto), upto)
+}
+/// The next piece of the next few lines. When these lines are there from one side to the other, they go into the table
+/// whose turn it is.
+@overflow(wrap)
+fn Painter.more_clouds(mut p: Painter) needs { std.Unsafe, Machine, Steps } {
+    if info_f32(CLOUDS) <= 0.0 { return }
+    let groups = CLOUD_RISES / CLOUD_PACE
+    let piece = p.cloud_next % CLOUD_PIECES
+    let group = p.cloud_next / CLOUD_PIECES % groups
+    let table = (p.cloud_next / CLOUD_PIECES / groups + 1) % 2
+    let from = group * CLOUD_PACE
+    let upto = from + CLOUD_PACE
+    p.sky_table("to", "to_cover", "to_far", p.clouds[0], 0, CLOUD_PLACES)
+    p.cloud_part(CLOUD_TURNS, CLOUD_RISES, piece * CLOUD_PIECE, false)
+    p.run_part("cloud_table", CLOUD_PIECE, CLOUD_RISES, 1, from, upto)
+    p.cloud_next += 1
+    if piece + 1 < CLOUD_PIECES { return }
+    p.sky_table("to", "to_cover", "to_far", p.clouds[2], table * CLOUD_PLACES, CLOUD_PLACES * 2)
+    // Each line is taken together with its neighbors, so the last one waits for the next group.
+    let first = if from == 0 { 0 } else { from - 1 }
+    let last = if upto == CLOUD_RISES { upto } else { upto - 1 }
+    p.run_part("cloud_soft", CLOUD_TURNS, CLOUD_RISES, 1, first, last)
+    for l in first..last { put_f32(p.cloud_clock + (table * (CLOUD_RISES + 1) + l) * 4, f32_at(G_TIMEF)) }
 }
 /// Forgets the pictures before: after a cut, or for a still picture of its own.
 /// Nothing of the pictures before stays: a picture of a moment is always the same, however one gets there. The pattern of chances
@@ -454,7 +570,7 @@ fn Painter.round(mut p: Painter, e: Eye, still: bool, wish: f32) needs { std.Uns
     let t = (p.turn % 1024).to_f64()
     p.number("turn", t.to_f32())
     p.number("fog_turn", (t * 0.7548777 + 0.5 - std.f64.floor(t * 0.7548777 + 0.5)).to_f32())
-    if p.joined_count != 0 { p.cloudy(false) }
+    if p.joined_count != 0 { p.more_clouds() }
     p.rows("to", p.mirror, 384 * 97)
     if p.turn == 0 || p.joined_count == 0 {
         p.run("mirror_table", 384, 96, 4)

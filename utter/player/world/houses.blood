@@ -112,19 +112,32 @@ fn Yard.flower_box(mut y: Yard, s: Side, c: f32, h: f32) needs { std.Unsafe, pla
         y.leaf(from, to, y.between(0.03, 0.055), PLANT)
     }
 }
-/// A leaf from its foot to its tip: two halves, seen from both sides.
+/// A leaf from its foot to its tip, folded a little along its vein, seen from both sides. The first four points and two
+/// triangles are the whole leaf from afar; the others are its round shoulders and its long tip, and go first (levels.blood).
 @overflow(wrap)
 fn Yard.leaf(mut y: Yard, a: Point, b: Point, wide: f32, material: u8) needs { std.Unsafe, player.Machine } {
     let d = b.minus(a)
     let side = d.cross(point(y.between(-1.0, 1.0), 0.6, y.between(-1.0, 1.0))).unit().times(wide)
-    let mid = a.plus(d.times(0.45))
+    let up = side.cross(d).unit().times(wide * y.between(0.05, 0.5))
     let i = y.m.points.count.to_u32()
     y.m.points.push(a)
-    y.m.points.push(mid.plus(side))
+    y.m.points.push(a.plus(d.times(0.36)).plus(side).plus(up))
     y.m.points.push(b)
-    y.m.points.push(mid.minus(side))
+    y.m.points.push(a.plus(d.times(0.36)).minus(side).plus(up))
+    let edge: [[f32; 3]; 3] = [[0.05, 0.66, 0.5], [0.62, 0.72, 0.75], [0.83, 0.31, 0.3]]
+    for e in edge {
+        let p = a.plus(d.times(e[0] + y.between(-0.02, 0.02))).plus(up.times(e[2]))
+        y.m.points.push(p.plus(side.times(e[1])))
+        y.m.points.push(p.minus(side.times(e[1])))
+    }
     y.m.triangle(i, i + 1, i + 2, material)
     y.m.triangle(i, i + 2, i + 3, material)
+    y.m.triangle(i, i + 4, i + 1, material)
+    y.m.triangle(i + 1, i + 6, i + 2, material)
+    y.m.triangle(i + 6, i + 8, i + 2, material)
+    y.m.triangle(i + 3, i + 5, i, material)
+    y.m.triangle(i + 2, i + 7, i + 3, material)
+    y.m.triangle(i + 2, i + 9, i + 7, material)
 }
 /// The head of a house: a row of blocks, brackets and a far standing edge, once made of pressed metal.
 @overflow(wrap)

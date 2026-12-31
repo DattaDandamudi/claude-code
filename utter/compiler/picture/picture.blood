@@ -26,46 +26,98 @@ fn nothing(mut m: utter.link.Module, takes: u64, mut out: Vec<utter.ir.Func>) ->
     out.push(b.f)
     sym
 }
-/// One step, ready for the code generator.
-fn step(book: utter.formula.Book, name: str, sym: u64, shape: u64, surface: u64, ground: u64, ground_color: u64) -> utter.ir.Func
-    fails { utter.formula.Unread } {
+/// One step in the compiler's own form: number 0, and the looks are numbers 1 to `LOOKS`.
+fn step(book: utter.formula.Book, name: str) -> utter.ir.Func fails { utter.formula.Unread } {
     let outside: Map<str, utter.formula.Outside> = Map.new()
-    outside.insert("ground_shape", utter.formula.Outside { sym: ground, whole: 0, together: false, from: 3, gives: [1] })
-    outside.insert("ground_paint", utter.formula.Outside { sym: ground_color, whole: 0, together: false, from: 6, gives: [3] })
-    outside.insert("shape_of", utter.formula.Outside { sym: shape, whole: 1, together: false, from: 3, gives: [1] })
+    outside.insert("shape_of", utter.formula.Outside { sym: 1, whole: 1, together: false, from: 3, gives: [1] })
     // The same row of lanes as `Surf` in the player: place, place in the world, normal, thing; color, roughness, metal, glow.
-    outside.insert("look_of", utter.formula.Outside { sym: surface, whole: 1, together: true, from: 10, gives: [3, 1, 1, 3] })
-    let f = utter.formula.pixels(book, name, sym, move outside)?
+    outside.insert("look_of", utter.formula.Outside { sym: 2, whole: 1, together: true, from: 10, gives: [3, 1, 1, 3] })
+    outside.insert("ground_shape", utter.formula.Outside { sym: 3, whole: 0, together: false, from: 3, gives: [1] })
+    outside.insert("ground_paint", utter.formula.Outside { sym: 4, whole: 0, together: false, from: 6, gives: [3] })
+    let f = utter.formula.pixels(book, name, 0, move outside)?
     utter.ir.optimize(mut f)
     f
 }
-/// The functions of all steps, ready for the code generator. Their table goes to `g_picture`.
-pub fn steps(book: utter.formula.Book, looks: Looks, mut m: utter.link.Module) -> Vec<utter.ir.Func>
-    needs { std.tasks.Tasks } fails { utter.formula.Unread } {
-    let out: Vec<utter.ir.Func> = []
-    let shape = looks.shape ?? nothing(mut m, 3, mut out)
-    let surface = looks.surface ?? nothing(mut m, 2, mut out)
-    let ground = looks.ground ?? nothing(mut m, 2, mut out)
-    let ground_color = looks.ground_color ?? nothing(mut m, 3, mut out)
-    let pointers: Vec<utter.link.Pointer> = []
-    let syms: Vec<(u64, u64)> = []
-    for i in 0..contract.STEPS.len() {
-        let sym = m.code()
-        pointers.push(utter.link.Pointer { at: i * 8, sym, add: 0 })
-        syms.push((i, sym))
-    }
-    let made = std.tasks.par_map_dynamic(syms, 1, { s => try step(book, contract.STEPS[s.0], s.1, shape, surface, ground, ground_color) })
+const LOOKS: u64 = 4
+
+/// All steps as machine code. No program changes them: what is special about one are its looks, which they call.
+pub struct Steps {
+    /// what the player has to give them, one name on each line
+    given: str
+    levels: Vec<u64>
+    /// for each step, one for each of `levels`
+    ready: Vec<Vec<utter.link.Ready>>
+}
+/// Compiles the steps.
+pub fn Steps.make(book: utter.formula.Book, levels: [u64]) -> Steps needs { std.tasks.Tasks } fails { utter.formula.Unread } {
+    let funcs: Vec<utter.ir.Func> = []
+    let read = std.tasks.par_map_dynamic(contract.STEPS, 1, { name => try step(book, name) })
+    read.reverse()
+    while (try read.pop()).ok() is .Some(f) { funcs.push(f?) }
+    let work: Vec<(u64, bool)> = []
+    for i in 0..funcs.len() { for l in levels { work.push((i, l == 1)) } }
+    let made = std.tasks.par_map_dynamic(work, 1, { w => utter.link.Ready.make(funcs[w.0], LOOKS, w.1) })
     made.reverse()
-    while (try made.pop()).ok() is .Some(f) { out.push(f?) }
-    let bytes: Vec<u8> = Vec.filled(contract.STEPS.len() * 8, 0)
-    let names: Vec<u8> = []
-    for n in book.slots {
-        for c in std.bytes.of_str(n) { names.push(c) }
-        names.push(10)
+    let ready: Vec<Vec<utter.link.Ready>> = []
+    for _ in 0..funcs.len() { ready.push([]) }
+    for w in work { if (try made.pop()).ok() is .Some(r) { ready[w.0].push(move r) } }
+    let given = ""
+    for n in book.slots { given = "$given$n\n" }
+    Steps { given: move given, levels: levels.to_vec(), ready: move ready }
+}
+/// Puts the steps into a program. Their table goes to `g_picture`.
+pub fn Steps.place(move s: Steps, looks: Looks, mut m: utter.link.Module, mut funcs: Vec<utter.ir.Func>) -> Vec<utter.link.Placed> {
+    let calls: Vec<u64> = [
+        looks.shape ?? nothing(mut m, 3, mut funcs), looks.surface ?? nothing(mut m, 2, mut funcs)
+        looks.ground ?? nothing(mut m, 2, mut funcs), looks.ground_color ?? nothing(mut m, 3, mut funcs)
+    ]
+    let out: Vec<utter.link.Placed> = []
+    let pointers: Vec<utter.link.Pointer> = []
+    let Steps { given, ready, .. } = move s
+    for r in move ready {
+        let sym = m.code()
+        pointers.push(utter.link.Pointer { at: out.len() * 8, sym, add: 0 })
+        out.push(utter.link.Placed { sym, calls: calls.clone(), ready: move r })
     }
-    bytes.push_u64_le(names.len())
-    for c in names { bytes.push(c) }
+    let bytes: Vec<u8> = Vec.filled(out.len() * 8, 0)
+    bytes.push_u64_le(given.len())
+    bytes.push_str(given)
     let table = m.blob(move bytes, 8, move pointers)
     m.patch("g_picture", 0, .Addr { sym: table, add: 0 })
     out
+}
+/// The bytes of a file that holds the steps for these levels.
+pub fn Steps.bytes(s: Steps) -> Vec<u8> {
+    let out: Vec<u8> = []
+    for n in [s.levels.len(), s.ready.len(), s.given.len()] { out.push_u64_le(n) }
+    for l in s.levels { out.push_u64_le(l) }
+    out.push_str(s.given)
+    for step in s.ready { for r in step { r.write(mut out) } }
+    out
+}
+fn has_number(list: [u64], n: u64) -> bool {
+    for x in list { if x == n { return true } }
+    false
+}
+/// Reads such a file, and takes only what `levels` asks for; nothing if one of them is not there.
+pub fn Steps.read(bytes: [u8], levels: [u64]) -> Option<Steps> {
+    let from = std.bytes.Reader.new(bytes)
+    let there = from.u64_le()?
+    let count = from.u64_le()?
+    let names = from.u64_le()?
+    if count != contract.STEPS.len() { return .None }
+    let has: Vec<u64> = []
+    for _ in 0..there { has.push(from.u64_le()?) }
+    for l in levels { if !has_number(has, l) { return .None } }
+    let given = std.text.from_utf8_lossy(from.take(names)?)
+    let ready: Vec<Vec<utter.link.Ready>> = []
+    for _ in 0..count {
+        let all: Vec<utter.link.Ready> = []
+        for h in has {
+            let r = utter.link.Ready.read(mut from)?
+            if has_number(levels, h) { all.push(move r) }
+        }
+        ready.push(move all)
+    }
+    .Some(Steps { given: move given, levels: levels.to_vec(), ready: move ready })
 }

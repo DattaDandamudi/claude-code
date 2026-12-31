@@ -1,0 +1,136 @@
+/// The six programs of bench/general, written by hand in plain Blood: the same steps on the same kinds of numbers.
+namespace bench
+
+@derive(Copy)
+struct Place { x: f64, y: f64, z: f64 }
+fn Place.plus(a: Place, b: Place) -> Place { Place { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z } }
+fn Place.minus(a: Place, b: Place) -> Place { Place { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z } }
+fn Place.times(a: Place, k: f64) -> Place { Place { x: a.x * k, y: a.y * k, z: a.z * k } }
+fn Place.dot(a: Place, b: Place) -> f64 { a.x * b.x + a.y * b.y + a.z * b.z }
+
+/// Five bodies pull on each other.
+fn nbody() -> str {
+    let mass = 4.0f64 * std.f64.PI * std.f64.PI
+    let places: Vec<Place> = [
+        Place { x: 0.0, y: 0.0, z: 0.0 }
+        Place { x: 4.84143144246472090, y: -1.16032004402742839, z: -0.103622044471123109 }
+        Place { x: 8.34336671824457987, y: 4.12479856412430479, z: -0.403523417114321381 }
+        Place { x: 12.8943695621391310, y: -15.1111514016986312, z: -0.223307578892655734 }
+        Place { x: 15.3796971148509165, y: -25.9193146099879641, z: 0.179258772950371181 }
+    ]
+    let speeds: Vec<Place> = [
+        Place { x: 0.0, y: 0.0, z: 0.0 }
+        Place { x: 0.606326392995832, y: 2.81198684491626, z: -0.0252183616598876 }
+        Place { x: -1.01077434617879, y: 1.82566237123041, z: 0.00841576137658415 }
+        Place { x: 1.08279100644154, y: 0.868713018169608, z: -0.0108326374013636 }
+        Place { x: 0.979090732243898, y: 0.594698998647676, z: -0.0347559555040781 }
+    ]
+    let weights: Vec<f64> = [mass, 0.0376936749906259, 0.0112863261319688, 0.00172372405705971, 0.00203368686992463]
+    for _ in 0..2_000_000u64 {
+        for i in 0..weights.len() {
+            for j in i + 1..weights.len() {
+                let gap = places[i].minus(places[j])
+                let far = gap.dot(gap)
+                let pull = 0.01 / (far * std.f64.sqrt(far))
+                speeds[i] = speeds[i].minus(gap.times(weights[j] * pull))
+                speeds[j] = speeds[j].plus(gap.times(weights[i] * pull))
+            }
+        }
+        for i in 0..weights.len() { places[i] = places[i].plus(speeds[i].times(0.01)) }
+    }
+    let energy: f64 = 0.0
+    for i in 0..weights.len() {
+        energy += 0.5 * weights[i] * speeds[i].dot(speeds[i])
+        for j in i + 1..weights.len() {
+            let gap = places[i].minus(places[j])
+            energy -= weights[i] * weights[j] / std.f64.sqrt(gap.dot(gap))
+        }
+    }
+    std.text.fmt_f64_fixed(energy, 9)
+}
+/// The Mandelbrot set, 1000 by 1000, up to 200 rounds each.
+fn mandel() -> str {
+    let size: u64 = 1000
+    let inside: u64 = 0
+    for row in 0..size {
+        for column in 0..size {
+            let cx = column.to_f64() * 3.0 / size.to_f64() - 2.0
+            let cy = row.to_f64() * 3.0 / size.to_f64() - 1.5
+            let (x, y, rounds) = (0.0f64, 0.0f64, 0u64)
+            while rounds < 200 && x * x + y * y <= 4.0 {
+                let next = x * x - y * y + cx
+                y = 2.0 * x * y + cy
+                x = next
+                rounds += 1
+            }
+            if rounds == 200 { inside += 1 }
+        }
+    }
+    "$inside"
+}
+/// Two matrices of 500 by 500, multiplied with three loops over lists of lists.
+fn matrix() -> str {
+    let size: u64 = 500
+    let (a, b) = (Vec<Vec<f64>>.new(), Vec<Vec<f64>>.new())
+    for i in 1..size + 1 {
+        let (row, other) = (Vec<f64>.new(), Vec<f64>.new())
+        for j in 1..size + 1 {
+            row.push((i * j % 7).to_f64())
+            other.push(((i + j) % 5).to_f64())
+        }
+        a.push(move row)
+        b.push(move other)
+    }
+    let trace: f64 = 0.0
+    for i in 0..size {
+        let line: Vec<f64> = std.Vec.filled(size, 0.0f64)
+        for k in 0..size {
+            let factor = a[i][k]
+            let from: [f64] = b[k]
+            for j in 0..size { line[j] += factor * from[j] }
+        }
+        trace += line[i]
+    }
+    std.text.fmt_f64_fixed(trace, 0)
+}
+/// Prime numbers up to twenty million; one long list of numbers with a fraction, as in Utter.
+fn sieve() -> str {
+    let limit: u64 = 20_000_000
+    let crossed: Vec<f64> = std.Vec.filled(limit + 1, 0.0f64)
+    let count: u64 = 0
+    for n in 2..limit + 1 {
+        if crossed[n] != 0.0 { continue }
+        count += 1
+        let k = n * n
+        while k <= limit {
+            crossed[k] = 1.0
+            k += n
+        }
+    }
+    "$count"
+}
+/// Fibonacci by definition: hundreds of millions of calls.
+fn fibonacci(n: f64) -> f64 { if n < 2.0 { n } else { fibonacci(n - 1.0) + fibonacci(n - 2.0) } }
+fn calls() -> str { std.text.fmt_f64_fixed(fibonacci(40.0f64.black_box()), 0) }
+/// Counts how often each of many made-up words occurs.
+fn words() -> str {
+    let counts: std.Map<str, f64> = std.Map.new()
+    let n: u64 = 1
+    for _ in 0..5_000_000u64 {
+        n = n * 16807 % 2147483647
+        counts.update_or_insert_str("w${n % 200000}", || 1.0, |mut c| c += 1.0)
+    }
+    let most: f64 = 0.0
+    for c in counts.values_view() { most = std.f64.max(most, c) }
+    "${counts.len()}\n${std.text.fmt_f64_fixed(most, 0)}"
+}
+fn by_hand(name: str) -> str {
+    match name {
+        "nbody" => nbody()
+        "mandel" => mandel()
+        "matrix" => matrix()
+        "sieve" => sieve()
+        "calls" => calls()
+        _ => words()
+    }
+}

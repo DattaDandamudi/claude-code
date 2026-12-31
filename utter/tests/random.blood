@@ -1,0 +1,538 @@
+/// Random programs, each of them twice: as sentences for the compiler, and as steps that are carried out right here.
+/// This file has the steps and what they do. It shares nothing with the compiler or the player.
+namespace tests
+
+@derive(Copy, Eq)
+enum Kind { Number, Text, Numbers, Texts, Position, Table, Positions, Rows }
+/// The kind of the items of a list.
+fn Kind.items(k: Kind) -> Kind {
+    match k {
+        .Numbers => .Number
+        .Texts => .Text
+        .Positions => .Position
+        .Rows => .Numbers
+        _ => k
+    }
+}
+fn Kind.is_list(k: Kind) -> bool { k.items() != k }
+
+enum Value {
+    Number(f64)
+    Text(str)
+    Position([f64; 3])
+    List(Vec<Value>)
+    Table(Vec<(str, f64)>)
+}
+fn Value.number(v: Value) -> f64 { if v is .Number(x) { x } else { std.f64.NAN } }
+fn Value.text(v: Value) -> str { if v is .Text(x) { x.clone() } else { "" } }
+fn Value.position(v: Value) -> [f64; 3] { if v is .Position(x) { x } else { [0.0, 0.0, 0.0] } }
+fn Value.list(v: Value) -> Vec<Value> { if v is .List(x) { x.clone() } else { [] } }
+fn Value.table(v: Value) -> Vec<(str, f64)> { if v is .Table(x) { x.clone() } else { [] } }
+fn Value.count(v: Value) -> u64 {
+    match v {
+        .Text(x) => letters(x).len()
+        .List(x) => x.len()
+        .Table(x) => x.len()
+        _ => 0
+    }
+}
+fn are_same(a: Value, b: Value) -> bool {
+    match a {
+        .Number(x) => b is .Number(y) && x == y
+        .Text(x) => b is .Text(y) && x == y
+        .Position(x) => b is .Position(y) && x[0] == y[0] && x[1] == y[1] && x[2] == y[2]
+        .List(x) => {
+            let .List(y) = b else { return false }
+            if x.len() != y.len() { return false }
+            for i in 0..x.len() { if !are_same(x[i], y[i]) { return false } }
+            true
+        }
+        .Table(_) => false
+    }
+}
+/// As Utter says it.
+fn Value.show(v: Value) -> str {
+    let parts: Vec<str> = []
+    match v {
+        .Number(x) => return number_text(x)
+        .Text(x) => return x.clone()
+        .Position(x) => for i in 0..3u64 { parts.push(number_text(x[i])) }
+        .List(x) => for y in x { parts.push(y.show()) }
+        .Table(x) => for (k, y) in x { parts.push("$k: ${number_text(y)}") }
+    }
+    "(${std.text.join(parts, ", ")})"
+}
+fn letters(s: str) -> Vec<u32> {
+    let out: Vec<u32> = []
+    for c in s.chars() {
+        let x: u32 = c
+        out.push(x)
+    }
+    out
+}
+fn from_letters(v: [u32]) -> str {
+    let s = ""
+    for c in v { std.text.push_scalar(mut s, c) }
+    s
+}
+
+@derive(Copy, Eq)
+enum Op {
+    // numbers
+    Constant, Variable, Plus, Minus, Times, Over, Low, High, Size, Opposite, Root, Whole, Kept, Seven, Either, Axis, Length
+    ItemOfTwo, ItemOr, EntryOr, Place, Item
+    // texts, positions and lists
+    Words, Joined, Shown, Part, Reversed, Dashed, Replaced, Last, Point, Added, Taken, Halved, Listed, Split, Sorted, Keys
+    Empty, Call
+    // tests
+    Less, AtLeast, Same, Contains, IsEmpty, Both, OneOf
+}
+/// A value to be worked out, and the words for it. Everything is in parentheses, so no sentence has two meanings.
+struct Node {
+    op: Op
+    said: str
+    kids: Vec<Node>
+    number: f64
+    text: str
+    /// the variable, or the calculation that is called
+    of: u64
+}
+fn node(op: Op, said: str, move kids: Vec<Node>) -> Node { Node { op, said: said.clone(), kids, number: 0.0, text: "", of: 0 } }
+fn Node.with(move n: Node, of: u64, number: f64) -> Node {
+    n.of = of
+    n.number = number
+    n
+}
+
+@derive(Copy, Eq)
+enum Act {
+    /// a new variable; a new value for an old one, in place
+    Let, Become
+    /// items: at the end, at the start, the last one goes, one of them changes
+    Add, AddFirst, DropLast, SetItem, SetEntry
+    Grow, Tame, Cut
+    Say, If, Count, Each, Repeat, While, Through, Leave, Next, Answer, Do
+    /// for loops over the items of lists: an item far from the counter, and what it becomes or grows by
+    ItemBecomes, ItemGrows
+}
+struct Step {
+    act: Act
+    of: u64
+    values: Vec<Node>
+    inside: Vec<Step>
+    other: Vec<Step>
+    /// a count, or what is handed over
+    low: i64
+    high: i64
+    given: Vec<u64>
+}
+fn step(act: Act, of: u64, move values: Vec<Node>) -> Step {
+    Step { act, of, values, inside: [], other: [], low: 0, high: 0, given: [] }
+}
+/// A calculation or a procedure of the program.
+struct Work {
+    name: str
+    takes: Vec<Kind>
+    gives: Kind
+    inputs: Vec<u64>
+    steps: Vec<Step>
+    answer: Vec<Node>
+}
+struct Program {
+    lines: Vec<str>
+    calculations: Vec<Work>
+    procedures: Vec<Work>
+    main: Vec<Step>
+    /// so many variables have been named
+    names: u64
+}
+
+/// Why the steps stop early.
+struct Stopped { why: str }
+/// The end of a round: go on, leave the loop, begin the next round, or leave the calculation with its answer.
+@derive(Copy, Eq)
+enum After { On, Left, Skipped, Answered }
+
+/// Programs with more steps or a longer output are not tried.
+const MOST_STEPS: u64 = 2_000_000
+const LONGEST_OUTPUT: u64 = 4_000_000
+const TOO_LONG: str = "it takes too long"
+
+struct Machine {
+    values: Vec<Value>
+    /// Which value a variable stands for: its own, or the one that was handed to it.
+    stands: Vec<u64>
+    out: str
+    steps: u64
+    answer: Value
+}
+fn Machine.new(names: u64) -> Machine {
+    let m = Machine { values: [], stands: [], out: "", steps: 0, answer: .Number(0.0) }
+    for i in 0..names {
+        m.values.push(.Number(0.0))
+        m.stands.push(i)
+    }
+    m
+}
+fn Machine.tick(mut m: Machine) fails { Stopped } {
+    m.steps += 1
+    if m.steps > MOST_STEPS || m.out.len() > LONGEST_OUTPUT { fail Stopped { why: TOO_LONG } }
+}
+/// The rest of a division, with the sign of the divisor.
+fn modulo(a: f64, b: f64) -> f64 {
+    let r = a % b
+    if r == 0.0 { std.f64.copysign(0.0, b) } else if (r < 0.0) != (b < 0.0) { r + b } else { r }
+}
+fn kept_small(x: f64) -> f64 { if std.f64.abs(x) < 100000.0 { x } else { modulo(std.f64.floor(x), 1009.0) } }
+/// The place of an item, counted from 0.
+fn place_in(count: u64, i: f64) -> u64 fails { Stopped } {
+    if i >= 1.0 && i <= count.to_f64() { return i.to_u64() - 1 }
+    let there = if count > 0 { "the items are numbered 1 to $count" } else { "the list is empty" }
+    fail Stopped { why: "there is no item ${number_text(i)}; $there" }
+}
+/// The items or letters from place `low` to `high`; places outside are left out.
+fn span(low: i64, high: i64, count: u64) -> (u64, u64) {
+    let to = std.num.min(std.num.max(high, 0).to_u64(), count)
+    (std.num.min(std.num.max(low - 1, 0).to_u64(), to), to)
+}
+fn cut(v: Value, from: u64, to: u64) -> Value {
+    if v is .Text(x) { .Text(from_letters(letters(x)[from..to])) } else { .List(v.list()[from..to].to_vec()) }
+}
+fn Machine.at(m: Machine, variable: u64) -> u64 { m.stands[variable] }
+
+fn Machine.pair(mut m: Machine, p: Program, n: Node) -> (Value, Value) fails { Stopped } {
+    let a = m.value(p, n.kids[0])?
+    let b = m.value(p, n.kids[1])?
+    (a, b)
+}
+/// The items of kids `from` and on.
+fn Machine.items(mut m: Machine, p: Program, n: Node, from: u64) -> Vec<Value> fails { Stopped } {
+    let out: Vec<Value> = []
+    for i in from..n.kids.len() { out.push(m.value(p, n.kids[i])?) }
+    out
+}
+fn Machine.number(mut m: Machine, p: Program, n: Node) -> f64 fails { Stopped } {
+    match n.op {
+        .Constant => return n.number
+        .Item => {
+            let i = m.number(p, n.kids[0])?
+            let at = m.at(n.of)
+            let k = place_in(m.values[at].count(), i)?
+            return if m.values[at] is .List(l) { l[k].number() } else { std.f64.NAN }
+        }
+        .Either => return if m.holds(p, n.kids[0])? { m.number(p, n.kids[1])? } else { m.number(p, n.kids[2])? }
+        .ItemOr => {
+            // the first kid if the list is empty, otherwise an item that the second kid chooses
+            let count = m.values[m.at(n.of)].count()
+            if count == 0 { return m.number(p, n.kids[0])? }
+            let i = modulo(std.f64.floor(std.f64.abs(m.number(p, n.kids[1])?)), count.to_f64()).to_u64()
+            return if m.values[m.at(n.of)] is .List(l) { l[i].number() } else { std.f64.NAN }
+        }
+        .EntryOr => {
+            let k = m.value(p, n.kids[0])?.text()
+            if m.values[m.at(n.of)] is .Table(t) {
+                for (name, v) in t { if name == k { return v } }
+            }
+            return m.number(p, n.kids[1])?
+        }
+        .ItemOfTwo => {
+            let i = m.number(p, n.kids[0])?
+            let first = m.value(p, n.kids[1])?
+            let _ = m.value(p, n.kids[2])?
+            return if modulo(std.f64.floor(std.f64.abs(i)), 2.0) == 0.0 { first.number() } else { 7.0 }
+        }
+        .Place => {
+            let (x, l) = m.pair(p, n)?
+            let i: u64 = 0
+            for y in l.list() {
+                i += 1
+                if are_same(x, y) { return i.to_f64() }
+            }
+            return 0.0
+        }
+        .Axis => return m.value(p, n.kids[0])?.position()[n.of]
+        .Length => return m.value(p, n.kids[0])?.count().to_f64()
+        .Size | .Opposite | .Root | .Whole | .Seven => {
+            let x = m.number(p, n.kids[0])?
+            return match n.op {
+                .Size => std.f64.abs(x)
+                .Opposite => -x
+                .Root => std.f64.sqrt(x)
+                .Whole => std.f64.floor(x)
+                _ => modulo(std.f64.floor(x), 7.0)
+            }
+        }
+        .Plus | .Minus | .Times | .Over | .Low | .High | .Kept => {
+            let a = m.number(p, n.kids[0])?
+            let b = m.number(p, n.kids[1])?
+            return match n.op {
+                .Plus => a + b
+                .Minus => a - b
+                .Times => a * b
+                .Over => a / b
+                .Low => if a < b { a } else { b }
+                .High => if a > b { a } else { b }
+                _ => kept_small(a * b)
+            }
+        }
+        _ => ()
+    }
+    m.value(p, n)?.number()
+}
+fn Machine.value(mut m: Machine, p: Program, n: Node) -> Value fails { Stopped } {
+    m.tick()?
+    match n.op {
+        .Variable => m.values[m.at(n.of)].clone()
+        .Words => .Text(n.text.clone())
+        .Joined => {
+            let (a, b) = m.pair(p, n)?
+            if a is .Text(x) { return .Text("$x${b.text()}") }
+            let l = a.list()
+            for y in b.list() { l.push(y.clone()) }
+            .List(l)
+        }
+        .Shown => .Text(m.value(p, n.kids[0])?.show())
+        .Part => {
+            let a = m.value(p, n.kids[0])?
+            let (from, to) = span(n.of.to_i64(), n.number.to_i64(), a.count())
+            cut(a, from, to)
+        }
+        .Reversed => {
+            let a = m.value(p, n.kids[0])?
+            if a is .Text(x) {
+                let l = letters(x)
+                l.reverse()
+                return .Text(from_letters(l))
+            }
+            let l = a.list()
+            l.reverse()
+            .List(l)
+        }
+        .Dashed => {
+            let words: Vec<str> = []
+            for x in m.value(p, n.kids[0])?.list() { words.push(x.text()) }
+            .Text(std.text.join(words, "-"))
+        }
+        .Replaced => .Text(m.value(p, n.kids[0])?.text().replace("a", "oo"))
+        .Last => {
+            // the last item of a list with one more item: always that one
+            let (_, b) = m.pair(p, n)?
+            b
+        }
+        .Point => .Position([m.number(p, n.kids[0])?, m.number(p, n.kids[1])?, m.number(p, n.kids[2])?])
+        .Added | .Taken => {
+            let (a, b) = m.pair(p, n)?
+            let (x, y) = (a.position(), b.position())
+            let to: [f64; 3] = [0.0; 3]
+            for i in 0..3u64 { to[i] = if n.op == .Added { x[i] + y[i] } else { x[i] - y[i] } }
+            .Position(to)
+        }
+        .Halved => {
+            let x = m.value(p, n.kids[0])?.position()
+            .Position([x[0] * 0.5, x[1] * 0.5, x[2] * 0.5])
+        }
+        .Listed => .List(m.items(p, n, 0)?)
+        .Split => {
+            let l: Vec<Value> = []
+            for x in m.value(p, n.kids[0])?.text().split("a") { l.push(.Text(x.clone())) }
+            .List(l)
+        }
+        .Sorted => {
+            let l = m.value(p, n.kids[0])?.list()
+            l.sort_by { a, b =>
+                let (x, y) = (a.number(), b.number())
+                if x < y { .Less } else if x > y { .Greater } else { .Equal }
+            }
+            .List(l)
+        }
+        .Keys => {
+            let l: Vec<Value> = []
+            if m.values[m.at(n.of)] is .Table(t) { for (k, _) in t { l.push(.Text(k.clone())) } }
+            .List(l)
+        }
+        .Empty => .Table([])
+        .Call => {
+            let given = m.items(p, n, 0)?
+            let w = p.calculations[n.of]
+            for i in 0..given.len() {
+                m.stands[w.inputs[i]] = w.inputs[i]
+                m.values[w.inputs[i]] = given[i].clone()
+            }
+            if m.steps_of(p, w.steps)? == .Answered { m.answer.clone() } else { m.value(p, w.answer[0])? }
+        }
+        _ => .Number(m.number(p, n)?)
+    }
+}
+fn Machine.holds(mut m: Machine, p: Program, n: Node) -> bool fails { Stopped } {
+    m.tick()?
+    match n.op {
+        .Less => m.number(p, n.kids[0])? < m.number(p, n.kids[1])?
+        .AtLeast => m.number(p, n.kids[0])? >= m.number(p, n.kids[1])?
+        .Both => m.number(p, n.kids[0])? < 3.0 && m.number(p, n.kids[1])? > 1.0
+        .OneOf => m.number(p, n.kids[0])? < 3.0 || m.number(p, n.kids[1])? > 1.0
+        .IsEmpty => m.value(p, n.kids[0])?.count() == 0
+        .Contains => {
+            let (a, b) = m.pair(p, n)?
+            if a is .Text(x) { return x.contains(b.text()) }
+            for x in a.list() { if are_same(x, b) { return true } }
+            false
+        }
+        _ => {
+            let (a, b) = m.pair(p, n)?
+            are_same(a, b)
+        }
+    }
+}
+fn Machine.steps_of(mut m: Machine, p: Program, steps: [Step]) -> After fails { Stopped } {
+    for s in steps {
+        let next = m.step(p, s)?
+        if next != .On { return next }
+    }
+    .On
+}
+/// One round of a loop; true if it was the last.
+fn Machine.round(mut m: Machine, p: Program, s: Step, mut end: After) -> bool fails { Stopped } {
+    m.tick()?
+    let next = m.steps_of(p, s.inside)?
+    if next == .Answered { end = next }
+    next == .Answered || next == .Left
+}
+/// Takes a list out of its place, to be changed and put back.
+fn Machine.taken(mut m: Machine, at: u64) -> Vec<Value> {
+    match move std.mem.replace(mut m.values[at], .Number(0.0)) {
+        .List(l) => l
+        _ => []
+    }
+}
+fn Machine.set(mut m: Machine, variable: u64, move v: Value) {
+    let at = m.at(variable)
+    m.values[at] = v
+}
+fn Machine.step(mut m: Machine, p: Program, s: Step) -> After fails { Stopped } {
+    m.tick()?
+    let at = m.at(s.of)
+    let end: After = .On
+    match s.act {
+        .Let => {
+            let v = m.value(p, s.values[0])?
+            m.stands[s.of] = s.of
+            m.values[s.of] = v
+        }
+        .Become => {
+            let v = m.value(p, s.values[0])?
+            m.set(s.of, v)
+        }
+        .Add => if m.values[at].count() < 9 {
+            let v = m.value(p, s.values[0])?
+            let l = m.taken(at)
+            l.push(v)
+            m.values[at] = .List(l)
+        }
+        .AddFirst => {
+            let n = m.values[at].count()
+            if n >= 1 && n <= 9 {
+                let l: Vec<Value> = [m.value(p, s.values[0])?]
+                for x in m.values[at].list() { l.push(x.clone()) }
+                m.values[at] = .List(l)
+            }
+        }
+        .DropLast => {
+            let l = m.taken(at)
+            let _ = try l.pop()
+            m.values[at] = .List(l)
+        }
+        .SetItem => {
+            let n = m.values[at].count()
+            if n > 0 {
+                let v = m.value(p, s.values[1])?
+                let i = modulo(std.f64.floor(std.f64.abs(m.number(p, s.values[0])?)), n.to_f64()).to_u64()
+                let l = m.taken(at)
+                l[i] = v
+                m.values[at] = .List(l)
+            }
+        }
+        .SetEntry => {
+            let v = m.number(p, s.values[1])?
+            let k = m.value(p, s.values[0])?.text()
+            let t = m.values[at].table()
+            let i: u64 = 0
+            while i < t.len() && t[i].0 != k { i += 1 }
+            if i < t.len() { t[i] = (k, v) } else { t.push((k, v)) }
+            m.values[at] = .Table(t)
+        }
+        .Grow => {
+            let v = m.number(p, s.values[0])?
+            m.values[at] = .Number(kept_small(m.values[at].number() + v))
+        }
+        .Tame => {
+            let x = m.values[at].position()
+            if std.f64.sqrt(x[0] * x[0] + x[1] * x[1] + x[2] * x[2]) > 100000.0 { m.values[at] = .Position([1.0, 2.0, 3.0]) }
+        }
+        .Cut => {
+            let (from, to) = span(1, 12, m.values[at].count())
+            m.values[at] = cut(m.values[at], from, to)
+        }
+        .Say => {
+            let v = m.value(p, s.values[0])?.show()
+            m.out.push(v)
+            m.out.push("\n")
+        }
+        .If => return if m.holds(p, s.values[0])? { m.steps_of(p, s.inside)? } else { m.steps_of(p, s.other)? }
+        .Count => for i in s.low..s.high + 1 {
+            m.set(s.of, .Number(i.to_f64()))
+            if m.round(p, s, mut end)? { break }
+        }
+        .Through => {
+            let (first, last) = (m.number(p, s.values[0])?.to_i64(), m.number(p, s.values[1])?.to_i64())
+            for i in first..last + 1 {
+                m.stands[s.of] = s.of
+                m.values[s.of] = .Number(i.to_f64())
+                if m.round(p, s, mut end)? { break }
+            }
+        }
+        .Each => for x in m.value(p, s.values[0])?.list() {
+            m.stands[s.of] = s.of
+            m.values[s.of] = x.clone()
+            if m.round(p, s, mut end)? { break }
+        }
+        .Repeat => for _ in 0..s.high { if m.round(p, s, mut end)? { break } }
+        .While => while m.values[at].number() < s.high.to_f64() {
+            m.values[at] = .Number(m.values[at].number() + 1.0)
+            if m.round(p, s, mut end)? { break }
+        }
+        .Leave => if m.holds(p, s.values[0])? { return .Left }
+        .Next => if m.holds(p, s.values[0])? { return .Skipped }
+        .Answer => if m.holds(p, s.values[0])? {
+            m.answer = m.value(p, s.values[1])?
+            return .Answered
+        }
+        .Do => {
+            let w = p.procedures[s.of]
+            for i in 0..w.inputs.len() {
+                let (to, from) = (w.inputs[i], m.at(s.given[i]))
+                // Lists and tables are handed over themselves, everything else as a copy.
+                let itself = m.values[from] is .List(_) || m.values[from] is .Table(_)
+                m.stands[to] = if itself { from } else { to }
+                if !itself { m.values[to] = m.values[from].clone() }
+            }
+            let _ = m.steps_of(p, w.steps)?
+        }
+        .ItemBecomes | .ItemGrows => {
+            let v = m.number(p, s.values[0])?
+            let i = m.number(p, s.values[1])?
+            let k = place_in(m.values[at].count(), i)?
+            let l = m.taken(at)
+            l[k] = .Number(if s.act == .ItemGrows { l[k].number() + v } else { v })
+            m.values[at] = .List(l)
+        }
+    }
+    end
+}
+/// What the program prints, and why it stops if it does not reach its end.
+fn Program.carried_out(p: Program) -> (str, str) {
+    let m = Machine.new(p.names)
+    match try m.steps_of(p, p.main) {
+        .Ok(_) => (m.out.clone(), "")
+        .Err(Stopped { why }) => (m.out.clone(), why)
+    }
+}

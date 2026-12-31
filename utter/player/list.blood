@@ -73,108 +73,176 @@ fn table_make(t: u64, cap: u64, owned: bool) -> u64 needs { std.Unsafe, Machine 
 }
 
 // ---------------------------------------------------------------- finding an entry
+/// What stands in front of a table, read at once.
+@derive(Copy) @repr(C)
+struct TableHead { count: u64, used: u64, room: u64, entries: u64, index: u64, slots: u64, kind: u64, owned: u64 }
+@inline(always)
+fn table_at(t: u64) -> TableHead needs { std.Unsafe } { std.ffi.MutPtr.from_raw<TableHead>(t).read() }
+/// An entry. A value that is no position leaves 16 bytes free: there stand the letters of a short key once more, so
+/// that finding it never looks at the key's own memory, which is far away in a large table.
+@derive(Copy) @repr(C)
+struct Entry { hash: u64, key: u64, value: u64, letters: Letters }
+@overflow(wrap) @inline(always)
+fn entry_at(e: u64) -> Entry needs { std.Unsafe } { std.ffi.MutPtr.from_raw<Entry>(e).read() }
+@overflow(wrap) @inline(always)
+fn put_entry(e: u64, v: Entry) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<Entry>(e).write(v) }
+const ENTRY_LETTERS: u64 = 24
+/// Stands where the letters of a short key would, and is no short key.
+const LONG_KEY: Letters = Letters { first: 0, rest: 0xffff_ffff_ffff_ffff }
+
 @overflow(wrap) @inline(always)
 fn mix_words(a: u64, b: u64) -> u64 { (a * b) ^ a.mul_hi(b) }
 const HASH_A: u64 = 0xa0761d6478bd642f
 const HASH_B: u64 = 0xe7037ed1a0b428db
 @overflow(wrap) @inline(always)
-fn hash_key(key: u64, kt: u64) -> u64 needs { std.Unsafe } {
-    if kt != TEXT {
-        let k = if (key << 1) == 0 { 0 } else { key } // both zeros are the same key
-        return mix_words(k ^ HASH_A, HASH_B) | 1
-    }
-    let p = key + LETTERS
-    let n = u64_at(key)
-    let h = HASH_A ^ n
-    let last: u64 = 0
-    if n >= 8 {
-        let i: u64 = 0
-        while i + 8 < n {
-            h = mix_words(h ^ u64_at(p + i), HASH_B)
-            i += 8
-        }
-        last = u64_at(p + n - 8)
-    } else if n >= 4 {
-        last = u32_at(p).to_u64() | u32_at(p + n - 4).to_u64() << 32
-    } else if n > 0 {
-        last = u8_at(p).to_u64() | u8_at(p + n / 2).to_u64() << 8 | u8_at(p + n - 1).to_u64() << 16
-    }
-    mix_words(h ^ last, HASH_B) | 1
+fn hash_number(key: u64) -> u64 {
+    let k = if (key << 1) == 0 { 0 } else { key } // both zeros are the same key
+    mix_words(k ^ HASH_A, HASH_B) | 1
 }
 @overflow(wrap) @inline(always)
-fn same_key(a: u64, b: u64, kt: u64) -> bool needs { std.Unsafe } {
-    if kt == TEXT { return u64_at(a) == u64_at(b) && same_bytes(a + LETTERS, b + LETTERS, u64_at(a)) }
-    std.f64.from_bits(a) == std.f64.from_bits(b)
-}
+fn hash_letters(w: Letters) -> u64 { mix_words(w.first ^ HASH_A, w.rest ^ HASH_B) | 1 }
+/// For keys of 16 bytes and more.
 @overflow(wrap) @inline
-fn index_put(t: u64, e: u64, hash: u64) needs { std.Unsafe } {
-    let index = u64_at(t + INDEX)
-    let last = u64_at(t + SLOTS) - 1
+fn hash_long(key: u64, n: u64) -> u64 needs { std.Unsafe } {
+    let p = key + LETTERS
+    let h = HASH_A ^ n
+    let i: u64 = 0
+    while i + 8 < n {
+        h = mix_words(h ^ u64_at(p + i), HASH_B)
+        i += 8
+    }
+    mix_words(h ^ u64_at(p + n - 8), HASH_B) | 1
+}
+@overflow(wrap)
+fn hash_key(key: u64, kt: u64) -> u64 needs { std.Unsafe } {
+    if kt != TEXT { return hash_number(key) }
+    let n = u64_at(key)
+    if n < 16 { hash_letters(letters_at(key, n)) } else { hash_long(key, n) }
+}
+/// Do entries of this kind of table hold the letters of short keys?
+@inline(always)
+fn has_letters(kind: u64) -> bool { ((kind >> 8) & 15) != POSITION }
+@overflow(wrap) @inline(always)
+fn index_put(index: u64, slots: u64, e: u64, hash: u64) needs { std.Unsafe } {
+    let last = slots - 1
     let s = hash & last
     while u32_at(index + s * 4) != 0 { s = (s + 1) & last }
     put_u32(index + s * 4, (e + 1).to_u32())
 }
-/// The address of the entry with this key, or 0.
+/// The address of the entry with this key, or 0; or ELSEWHERE if only `table_find` can say it. Whoever asks goes on to
+/// other functions as the last thing it does: then the usual case has nothing to put aside, and costs a third less.
 @overflow(wrap) @inline(always)
-fn table_find(t: u64, key: u64, h: u64) -> u64 needs { std.Unsafe } {
-    let index = u64_at(t + INDEX)
-    let entries = u64_at(t + ENTRIES)
-    let last = u64_at(t + SLOTS) - 1
-    let kt = key_type(t)
+fn find_quickly(t: u64, key: u64) -> u64 needs { std.Unsafe } {
+    let m = table_at(t)
+    let last = m.slots - 1
+    if (m.kind & 0xf0) == TEXT << 4 {
+        let n = u64_at(key)
+        if n >= 16 || !has_letters(m.kind) || !can_read_16(key + LETTERS) { return ELSEWHERE }
+        let w = short_letters(key, n)
+        let s = hash_letters(w) & last
+        while true {
+            let e = u32_at(m.index + s * 4).to_u64()
+            if e == 0 { return 0 }
+            let at = m.entries + (e - 1) * ENTRY_SIZE
+            let x = std.ffi.MutPtr.from_raw<Letters>(at + ENTRY_LETTERS).read()
+            if ((x.first ^ w.first) | (x.rest ^ w.rest)) == 0 { return at }
+            s = (s + 1) & last
+        }
+    }
+    let k = std.f64.from_bits(key)
+    let s = hash_number(key) & last
+    while true {
+        let e = u32_at(m.index + s * 4).to_u64()
+        if e == 0 { return 0 }
+        let at = m.entries + (e - 1) * ENTRY_SIZE
+        if f64_at(at + KEY) == k { return at }
+        s = (s + 1) & last
+    }
+    0
+}
+const ELSEWHERE: u64 = 1
+/// The address of the entry with this key, or 0. A text that `find_quickly` leaves over is compared where it stands.
+@overflow(wrap) @inline(never)
+fn table_find(t: u64, key: u64) -> u64 needs { std.Unsafe } {
+    let quickly = find_quickly(t, key)
+    if quickly != ELSEWHERE { return quickly }
+    let m = table_at(t)
+    let n = u64_at(key)
+    let h = hash_key(key, TEXT)
+    let last = m.slots - 1
     let s = h & last
     while true {
-        let e = u32_at(index + s * 4).to_u64()
+        let e = u32_at(m.index + s * 4).to_u64()
         if e == 0 { return 0 }
-        let at = entries + (e - 1) * ENTRY_SIZE
-        if u64_at(at) == h && same_key(u64_at(at + KEY), key, kt) { return at }
+        let at = m.entries + (e - 1) * ENTRY_SIZE
+        if u64_at(at) == h {
+            let other = u64_at(at + KEY)
+            if u64_at(other) == n && same_bytes(other + LETTERS, key + LETTERS, n) { return at }
+        }
         s = (s + 1) & last
     }
     0
 }
 /// Adds an entry with a value of zeros; gives its address.
 @overflow(wrap) @inline
-fn table_add(t: u64, owned_key: u64, h: u64) -> u64 needs { std.Unsafe, Machine } {
+fn table_add(t: u64, owned_key: u64) -> u64 needs { std.Unsafe, Machine } {
     if u64_at(t + USED) == u64_at(t + TABLE_ROOM) { table_grow(t) }
-    let used = u64_at(t + USED)
-    let e = u64_at(t + ENTRIES) + used * ENTRY_SIZE
-    put_u64(e, h)
-    put_u64(e + KEY, owned_key)
-    put_u64(e + VALUE, 0)
-    put_u64(e + VALUE + 8, 0)
-    put_u64(e + VALUE + 16, 0)
-    index_put(t, used, h)
-    put_u64(t, u64_at(t) + 1)
-    put_u64(t + USED, used + 1)
+    let m = table_at(t)
+    let e = m.entries + m.used * ENTRY_SIZE
+    let hash: u64 = 0
+    let w = Letters { first: 0, rest: 0 }
+    if (m.kind & 0xf0) == TEXT << 4 {
+        let n = u64_at(owned_key)
+        if n < 16 {
+            w = letters_at(owned_key, n)
+            hash = hash_letters(w)
+        } else {
+            w = LONG_KEY
+            hash = hash_long(owned_key, n)
+        }
+        if !has_letters(m.kind) { w = Letters { first: 0, rest: 0 } }
+    } else {
+        hash = hash_number(owned_key)
+    }
+    put_entry(e, Entry { hash, key: owned_key, value: 0, letters: w })
+    index_put(m.index, m.slots, m.used, hash)
+    put_u64(t, m.count + 1)
+    put_u64(t + USED, m.used + 1)
     e
 }
 /// Makes room, and forgets removed entries.
 @overflow(wrap) @inline(never)
 fn table_grow(t: u64) needs { std.Unsafe, Machine } {
-    let owned = u64_at(t + TABLE_OWNED) != 0
-    let cap = u64_at(t) * 2 + 8
-    let n = table_make(u64_at(t + TABLE_TYPE), cap, owned)
-    let from = u64_at(t + ENTRIES)
-    let to = u64_at(n + ENTRIES)
+    let m = table_at(t)
+    let owned = m.owned != 0
+    let cap = m.count * 2 + 8
+    let n = table_at(table_make(m.kind, cap, owned))
     let used: u64 = 0
-    for i in 0..u64_at(t + USED) {
-        let e = from + i * ENTRY_SIZE
-        let h = u64_at(e)
-        if h != 0 {
-            copy_bytes(to + used * ENTRY_SIZE, e, ENTRY_SIZE)
-            index_put(n, used, h)
+    if m.count == m.used {
+        copy_bytes(n.entries, m.entries, m.used * ENTRY_SIZE)
+        while used < m.used {
+            index_put(n.index, n.slots, used, u64_at(n.entries + used * ENTRY_SIZE))
             used += 1
+        }
+    } else {
+        for i in 0..m.used {
+            let e = entry_at(m.entries + i * ENTRY_SIZE)
+            if e.hash != 0 {
+                put_entry(n.entries + used * ENTRY_SIZE, e)
+                index_put(n.index, n.slots, used, e.hash)
+                used += 1
+            }
         }
     }
     if owned {
-        drop_block(from)
-        drop_block(u64_at(t + INDEX))
+        drop_block(m.entries)
+        drop_block(m.index)
     }
-    put_u64(t + ENTRIES, to)
-    put_u64(t + INDEX, u64_at(n + INDEX))
-    put_u64(t + TABLE_ROOM, cap)
-    put_u64(t + SLOTS, u64_at(n + SLOTS))
     put_u64(t + USED, used)
-    if owned { drop_block(n) }
+    put_u64(t + TABLE_ROOM, cap)
+    put_u64(t + ENTRIES, n.entries)
+    put_u64(t + INDEX, n.index)
+    put_u64(t + SLOTS, n.slots)
 }
 
 // ---------------------------------------------------------------- copies, and the end of a value
@@ -217,10 +285,9 @@ fn copy_value(v: u64, t: u64, owned: bool) -> u64 needs { std.Unsafe, Machine } 
     let from = u64_at(v + ENTRIES)
     for i in 0..u64_at(v + USED) {
         let e = from + i * ENTRY_SIZE
-        let h = u64_at(e)
-        if h == 0 { continue }
+        if u64_at(e) == 0 { continue }
         let key = u64_at(e + KEY)
-        let to = table_add(n, if kt == TEXT { copy_value(key, TEXT, owned) } else { key }, h)
+        let to = table_add(n, if kt == TEXT { copy_value(key, TEXT, owned) } else { key })
         copy_item(to + VALUE, e + VALUE, vt, owned)
     }
     n
@@ -373,9 +440,8 @@ fn same_value(x: u64, y: u64, t: u64) -> bool needs { std.Unsafe } {
     let entries = u64_at(x + ENTRIES)
     for i in 0..u64_at(x + USED) {
         let e = entries + i * ENTRY_SIZE
-        let h = u64_at(e)
-        if h == 0 { continue }
-        let other = table_find(y, u64_at(e + KEY), h)
+        if u64_at(e) == 0 { continue }
+        let other = table_find(y, u64_at(e + KEY))
         if other == 0 || !same_item(e + VALUE, other + VALUE, vt) { return false }
     }
     true
@@ -640,18 +706,22 @@ fn sort_texts(from: u64, count: u64) needs { std.Unsafe } {
 
 // ---------------------------------------------------------------- tables
 /// The address of the value with this key. `make`: add it if it is missing, otherwise stop the program.
-@overflow(wrap)
+@overflow(wrap) @inline
 fn entry(t: u64, key: u64, make: bool, place: u64) -> u64 needs { std.Unsafe, Machine } {
+    let e = find_quickly(t, key)
+    if e > ELSEWHERE { e + VALUE } else { entry_slowly(t, key, make, place) }
+}
+@overflow(wrap) @inline(never)
+fn entry_slowly(t: u64, key: u64, make: bool, place: u64) -> u64 needs { std.Unsafe, Machine } {
+    let there = table_find(t, key)
+    if there != 0 { return there + VALUE }
     let kt = key_type(t)
-    let h = hash_key(key, kt)
-    let e = table_find(t, key, h)
-    if e != 0 { return e + VALUE }
     if !make {
         put_u64(APPEND_SLOT, key)
         fail_with(place, NO_ENTRY, 0.0, 0, show_item(APPEND_SLOT, kt))
     }
     let owned = u64_at(t + TABLE_OWNED) != 0
-    e = table_add(t, if kt == TEXT { copy_value(key, TEXT, owned) } else { key }, h)
+    let e = table_add(t, if kt == TEXT { copy_value(key, TEXT, owned) } else { key })
     let vt = value_type(t)
     if is_address(vt) { put_u64(e + VALUE, empty_value(vt, owned)) }
     e + VALUE
@@ -659,13 +729,18 @@ fn entry(t: u64, key: u64, make: bool, place: u64) -> u64 needs { std.Unsafe, Ma
 /// The address of the value, or 0.
 @overflow(wrap) @inline
 fn look(t: u64, key: u64) -> u64 needs { std.Unsafe } {
-    let e = table_find(t, key, hash_key(key, key_type(t)))
+    let e = find_quickly(t, key)
+    if e > ELSEWHERE { e + VALUE } else if e == 0 { 0 } else { look_slowly(t, key) }
+}
+@overflow(wrap) @inline(never)
+fn look_slowly(t: u64, key: u64) -> u64 needs { std.Unsafe } {
+    let e = table_find(t, key)
     if e == 0 { 0 } else { e + VALUE }
 }
 @overflow(wrap)
 fn drop_entry(t: u64, key: u64) needs { std.Unsafe } {
     let kt = key_type(t)
-    let x = table_find(t, key, hash_key(key, kt))
+    let x = table_find(t, key)
     if x == 0 { return }
     let h = u64_at(x)
     if u64_at(t + TABLE_OWNED) != 0 {

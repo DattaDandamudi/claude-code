@@ -1,0 +1,103 @@
+/// `utter serve` as an editor uses it: a program that stays, and answers each message before the next one comes. What it
+/// answers is tested in compiler/serve_tests.blood; here is what needs the running program.
+namespace tests
+
+/// How long an answer may take, in nanoseconds.
+const PATIENCE: u64 = 20_000_000_000
+
+struct Talk {
+    child: std.sys.IoChild
+    /// what the server wrote and nobody read yet
+    heard: std.bytes.Bytes
+}
+fn begin_talk() -> Talk needs { std.sys.Host, std.test.Asserts } fails { std.sys.IoError } {
+    let server = command(compiler()?, ["serve"], "")
+    Talk { child: std.sys.spawn_io(server, std.sys.SpawnOptions.piped())?, heard: std.bytes.Bytes.new() }
+}
+fn quoted(t: str) -> str { "\"${t.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", "\\n")}\"" }
+fn framed(body: str) -> str { "Content-Length: ${body.len()}\r\n\r\n$body" }
+fn message(rest: str) -> str { framed("{\"jsonrpc\":\"2.0\",$rest}") }
+fn told(method: str, params: str) -> str { message("\"method\":\"$method\",\"params\":$params") }
+fn asked(id: u64, method: str, params: str) -> str { message("\"id\":$id,\"method\":\"$method\",\"params\":$params") }
+fn opened(name: str, text: str) -> str {
+    let file = "\"uri\":\"file:///$name\",\"languageId\":\"utter\",\"version\":1,\"text\":${quoted(text)}"
+    told("textDocument/didOpen", "{\"textDocument\":{$file}}")
+}
+fn Talk.say(mut t: Talk, text: str) needs { std.test.Asserts } {
+    std.test.assert_msg((try t.child.write_all(std.bytes.of_str(text))) is .Ok(_), "the server does not listen to $text")
+}
+/// It waits for more.
+fn Talk.is_waiting(mut t: Talk) needs { std.test.Asserts } {
+    std.test.assert_msg((try t.child.wait_within(200_000_000)) is .Ok(.None), "the server left in the middle of a message")
+}
+/// The next message of the server, without its header.
+fn Talk.hear(mut t: Talk) -> str needs { std.test.Asserts } {
+    while true {
+        let all = std.text.from_utf8_lossy(t.heard.view_of())
+        if (try all.split_once("\r\n\r\n")) is .Ok(x) {
+            std.test.assert_msg(x.before.starts_with("Content-Length: "), "no length: ${x.before}")
+            let size = std.num.parse_u64(x.before[16..x.before.len()]) ?? 0
+            if x.after.len() >= size {
+                t.heard = std.bytes.Bytes.new()
+                t.heard.push_str(x.after[size..x.after.len()])
+                return x.after[0..size].clone()
+            }
+        }
+        let n = t.child.read_stdout_within(mut t.heard, PATIENCE) catch { std.sys.IoError { .. } => 0 }
+        std.test.assert_msg(n > 0, "the server stopped after: $all")
+    }
+    ""
+}
+fn has(message: str, parts: [str]) needs { std.test.Asserts } {
+    for p in parts { std.test.assert_msg(message.contains(p), "wanted $p\ngot $message") }
+}
+test "an editor talks to the running server" {
+    provide { std.sys.Host } {
+        let t = begin_talk()?
+        t.say(asked(1, "initialize", "{\"processId\":null,\"rootUri\":null,\"capabilities\":{}}"))
+        has(t.hear(), ["\"id\":1", "\"hoverProvider\":true", "\"name\":\"utter\""])
+        t.say(told("initialized", "{}"))
+        // a mistake appears, with columns in halves of UTF-16, and goes away again
+        t.say(opened("a%20b.utter", "Say \"Hello 🙂\".\nLet total be 4.\nIncrease total bye 3.\n"))
+        has(t.hear(), ["textDocument/publishDiagnostics", "file:///a%20b.utter", "\"start\":{\"line\":2,\"character\":15}"])
+        t.say(opened("a%20b.utter", "Say \"Hello 🙂\".\nLet total be 4.\nIncrease total by 3.\n"))
+        has(t.hear(), ["\"diagnostics\":[]"])
+        // a message in pieces, and with a header that is not known
+        let place = "{\"textDocument\":{\"uri\":\"file:///a%20b.utter\"},\"position\":{\"line\":1,\"character\":4}}"
+        let hover = asked(2, "textDocument/hover", place).replace("Content-Length", "content-type: x; y=z\r\nCONTENT-LENGTH")
+        t.say(hover[0..9])
+        t.is_waiting()
+        t.say(hover[9..70])
+        t.is_waiting()
+        t.say(hover[70..hover.len()])
+        has(t.hear(), ["\"id\":2", "Let total be 4"])
+        // several at once are answered in turn, in the language of each program
+        t.say("${opened("es.utter", "Di 2 más.")}${asked(3, "textDocument/formatting", place)}${asked(4, "no/such", "{}")}")
+        has(t.hear(), ["file:///es.utter", "No entiendo"])
+        has(t.hear(), ["\"id\":3", "\"result\":[]"])
+        has(t.hear(), ["\"id\":4", "\"error\":{\"code\":-32601"])
+        // a long text
+        let long = "Say 1 plus 2.\n".repeat(3000)
+        t.say("${opened("long.utter", long)}${asked(5, "textDocument/hover", place.replace("a%20b", "long"))}")
+        has(t.hear(), ["file:///long.utter", "\"diagnostics\":[]"])
+        has(t.hear(), ["\"id\":5", "1 plus 2"])
+        // broken messages are passed over
+        t.say("${framed("{\"jsonrpc\":")}${framed("[]")}${asked(6, "shutdown", "null")}")
+        has(t.hear(), ["\"id\":6", "\"result\":null"])
+        t.say(told("exit", "null"))
+        let Talk { child, .. } = t
+        let o = std.sys.IoChild.close(move child)?
+        let code = ending(o.status)
+        std.test.assert_msg(code == 0 && o.stderr.is_empty(), "the server ended with $code: ${o.stderr}")
+    }
+}
+/// Leaving without a goodbye is a mistake of the editor; an end of all input is not.
+test "how the server ends" {
+    provide { std.sys.Host } {
+        let program = compiler()?
+        assert run_with(program, ["serve"], "", std.bytes.of_str(told("exit", "null")))?.code == 1
+        let goodbye = "${asked(1, "shutdown", "null")}${told("exit", "null")}"
+        assert run_with(program, ["serve"], "", std.bytes.of_str(goodbye))?.code == 0
+        assert run_with(program, ["serve"], "", [])?.code == 0
+    }
+}

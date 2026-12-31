@@ -167,7 +167,9 @@ for each pixel light:
         n0 = n0 * either(dot(n0, dir0) > 0, -1, 1)
         p = turned(wp - inst_at[i], s, c) / scale
         flat = turned_back(n0, s, c)
-        foot = z / focus / max(abs(dot(dir, flat)), 0.18)
+        # How large a point of the picture is there. Many rounds, each a part of a pixel aside, make the final picture, so what
+        # is a little finer than its pixels still counts. On what is seen from the side: between its short and its long way.
+        foot = z * real(wide) / real(full_wide) * 0.7 / (focus * sqrt(max(abs(dot(dir, flat)), 0.05)))
         when has_ground != 0:
             when tri_mat[tri] == 10:
                 e = max(0.4, foot)

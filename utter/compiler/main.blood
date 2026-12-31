@@ -134,8 +134,10 @@ fn Share.build(s: Share, p: Loaded, out: str, cpu: str) needs { std.sys.Fs, std.
     let c = s.compile(p)?
     let middle = std.sys.Clock.now()
     let player = s.player()?
-    let texts = s.formulas()?
-    let bytes = c.finish(texts, player, levels_for(cpu)) catch {
+    let levels = levels_for(cpu)
+    let steps: Option<utter.picture.Steps> = .None
+    if !is_script(c.module) { steps = .Some(s.steps(levels)?) }
+    let bytes = c.finish(move steps, player, levels) catch {
         Say { text, with } => fail Problem.new(Say { text: move text, with: move with }.to(l))
     }
     let end = std.sys.Clock.now()

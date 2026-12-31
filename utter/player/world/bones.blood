@@ -1,0 +1,570 @@
+/// How the skin of finely made models follows the bones.
+///
+/// Every corner knows up to four bones and how much it follows each. Near a joint the share passes softly from one bone
+/// to the next, over about the limb's radius to each side. A bone counts only if the way to it leads
+/// through the thing: the inside of an arm does not follow the ribs beside it, and no finger follows another.
+///
+/// Mixing the moved places of a corner would make a bent elbow thin and a turned wrist collapse. So every corner also
+/// knows its pivot, a point on the bones inside of the limb. A corner is turned around its pivot by the mixed turn of its
+/// bones, and only the pivot itself is mixed (Le and Hodgins, Real-time skeletal skinning with optimized centers of
+/// rotation, 2016). The distance to the inside of the limb stays what it was, so the limb keeps its thickness.
+///
+/// What the drawing has to do for each corner, with the turn q (a quaternion) and shift t of each bone from `turns_of`:
+///
+///     q = the sum of weight * q of its bones, each first multiplied by -1 if its product with the first is below 0
+///     q = q / length of q
+///     place     = q turns (place - pivot), plus the sum of weight * (q of the bone turns pivot, plus t of the bone)
+///     direction = q turns direction
+///
+/// `Turn.mixed` below does exactly that. A corner without bones has the weights 0 and stays where it is: leave it out,
+/// the sum would be 0.
+///
+/// Balls around clusters. If all corners follow one bone, the ball of the rest pose moves with it. Otherwise: a corner is
+/// always exactly as far from its moved pivot as in the rest pose, and the moved pivot lies between the places to which
+/// the single bones move it. So take the ball around the pivots of the cluster, move it with each bone that has a weight
+/// in the cluster, take the ball around those, and make it larger by the greatest distance of a corner from its pivot.
+/// The ball of the rest pose moved with each bone is NOT enough: at a bent joint corners leave it by up to the thickness
+/// of the limb, however small the cluster is.
+namespace player.world
+
+/// So that the number of a bone fits in 8 bits. The compiler allows no more.
+const MOST_BONES: u64 = 256
+/// A bone in the rest pose; the radius of the limb around its middle and at both ends, where bones that meet have the
+/// same; the bone it hangs on (NONE: on nothing).
+@derive(Copy)
+pub struct Bone { from: Point, to: Point, radius: f32, begins: f32, ends: f32, hangs: u32 }
+/// Where a bone is after a move: turned by the quaternion x, y, z, w around the origin of the thing, then shifted.
+@derive(Copy) @repr(C)
+pub struct Turn { x: f32, y: f32, z: f32, w: f32, shift: Point }
+
+/// The place on a bone nearest to p.
+@overflow(wrap) @inline(always)
+fn Bone.nearest(b: Bone, p: Point) -> Point {
+    let d = b.to.minus(b.from)
+    let l = d.dot(d)
+    if l < 1.0e-12 { return b.from }
+    b.from.plus(d.times(clamp(p.minus(b.from).dot(d) / l, 0.0, 1.0)))
+}
+/// The radius of the limb around the place `at` of a bone.
+@overflow(wrap) @inline(always)
+fn Bone.thick(b: Bone, at: Point) -> f32 {
+    let along = at.minus(b.from).length() / most(b.to.minus(b.from).length(), 1.0e-6)
+    if along < 0.5 { b.begins + (b.radius - b.begins) * along * 2.0 } else { b.radius + (b.ends - b.radius) * (along * 2.0 - 1.0) }
+}
+/// The bones of a kind in one variant. `near` lists all parts of the thing.
+@overflow(wrap)
+pub fn bones_of(m: Model, near: Row<Neighbor>, near_count: u64) -> Row<Bone> needs { std.Unsafe, player.Machine, Work } {
+    let n = std.num.min(m.bones.to_u64(), MOST_BONES)
+    let bones = row<Bone>(claim(n * std.mem.size_of<Bone>() + 64))
+    let block = claim(64 * 8)
+    put_same(block, m.variant)
+    for b in 0..n {
+        let r = row<f32>(block + 64)
+        Work.shape(m.bone_rest, (m.first_bone.to_u64() + b).to_i64(), block, r.at)
+        let hangs = if m.hangs == 0 { NONE } else { player.u32_at(m.hangs + b * 16) }
+        bones.set(b, Bone { from: point(r.get(0), r.get(16), r.get(32)), to: point(r.get(48), r.get(64), r.get(80)), radius: 0.0, begins: 0.0, ends: 0.0, hangs: hangs })
+    }
+    release(block)
+    let t = Tree.only_for(m)
+    let work = row<Weighing>(claim(std.mem.size_of<Weighing>()))
+    work.set(0, Weighing {
+        tree: t, points: row(0), np: 0, bones: bones, count: n, near: near, near_count: near_count, corners: row(0), first: row(0), at: row(0),
+        to: row(0), shares: row(0), next_to: row(0), next_shares: row(0), dress: Dress.none(),
+    })
+    player.parallel(Work.measure_limb().raw(), work.at, n)
+    work.release()
+    t.asked.release()
+    for b in 0..n {
+        let c = bones.get(b)
+        if c.hangs == NONE || c.hangs.to_u64() >= n { continue }
+        let up = bones.get(c.hangs.to_u64())
+        if c.from.minus(up.to).length() > 0.5 * least(c.radius, up.radius) { continue }
+        c.begins = std.f32.sqrt(c.radius * up.radius)
+        up.ends = c.begins
+        bones.set(b, c)
+        bones.set(c.hangs.to_u64(), up)
+    }
+    bones
+}
+@derive(Copy)
+struct Weighing {
+    tree: Tree
+    points: Row<Point>
+    np: u64
+    bones: Row<Bone>
+    count: u64
+    near: Row<Neighbor>
+    near_count: u64
+    /// the triangles of the mesh, and for each point those that have it
+    corners: Row<u32>
+    first: Row<u32>
+    at: Row<u32>
+    /// for each point: four bones and their shares, now and after the next pass
+    to: Row<u32>
+    shares: Row<f32>
+    next_to: Row<u32>
+    next_shares: Row<f32>
+    dress: Dress
+}
+/// The distances to the nearest part of the thing at all places, which lie in `box`. `other` has as much room as `out`.
+@overflow(wrap)
+fn Weighing.ask(w: Weighing, p: Places, box: Box3, out: Row<f32>, other: Row<f32>) needs { std.Unsafe, player.Machine, Work } {
+    out.fill((p.count + 15) & ~15, 1.0e30)
+    for j in 0..w.near_count {
+        let q = w.near.get(j)
+        if !apart_by(q.box, box, 0.002) { continue }
+        let t = w.tree
+        t.model = q.model
+        t.ask(p, other)
+        for k in 0..p.count { out.set(k, least(out.get(k), other.get(k))) }
+    }
+}
+/// How thick the limb around a bone is: from three places on it in eight ways to the outside; the middle of the answers.
+@c_fn("player_measure_limb") @overflow(wrap)
+pub fn measure_limb(index: i64, argument: u64) {
+    provide { std.Unsafe, player.Machine, Work } {
+        let w = row<Weighing>(argument).get(0)
+        let b = w.bones.get(index.to_u64())
+        let d = b.to.minus(b.from)
+        let long = d.length()
+        let ahead = if long > 1.0e-6 { d.times(1.0 / long) } else { point(0.0, 1.0, 0.0) }
+        let side = (if std.f32.abs(ahead.y) < 0.8 { point(ahead.z, 0.0, -ahead.x) } else { point(0.0, -ahead.z, ahead.y) }).unit()
+        let up = ahead.cross(side)
+        let p = Places { at: claim(places_bytes(32) + 512), count: 0 }
+        let out = row<f32>(p.at + places_bytes(32))
+        let other = out.from(64)
+        let r: [f32; 24] = [0.001; 24]
+        let done: [bool; 24] = [false; 24]
+        let limit = w.tree.model.reach * 0.5
+        for step in 0..40u64 {
+            p.count = 0
+            let box = Box3.empty()
+            for i in 0..24u64 {
+                let a = (i % 8).to_f32() * 0.7853982
+                let q = b.from.plus(d.times(0.25 + 0.25 * (i / 8).to_f32())).plus(side.times(cos(a) * r[i])).plus(up.times(sin(a) * r[i]))
+                p.push(q.x, q.y, q.z)
+                box.add(q)
+            }
+            w.ask(p, box, out, other)
+            let any = false
+            for i in 0..24u64 {
+                if done[i] { continue }
+                if out.get(i) > 0.0 || r[i] > limit {
+                    done[i] = true
+                } else {
+                    r[i] += most(-out.get(i) * 0.9, 0.0007)
+                    any = true
+                }
+            }
+            if !any { break }
+        }
+        // sorted
+        for i in 1..24u64 {
+            let j = i
+            while j > 0 && r[j - 1] > r[j] {
+                let v = r[j]
+                r[j] = r[j - 1]
+                r[j - 1] = v
+                j -= 1
+            }
+        }
+        b.radius = if r[12] < 0.0015 { most(long * 0.2, 0.004) } else { r[12] }
+        b.begins = b.radius
+        b.ends = b.radius
+        w.bones.set(index.to_u64(), b)
+        release(p.at)
+    }
+}
+
+// ---------------------------------------------------------------- shares
+/// About how far beside a joint, in radii of the limb, both bones still have a share.
+const SOFT: f32 = 1.15
+/// Where two limbs meet that have no joint in common, shares would change at once without this.
+const SOFT_START: f32 = 0.25
+/// Gives every direction of a mesh its bones.
+@overflow(wrap)
+pub fn weigh(mut d: Dress, mesh: Mesh, m: Model, bones: Row<Bone>, near: Row<Neighbor>, near_count: u64)
+    needs { std.Unsafe, player.Machine, Work }
+{
+    let n = std.num.min(m.bones.to_u64(), MOST_BONES)
+    if n == 0 { return }
+    d.bones = row(claim(d.count * 4 + 64))
+    d.weights = row(claim(d.count * 4 + 64))
+    d.pivots = row(claim(d.count * 12 + 64))
+    if m.follows != NONE {
+        for i in 0..d.count {
+            d.bones.set(i, std.num.min(m.follows, 255))
+            d.weights.set(i, 255)
+            d.pivots.set(i, bones.get(m.follows.to_u64()).from)
+        }
+        return
+    }
+    let t = Tree.only_for(m)
+    let work = row<Weighing>(claim(std.mem.size_of<Weighing>()))
+    let np = mesh.points.count
+    let nt = mesh.materials.count
+    let w = Weighing {
+        tree: t, points: mesh.points.row(), np: np, bones: bones, count: n, near: near, near_count: near_count,
+        corners: mesh.corners.row(), first: row(claim(np * 4 + 64)), at: row(claim(nt * 12 + 64)), to: row(claim(np * 4 + 64)),
+        shares: row(claim(np * 16 + 64)), next_to: row(claim(np * 4 + 64)), next_shares: row(claim(np * 16 + 64)), dress: d,
+    }
+    work.set(0, w)
+    let slices = (np + SLICE_OF - 1) / SLICE_OF
+    player.parallel(Work.weigh_bones().raw(), work.at, slices)
+    list_triangles(w.corners, nt, np, w.first, w.at)
+    for _ in 0..SOFTENED {
+        player.parallel(Work.soften_shares().raw(), work.at, slices)
+        let to = w.to
+        let shares = w.shares
+        w.to = w.next_to
+        w.shares = w.next_shares
+        w.next_to = to
+        w.next_shares = shares
+        work.set(0, w)
+    }
+    player.parallel(Work.settle_shares().raw(), work.at, slices)
+    w.first.release()
+    w.at.release()
+    w.to.release()
+    w.shares.release()
+    w.next_to.release()
+    w.next_shares.release()
+    work.release()
+    t.asked.release()
+}
+/// Where a fold of the skin ends, like the armpit, shares would change from one point to the next. So each point takes
+/// the mean of itself and its neighbors, this many times. Neighbors count less the farther they are, and nothing from
+/// this many radii of the limb on: large triangles must not carry shares far away.
+const SOFTENED: u64 = 5
+const SOFTENED_WITHIN: f32 = 0.2
+@c_fn("player_soften_shares") @overflow(wrap)
+pub fn soften_shares(index: i64, argument: u64) {
+    provide { std.Unsafe } {
+        let w = row<Weighing>(argument).get(0)
+        let from = index.to_u64() * SLICE_OF
+        for v in from..std.num.min(from + SLICE_OF, w.np) {
+            let own = w.to.get(v)
+            let begin = w.first.get(v).to_u64()
+            let end = w.first.get(v + 1).to_u64()
+            // Most points and all their neighbors follow one and the same bone
+            let alone = w.shares.get(v * 4) == 1.0
+            if alone {
+                for i in begin..end {
+                    let t = w.at.get(i).to_u64() * 3
+                    for c in t..t + 3 {
+                        let o = w.corners.get(c).to_u64()
+                        if w.to.get(o) & 255 != own & 255 || w.shares.get(o * 4) != 1.0 { alone = false }
+                    }
+                }
+            }
+            if alone || begin == end {
+                w.next_to.set(v, own)
+                for k in 0..4u64 { w.next_shares.set(v * 4 + k, w.shares.get(v * 4 + k)) }
+                continue
+            }
+            let bone: [u32; 12] = [0; 12]
+            let sum: [f32; 12] = [0.0; 12]
+            let n: u64 = 0
+            let here = w.points.get(v)
+            let within = w.bones.get((own & 255).to_u64()).radius * SOFTENED_WITHIN
+            let others: f32 = 0.0
+            for i in begin..end + 1 {
+                // Every neighbor is in two triangles; the point itself comes last and counts at least half
+                let t = if i < end { w.at.get(i).to_u64() * 3 } else { 0 }
+                for c in 0..3u64 {
+                    let o = if i < end { w.corners.get(t + c).to_u64() } else { v }
+                    if i < end && o == v { continue }
+                    // The point itself comes by three times
+                    let much = if i < end { most(1.0 - w.points.get(o).minus(here).length() / within, 0.0) } else { most(others, 1.0) / 3.0 }
+                    if i < end { others += much }
+                    for k in 0..4u64 {
+                        let s = w.shares.get(o * 4 + k) * much
+                        if s <= 0.0 { continue }
+                        let b = w.to.get(o) >> (k * 8).to_u32() & 255
+                        let j: u64 = 0
+                        while j < n && bone[j] != b { j += 1 }
+                        if j == 12 { continue }
+                        if j == n {
+                            bone[n] = b
+                            sum[n] = 0.0
+                            n += 1
+                        }
+                        sum[j] += s
+                    }
+                }
+            }
+            // The four largest
+            let to: u32 = 0
+            let all: f32 = 0.0
+            for k in 0..4u64 {
+                let best: u64 = 0
+                for j in 1..12u64 {
+                    if sum[j] > sum[best] || sum[j] == sum[best] && sum[j] > 0.0 && bone[j] < bone[best] { best = j }
+                }
+                w.next_shares.set(v * 4 + k, sum[best])
+                if sum[best] > 0.0 { to |= bone[best] << (k * 8).to_u32() }
+                all += sum[best]
+                sum[best] = 0.0
+            }
+            for k in 0..4u64 { w.next_shares.set(v * 4 + k, w.next_shares.get(v * 4 + k) / all) }
+            w.next_to.set(v, to)
+        }
+    }
+}
+/// Makes whole numbers of the shares, which add up to 255, and finds the pivots.
+@c_fn("player_settle_shares") @overflow(wrap)
+pub fn settle_shares(index: i64, argument: u64) {
+    provide { std.Unsafe } {
+        let w = row<Weighing>(argument).get(0)
+        let from = index.to_u64() * SLICE_OF
+        for v in from..std.num.min(from + SLICE_OF, w.np) {
+            let q = w.points.get(v)
+            let to = w.to.get(v)
+            let bones = to & 255
+            let shares: u32 = 0
+            let left: u32 = 255
+            let pivot = point(0.0, 0.0, 0.0)
+            for k in 1..4u32 {
+                let s = (w.shares.get(v * 4 + k.to_u64()) * 255.0 + 0.5).to_u32()
+                if s == 0 { continue }
+                left -= s
+                let b = to >> k * 8 & 255
+                bones |= b << k * 8
+                shares |= s << k * 8
+                pivot = pivot.plus(w.bones.get(b.to_u64()).nearest(q).times(s.to_f32() / 255.0))
+            }
+            shares |= left
+            pivot = pivot.plus(w.bones.get((to & 255).to_u64()).nearest(q).times(left.to_f32() / 255.0))
+            for i in w.dress.first.get(v).to_u64()..w.dress.first.get(v + 1).to_u64() {
+                w.dress.bones.set(i, bones)
+                w.dress.weights.set(i, shares)
+                w.dress.pivots.set(i, pivot)
+            }
+        }
+    }
+}
+/// A bone that may have a share of a point: how far it is, in radii of its limb, and the nearest place on it.
+@derive(Copy)
+struct Pull { bone: u32, far: f32, at: Point }
+/// The way from a bone to a point that may leave the thing: which pull it belongs to, how far along it is (0 to 1), and
+/// how far it was outside; and how far it may be outside: skin is a little uneven, more so on thick limbs.
+@derive(Copy)
+struct Path { pull: u32, along: f32, outside: f32, uneven: f32 }
+const MOST_STEPS: u64 = 80
+@c_fn("player_weigh_bones") @overflow(wrap)
+pub fn weigh_bones(index: i64, argument: u64) {
+    provide { std.Unsafe, player.Machine, Work } {
+        let w = row<Weighing>(argument).get(0)
+        let from = index.to_u64() * SLICE_OF
+        let to = std.num.min(from + SLICE_OF, w.np)
+        let pulls = row<Pull>(claim(SLICE_OF * 8 * std.mem.size_of<Pull>()))
+        let counts = row<u8>(claim(SLICE_OF))
+        let paths = Pile.new<Path>()
+        for v in from..to {
+            let q = w.points.get(v)
+            let mine = pulls.from((v - from) * 8)
+            let n = w.find_pulls(q, mine)
+            counts.set(v - from, n.to_u8())
+            // If all are beside the same joint there is no doubt
+            let doubt = false
+            for k in 1..n {
+                let a = mine.get(0)
+                let b = mine.get(k)
+                if a.at.minus(b.at).length() > 0.6 * least(w.bones.get(a.bone.to_u64()).radius, w.bones.get(b.bone.to_u64()).radius) { doubt = true }
+            }
+            if !doubt { continue }
+            // The thinnest limb says what is uneven: for a chest, the gap beside the arm would be nothing
+            let thin: f32 = 1.0
+            for k in 0..n { thin = least(thin, w.bones.get(mine.get(k).bone.to_u64()).radius) }
+            for k in 0..n { paths.push(Path { pull: ((v - from) * 8 + k).to_u32(), along: 0.0, outside: 0.0, uneven: 0.0002 + 0.012 * thin }) }
+        }
+        if paths.count > 0 { w.walk(from, pulls, paths) }
+        for v in from..to { w.settle(v, pulls.from((v - from) * 8), counts.get(v - from).to_u64()) }
+        pulls.release()
+        counts.release()
+        paths.release()
+    }
+}
+/// Goes from the bones towards the points of a slice, always as far as the surface is away, so that no gap is missed. A
+/// pull whose way leads through a gap gets farther.
+@overflow(wrap)
+fn Weighing.walk(w: Weighing, from: u64, pulls: Row<Pull>, paths: Pile<Path>) needs { std.Unsafe, player.Machine, Work } {
+    let p = Places { at: claim(places_bytes(paths.count)), count: 0 }
+    let out = row<f32>(claim(paths.count * 4 + 128))
+    let other = row<f32>(claim(paths.count * 4 + 128))
+    let still = row<u32>(claim(paths.count * 4))
+    let n = paths.count
+    for i in 0..n { still.set(i, i.to_u32()) }
+    for _ in 0..MOST_STEPS {
+        p.count = 0
+        let box = Box3.empty()
+        for i in 0..n {
+            let a = paths.get(still.get(i).to_u64())
+            let q = w.points.get(from + a.pull.to_u64() / 8)
+            let b = pulls.get(a.pull.to_u64()).at
+            let e = b.plus(q.minus(b).times(a.along))
+            p.push(e.x, e.y, e.z)
+            box.add(e)
+        }
+        w.ask(p, box, out, other)
+        let left: u64 = 0
+        for i in 0..n {
+            let a = paths.get(still.get(i).to_u64())
+            let long = w.points.get(from + a.pull.to_u64() / 8).minus(pulls.get(a.pull.to_u64()).at).length()
+            let d = out.get(i)
+            a.outside = most(a.outside, d)
+            // Deep inside formulas may say too much. Beside a surface the steps are as wide as what may be uneven, so that
+            // none leads over a gap that is wide enough to count
+            a.along += most(least(std.f32.abs(d) * 0.6 / most(long, 1.0e-6), 0.12), a.uneven / most(long, 1.0e-6))
+            paths.row().set(still.get(i).to_u64(), a)
+            // The last bit lies right below the surface at the point itself
+            if a.outside < a.uneven * 1.7 && (1.0 - a.along) * long > 0.0006 {
+                still.set(left, still.get(i))
+                left += 1
+            }
+        }
+        n = left
+        if n == 0 { break }
+    }
+    for i in 0..paths.count {
+        let a = paths.get(i)
+        let pull = pulls.get(a.pull.to_u64())
+        pull.far += 3.0 * clamp((a.outside / a.uneven - 1.0) / 0.7, 0.0, 1.0)
+        pulls.set(a.pull.to_u64(), pull)
+    }
+    release(p.at)
+    out.release()
+    other.release()
+    still.release()
+}
+/// How much farther than the nearest one a bone may be to be looked at. The nearest one may turn out to be the wrong one:
+/// a hand on the hip is as near to the bones of the hip as to its own.
+const WORTH_A_LOOK: f32 = 0.7
+/// Up to eight bones that are near enough to a point, the nearest one first.
+@overflow(wrap)
+fn Weighing.find_pulls(w: Weighing, q: Point, to: Row<Pull>) -> u64 needs { std.Unsafe } {
+    let n: u64 = 0
+    for b in 0..w.count {
+        let bone = w.bones.get(b)
+        let at = bone.nearest(q)
+        let u = q.minus(at).length() / bone.thick(at)
+        if n > 0 && u > to.get(0).far + WORTH_A_LOOK { continue }
+        let k = n
+        while k > 0 && to.get(k - 1).far > u {
+            if k < 8 { to.set(k, to.get(k - 1)) }
+            k -= 1
+        }
+        if k < 8 {
+            to.set(k, Pull { bone: b.to_u32(), far: u, at: at })
+            n = std.num.min(n + 1, 8)
+        }
+        while to.get(n - 1).far > to.get(0).far + WORTH_A_LOOK { n -= 1 }
+    }
+    n
+}
+/// The four largest shares.
+@overflow(wrap)
+fn Weighing.settle(w: Weighing, v: u64, pulls: Row<Pull>, n: u64) needs { std.Unsafe } {
+    for i in 1..n {
+        let j = i
+        while j > 0 && pulls.get(j - 1).far > pulls.get(j).far {
+            let e = pulls.get(j)
+            pulls.set(j, pulls.get(j - 1))
+            pulls.set(j - 1, e)
+            j -= 1
+        }
+    }
+    let m = std.num.min(n, 4)
+    let share: [f32; 4] = [0.0; 4]
+    let sum: f32 = 0.0
+    for k in 0..m {
+        // Beside a joint one bone is one radius away, the other sqrt(1 + s * s), where s is the way to the joint. With
+        // this share the skin passes from one to the other almost evenly
+        let a = pulls.get(k).far
+        let b = pulls.get(0).far
+        let s = most(1.0 - (std.f32.sqrt(most(a * a - b * b, 0.0) + SOFT_START * SOFT_START) - SOFT_START) / SOFT, 0.0)
+        share[k] = s * s
+        sum += share[k]
+    }
+    let bones: u32 = 0
+    for k in 0..4u64 {
+        if k < m { bones |= pulls.get(k).bone << (k * 8).to_u32() }
+        w.shares.set(v * 4 + k, share[k] / sum)
+    }
+    w.to.set(v, bones)
+}
+
+// ---------------------------------------------------------------- moving
+pub fn Turn.none() -> Turn { Turn { x: 0.0, y: 0.0, z: 0.0, w: 1.0, shift: point(0.0, 0.0, 0.0) } }
+/// The turn by `degrees`, as `turned by` means it for shapes: first around z, then around x, then around y. Around x it
+/// goes from ahead to above. The compiler has the same numbers in its test "which way things turn".
+pub fn Turn.by(degrees: Point) -> Turn {
+    let h = degrees.times(PI / 360.0)
+    turn_from(point(sin(h.x), sin(h.y), sin(h.z)), point(cos(h.x), cos(h.y), cos(h.z)))
+}
+/// The same from the sines and cosines of half the angles.
+fn turn_from(s: Point, c: Point) -> Turn {
+    let none = point(0.0, 0.0, 0.0)
+    let x = Turn { x: -s.x, y: 0.0, z: 0.0, w: c.x, shift: none }
+    let y = Turn { x: 0.0, y: s.y, z: 0.0, w: c.y, shift: none }
+    let z = Turn { x: 0.0, y: 0.0, z: s.z, w: c.z, shift: none }
+    y.after(x.after(z))
+}
+/// Only the turn, without the shift.
+@inline(always)
+pub fn Turn.turned(t: Turn, p: Point) -> Point {
+    let v = point(t.x, t.y, t.z)
+    let c = v.cross(p).times(2.0)
+    p.plus(c.times(t.w)).plus(v.cross(c))
+}
+@inline(always)
+pub fn Turn.moved(t: Turn, p: Point) -> Point { t.turned(p).plus(t.shift) }
+/// First `first`, then `t`.
+pub fn Turn.after(t: Turn, first: Turn) -> Turn {
+    Turn {
+        x: t.w * first.x + t.x * first.w + t.y * first.z - t.z * first.y, y: t.w * first.y - t.x * first.z + t.y * first.w + t.z * first.x,
+        z: t.w * first.z + t.x * first.y - t.y * first.x + t.z * first.w, w: t.w * first.w - t.x * first.x - t.y * first.y - t.z * first.z,
+        shift: t.moved(first.shift),
+    }
+}
+/// Where all bones are when bone b is turned by degrees[b] around its beginning and shifted by shifts[b], both in the
+/// axes of the rest pose, and carried along by the bone it hangs on.
+@overflow(wrap)
+pub fn turns_of(bones: Row<Bone>, count: u64, degrees: Row<Point>, shifts: Row<Point>, to: Row<Turn>) needs { std.Unsafe } {
+    for b in 0..count {
+        let bone = bones.get(b)
+        let t = Turn.by(degrees.get(b))
+        t.shift = bone.from.minus(t.turned(bone.from)).plus(shifts.get(b))
+        // A bone may hang on one with a larger number, so walk up to the end
+        let up = bone.hangs
+        let steps: u64 = 0
+        while up != NONE && steps < count {
+            let o = bones.get(up.to_u64())
+            let q = Turn.by(degrees.get(up.to_u64()))
+            q.shift = o.from.minus(q.turned(o.from)).plus(shifts.get(up.to_u64()))
+            t = q.after(t)
+            up = o.hangs
+            steps += 1
+        }
+        to.set(b, t)
+    }
+}
+/// The mixed turn of a corner; its shift is where the pivot goes. Place: `mixed.turned(place - pivot) + mixed.shift`.
+@overflow(wrap)
+pub fn Turn.mixed(turns: Row<Turn>, bones: u32, weights: u32, pivot: Point) -> Turn needs { std.Unsafe } {
+    let first = turns.get((bones & 255).to_u64())
+    let r = Turn { x: 0.0, y: 0.0, z: 0.0, w: 0.0, shift: point(0.0, 0.0, 0.0) }
+    for k in 0..4u32 {
+        let share = (weights >> k * 8 & 255).to_f32() / 255.0
+        if share == 0.0 { continue }
+        let t = turns.get((bones >> k * 8 & 255).to_u64())
+        let s = if t.x * first.x + t.y * first.y + t.z * first.z + t.w * first.w < 0.0 { -share } else { share }
+        r.x += t.x * s
+        r.y += t.y * s
+        r.z += t.z * s
+        r.w += t.w * s
+        r.shift = r.shift.plus(t.moved(pivot).times(share))
+    }
+    let l = 1.0 / std.f32.sqrt(r.x * r.x + r.y * r.y + r.z * r.z + r.w * r.w)
+    Turn { x: r.x * l, y: r.y * l, z: r.z * l, w: r.w * l, shift: r.shift }
+}

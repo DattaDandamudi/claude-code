@@ -1,0 +1,244 @@
+/// From the program's sentences about things with parts, variants and bones to meshes that can be drawn and moved.
+///
+/// `build_kind` makes everything that is known about a kind before a picture: one mesh for each part and variant, with
+/// looks and weights (looks.blood, bones.blood), and the bones at rest. `pose_things` is called for every picture: it asks
+/// the program how the bones of things are turned now, and writes one `Turn` for each.
+namespace player.world
+
+// Places in the program's facts, and in the rows they lead to; written by compiler/lower/models.blood
+const KIND_ROWS: u64 = 224
+const PART_ROWS: u64 = 232
+const BONE_ROWS: u64 = 240
+const MODEL_CALLS: u64 = 248
+const PART_GROWS: u32 = 4
+const PART_VARIES: u32 = 8
+
+/// The parts of a kind follow each other; so do its bones. `variants_at`: f32 for each thing, or 0 if all have variant 0.
+@derive(Copy)
+struct KindRow { variants: u32, parts: u32, first_part: u32, bones: u32, first_bone: u32, variants_at: u64 }
+@overflow(wrap)
+fn kind_row(kind: u64) -> KindRow needs { std.Unsafe } {
+    let at = player.u64_at(player.G_GAME + KIND_ROWS)
+    if at == 0 { return KindRow { variants: 1, parts: 0, first_part: 0, bones: 0, first_bone: 0, variants_at: 0 } }
+    at += kind * 32
+    KindRow {
+        variants: std.num.max(player.u32_at(at), 1), parts: player.u32_at(at + 4), first_part: player.u32_at(at + 8), bones: player.u32_at(at + 12),
+        first_bone: player.u32_at(at + 16), variants_at: player.u64_at(at + 24),
+    }
+}
+/// One of the functions bone_rest, pose and growth, or 0.
+@overflow(wrap)
+fn model_call(which: u64) -> u64 needs { std.Unsafe } {
+    let at = player.u64_at(player.G_GAME + MODEL_CALLS)
+    if at == 0 { 0 } else { player.u64_at(at + which * 8) }
+}
+/// Everything the program says about a part, counted through all kinds, in one variant.
+@overflow(wrap)
+pub fn Model.of(part: u64, variant: u32) -> Model needs { std.Unsafe } {
+    let at = player.u64_at(player.G_GAME + PART_ROWS) + part * 64
+    let kind = player.u32_at(at + 8)
+    let k = kind_row(kind.to_u64())
+    let bones = player.u64_at(player.G_GAME + BONE_ROWS)
+    Model {
+        part: part.to_i64(), kind: kind, variant: variant.to_f32(), reach: player.f32_at(kind_facts(kind.to_u64()) + KIND_REACH),
+        finest: player.f32_at(at + 16), material: ENTITY.to_u32() + part.to_u32(), follows: player.u32_at(at + 20), first_part: k.first_part, parts: k.parts,
+        bones: k.bones, first_bone: k.first_bone, grows_on: player.u32_at(at + 28), density: player.f32_at(at + 32),
+        shape: player.u64_at(player.G_GAME + player.SHAPE), surface: player.u64_at(player.G_GAME + player.SURFACE), bone_rest: model_call(0),
+        growth: if player.u32_at(at + 24) & PART_GROWS != 0 { model_call(2) } else { 0 },
+        hangs: if k.bones == 0 { 0 } else { bones + k.first_bone.to_u64() * 16 + 8 },
+    }
+}
+/// What the drawing asks for each part, counted through all kinds; `material - ENTITY` of a `Geo` is that number.
+@derive(Copy)
+pub struct PartRows {
+    count: u64
+    /// u8: what it is made of, as the compiler numbers materials: plain 0, skin, cloth, leather, hair, eye, paint, glass 7,
+    /// metal, leaf, wood, stone, rubber, water 13
+    made: Row<u8>
+    /// u8: 1 the look differs from thing to thing or with time, so that what is baked is not enough; 2 it glows;
+    /// 4 it grows (strands); 8 it uses the variant
+    changes: Row<u8>
+    /// f32: the size of its smallest cells in meters
+    fine: Row<f32>
+}
+@overflow(wrap)
+pub fn part_rows() -> PartRows needs { std.Unsafe, player.Machine } {
+    let at = player.u64_at(player.G_GAME + PART_ROWS)
+    let n = if at == 0 { 0 } else { player.u32_at(at - 16).to_u64() }
+    let r = PartRows { count: n, made: row(claim(n + 1)), changes: row(claim(n + 1)), fine: row(claim(n * 4 + 4)) }
+    for i in 0..n {
+        r.made.set(i, player.u32_at(at + i * 64 + 12).to_u8())
+        r.changes.set(i, player.u32_at(at + i * 64 + 24).to_u8())
+        r.fine.set(i, Model.of(i, 0).detail())
+    }
+    r
+}
+/// What the function `shape` answers for parts that have none; see `Low.by_kind` in compiler/lower/look.blood.
+const NO_SHAPE: f32 = 1.0e9
+@overflow(wrap)
+fn Model.is_solid(m: Model) -> bool needs { std.Unsafe, player.Machine, Work } {
+    if m.shape == 0 || m.growth != 0 { return false }
+    let at = claim_zeros(256 + 64)
+    put_same(at + 192, m.variant)
+    put_same(at + 256, NO_SHAPE)
+    Work.shape(m.shape, m.part, at, at + 256)
+    let r = player.f32_at(at + 256) < NO_SHAPE * 0.5
+    release(at)
+    r
+}
+
+/// What the drawing has to know about a kind.
+@derive(Copy)
+pub struct KindModel {
+    variants: u32
+    parts: u32
+    /// u32 for each variant and part: the number of its mesh, at [variant * parts + part]. Variants that do not differ
+    /// share one. NONE for parts without a surface of their own
+    meshes: Row<u32>
+    /// how many bones; where they are at rest, at [variant * bones + bone]; and an order in which every bone comes after
+    /// the one it hangs on
+    bones: u32
+    rest: Row<Bone>
+    order: Row<u32>
+    first_bone: u32
+    /// the greatest distance of a corner from its pivot, in all variants
+    reach: f32
+    /// see `KindRow`, and the address of the function `pose`, or 0
+    variants_at: u64
+    pose: u64
+}
+/// Makes all meshes of a kind and puts them behind those that are there; `models` gets what each was made from. Uses all
+/// threads, one mesh after the other.
+@overflow(wrap)
+pub fn build_kind(kind: u64, mut meshes: Pile<Mesh>, mut models: Pile<Model>) -> KindModel needs { std.Unsafe, player.Machine, Work } {
+    let k = kind_row(kind)
+    let parts = k.parts.to_u64()
+    let bones = k.bones.to_u64()
+    let r = KindModel {
+        variants: k.variants, parts: k.parts, meshes: row(claim(k.variants.to_u64() * parts * 4 + 4)), bones: k.bones,
+        rest: row(claim(k.variants.to_u64() * bones * std.mem.size_of<Bone>() + 4)), order: row(0), first_bone: k.first_bone, reach: 0.0,
+        variants_at: k.variants_at, pose: model_call(1),
+    }
+    if parts == 0 { return r }
+    r.order = in_order(Model.of(k.first_part.to_u64(), 0).hangs, bones)
+    let near = row<Neighbor>(claim(parts * std.mem.size_of<Neighbor>()))
+    let shapes = row<Detailed>(claim(parts * std.mem.size_of<Detailed>()))
+    let made = row<bool>(claim(parts))
+    for v in 0..k.variants.to_u64() {
+        // The parts first, because each stands in the light of the others
+        let n: u64 = 0
+        for p in 0..parts {
+            let m = Model.of(k.first_part.to_u64() + p, v.to_u32())
+            made.set(p, m.is_solid())
+            if !made.get(p) { continue }
+            let d = detailed_mesh(m)
+            shapes.set(p, d)
+            let box = Box3.empty()
+            for i in 0..d.mesh.points.count { box.add(d.mesh.points.get(i)) }
+            near.set(n, Neighbor { model: m, box: box })
+            n += 1
+        }
+        let rest = bones_of(Model.of(k.first_part.to_u64(), v.to_u32()), near, n)
+        player.copy_bytes(r.rest.at + v * bones * std.mem.size_of<Bone>(), rest.at, bones * std.mem.size_of<Bone>())
+        rest.release()
+        let same = v > 0 && player.same_bytes(r.rest.at, r.rest.at + v * bones * std.mem.size_of<Bone>(), bones * std.mem.size_of<Bone>())
+        for p in 0..parts {
+            let to = v * parts + p
+            r.meshes.set(to, NONE)
+            if !made.get(p) { continue }
+            let m = Model.of(k.first_part.to_u64() + p, v.to_u32())
+            let d = shapes.get(p)
+            let varies = player.u32_at(player.u64_at(player.G_GAME + PART_ROWS) + m.part.to_u64() * 64 + 24) & PART_VARIES != 0
+            if same && !varies {
+                r.meshes.set(to, r.meshes.get(p))
+                d.release()
+                continue
+            }
+            let dress = dressed(d, m, near, n)
+            weigh(mut dress, d.mesh, m, r.rest.from(v * bones), near, n)
+            for i in 0..if bones == 0 { 0 } else { d.mesh.points.count } {
+                let e = dress.pivots.get(dress.first.get(i).to_u64())
+                r.reach = most(r.reach, d.mesh.points.get(i).minus(e).length())
+            }
+            d.mesh.dress = row(claim(std.mem.size_of<Dress>()))
+            d.mesh.dress.set(0, dress)
+            r.meshes.set(to, meshes.count.to_u32())
+            meshes.push(d.mesh)
+            models.push(m)
+            d.sizes.release()
+            d.ahead.release()
+        }
+    }
+    near.release()
+    shapes.release()
+    made.release()
+    r
+}
+/// The bones of a kind so that each comes after the one it hangs on.
+@overflow(wrap)
+fn in_order(hangs: u64, count: u64) -> Row<u32> needs { std.Unsafe, player.Machine } {
+    let order = row<u32>(claim(count * 4 + 4))
+    let known = row<u8>(claim_zeros(count + 1))
+    let n: u64 = 0
+    while n < count {
+        let before = n
+        for b in 0..count {
+            if known.get(b) != 0 { continue }
+            let up = player.u32_at(hangs + b * 16)
+            if up != NONE && up.to_u64() < count && known.get(up.to_u64()) == 0 { continue }
+            known.set(b, 1)
+            order.set(n, b.to_u32())
+            n += 1
+        }
+        // The compiler refuses bones that hang on themselves
+        if n == before { break }
+    }
+    known.release()
+    order
+}
+
+// ---------------------------------------------------------------- for every picture
+/// How many bones the things of a kind have, 0 for none.
+pub fn bones_in(kinds: Row<KindModel>, kind: u64) -> u64 needs { std.Unsafe } { kinds.get(kind).bones.to_u64() }
+/// The greatest distance of a corner of a kind from its pivot, in all variants, for things of size 1.
+pub fn reach_of(kinds: Row<KindModel>, kind: u64) -> f32 needs { std.Unsafe } { kinds.get(kind).reach }
+/// Which variant a thing of a kind is. Rules may change the number, so it is kept within what there is.
+@overflow(wrap)
+pub fn KindModel.variant_of(k: KindModel, number: u64) -> u64 needs { std.Unsafe } {
+    if k.variants_at == 0 { return 0 }
+    clamp(player.f32_at(k.variants_at + number * 4), 0.0, (k.variants - 1).to_f32()).to_u64()
+}
+/// Where the bones of the things first..first + count of a kind are now: a `Turn` for each, thing by thing, in the space
+/// of the thing at rest and at size 1. At most 16 things, and `first` is a multiple of 16. Any number of threads may
+/// call this at once, for different things.
+@overflow(wrap)
+pub fn pose_things(kinds: Row<KindModel>, kind: u64, first: u64, count: u64, to: u64) needs { std.Unsafe, player.Machine, Work } {
+    let k = kinds.get(kind)
+    let n = k.bones.to_u64()
+    if n == 0 || count == 0 { return }
+    // For each bone six rows of angles and shifts, then the sines and cosines of half the angles
+    let block = claim(768)
+    let out = row<Turn>(to)
+    let rest: [u64; 16] = [0; 16]
+    for i in 0..count { rest[i] = k.variant_of(first + i) * n }
+    for o in 0..n {
+        let b = k.order.get(o).to_u64()
+        player.zero_bytes(block, 384)
+        if k.pose != 0 { Work.shape(k.pose, k.first_bone.to_i64() + b.to_i64(), first, block) }
+        for r in 0..6u64 {
+            let half = lanes(block + r * 32) * f(PI / 360.0)
+            put_lanes(block + 384 + r * 32, sin_lanes(half))
+            put_lanes(block + 576 + r * 32, cos_lanes(half))
+        }
+        for i in 0..count {
+            let s = block + 384 + i * 4
+            let bone = k.rest.get(rest[i] + b)
+            let t = turn_from(point(player.f32_at(s), player.f32_at(s + 64), player.f32_at(s + 128)),
+                point(player.f32_at(s + 192), player.f32_at(s + 256), player.f32_at(s + 320)))
+            let shift = point(player.f32_at(block + 192 + i * 4), player.f32_at(block + 256 + i * 4), player.f32_at(block + 320 + i * 4))
+            t.shift = bone.from.minus(t.turned(bone.from)).plus(shift)
+            out.set(i * n + b, if bone.hangs == NONE { t } else { out.get(i * n + bone.hangs.to_u64()).after(t) })
+        }
+    }
+    release(block)
+}

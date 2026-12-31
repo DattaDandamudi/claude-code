@@ -1,0 +1,109 @@
+namespace player.world
+
+fn any_way(mut r: Random) -> Point { point(r.between(-1.0, 1.0), r.between(-1.0, 1.0), r.between(-1.0, 1.0)).unit() }
+/// How far apart two directions or places are, in the largest of the three numbers.
+fn off(a: Point, b: Point) -> f32 { most(std.f32.abs(a.x - b.x), most(std.f32.abs(a.y - b.y), std.f32.abs(a.z - b.z))) }
+
+test "corners move with their bones as Turn.mixed says" {
+    provide { std.Unsafe, player.Machine } {
+        let _ = player.open_tables()
+        let r = Random { state: 3 }
+        let bones: u64 = 9
+        let turns = row<Turn>(claim(bones * std.mem.size_of<Turn>()))
+        let posed = row<Posed>(claim(bones * POSED_BYTES))
+        for b in 0..bones {
+            let t = Turn.by(point(r.between(-170.0, 170.0), r.between(-170.0, 170.0), r.between(-170.0, 170.0)))
+            t.shift = any_way(mut r).times(0.7)
+            turns.set(b, t)
+            posed.set(b, t.posed())
+        }
+        let n: u64 = 251
+        let w = row<World>(claim_zeros(std.mem.size_of<World>())).get(0)
+        let rows = claim_zeros(9 * 2048)
+        w.vx = rows
+        w.vy = rows + 2048
+        w.vz = rows + 4096
+        w.corner_normal = rows + 6144
+        w.corner_bones = rows + 8192
+        w.corner_weights = rows + 10240
+        w.pivot_x = rows + 12288
+        w.pivot_y = rows + 14336
+        w.pivot_z = rows + 16384
+        for i in 0..n {
+            let p = any_way(mut r)
+            let c = p.plus(any_way(mut r).times(0.1))
+            row<f32>(w.vx).set(i, p.x)
+            row<f32>(w.vy).set(i, p.y)
+            row<f32>(w.vz).set(i, p.z)
+            row<f32>(w.pivot_x).set(i, c.x)
+            row<f32>(w.pivot_y).set(i, c.y)
+            row<f32>(w.pivot_z).set(i, c.z)
+            row<u32>(w.corner_normal).set(i, packed_normal(any_way(mut r)))
+            // Some eights with one bone, some with no bone at all, the others with up to four
+            let kind = i / 8 % 4
+            let which: u32 = 0
+            let much: u32 = 0
+            if kind == 0 {
+                which = (i / 32).to_u32() % 9
+                much = 255
+            } else if kind != 1 {
+                let left: u32 = 255
+                for k in 1..4u32 {
+                    let s = r.whole(0, 84).to_u32()
+                    if kind == 2 && k > 1 { s = 0 }
+                    which |= r.whole(0, 8).to_u32() << k * 8
+                    much |= s << k * 8
+                    left -= s
+                }
+                which |= r.whole(0, 8).to_u32()
+                much |= left
+            }
+            row<u32>(w.corner_bones).set(i, which)
+            row<u32>(w.corner_weights).set(i, much)
+        }
+        let to = claim(MOVED_BYTES)
+        for from in [0u64, 5] {
+            move_corners(w, from, n - from, posed.at, true, to)
+            for i in from..n {
+                let at = to + (i - from) * 4
+                let place = point(player.f32_at(at), player.f32_at(at + MOVED_ROW), player.f32_at(at + MOVED_ROW * 2))
+                let way = point(player.f32_at(at + MOVED_ROW * 3), player.f32_at(at + MOVED_ROW * 4), player.f32_at(at + MOVED_ROW * 5))
+                let p = corner_at(w, i)
+                let d = unpacked(row<u32>(w.corner_normal).get(i))
+                let much = row<u32>(w.corner_weights).get(i)
+                if much == 0 {
+                    assert off(place, p) == 0.0 && off(way, d) < 0.00001
+                    continue
+                }
+                let c = point(row<f32>(w.pivot_x).get(i), row<f32>(w.pivot_y).get(i), row<f32>(w.pivot_z).get(i))
+                let t = Turn.mixed(turns, row<u32>(w.corner_bones).get(i), much, c)
+                assert off(place, t.moved(p.minus(c))) < 0.00001
+                assert off(way, t.turned(d)) < 0.00001
+            }
+        }
+    }
+}
+test "eight directions are packed like one" {
+    let r = Random { state: 11 }
+    for _ in 0..500u64 {
+        let x: [f32; 8] = [0.0; 8]
+        let y = x
+        let z = x
+        for l in 0..8u64 {
+            let d = any_way(mut r)
+            // Straight along an axis as well
+            if l == 0 { d = point(0.0, if d.x > 0.0 { 1.0 } else { -1.0 }, 0.0) }
+            x[l] = d.x
+            y[l] = d.y
+            z[l] = d.z
+        }
+        let v = packed_lanes(std.simd.f32x8.from_array(x), std.simd.f32x8.from_array(y), std.simd.f32x8.from_array(z))
+        let (bx, by, bz) = unpacked_lanes(v)
+        let numbers = std.simd.i32x8.to_array(v)
+        for l in 0..8u64 {
+            let d = point(x[l], y[l], z[l])
+            assert off(unpacked(numbers[l].cast_unsigned()), unpacked(packed_normal(d))) < 0.0001
+            assert off(point(std.simd.f32x8.to_array(bx)[l], std.simd.f32x8.to_array(by)[l], std.simd.f32x8.to_array(bz)[l]), d) < 0.0001
+        }
+    }
+}

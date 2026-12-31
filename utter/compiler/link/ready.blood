@@ -1,0 +1,70 @@
+/// Functions that are compiled once and then put into any number of programs, such as the steps of a picture.
+namespace utter.link
+
+/// Machine code and what it refers to: 0 is the function itself, then come `outside` functions that each program gives
+/// it, then its constants.
+pub struct Ready {
+    pub code: Code
+    pub outside: u64
+    pub constants: Vec<Vec<u8>>
+}
+/// A finished function in one program: its number there, and the numbers of the functions it calls.
+pub struct Placed {
+    pub sym: u64
+    pub calls: Vec<u64>
+    /// for each level that was asked for, in the same order
+    pub ready: Vec<Ready>
+}
+/// Compiles `f`, which is number 0 and calls no functions but 1 to `outside`.
+pub fn Ready.make(f: utter.ir.Func, outside: u64, v4: bool) -> Ready {
+    let m = Module.new()
+    for _ in 0..outside + 1 { let _ = m.code() }
+    let code = utter.x86.compile(f, v4, mut m)
+    let constants: Vec<Vec<u8>> = []
+    for b in m.blobs { constants.push(b.bytes.clone()) }
+    assert m.syms.len() == outside + 1 + constants.len()
+    Ready { code: move code, outside, constants: move constants }
+}
+/// The code with the numbers that everything has in `m`; its constants go there too.
+fn Ready.code_for(r: Ready, sym: u64, calls: [u64], mut m: Module) -> Code {
+    let known: Vec<u64> = [sym]
+    for i in 0..r.outside { known.push(calls[i]) }
+    for c in r.constants { known.push(m.constant(c)) }
+    let relocs: Vec<Reloc> = []
+    for x in r.code.relocs { relocs.push(Reloc { at: x.at, sym: known[x.sym], add: x.add, rel: x.rel }) }
+    Code { bytes: r.code.bytes.clone(), relocs: move relocs }
+}
+pub fn Ready.write(r: Ready, mut out: Vec<u8>) {
+    for n in [r.code.bytes.len(), r.code.relocs.len(), r.outside, r.constants.len()] { out.push_u64_le(n) }
+    out.push_bytes(r.code.bytes)
+    for x in r.code.relocs {
+        out.push_u64_le(x.at)
+        out.push_u64_le(x.sym << 1 | (if x.rel { 1 } else { 0 }))
+        out.push_u64_le(x.add.to_u64())
+    }
+    for c in r.constants {
+        out.push_u64_le(c.len())
+        out.push_bytes(c)
+    }
+}
+/// Reads what `write` wrote; nothing if the bytes are damaged.
+pub fn Ready.read(mut from: std.bytes.Reader) -> Option<Ready> {
+    let bytes = from.u64_le()?
+    let count = from.u64_le()?
+    let outside = from.u64_le()?
+    let consts = from.u64_le()?
+    let code = Code { bytes: from.take(bytes)?.to_vec(), relocs: [] }
+    for _ in 0..count {
+        let at = from.u64_le()?
+        let sym = from.u64_le()?
+        let add = from.u64_le()?.to_i64()
+        if at + 4 > bytes || sym >> 1 > outside + consts { return .None }
+        code.relocs.push(Reloc { at, sym: sym >> 1, add, rel: sym & 1 == 1 })
+    }
+    let constants: Vec<Vec<u8>> = []
+    for _ in 0..consts {
+        let n = from.u64_le()?
+        constants.push(from.take(n)?.to_vec())
+    }
+    .Some(Ready { code: move code, outside, constants: move constants })
+}

@@ -16,6 +16,9 @@ pub struct Group {
     points: Row<Point>
     fixed: Row<u8>
     count: u64
+    /// the looks, if the mesh has any, and how the mesh calls the points
+    dress: Row<Dress>
+    names: Row<u32>
 }
 
 /// Sums of squared distances to planes: the ten different numbers of a symmetric matrix, and the weight, so that four
@@ -89,6 +92,8 @@ pub fn simplify(mut g: Group, target: u64) -> f32 needs { std.Unsafe, player.Mac
     let t = g.corners
     let worst: f32 = 0.0
     let begun = false
+    let looks = Likeness { first: row(0), ways: row(0), sums: row(0), traits: row(0), block: 0 }
+    if g.dress.at != 0 { looks = Likeness.of(g, p) }
     while g.triangles > target {
         let nt = g.triangles
         list_triangles(t, nt, nv, first, at)
@@ -96,7 +101,7 @@ pub fn simplify(mut g: Group, target: u64) -> f32 needs { std.Unsafe, player.Mac
             measure(g, p, first, at, q, near)
             begun = true
         }
-        price_moves(g, p, powers, first, at, q, near, mut moves)
+        price_moves(g, p, powers, first, at, q, near, looks, mut moves)
         moves.sort_roughly()
         for i in 0..nv { renamed.set(i, i.to_u32()) }
         player.zero_bytes(touched.at, nv)
@@ -125,6 +130,7 @@ pub fn simplify(mut g: Group, target: u64) -> f32 needs { std.Unsafe, player.Mac
                 if gone < 0 { continue }
                 renamed.set(a, b.to_u32())
                 add_to(q, b, q.get(a))
+                if looks.block != 0 { looks.join(a, b) }
                 touched.set(a, 1)
                 touched.set(b, 1)
                 removed += if gone > 0 { gone.to_u64() } else { 1 }
@@ -148,6 +154,7 @@ pub fn simplify(mut g: Group, target: u64) -> f32 needs { std.Unsafe, player.Mac
         g.triangles = o
     }
     release(block)
+    if looks.block != 0 { looks.release() }
     std.f32.sqrt(worst)
 }
 @inline(always)
@@ -252,7 +259,8 @@ const BUCKETS: u64 = 1024
 /// What it costs to move one end of each edge onto the other, for the cheaper way.
 @overflow(wrap)
 fn price_moves(
-    g: Group, p: Row<Point>, powers: Row<Powers>, first: Row<u32>, at: Row<u32>, q: Row<Quadric>, near: Row<Near>, mut moves: Moves
+    g: Group, p: Row<Point>, powers: Row<Powers>, first: Row<u32>, at: Row<u32>, q: Row<Quadric>, near: Row<Near>, looks: Likeness,
+    mut moves: Moves
 ) needs { std.Unsafe } {
     let t = g.corners
     let n: u64 = 0
@@ -278,8 +286,14 @@ fn price_moves(
                 let s = qa.plus(q.get(b))
                 let ab = if stays_a { 1.0e30 } else { s.sum_at(powers.get(b)) }
                 let ba = if stays_b { 1.0e30 } else { s.sum_at(wa) }
-                let forth = ab <= ba
                 let weight = std.simd.f64x4.lane(s.c, 2)
+                if looks.block != 0 {
+                    // The looks give a mean, and what is here is still a sum
+                    let often = if weight > 1.0e-12 { weight } else { 1.0e-12 }
+                    if !stays_a { ab += looks.cost(a, b, p.get(b)) * often }
+                    if !stays_b { ba += looks.cost(b, a, pa) * often }
+                }
+                let forth = ab <= ba
                 let d = pa.minus(p.get(b))
                 let tie = d.dot(d) * 1.0e-7 // flat areas: short edges first
                 let cost = (((if forth { ab } else { ba }) / (if weight > 1.0e-12 { weight } else { 1.0e-12 })).to_f32() + tie).to_bits()

@@ -98,11 +98,11 @@ fn camera_now() -> ([f32; 3], [f32; 3]) needs { std.Unsafe, Machine, Steps } {
 fn Show.picture(mut s: Show) needs { std.Unsafe, Machine, Steps, world.Work } {
     let t0 = now_ms()
     if !s.live { s.painter.afresh(f64_at(G_TIME)) }
-    s.painter.sky_at(f64_at(G_TIME), info_f32(HOUR), info_f32(CLOUDS))
-    s.painter.number("time", f32_at(G_TIMEF))
-    let sun = s.painter.sun
     let (at, to) = camera_now()
     let first = s.painter.eye(at, to, info_f32(VIEW))
+    s.painter.sky_at(f64_at(G_TIME), info_f32(HOUR), info_f32(CLOUDS), first)
+    s.painter.number("time", f32_at(G_TIMEF))
+    let sun = s.painter.sun
     let t1 = now_ms()
     s.world.shadows(as_point(first.at), as_point(first.ahead), as_point(sun.key))
     s.world.lamps(camera_of(first), sun.night)
@@ -241,6 +241,8 @@ fn show_pictures(o: Options, mut c: Clockwork, bench: bool) -> u64 needs { std.U
 fn Show.measure(mut s: Show, o: Options, mut c: Clockwork, built: f64) -> u64 needs { std.Unsafe, Machine, Steps, world.Work } {
     let n = std.num.max(o.frames, 24)
     s.picture()
+    let first = s.painter.steps_spent(1.0)
+    zero_bytes(s.painter.spent, contract.STEPS.len() * 8)
     let sum = Spent { sky: 0.0, shadows: 0.0, view: 0.0, light: 0.0, end: 0.0 }
     let all: f64 = 0.0
     let worst: f64 = 0.0
@@ -262,6 +264,8 @@ fn Show.measure(mut s: Show, o: Options, mut c: Clockwork, built: f64) -> u64 ne
     print("picture ${o.wide}x${o.high} in real time, ${u32_at(THREADS)} threads: ${decimals(all * k, 1)} ms average, ${decimals(worst, 1)} ms worst ")
     print("(sky ${decimals(sum.sky * k, 1)}, shadows ${decimals(sum.shadows * k, 1)}, view ${decimals(sum.view * k, 1)}, ")
     print("light ${decimals(sum.light * k, 1)}, bloom and colors ${decimals(sum.end * k, 1)})\n")
+    print("steps: ${s.painter.steps_spent(k)}\n")
+    print("the first picture, everything new: $first\n")
     print("drawn: ${s.world.visible} clusters, ${s.drawn()} triangles; ${s.world.lamps} lamps\n")
     let ticks = u64_at(G_TICKS)
     print("tick: ${decimals(if ticks > 0 { c.sum / ticks.to_f64() } else { 0.0 }, 3)} ms average, ${decimals(c.worst, 3)} ms worst\n")

@@ -77,6 +77,16 @@ fn find_normals(mut g: Grown, round: Row<u8>) needs { std.Unsafe, player.Machine
     release(block)
     pack_all(mut g, list.count)
 }
+/// A finely made model brings its directions along.
+fn take_dress(mut g: Grown) needs { std.Unsafe, player.Machine } {
+    let d = g.dress.get(0)
+    g.first_normal.release()
+    g.first_normal = d.first
+    g.normals = d.ways
+    // Its corners carry the numbers of their directions through all levels, because their looks are found by them
+    g.packed = row(claim(d.count * 4))
+    for i in 0..d.count { g.packed.set(i, i.to_u32()) }
+}
 /// The ground: one direction for each point.
 @overflow(wrap)
 fn one_normal_each(mut g: Grown) needs { std.Unsafe, player.Machine } {
@@ -137,7 +147,14 @@ fn Grown.nearest_normal(g: Grown, v: u64, way: Point) -> (u32, f32) needs { std.
 /// A small loose piece of a plant. Such pieces are never simplified: with every level half of them, chosen by chance,
 /// go away, and the others get twice the area. So a crown stays as dense as it is, from near and from far.
 @derive(Copy)
-struct Leaf { middle: Point, chance: u32 }
+struct Leaf { middle: Point, chance: u32, outlined: bool }
+/// A leaf with more points than this has its outline in the points after the first four; the first coarser level leaves
+/// those out, and only then leaves become fewer. A leaf without a triangle between its first four points has no outline.
+const POINTS_FROM_AFAR: u32 = 4
+/// How much larger the four points are drawn, so that a crown keeps its leaf area without the outlines.
+const WITHOUT_OUTLINE: f32 = 1.16
+/// How far the outline is from the four points, in sides of a leaf.
+const OUTLINE_ERROR: f32 = 0.13
 /// Pieces with more triangles are simplified like everything else.
 const MOST_IN_LEAF: u32 = 32
 /// Leaves are changed for larger ones when a side of one is about 1 / LEAF_ERROR pixels long.
@@ -201,8 +218,38 @@ fn find_leaves(mut g: Grown) needs { std.Unsafe, player.Machine } {
     g.leaves = row(claim(boxes.count * std.mem.size_of<Leaf>()))
     for i in 0..boxes.count {
         let m = boxes.get(i).low.plus(boxes.get(i).high).times(0.5)
-        g.leaves.set(i, Leaf { middle: m, chance: mix(i.to_u32() * 0x9e37_79b1 ^ g.nt.to_u32()) })
+        g.leaves.set(i, Leaf { middle: m, chance: mix(i.to_u32() * 0x9e37_79b1 ^ g.nt.to_u32()), outlined: false })
     }
+    // Which points are only the outline of a leaf
+    let met = row<u32>(claim_zeros(boxes.count * 4))
+    g.outline = row(claim_zeros(g.np))
+    for p in 0..g.np {
+        let i = g.leaf.get(p)
+        if i == NONE { continue }
+        let k = met.get(i.to_u64())
+        met.set(i.to_u64(), k + 1)
+        if k >= POINTS_FROM_AFAR { g.outline.set(p, 1) }
+    }
+    // What is left of each leaf without its outline
+    met.fill(boxes.count, 0)
+    for t in 0..g.nt {
+        let i = g.leaf.get(g.corners.get(t * 3).to_u64())
+        if i != NONE && !g.at_outline(t) { met.set(i.to_u64(), 1) }
+    }
+    for p in 0..g.np {
+        if g.outline.get(p) == 0 { continue }
+        let i = g.leaf.get(p).to_u64()
+        if met.get(i) == 0 {
+            g.outline.set(p, 0)
+            continue
+        }
+        let l = g.leaves.get(i)
+        l.outlined = true
+        g.leaves.set(i, l)
+        g.has_outlines = true
+    }
+    for i in 0..boxes.count { if !g.leaves.get(i).outlined { g.has_plain = true } }
+    met.release()
     let area: f64 = 0.0
     for t in 0..g.nt {
         if g.leaf.get(g.corners.get(t * 3).to_u64()) == NONE { continue }
@@ -213,6 +260,8 @@ fn find_leaves(mut g: Grown) needs { std.Unsafe, player.Machine } {
     if boxes.count == 0 {
         g.leaf.release()
         g.leaf = row(0)
+        g.outline.release()
+        g.outline = row(0)
     }
     boxes.release()
     named.release()
@@ -233,8 +282,22 @@ fn root(up: Row<u32>, p: u32) -> u32 needs { std.Unsafe } {
 fn Grown.leaf_of(g: Grown, v: u64) -> u32 needs { std.Unsafe } { if g.leaf.at == 0 { NONE } else { g.leaf.get(v) } }
 /// Whether a leaf is still there on a level.
 @overflow(wrap) @inline(always)
-fn Grown.stays(g: Grown, leaf: u32, level: u64) -> bool needs { std.Unsafe } {
-    level == 0 || g.leaves.get(leaf.to_u64()).chance >> (32 - level).to_u32() == 0
+fn Grown.stays(g: Grown, which: u32, level: u64) -> bool needs { std.Unsafe } {
+    let leaf = g.leaves.get(which.to_u64())
+    let l = thinned(leaf.outlined, level)
+    l == 0 || leaf.chance >> (32 - l).to_u32() == 0
+}
+/// Whether triangle t of the finest level has a point that is only the outline of a leaf.
+fn Grown.at_outline(g: Grown, t: u64) -> bool needs { std.Unsafe } {
+    g.outline.get(g.corners.get(t * 3).to_u64()) | g.outline.get(g.corners.get(t * 3 + 1).to_u64()) | g.outline.get(g.corners.get(t * 3 + 2).to_u64()) != 0
+}
+/// How often leaves with an outline, or without, were made fewer up to a level.
+@overflow(wrap) @inline(always)
+fn thinned(outlined: bool, level: u64) -> u64 { if outlined && level > 0 { level - 1 } else { level } }
+/// How far leaves on a level are from what they stand for.
+fn Grown.leaf_error(g: Grown, level: u64) -> f32 {
+    let l = thinned(!g.has_plain, level)
+    g.leaf_side * (if l == 0 { OUTLINE_ERROR } else { grown_by(l) * LEAF_ERROR })
 }
 /// How much longer and wider leaves are on a level.
 fn grown_by(level: u64) -> f32 { (1u64 << level / 2).to_f32() * (if level & 1 != 0 { 1.41421356 } else { 1.0 }) }
@@ -244,6 +307,7 @@ fn Grown.place(g: Grown, v: u64, level: u64) -> Point needs { std.Unsafe } {
     let p = g.points.get(v)
     let i = g.leaf_of(v)
     if i == NONE || level == 0 { return p }
-    let m = g.leaves.get(i.to_u64()).middle
-    m.plus(p.minus(m).times(grown_by(level)))
+    let leaf = g.leaves.get(i.to_u64())
+    let m = leaf.middle
+    m.plus(p.minus(m).times(grown_by(thinned(leaf.outlined, level)) * (if leaf.outlined { WITHOUT_OUTLINE } else { 1.0 })))
 }

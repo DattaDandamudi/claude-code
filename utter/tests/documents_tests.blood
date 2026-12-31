@@ -1,0 +1,72 @@
+/// The documents are true: every program in the guide, in the reference of the libraries and in the README is run, every
+/// mistake is made, and every list of phrases is compared. `UTTER_KEEP=1` writes what came out into the documents.
+namespace tests
+
+/// What a block should contain, and which one.
+struct Wanted { at: u64, text: str }
+/// What the block that follows block `i`, or this list of phrases, should contain; nothing if there is nothing to compare.
+fn block(name: str, parts: [str], i: u64, d: str) -> Option<Wanted> needs { std.sys.Host, std.test.Asserts } fails { std.sys.IoError } {
+    let end = parts[i].find("\n") ?? 0
+    let (kind, code) = (parts[i][0..end].clone(), parts[i][end + 1..parts[i].len()].clone())
+    let file = "$d/program.utter"
+    write(file, code)?
+    let shown = i + 2 < parts.len() && parts[i + 2].starts_with("text\n")
+    match kind {
+        "utter" => {
+            made(file, "$d/program", [])?
+            let is_game = code.contains("is a kind of thing")
+            let sounds = code.contains("The sound is")
+            let words: Vec<str> = if is_game { ["--test"] } else if sounds { ["--sound", "a.wav"] } else { ["first", "second"] }
+            let r = run_with("$d/program", words, d, std.bytes.of_str("12\nabc\n30\n"))?
+            std.test.assert_msg(r.code == 0, "$name: $code${r.err}")
+            if shown { .Some(Wanted { at: i + 2, text: "text\n${r.out.trim_end()}\n" }) } else { .None }
+        }
+        "mistake" => {
+            let r = utter(["check", "$file"])?
+            std.test.assert_msg(r.code == 1, "$name: this should be a mistake: $code")
+            let said = r.err.replace(file, "program.utter").trim_end()
+            if shown { .Some(Wanted { at: i + 2, text: "text\n$said\n" }) } else { .None }
+        }
+        "phrases" => {
+            // The library is the last title of the second order above this list.
+            let above = ""
+            for p in parts[0..i] { above.push(p) }
+            let title = above[(above.rfind("\n## ") ?? 0) + 4..above.len()]
+            let r = utter(["libraries", "${title[0..title.find("\n") ?? 0]}"])?
+            std.test.assert_msg(r.code == 0, "$name: ${r.err}")
+            let list = "phrases\n"
+            let n: u64 = 0
+            for l in r.out.trim_end().lines() {
+                if n >= 2 { list.push("${l.trim_start()}\n") }
+                n += 1
+            }
+            std.test.assert_msg(n > 2, "$name: no phrases: ${r.out}")
+            .Some(Wanted { at: i, text: list })
+        }
+        _ => .None
+    }
+}
+/// `runs`: at least so many programs, mistakes and lists.
+fn true_document(name: str, runs: u64) needs { std.sys.Host, std.test.Asserts } fails { std.sys.IoError, std.Malformed } {
+    let path = "${project()?}/$name"
+    let d = own_folder("document_${name.replace("/", "_")}")?
+    // Text outside and inside of fences, in turns; what is inside begins with its kind.
+    let parts = std.sys.Fs.read_text(path)?.split("```")
+    let (i, n) = (1u64, 0u64)
+    while i < parts.len() {
+        let kind = parts[i][0..parts[i].find("\n") ?? 0].clone()
+        if kind == "utter" || kind == "mistake" || kind == "phrases" { n += 1 }
+        if block(name, parts, i, d)? is .Some(Wanted { at, text: want }) {
+            if keeps() { parts[at] = want } else {
+                std.test.assert_msg(parts[at] == want, "$name, the block after${parts[at - 1]}\n${difference(parts[at], want)}")
+            }
+        }
+        i += 2
+    }
+    std.test.assert_msg(n >= runs, "only $n programs, mistakes and lists in $name")
+    if keeps() { write(path, std.text.join(parts, "```"))? }
+    std.sys.Fs.remove_tree(d)?
+}
+test "the guide is true" { provide { std.sys.Host } { true_document("docs/GUIDE.md", 14)? } }
+test "the reference of the libraries is true" { provide { std.sys.Host } { true_document("docs/LIBRARIES.md", 34)? } }
+test "the README is true" { provide { std.sys.Host } { true_document("README.md", 1)? } }

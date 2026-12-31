@@ -402,7 +402,7 @@ The sound is the sine of (the time times 440 times 2 times pi) times 0.1.
 
 After 5 seconds, it must be true that the highest speed of all drops is at most 9.
 It must always be true that the number of all drops is 500.
-The game must fit in 2 megabytes.
+The game must fit in 4 megabytes.
 ```
 
 ```

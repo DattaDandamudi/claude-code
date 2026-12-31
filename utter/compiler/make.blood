@@ -50,24 +50,6 @@ fn is_script(m: utter.link.Module) -> bool {
     }
     false
 }
-/// Adds the steps that make pictures.
-fn Compiled.with_pictures(mut c: Compiled, texts: Vec<str>) needs { std.tasks.Tasks } fails { Say } {
-    if is_script(c.module) { return }
-    let looks = utter.picture.Looks {
-        shape: placed(c.module, GAME_SHAPE), surface: placed(c.module, GAME_SURFACE)
-        ground: placed(c.module, GAME_GROUND), ground_color: placed(c.module, GAME_GROUND_COLOR)
-    }
-    let more = try add_steps(texts, looks, mut c.module)
-    match move more {
-        .Ok(list) => c.funcs.append_move(move list)
-        .Err(e) => fail say("internal: the picture steps, line ${e.line}: ${e.what}")
-    }
-}
-fn add_steps(texts: Vec<str>, looks: utter.picture.Looks, mut m: utter.link.Module) -> Vec<utter.ir.Func>
-    needs { std.tasks.Tasks } fails { utter.formula.Unread } {
-    let book = utter.picture.read(texts)?
-    utter.picture.steps(book, looks, mut m)?
-}
 /// The levels to compile for: 0 is AVX2, 1 is AVX-512.
 fn levels_for(cpu: str) -> Vec<u64> needs { std.sys.Fs } {
     match cpu {
@@ -91,8 +73,16 @@ fn has_avx512() -> bool needs { std.sys.Fs } {
     }
     false
 }
-/// The bytes of the finished program.
-fn Compiled.finish(mut c: Compiled, texts: Vec<str>, player: Vec<u8>, levels: Vec<u64>) -> Vec<u8> needs { std.tasks.Tasks } fails { Say } {
-    c.with_pictures(texts)?
-    utter.link.link(c.funcs, c.module, levels, player)?
+/// The bytes of the finished program. One that shows something needs the steps that make pictures.
+fn Compiled.finish(mut c: Compiled, move steps: Option<utter.picture.Steps>, player: Vec<u8>, levels: Vec<u64>) -> Vec<u8>
+    needs { std.tasks.Tasks } fails { Say } {
+    let ready: Vec<utter.link.Placed> = []
+    if move steps is .Some(s) {
+        let looks = utter.picture.Looks {
+            shape: placed(c.module, GAME_SHAPE), surface: placed(c.module, GAME_SURFACE)
+            ground: placed(c.module, GAME_GROUND), ground_color: placed(c.module, GAME_GROUND_COLOR)
+        }
+        ready = (move s).place(looks, mut c.module, mut c.funcs)
+    }
+    utter.link.link(c.funcs, ready, c.module, levels, player)?
 }

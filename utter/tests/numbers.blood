@@ -1,0 +1,156 @@
+/// How numbers should be written, worked out here a second time: with whole numbers of any size and nothing from the
+/// compiler, the player or the library of Blood, so that a mistake in one of them shows.
+namespace tests
+
+/// A whole number: the sum of `b[i]` times 2^(32 i).
+struct Big { b: Vec<u32> }
+
+fn Big.of(x: u64) -> Big { Big { b: [(x & 4294967295).to_u32(), (x >> 32).to_u32()] } }
+fn Big.times(mut x: Big, k: u64) {
+    let over: u64 = 0
+    for i in 0..x.b.len() {
+        let v = x.b[i].to_u64() * k + over
+        x.b[i] = (v & 4294967295).to_u32()
+        over = v >> 32
+    }
+    if over > 0 { x.b.push(over.to_u32()) }
+}
+fn Big.doubled(mut x: Big, times: u64) { for _ in 0..times { x.times(2) } }
+fn part_of(x: Big, i: u64) -> u64 { if i < x.b.len() { x.b[i].to_u64() } else { 0 } }
+fn sum(x: Big, y: Big) -> Big {
+    let out: Vec<u32> = []
+    let over: u64 = 0
+    for i in 0..std.num.max(x.b.len(), y.b.len()) + 1 {
+        let v = part_of(x, i) + part_of(y, i) + over
+        out.push((v & 4294967295).to_u32())
+        over = v >> 32
+    }
+    Big { b: out }
+}
+fn is_less(x: Big, y: Big) -> bool {
+    let i = std.num.max(x.b.len(), y.b.len())
+    while i > 0 {
+        i -= 1
+        let (a, b) = (part_of(x, i), part_of(y, i))
+        if a != b { return a < b }
+    }
+    false
+}
+/// Takes away `y`, which is not larger.
+fn Big.less(mut x: Big, y: Big) {
+    let owed: u64 = 0
+    for i in 0..x.b.len() {
+        let (a, b) = (x.b[i].to_u64(), part_of(y, i) + owed)
+        owed = if a < b { 1 } else { 0 }
+        x.b[i] = (a + owed * 4294967296 - b).to_u32()
+    }
+}
+/// The fewest digits that are nearer to `v` than to any other number, and where the point is: 0.D1D2D3 times 10^point.
+/// `v` is greater than 0 (the way of Steele and White).
+fn digits_of(v: f64) -> (str, i64) {
+    let bits = std.f64.to_bits(v)
+    let raised = bits >> 52
+    let part = bits & 4503599627370495
+    let whole = if raised == 0 { part } else { part + 4503599627370496 }
+    let power = (if raised == 0 { 1 } else { raised }).to_i64() - 1075
+    // v = top / bottom; the neighbours are `above` / bottom and `below` / bottom away, halved.
+    let closer = part == 0 && raised > 1
+    let (top, bottom, above, below) = (Big.of(whole), Big.of(1), Big.of(1), Big.of(1))
+    if power >= 0 {
+        top.doubled(power.to_u64())
+        above.doubled(power.to_u64())
+        below.doubled(power.to_u64())
+    } else { bottom.doubled((0 - power).to_u64()) }
+    top.doubled(1)
+    bottom.doubled(1)
+    if closer {
+        top.doubled(1)
+        bottom.doubled(1)
+        above.doubled(1)
+    }
+    let ends_count = whole % 2 == 0
+    let point: i64 = 0
+    // Is top + above still beyond bottom? Then the point is further right.
+    while !is_less(sum(top, above), bottom) && (ends_count || is_less(bottom, sum(top, above))) {
+        bottom.times(10)
+        point += 1
+    }
+    while true {
+        let (t, a) = (Big { b: top.b.clone() }, Big { b: above.b.clone() })
+        t.times(10)
+        a.times(10)
+        let s = sum(t, a)
+        if is_less(bottom, s) || ends_count && !is_less(s, bottom) { break }
+        top = t
+        above = a
+        below.times(10)
+        point -= 1
+    }
+    let out: Vec<u8> = []
+    while true {
+        top.times(10)
+        above.times(10)
+        below.times(10)
+        let digit: u8 = 0
+        while !is_less(top, bottom) {
+            top.less(bottom)
+            digit += 1
+        }
+        let low = is_less(top, below) || ends_count && !is_less(below, top)
+        let s = sum(top, above)
+        let high = is_less(bottom, s) || ends_count && !is_less(s, bottom)
+        if low || high {
+            let twice = Big { b: top.b.clone() }
+            twice.times(2)
+            if high && (!low || !is_less(twice, bottom)) { digit += 1 }
+            out.push('0' + digit)
+            break
+        }
+        out.push('0' + digit)
+    }
+    (std.text.from_utf8_lossy(out), point)
+}
+/// A number as Utter says it.
+fn number_text(v: f64) -> str {
+    if std.f64.is_nan(v) { return "not a number" }
+    if v == 0.0 { return "0" }
+    let sign = if v < 0.0 { "-" } else { "" }
+    if std.f64.is_infinite(v) { return "${sign}infinity" }
+    let (d, point) = digits_of(std.f64.abs(v))
+    let n = d.len().to_i64()
+    if n <= point && point <= 21 { return "$sign$d${"0".repeat((point - n).to_u64())}" }
+    if point > 0 && point <= 21 { return "$sign${d[0..point.to_u64()]}.${d[point.to_u64()..d.len()]}" }
+    if point > -7 && point <= 0 { return "${sign}0.${"0".repeat((0 - point).to_u64())}$d" }
+    let rest = if n > 1 { ".${d[1..d.len()]}" } else { "" }
+    "$sign${d[0..1]}${rest}e${point - 1}"
+}
+const WRITTEN: [(f64, str); 23] = [
+    (0.1, "0.1"), (1.0 / 3.0, "0.3333333333333333"), (-2.5, "-2.5"), (100.0, "100"), (-0.0, "0"), (0.3, "0.3")
+    (123456789012345680000.0, "123456789012345680000"), (1.0e21, "1e21"), (1.0e22, "1e22"), (8.41e21, "8.41e21")
+    (0.000001, "0.000001"), (1.0e-7, "0.0000001"), (1.5e-9, "1.5e-9"), (9.5367431640625e-7, "0.00000095367431640625")
+    (5.0e-324, "5e-324"), (2.2250738585072014e-308, "2.2250738585072014e-308")
+    (1.7976931348623157e308, "1.7976931348623157e308"), (9007199254740993.0, "9007199254740992")
+    (2251799813685248.5, "2251799813685248.5"), (0.1 + 0.2, "0.30000000000000004"), (1024.0, "1024")
+    (1.0 / 0.0, "infinity"), (0.0 / 0.0, "not a number")
+]
+test "numbers as they should be written" {
+    for (v, want) in WRITTEN {
+        let got = number_text(v)
+        std.test.assert_msg(got == want, "got $got, wanted $want")
+    }
+}
+/// Every number that is written can be read again without any change, and Blood finds the same digits.
+test "numbers written and read again" {
+    let state: u64 = 88172645463325252
+    for _ in 0..3000 {
+        state = state ^ state << 13
+        state = state ^ state >> 7
+        state = state ^ state << 17
+        let v = std.f64.abs(std.f64.from_bits(state))
+        if !std.f64.is_finite(v) || v == 0.0 { continue }
+        let (d, point) = digits_of(v)
+        std.test.assert_msg((std.num.parse_f64("0.${d}e$point") ?? 0.0) == v, "$d at $point")
+        let s = std.text.fmt_f64_sci(v, d.len() - 1)
+        std.test.assert_msg(s.replace(".", "").starts_with("${d}e"), "$d, but Blood writes $s")
+    }
+}

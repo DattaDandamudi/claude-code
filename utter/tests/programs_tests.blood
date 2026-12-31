@@ -1,0 +1,249 @@
+/// Programs without pictures: what they print, in every language, and what is said about mistakes.
+namespace tests
+
+/// Runs `tests/programs/NAME.utter`, translated to each language, and compares with `NAME.out`; every other one is made
+/// for processors without AVX-512. `UTTER_KEEP=1` writes a new `.out`.
+///
+/// The results of the `lib_` programs were worked out in Python once (math, statistics, numpy, datetime, hashlib, zlib,
+/// base64, csv and json) and recorded: when they change, one of the two is wrong.
+fn golden(name: str, words: [str], code: i64) needs { std.sys.Host, std.test.Asserts } fails { std.sys.IoError, std.Malformed } {
+    let here = "${project()?}/tests/programs"
+    let input: Vec<u8> = if there("$here/$name.in") { std.sys.Fs.read("$here/$name.in")? } else { [] }
+    for i in 0..LANGUAGES.len() {
+        let (language, yes, no) = (LANGUAGES[i][0], LANGUAGES[i][1], LANGUAGES[i][2])
+        let d = own_folder("${name}_$language")?
+        write("$d/p.utter", translated("$here/$name.utter", language)?)?
+        std.sys.Fs.copy_file("$here/data.json", "$d/data.json")?
+        made("$d/p.utter", "$d/p", ["--cpu", if i % 2 == 0 { "any" } else { "v3" }])?
+        let r = run_with("$d/p", words, d, input)?
+        std.test.assert_msg(r.code == code, "$name in $language ended with ${r.code}: ${r.err}")
+        let got = ""
+        for l in r.out.lines() {
+            got.push(if l == yes { "yes" } else if l == no { "no" } else { l })
+            got.push("\n")
+        }
+        if keeps() {
+            if i == 0 { write("$here/$name.out", got)? }
+        } else {
+            let want = std.sys.Fs.read_text("$here/$name.out")?
+            std.test.assert_msg(got == want, "$name in $language: ${difference(got, want)}")
+        }
+        std.sys.Fs.remove_tree(d)?
+    }
+}
+/// A new program in the folder must not be forgotten here.
+test "every program in tests/programs is run" {
+    provide { std.sys.Host } {
+        let folder = "${project()?}/tests"
+        let mine = std.sys.Fs.read_text("$folder/programs_tests.blood")?
+        let n: u64 = 0
+        for f in std.sys.Fs.list("$folder/programs")? {
+            if !f.name.ends_with(".utter") { continue }
+            let name = f.name[0..f.name.len() - 6]
+            std.test.assert_msg(mine.contains("golden(\"$name\"") || name == "ants", "no test runs tests/programs/${f.name}")
+            n += 1
+        }
+        assert n >= 24
+    }
+}
+test "loops and tests" { provide { std.sys.Host } { golden("primes", [], 0)? } }
+test "every kind of value" { provide { std.sys.Host } { golden("values", [], 0)? } }
+/// It reads lines, gets two words, writes a file, and ends with 1 because the program says so.
+test "files, input and words" { provide { std.sys.Host } { golden("files", ["a", "b c"], 1)? } }
+/// Lists and texts that exist only within one sentence, and those that must not be freed with it.
+test "temporary lists" { provide { std.sys.Host } { golden("temporaries", [], 0)? } }
+test "lasting lists" { provide { std.sys.Host } { golden("lasting", [], 0)? } }
+test "small calculations" { provide { std.sys.Host } { golden("calls", [], 0)? } }
+test "lists handed over" { provide { std.sys.Host } { golden("handing", [], 0)? } }
+test "loose actions" { provide { std.sys.Host } { golden("loose", [], 0)? } }
+test "library mathematics" { provide { std.sys.Host } { golden("lib_mathematics", [], 0)? } }
+test "library statistics" { provide { std.sys.Host } { golden("lib_statistics", [], 0)? } }
+test "library lists" { provide { std.sys.Host } { golden("lib_lists", [], 0)? } }
+test "library texts" { provide { std.sys.Host } { golden("lib_texts", [], 0)? } }
+test "library chance" { provide { std.sys.Host } { golden("lib_chance", [], 0)? } }
+test "library easing" { provide { std.sys.Host } { golden("lib_easing", [], 0)? } }
+test "library geometry" { provide { std.sys.Host } { golden("lib_geometry", [], 0)? } }
+test "library colors" { provide { std.sys.Host } { golden("lib_colors", [], 0)? } }
+test "library patterns" { provide { std.sys.Host } { golden("lib_patterns", [], 0)? } }
+test "library motion" { provide { std.sys.Host } { golden("lib_motion", [], 0)? } }
+test "library grids" { provide { std.sys.Host } { golden("lib_grids", [], 0)? } }
+test "library data" { provide { std.sys.Host } { golden("lib_data", [], 0)? } }
+test "library dates" { provide { std.sys.Host } { golden("lib_dates", [], 0)? } }
+test "library codes" { provide { std.sys.Host } { golden("lib_codes", [], 0)? } }
+test "library matrices" { provide { std.sys.Host } { golden("lib_matrices", [], 0)? } }
+
+/// Rules for many ants at once, 16 of them at a time or 8; the sums were worked out in Python once.
+test "sixteen at once" {
+    provide { std.sys.Host } {
+        let d = own_folder("ants")?
+        for cpu in ["v3", "any"] {
+            made("${project()?}/tests/programs/ants.utter", "$d/ants", ["--cpu", "$cpu"])?
+            let r = run("$d/ants", ["--test"], d)?
+            let good = r.code == 0 && r.out.starts_with("111\n27\n216\n46469\n178\n0\n94\n-4\n")
+            std.test.assert_msg(good, "for $cpu, ended with ${r.code}:\n${r.out}${r.err}")
+        }
+        std.sys.Fs.remove_tree(d)?
+    }
+}
+
+/// Mistakes found while the program is read, and a part of what is said.
+const READING: [[str; 2]; 15] = [
+    ["When the program starts: say the lenght of 3.", "I do not understand"]
+    ["When the program starts: say \"a\" plus 1.", "a number is needed here"]
+    ["When the program starts: say \"a\", 1 and 2 in order.", "I do not understand"]
+    [
+        "There is a list called xs that starts as an empty list of numbers. When the program starts: add \"a\" to xs."
+        "cannot be added"
+    ]
+    ["When the program starts: let x be 1, then x becomes \"a\".", "a number"]
+    ["When the program starts: say the text of the file \"x\".", "may read files"]
+    ["When the program starts: write \"a\" to the file \"x\".", "may write files"]
+    ["When the program starts: leave the loop.", "loop"]
+    ["To find the half of x: say x. When the program starts: say the half of 1.", "answer"]
+    ["When the program starts: say the first item of 3.", "I do not understand"]
+    ["When the program starts: say its position.", "for each"]
+    ["When the program starts: say x.", "I do not understand"]
+    ["For each n from 1 to 3:\nSay n.", "begin further to the right"]
+    ["When the program starts:\n    Say 1.\n    If 1 is 2:\n", "begin further to the right"]
+    ["When the program starts:\n    Say 1.\n     Say 2.\n", "exactly below"]
+]
+test "mistakes are found before the program runs" {
+    provide { std.sys.Host } {
+        let d = own_folder("mistakes")?
+        for m in READING {
+            write("$d/m.utter", m[0])?
+            let r = make("$d/m.utter", "$d/m", [])?
+            std.test.assert_msg(r.code == 1 && r.err.contains(m[1]), "${m[0]}\nwanted ${m[1]}\ngot ${r.code}: ${r.err}")
+            let good = r.err.contains("m.utter:") && !there("$d/m")
+            std.test.assert_msg(good, "${m[0]}\nno place, or a program all the same: ${r.err}")
+        }
+        std.sys.Fs.remove_tree(d)?
+    }
+}
+/// Mistakes that show only while the program runs: it stops, says where and why, and ends with 1.
+const RUNNING: [[str; 2]; 9] = [
+    ["Let xs be a list of 1, 2 and 3. Say item 4 of xs.", "there is no item 4; the items are numbered 1 to 3"]
+    ["Let xs be a list of 1, 2 and 3. Say item 0 of xs.", "there is no item 0"]
+    ["Let xs be an empty list of texts. Say the last item of xs.", "empty"]
+    ["Let t be an empty table of texts to numbers. Say the entry for \"a\" in t.", "a"]
+    ["Say the number written in \"twelve\".", "twelve"]
+    ["Make sure that 1 is greater than 2.", "1 is greater than 2"]
+    ["Stop the program because \"of the rain\".", "of the rain"]
+    ["For each i from 1 to 10 in steps of 0: say i.", "step"]
+    ["Say the forever of 1.", "too many times"]
+]
+test "mistakes while running stop the program with a reason" {
+    provide { std.sys.Host } {
+        let d = own_folder("stops")?
+        let before = "To find the forever of x:\n    If x is 0, the answer is 1.\n"
+        before.push("    The answer is 1 plus the forever of (x plus 1).\n")
+        for m in RUNNING {
+            let steps = m[0].replace(". ", ".\n    ")
+            write("$d/s.utter", "${before}When the program starts:\n    $steps\n")?
+            made("$d/s.utter", "$d/s", [])?
+            let r = run("$d/s", [], d)?
+            let good = r.code == 1 && r.err.contains(m[1]) && r.err.contains(".utter:")
+            std.test.assert_msg(good, "${m[0]}\nwanted ${m[1]}\ngot ${r.code}: ${r.err}")
+        }
+        std.sys.Fs.remove_tree(d)?
+    }
+}
+/// The same two mistakes, one found while reading and one while running, in the language of the program.
+const SPOKEN: [[str; 3]; 7] = [
+    ["es", "este cálculo nunca da una respuesta («la respuesta es …»)", "no hay elemento 4; los elementos van del 1 al 3"]
+    [
+        "fr", "ce calcul ne donne jamais de réponse (« la réponse est … »)"
+        "il n'y a pas d'élément 4 ; les éléments vont de 1 à 3"
+    ]
+    [
+        "de", "diese Berechnung gibt nie eine Antwort („die Antwort ist …“)"
+        "es gibt kein Element 4; die Elemente haben die Nummern 1 bis 3"
+    ]
+    ["pt", "este cálculo nunca dá uma resposta (\"a resposta é …\")", "não há item 4; os itens vão de 1 a 3"]
+    ["hi", "यह गणना कभी उत्तर नहीं देती (\"उत्तर … है\")", "तत्व 4 नहीं है; तत्व 1 से 3 तक हैं"]
+    ["ja", "この計算は答えを出しません（「答えは…です」）", "4番目はありません。番号は1から3までです"]
+    ["zh", "这个计算从不给出答案（“答案是…”）", "没有第4项；各项编号为1到3"]
+]
+test "mistakes speak every language" {
+    provide { std.sys.Host } {
+        let d = own_folder("speak")?
+        write("$d/reading.utter", "To find the half of x: say x. When the program starts: say the half of 1.")?
+        write("$d/running.utter", "When the program starts: let xs be a list of 1, 2 and 3, then say item 4 of xs.")?
+        for s in SPOKEN {
+            write("$d/a.utter", translated("$d/reading.utter", s[0])?)?
+            let a = make("$d/a.utter", "$d/a", [])?
+            std.test.assert_msg(a.code == 1 && a.err.contains(s[1]), "${s[0]}\nwanted ${s[1]}\ngot ${a.err}")
+            write("$d/b.utter", translated("$d/running.utter", s[0])?)?
+            made("$d/b.utter", "$d/b", [])?
+            let b = run("$d/b", [], d)?
+            std.test.assert_msg(b.code == 1 && b.err.contains(s[2]), "${s[0]}\nwanted ${s[2]}\ngot ${b.err}")
+        }
+        std.sys.Fs.remove_tree(d)?
+    }
+}
+
+/// Deeper lines, more empty lines, and spaces after each line; long notes and texts are left as they are.
+fn untidy(text: str) -> str {
+    let simple = !text.contains("\n[") && !text.contains("\\\n")
+    let out = ""
+    for l in text.lines() {
+        if simple { for _ in 0..l.len() - l.trim_start().len() { out.push(" ") } }
+        out.push(l)
+        out.push(if simple { "  \n\n" } else { "\n" })
+    }
+    out.push("\n\n\n")
+    out
+}
+/// All programs of a folder, laid out badly and then evenly again, keep their meaning, and once is enough.
+fn tidy_again(from: str, least: u64) needs { std.sys.Host, std.test.Asserts } fails { std.sys.IoError, std.Malformed } {
+    let folder = "${project()?}/$from"
+    let d = own_folder("layout_${from.replace("/", "_")}")?
+    std.sys.Fs.copy_file("${project()?}/tests/programs/data.json", "$d/data.json")?
+    let n: u64 = 0
+    for f in std.sys.Fs.list(folder)? {
+        if !f.name.ends_with(".utter") { continue }
+        let ours = utter(["format", "$folder/${f.name}", "--check"])?
+        std.test.assert_msg(ours.code == 0 && ours.out.is_empty(), "$from/${f.name} is not laid out evenly: ${ours.err}")
+        let path = "$d/${f.name}"
+        let text = std.sys.Fs.read_text("$folder/${f.name}")?
+        write(path, untidy(text))?
+        let before = utter(["check", "$path"])?
+        // It uses other files, or a part of another program.
+        if before.code != 0 { continue }
+        let r = utter(["format", "$path"])?
+        std.test.assert_msg(r.code == 0, "$from/${f.name}: ${r.err}")
+        let after = utter(["check", "$path"])?
+        let good = before.out == after.out && !after.out.is_empty()
+        std.test.assert_msg(good, "$from/${f.name}: ${before.out} is now ${after.out}")
+        let again = utter(["format", "$path", "--check"])?
+        std.test.assert_msg(again.code == 0 && again.out.is_empty(), "$from/${f.name} is still uneven")
+        n += 1
+    }
+    std.test.assert_msg(n >= least, "only $n programs in $from")
+    std.sys.Fs.remove_tree(d)?
+}
+test "layout of the examples" { provide { std.sys.Host } { tidy_again("examples", 4)? } }
+test "layout of the first programs" { provide { std.sys.Host } { tidy_again("examples/hello", 8)? } }
+test "layout of the tests" { provide { std.sys.Host } { tidy_again("tests/programs", 22)? } }
+test "layout of the comparisons" { provide { std.sys.Host } { tidy_again("bench/general", 6)? } }
+
+/// `utter new` makes a program, or a game, that works at once, and leaves folders alone that are there already.
+fn begin(game: bool) needs { std.sys.Host, std.test.Asserts } fails { std.sys.IoError } {
+    let d = own_folder(if game { "new_games" } else { "new_programs" })?
+    for l in LANGUAGES {
+        let name = "one_${l[0]}"
+        let words: Vec<str> = ["new", "$d/$name", "--to", "${l[0]}"]
+        if game { words.push("--game") }
+        let r = utter(words)?
+        std.test.assert_msg(r.code == 0, "${l[0]}: ${r.err}")
+        std.test.assert_msg(utter(words)?.code != 0, "${l[0]}: an existing folder was not left alone")
+        made("$d/$name/$name.utter", "$d/p", [])?
+        let words: Vec<str> = if game { ["--test"] } else { [] }
+        let p = run("$d/p", words, d)?
+        let want = if game { "0 of 1 checks failed" } else { "5 × 5 = 25" }
+        std.test.assert_msg(p.code == 0 && p.out.contains(want), "${l[0]}: wanted $want, got ${p.code}: ${p.out}${p.err}")
+    }
+    std.sys.Fs.remove_tree(d)?
+}
+test "first programs in every language" { provide { std.sys.Host } { begin(false)? } }
+test "first games in every language" { provide { std.sys.Host } { begin(true)? } }

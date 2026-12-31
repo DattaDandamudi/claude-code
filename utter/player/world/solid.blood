@@ -251,13 +251,14 @@ fn drawn_line(p: [[f32; 2]], closed: bool, size: f32) -> Vec<[f32; 2]> {
     }
     out
 }
-/// A raised band of the width `t` along a line on the face of a wall.
+/// A raised band of the width `t` along a line on the face of a wall; painted if it is hardly raised.
 @overflow(wrap)
 fn Mesh.band(mut m: Mesh, s: Side, p: [[f32; 2]], closed: bool, t: f32, z0: f32, z1: f32, material: u8)
     needs { std.Unsafe, player.Machine }
 {
     let n = p.len()
     if n < 2 { return }
+    let painted = z1 - z0 < 0.003
     let right: Vec<[f32; 2]> = []
     let left: Vec<[f32; 2]> = []
     for i in 0..n {
@@ -289,10 +290,11 @@ fn Mesh.band(mut m: Mesh, s: Side, p: [[f32; 2]], closed: bool, t: f32, z0: f32,
         let j = (i + 1) % n
         let (a, b, c, d) = (right[i], right[j], left[j], left[i])
         m.quad(s.at(a[0], a[1], z1), s.at(b[0], b[1], z1), s.at(c[0], c[1], z1), s.at(d[0], d[1], z1), material)
+        if painted { continue }
         m.quad(s.at(a[0], a[1], z0), s.at(b[0], b[1], z0), s.at(b[0], b[1], z1), s.at(a[0], a[1], z1), material)
         m.quad(s.at(c[0], c[1], z0), s.at(d[0], d[1], z0), s.at(d[0], d[1], z1), s.at(c[0], c[1], z1), material)
     }
-    if !closed {
+    if !closed && !painted {
         let (a, d, b, c) = (right[0], left[0], right[n - 1], left[n - 1])
         m.quad(s.at(b[0], b[1], z0), s.at(c[0], c[1], z0), s.at(c[0], c[1], z1), s.at(b[0], b[1], z1), material)
         m.quad(s.at(d[0], d[1], z0), s.at(a[0], a[1], z0), s.at(a[0], a[1], z1), s.at(d[0], d[1], z1), material)

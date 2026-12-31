@@ -226,7 +226,7 @@ pub fn do_num_text(v: f64) -> u64 {
 }
 @c_fn("player_do_own")
 pub fn do_own(v: u64, t: i64) -> u64 {
-    provide { std.Unsafe, Machine } { copy_value(v, t.to_u64(), true) }
+    provide { std.Unsafe, Machine } { if t == 4 { text_own(v, u64_at(v)) } else { copy_value(v, t.to_u64(), true) } }
 }
 @c_fn("player_do_parallel")
 pub fn do_parallel(body: u64, count: i64) {

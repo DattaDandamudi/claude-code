@@ -1,0 +1,425 @@
+namespace player.world
+
+// Shapes to test with, written like those that the compiler makes from sentences: 16 places at a time.
+const FINE_CUBE: i64 = 0
+const FINE_SHEET: i64 = 1
+const FINE_BODY: i64 = 2
+
+fn at_least(a: f32, b: f32) -> f32 { most(a, b) }
+/// The distance to a rod from a to b.
+fn to_rod(p: Point, a: Point, b: Point, r: f32) -> f32 {
+    let d = b.minus(a)
+    p.minus(a).minus(d.times(clamp(p.minus(a).dot(d) / d.dot(d), 0.0, 1.0))).length() - r
+}
+fn finger_at(i: u64) -> f32 { -0.027 + 0.018 * i.to_f32() }
+fn fine_distance(part: i64, p: Point) -> f32 {
+    if part == FINE_CUBE {
+        // sharp edges of 20 cm, and a round hole through it
+        let d = at_least(std.f32.abs(p.x), at_least(std.f32.abs(p.y), std.f32.abs(p.z))) - 0.1
+        return at_least(d, 0.05 - std.f32.sqrt(p.x * p.x + p.y * p.y))
+    }
+    if part == FINE_SHEET {
+        // half a millimeter thick, in waves
+        let w = p.z - 0.02 * sin(p.x * 14.0)
+        return at_least(std.f32.abs(w) * 0.95 - 0.00025, at_least(std.f32.abs(p.x) - 0.08, std.f32.abs(p.y) - 0.05))
+    }
+    // A chest, an arm that hangs 4 mm beside it, a hand with fingers 2 mm apart
+    let d = to_rod(p, point(0.0, -0.15, 0.0), point(0.0, 0.15, 0.0), 0.15)
+    d = least(d, to_rod(p, point(0.0, 0.2, 0.0), point(0.194, 0.2, 0.0), 0.04))
+    d = least(d, to_rod(p, point(0.194, 0.2, 0.0), point(0.194, -0.08, 0.0), 0.04))
+    d = least(d, to_rod(p, point(0.194, -0.08, 0.0), point(0.194, -0.33, 0.0), 0.035))
+    d = least(d, to_rod(p, point(0.194, -0.36, -0.02), point(0.194, -0.36, 0.02), 0.018))
+    for i in 0..4u64 { d = least(d, to_rod(p, point(0.194, -0.36, finger_at(i)), point(0.194, -0.47, finger_at(i)), 0.008)) }
+    d
+}
+@c_fn("player_fine_shape")
+pub fn fine_shape(part: i64, place: u64, out: u64) {
+    provide { std.Unsafe } {
+        for k in 0..16u64 {
+            let a = place + k * 4
+            let p = point(player.f32_at(a), player.f32_at(a + 64), player.f32_at(a + 128))
+            player.put_f32(out + k * 4, fine_distance(part, p))
+        }
+    }
+}
+/// White with a red stripe of 6 mm.
+fn is_red(p: Point) -> bool { std.f32.abs(p.y - 0.031) < 0.003 }
+@c_fn("player_fine_surface")
+pub fn fine_surface(part: i64, s: u64) {
+    provide { std.Unsafe } {
+        let _ = part
+        for k in 0..16u64 {
+            let a = s + k * 4
+            let red = is_red(point(player.f32_at(a), player.f32_at(a + 64), player.f32_at(a + 128)))
+            put_place(s + SURF_COLOR, k, if red { point(0.64, 0.04, 0.04) } else { point(0.81, 0.81, 0.81) })
+        }
+    }
+}
+const FINE_BONES: u64 = 8
+/// Chest, upper arm, forearm, hand, four fingers; and the bone that each hangs on.
+fn fine_bone(b: u64) -> (Point, Point, u32) {
+    if b == 0 { return (point(0.0, -0.15, 0.0), point(0.0, 0.15, 0.0), NONE) }
+    if b == 1 { return (point(0.194, 0.2, 0.0), point(0.194, -0.08, 0.0), 0) }
+    if b == 2 { return (point(0.194, -0.08, 0.0), point(0.194, -0.33, 0.0), 1) }
+    if b == 3 { return (point(0.194, -0.33, 0.0), point(0.194, -0.37, 0.0), 2) }
+    (point(0.194, -0.38, finger_at(b - 4)), point(0.194, -0.47, finger_at(b - 4)), 3)
+}
+@c_fn("player_fine_bone_rest")
+pub fn fine_bone_rest(bone: i64, variants: u64, out: u64) {
+    provide { std.Unsafe } {
+        let _ = variants
+        let (a, b, _) = fine_bone(bone.to_u64())
+        for k in 0..16u64 {
+            put_place(out, k, a)
+            put_place(out + 192, k, b)
+        }
+    }
+}
+pub shareable extern service FineShapes {
+    @c_symbol("player_fine_shape") fn fine_shape() -> std.ffi.CFn<fn(i64, u64, u64)>
+    @c_symbol("player_fine_surface") fn fine_surface() -> std.ffi.CFn<fn(i64, u64)>
+    @c_symbol("player_fine_bone_rest") fn fine_bone_rest() -> std.ffi.CFn<fn(i64, u64, u64)>
+}
+fn fine_model(part: i64, reach: f32, finest: f32) -> Model needs { std.Unsafe, player.Machine, FineShapes } {
+    let bones = if part == FINE_BODY { FINE_BONES } else { 0 }
+    let hangs = claim(FINE_BONES * 16)
+    for b in 0..FINE_BONES {
+        let (_, _, up) = fine_bone(b)
+        player.put_u32(hangs + b * 16, up)
+    }
+    Model {
+        part: part, kind: 0, variant: 0.0, reach: reach, finest: finest, material: 16, follows: NONE, first_part: 0, parts: 1,
+        bones: bones.to_u32(), first_bone: 0, grows_on: NONE, density: 0.0, shape: FineShapes.fine_shape().raw(),
+        surface: FineShapes.fine_surface().raw(), bone_rest: FineShapes.fine_bone_rest().raw(), growth: 0, hangs: hangs,
+    }
+}
+/// 0 if every edge of the mesh has a neighbor that runs along it the other way.
+@overflow(wrap)
+fn open_edges(m: Mesh) -> u64 needs { std.Unsafe } {
+    let sum: u64 = 0
+    for t in 0..m.materials.count {
+        for k in 0..3u64 {
+            let a = m.corners.get(t * 3 + k).to_u64()
+            let b = m.corners.get(t * 3 + (k + 1) % 3).to_u64()
+            let h = (std.num.min(a, b) << 32 | std.num.max(a, b)) * 0x9e3779b97f4a7c15
+            h = (h ^ h >> 29) * 0xbf58476d1ce4e5b9
+            if a < b { sum += h ^ h >> 32 } else { sum -= h ^ h >> 32 }
+        }
+    }
+    sum
+}
+/// The distance of the point that is farthest from the shape.
+fn farthest(m: Mesh, part: i64) -> f32 needs { std.Unsafe } {
+    let far: f32 = 0.0
+    for i in 0..m.points.count { far = most(far, std.f32.abs(fine_distance(part, m.points.get(i)))) }
+    far
+}
+@overflow(wrap)
+fn volume_inside(m: Mesh, at: Row<Point>) -> f64 needs { std.Unsafe } {
+    let sum: f64 = 0.0
+    for t in 0..m.materials.count {
+        let a = at.get(m.corners.get(t * 3).to_u64())
+        sum += a.dot(at.get(m.corners.get(t * 3 + 1).to_u64()).cross(at.get(m.corners.get(t * 3 + 2).to_u64()))).to_f64()
+    }
+    sum / 6.0
+}
+fn share_of(d: Dress, i: u64, bone: u32) -> u32 needs { std.Unsafe } {
+    let sum: u32 = 0
+    for k in 0..4u32 { if d.bones.get(i) >> k * 8 & 255 == bone { sum += d.weights.get(i) >> k * 8 & 255 } }
+    sum
+}
+
+test "a cube with a hole is closed and keeps its corners, a thin sheet has no holes" {
+    provide { std.Unsafe, player.Machine, Work, FineShapes } {
+        let _ = player.open_tables()
+        let cube = detailed_mesh(fine_model(FINE_CUBE, 0.12, 0.002)).mesh
+        assert open_edges(cube) == 0
+        assert farthest(cube, FINE_CUBE) < 0.0004
+        let corners: u64 = 0
+        for i in 0..cube.points.count {
+            let p = cube.points.get(i)
+            if std.f32.abs(p.x) + std.f32.abs(p.y) + std.f32.abs(p.z) > 0.2997 { corners += 1 } // 0.1 mm in each direction
+        }
+        assert corners == 8
+        // The area of the hole is missing on both sides: 2 * 6 * 0.2 * 0.2 / 2 and so on, as a volume
+        let whole = volume_inside(cube, cube.points.row())
+        assert whole > 0.0064275 && whole < 0.0064320
+
+        let sheet = detailed_mesh(fine_model(FINE_SHEET, 0.1, 0.001)).mesh
+        assert open_edges(sheet) == 0
+        assert farthest(sheet, FINE_SHEET) < 0.0002
+        let thin = volume_inside(sheet, sheet.points.row())
+        assert thin > 0.0000080 && thin < 0.0000090
+    }
+}
+test "colors follow the corners through all levels" {
+    provide { std.Unsafe, player.Machine, Work, FineShapes } {
+        let _ = player.open_tables()
+        let model = fine_model(FINE_CUBE, 0.12, 0.002)
+        let d = detailed_mesh(model)
+        d.mesh.dress = row(claim(std.mem.size_of<Dress>()))
+        d.mesh.dress.set(0, dressed(d, model, row(0), 0))
+        let w = world_of(d.mesh)
+        assert w.corner_look != 0 && w.corner_bones == 0
+        for error in [0.0f32, 0.0005, 0.002] {
+            let list = drawn_with(w, error)
+            assert gaps(w, list) == 0
+            let red: u64 = 0
+            for i in 0..list.count {
+                let v = row<u32>(w.cluster_v).get(list.get(i)).to_u64()
+                for k in 0..row<u32>(w.cluster_points).get(list.get(i)).to_u64() {
+                    let p = corner_at(w, v + k)
+                    // Right on the border either color is fine
+                    if std.f32.abs(std.f32.abs(p.y - 0.031) - 0.003) < 0.0001 { continue }
+                    let look = row<u32>(w.corner_look).get(v + k)
+                    assert (look >> 8 & 255 < 100) == is_red(p)
+                    if is_red(p) { red += 1 }
+                }
+            }
+            assert red > 20
+        }
+    }
+}
+test "an arm does not follow the ribs beside it, nor a finger the next one" {
+    provide { std.Unsafe, player.Machine, Work, FineShapes } {
+        let _ = player.open_tables()
+        let model = fine_model(FINE_BODY, 0.5, 0.002)
+        let d = detailed_mesh(model)
+        let m = d.mesh
+        let near = row<Neighbor>(claim(std.mem.size_of<Neighbor>()))
+        let box = Box3.empty()
+        for i in 0..m.points.count { box.add(m.points.get(i)) }
+        near.set(0, Neighbor { model: model, box: box })
+        let dress = dressed(d, model, near, 1)
+        let bones = bones_of(model, near, 1)
+        weigh(mut dress, m, model, bones, near, 1)
+        let shoulder: u32 = 0
+        for v in 0..m.points.count {
+            let p = m.points.get(v)
+            let i = dress.first.get(v).to_u64()
+            let sum: u32 = 0
+            for k in 0..4u32 { sum += dress.weights.get(i) >> k * 8 & 255 }
+            assert sum == 255
+            // From 5 cm below the shoulder on there are 4 mm of air between them
+            if p.x > 0.152 && p.y < 0.1 && p.y > -0.3 { assert share_of(dress, i, 0) == 0 }
+            if p.x < 0.151 && p.y < 0.1 { assert share_of(dress, i, 1) == 0 && share_of(dress, i, 2) == 0 }
+            if p.x > 0.152 && p.y > 0.15 { shoulder = std.num.max(shoulder, share_of(dress, i, 0)) }
+            // The hand ends at -0.378
+            if p.y < -0.395 {
+                for b in 0..4u64 {
+                    if std.f32.abs(p.z - finger_at(b)) > 0.0085 { assert share_of(dress, i, 4 + b.to_u32()) == 0 }
+                }
+            }
+        }
+        // But the skin of the shoulder follows both
+        assert shoulder > 20
+
+        // Bent by 90 degrees and with the hand turned around, the arm stays as thick as it was
+        let degrees = row<Point>(claim(FINE_BONES * 12))
+        let shifts = row<Point>(claim(FINE_BONES * 12))
+        for b in 0..FINE_BONES {
+            degrees.set(b, point(0.0, 0.0, 0.0))
+            shifts.set(b, point(0.0, 0.0, 0.0))
+        }
+        degrees.set(2, point(-90.0, 0.0, 0.0))
+        degrees.set(3, point(0.0, 150.0, 0.0))
+        let turns = row<Turn>(claim(FINE_BONES * std.mem.size_of<Turn>()))
+        turns_of(bones, FINE_BONES, degrees, shifts, turns)
+        let at = row<Point>(claim(m.points.count * 12))
+        for v in 0..m.points.count {
+            let i = dress.first.get(v).to_u64()
+            let q = dress.pivots.get(i)
+            let t = Turn.mixed(turns, dress.bones.get(i), dress.weights.get(i), q)
+            at.set(v, t.turned(m.points.get(v).minus(q)).plus(t.shift))
+        }
+        // The arm has about 2500 cubic centimeters
+        assert std.f64.abs(volume_inside(m, at) - volume_inside(m, m.points.row())) < 0.00004
+    }
+}
+/// The numbers are those of the compiler's test "which way things turn".
+test "bones turn the way shapes do, and carry along what hangs on them" {
+    provide { std.Unsafe, player.Machine } {
+        let _ = player.open_tables()
+        let ahead = point(0.0, 0.0, 1.0)
+        let aside = point(1.0, 0.0, 0.0)
+        assert Turn.by(point(0.0, 90.0, 0.0)).turned(ahead).minus(aside).length() < 0.001
+        assert Turn.by(point(90.0, 0.0, 0.0)).turned(ahead).minus(point(0.0, 1.0, 0.0)).length() < 0.001
+        assert Turn.by(point(0.0, 0.0, 90.0)).turned(aside).minus(point(0.0, 1.0, 0.0)).length() < 0.001
+        assert Turn.by(point(90.0, 0.0, 90.0)).turned(aside).minus(point(0.0, 0.0, -1.0)).length() < 0.001
+        assert Turn.by(point(30.0, 90.0, 0.0)).turned(ahead).minus(point(0.8660254, 0.5, 0.0)).length() < 0.001
+
+        // An upper arm that hangs down is lifted ahead, and the forearm on it bends up from there
+        let bones = row<Bone>(claim(2 * std.mem.size_of<Bone>()))
+        let elbow = point(0.2, 1.1, 0.0)
+        bones.set(0, Bone { from: point(0.2, 1.4, 0.0), to: elbow, radius: 0.05, begins: 0.05, ends: 0.05, hangs: NONE })
+        bones.set(1, Bone { from: elbow, to: point(0.2, 0.85, 0.0), radius: 0.04, begins: 0.05, ends: 0.04, hangs: 0 })
+        let degrees = row<Point>(claim(24))
+        let shifts = row<Point>(claim(24))
+        let turns = row<Turn>(claim(2 * std.mem.size_of<Turn>()))
+        for b in 0..2u64 {
+            degrees.set(b, point(90.0, 0.0, 0.0))
+            shifts.set(b, point(0.0, 0.0, 0.0))
+        }
+        turns_of(bones, 2, degrees, shifts, turns)
+        assert turns.get(0).moved(elbow).minus(point(0.2, 1.4, 0.3)).length() < 0.001
+        assert turns.get(1).moved(elbow).minus(point(0.2, 1.4, 0.3)).length() < 0.001
+        assert turns.get(1).moved(point(0.2, 0.85, 0.0)).minus(point(0.2, 1.65, 0.3)).length() < 0.001
+    }
+}
+test "one thread and four make the same mesh, looks and bones, byte by byte" {
+    provide { std.Unsafe, player.Machine, player.Helper, Work, FineShapes } {
+        let _ = player.open_tables()
+        let model = fine_model(FINE_BODY, 0.5, 0.003)
+        let near = row<Neighbor>(claim(std.mem.size_of<Neighbor>()))
+        near.set(0, Neighbor { model: model, box: Box3 { low: point(-0.5, -0.5, -0.5), high: point(0.5, 0.5, 0.5) } })
+        let bones = bones_of(model, near, 1)
+        let a = detailed_mesh(model)
+        let da = dressed(a, model, near, 1)
+        weigh(mut da, a.mesh, model, bones, near, 1)
+        player.start_threads(4)
+        let b = detailed_mesh(model)
+        let db = dressed(b, model, near, 1)
+        weigh(mut db, b.mesh, model, bones, near, 1)
+        assert a.mesh.points.count == b.mesh.points.count && a.mesh.corners.count == b.mesh.corners.count && da.count == db.count
+        assert same_bytes(a.mesh.points.row().at, b.mesh.points.row().at, a.mesh.points.count * 12)
+        assert same_bytes(a.mesh.corners.row().at, b.mesh.corners.row().at, a.mesh.corners.count * 4)
+        assert same_bytes(da.look.at, db.look.at, da.count * 4) && same_bytes(da.more.at, db.more.at, da.count * 4)
+        assert same_bytes(da.bones.at, db.bones.at, da.count * 4) && same_bytes(da.weights.at, db.weights.at, da.count * 4)
+        assert same_bytes(da.pivots.at, db.pivots.at, da.count * 12)
+    }
+}
+fn same_bytes(a: u64, b: u64, count: u64) -> bool needs { std.Unsafe } {
+    for i in 0..count { if player.u8_at(a + i) != player.u8_at(b + i) { return false } }
+    true
+}
+
+// ---------------------------------------------------------------- what the compiler writes, by hand
+const FINE_THINGS: u64 = 21
+/// Things 0 to 15 or 16 to 31: the upper arm lifts by 3 degrees more for each, the forearm bends by 90, the chest moves.
+@c_fn("player_fine_pose") @overflow(wrap)
+pub fn fine_pose(bone: i64, first: u64, out: u64) {
+    provide { std.Unsafe } {
+        for i in 0..16u64 {
+            let number = (first + i).to_f32()
+            // Bone numbers count through all kinds, and the bones of this one begin at 5
+            if bone == 5 { player.put_f32(out + 4 * 64 + i * 4, number * 0.1) }
+            if bone == 6 { player.put_f32(out + i * 4, number * 3.0) }
+            if bone == 7 {
+                player.put_f32(out + i * 4, 90.0)
+                player.put_f32(out + 128 + i * 4, number)
+            }
+        }
+    }
+}
+/// The body stands 1 cm higher in variant 1. Bone 5 of the program is bone 0 of this kind.
+@c_fn("player_fine_rest_of_kind") @overflow(wrap)
+pub fn fine_rest_of_kind(bone: i64, variants: u64, out: u64) {
+    provide { std.Unsafe } {
+        let (a, b, _) = fine_bone((bone - 5).to_u64())
+        for k in 0..16u64 {
+            let up = point(0.0, player.f32_at(variants + k * 4) * 0.01, 0.0)
+            put_place(out, k, a.plus(up))
+            put_place(out + 192, k, b.plus(up))
+        }
+    }
+}
+/// Part 3 is the body, part 4 has no shape, part 5 is a cube that follows the hand.
+@c_fn("player_fine_parts") @overflow(wrap)
+pub fn fine_parts(part: i64, place: u64, out: u64) {
+    provide { std.Unsafe } {
+        // As the compiler does it
+        if part == 4 { return put_same(out, 1.0e9) }
+        for k in 0..16u64 {
+            let a = place + k * 4
+            let p = point(player.f32_at(a), player.f32_at(a + 64) - player.f32_at(a + 192) * 0.01, player.f32_at(a + 128))
+            player.put_f32(out + k * 4, if part == 3 { fine_distance(FINE_BODY, p) } else { fine_distance(FINE_CUBE, p.minus(point(-0.3, 0.0, 0.0))) })
+        }
+    }
+}
+pub shareable extern service FineProgram {
+    @c_symbol("player_fine_pose") fn fine_pose() -> std.ffi.CFn<fn(i64, u64, u64)>
+    @c_symbol("player_fine_rest_of_kind") fn fine_rest_of_kind() -> std.ffi.CFn<fn(i64, u64, u64)>
+    @c_symbol("player_fine_parts") fn fine_parts() -> std.ffi.CFn<fn(i64, u64, u64)>
+}
+test "a kind with parts, variants and bones becomes meshes, and its things can be posed" {
+    provide { std.Unsafe, player.Machine, Work, FineProgram } {
+        let _ = player.open_tables()
+        let game = player.G_GAME
+        let kept = claim(256)
+        player.copy_bytes(kept, game, 256)
+        // Kind 1 has 2 variants, the parts 3 to 5 and the bones 5 to 12
+        let rows = claim_zeros(4096)
+        let variants = row<f32>(rows + 3072)
+        for i in 0..FINE_THINGS { variants.set(i, (i % 2).to_f32()) }
+        let numbers = [2u32, 3, 3, FINE_BONES.to_u32(), 5]
+        for i in 0..5u64 { player.put_u32(rows + 32 + i * 4, numbers[i]) }
+        player.put_u64(rows + 32 + 24, variants.at)
+        for p in 3..6u64 {
+            let at = rows + 256 + p * 64
+            player.put_u32(at + 8, 1)
+            player.put_u32(at + 12, if p == 5 { 7 } else { 1 })
+            player.put_f32(at + 16, 0.004)
+            player.put_u32(at + 20, if p == 5 { 3 } else { NONE })
+            player.put_u32(at + 24, PART_VARIES)
+            player.put_u32(at + 28, NONE)
+        }
+        for b in 0..FINE_BONES {
+            let (_, _, up) = fine_bone(b)
+            player.put_u32(rows + 1024 + (5 + b) * 16 + 8, up)
+        }
+        player.put_u64(rows + 2048, FineProgram.fine_rest_of_kind().raw())
+        player.put_u64(rows + 2056, FineProgram.fine_pose().raw())
+        player.put_f32(rows + 2100 + KIND_BYTES + KIND_REACH, 0.5)
+        player.put_u64(game + KIND_ROWS, rows)
+        player.put_u32(rows + 256 - 16, 6)
+        player.put_u64(game + PART_ROWS, rows + 256)
+        player.put_u64(game + BONE_ROWS, rows + 1024)
+        player.put_u64(game + MODEL_CALLS, rows + 2048)
+        player.put_u64(game + player.KINDS, rows + 2100)
+        player.put_u64(game + player.SHAPE, FineProgram.fine_parts().raw())
+        player.put_u64(game + player.SURFACE, 0)
+
+        let meshes = Pile.new<Mesh>()
+        let models = Pile.new<Model>()
+        let kinds = row<KindModel>(claim(2 * std.mem.size_of<KindModel>()))
+        kinds.set(1, build_kind(1, mut meshes, mut models))
+        let k = kinds.get(1)
+        let parts = part_rows()
+        assert parts.count == 6 && parts.made.get(5) == 7 && parts.changes.get(3).to_u32() == PART_VARIES && parts.fine.get(4) == 0.004
+        // Two variants of the body and the cube; the part without a shape has no mesh
+        assert meshes.count == 4 && models.count == 4
+        assert [k.meshes.get(0), k.meshes.get(1), k.meshes.get(2), k.meshes.get(3), k.meshes.get(5)] == [0, NONE, 1, 2, 3]
+        assert models.get(2).variant == 1.0 && models.get(3).part == 5 && meshes.get(3).dress.get(0).material == ENTITY.to_u32() + 5
+        for i in 0..4u64 { assert open_edges(meshes.get(i)) == 0 }
+        // The cube follows the hand and nothing else
+        let cube = meshes.get(1).dress.get(0)
+        for i in 0..cube.count { assert cube.bones.get(i) == 3 && cube.weights.get(i) == 255 }
+        // Its farthest corner is as far from the wrist as these numbers say
+        assert std.f32.abs(k.reach - point(0.594, 0.43, 0.1).length()) < 0.001
+        assert bones_in(kinds, 1) == FINE_BONES && reach_of(kinds, 1) == k.reach
+
+        // The same turns as from `turns_of`, for a full packet and the rest
+        let turns = row<Turn>(claim(FINE_THINGS * FINE_BONES * std.mem.size_of<Turn>()))
+        pose_things(kinds, 1, 0, 16, turns.at)
+        pose_things(kinds, 1, 16, FINE_THINGS - 16, turns.at + 16 * FINE_BONES * std.mem.size_of<Turn>())
+        let degrees = row<Point>(claim(FINE_BONES * 12))
+        let shifts = row<Point>(claim(FINE_BONES * 12))
+        let want = row<Turn>(claim(FINE_BONES * std.mem.size_of<Turn>()))
+        for i in 0..FINE_THINGS {
+            for b in 0..FINE_BONES {
+                degrees.set(b, point(0.0, 0.0, 0.0))
+                shifts.set(b, point(0.0, 0.0, 0.0))
+            }
+            shifts.set(0, point(0.0, i.to_f32() * 0.1, 0.0))
+            degrees.set(1, point(i.to_f32() * 3.0, 0.0, 0.0))
+            degrees.set(2, point(90.0, 0.0, i.to_f32()))
+            turns_of(k.rest.from(i % 2 * FINE_BONES), FINE_BONES, degrees, shifts, want)
+            for b in 0..FINE_BONES {
+                for p in [point(0.0, 0.0, 0.0), point(0.2, -0.3, 0.1)] {
+                    assert turns.get(i * FINE_BONES + b).moved(p).minus(want.get(b).moved(p)).length() < 0.00001
+                }
+            }
+        }
+        player.copy_bytes(game, kept, 256)
+    }
+}

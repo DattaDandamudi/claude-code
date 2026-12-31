@@ -1,0 +1,141 @@
+/// The timing tool: makes the programs with the finished compiler and runs them in turns with the same work by hand.
+namespace bench
+
+const NAMES: [str; 6] = ["nbody", "mandel", "matrix", "sieve", "calls", "words"]
+const ROUNDS: u64 = 5
+
+struct Trouble { text: str }
+fn wrong(e: std.sys.IoError) -> Trouble { Trouble { text: "$e" } }
+fn there(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(path) catch { std.sys.IoError { .. } => false } }
+
+/// Runs a program and gives what it writes.
+fn output(program: str, words: [str]) -> str needs { std.sys.Process } fails { Trouble } {
+    let c = std.sys.command(program)
+    for w in words { std.sys.arg(mut c, w) }
+    let all = std.sys.run_batch([move c], 1) catch { e => fail wrong(e) }
+    if all[0].status is .Code { code: 0 } { return all[0].stdout.clone() }
+    fail Trouble { text: "$program ${std.text.join(words.to_vec(), " ")} failed: ${all[0].stderr}" }
+}
+/// Where everything is.
+struct Places { project: str, utter: str, own: str, files: str }
+fn places() -> Places needs { std.sys.Fs, std.sys.Env } fails { Trouble } {
+    let folder = std.sys.Fs.resolve(".") catch { e => fail wrong(e) }
+    while !there("$folder/bench/crowd.utter") {
+        let up = std.path.parent(folder) ?? ""
+        if up == folder || up.is_empty() { fail Trouble { text: "run this in the folder of Utter" } }
+        folder = up
+    }
+    let utter = std.sys.Env.var("UTTER") ?? "$folder/build/utter"
+    if !there(utter) { fail Trouble { text: "there is no compiler at $utter; tests/tools.blood says how to make it" } }
+    let own = std.sys.Fs.resolve("/proc/self/exe") catch { e => fail wrong(e) }
+    let files = "${std.sys.Env.var("TMPDIR") ?? "/tmp"}/utter_bench_${std.os.current_pid()}"
+    std.sys.Fs.make_dir_all(files) catch { e => fail wrong(e) }
+    Places { project: move folder, utter: move utter, own: move own, files: move files }
+}
+fn Places.make(p: Places, source: str, name: str) needs { std.sys.Process } fails { Trouble } {
+    let _ = output(p.utter, ["build", "$source", "-o", "${p.files}/$name", "--cpu", "native"])?
+}
+/// The shortest time of a few runs, in seconds.
+struct Shortest { time: f64, said: str }
+fn Shortest.run(mut s: Shortest, program: str, words: [str]) needs { std.sys.Process } fails { Trouble } {
+    let began = std.perf.now_ns()
+    let said = output(program, words)?
+    s.time = std.f64.min(s.time, (std.perf.now_ns() - began).to_f64() / 1.0e9)
+    s.said = move said
+}
+fn say(line: str) needs { std.sys.Stdio } fails { Trouble } {
+    std.sys.Stdio.write_out("$line\n") catch { e => fail wrong(e) }
+}
+/// Ordinary programs. Both take turns, so that whatever else the machine does meets both.
+fn ordinary(p: Places, names: [str]) needs { std.sys.Host } fails { Trouble } {
+    say("| Program | Utter | Blood | Blood / Utter |\n|---|---|---|---|")?
+    for n in names {
+        p.make("${p.project}/bench/general/$n.utter", n)?
+        let ours = Shortest { time: 1.0e9, said: "" }
+        let theirs = Shortest { time: 1.0e9, said: "" }
+        for _ in 0..ROUNDS {
+            ours.run("${p.files}/$n", [])?
+            theirs.run(p.own, ["by-hand", "$n"])?
+        }
+        if ours.said != theirs.said {
+            fail Trouble { text: "$n: Utter says ${ours.said.trim_end()}, Blood says ${theirs.said.trim_end()}" }
+        }
+        let (a, b) = (std.text.fmt_f64_fixed(ours.time, 2), std.text.fmt_f64_fixed(theirs.time, 2))
+        say("| $n | $a s | $b s | ${std.text.fmt_f64_fixed(theirs.time / ours.time, 1)} |")?
+    }
+}
+/// The number in front of `after`, on the first line that has it.
+fn number_before(text: str, after: str) -> Option<f64> {
+    for line in text.split("\n") {
+        let parts = line.split(after)
+        if parts.len() < 2 { continue }
+        let words = parts[0].trim_end().split(" ")
+        return .Some(std.num.parse_f64(words[words.len() - 1]) catch { _ => return .None })
+    }
+    .None
+}
+/// Rules for many things at once: milliseconds for each tick.
+fn many(p: Places, counts: [u64]) needs { std.sys.Host, std.tasks.Tasks } fails { Trouble } {
+    let source = std.text.from_utf8_lossy(std.sys.Fs.read("${p.project}/bench/crowd.utter") catch { e => fail wrong(e) })
+    let most = std.tasks.Tasks.width()
+    say("| Things | Threads | Utter | Blood | Blood / Utter | Neighbors |\n|---|---|---|---|---|---|")?
+    for count in counts {
+        // as many neighbors for everyone, however many there are
+        let half = std.text.fmt_f64_fixed(std.f64.sqrt(count.to_f64()) * 0.7, 1)
+        let text = source.replace("COUNT", "$count").replace("HALF", half)
+        std.sys.Fs.write("${p.files}/crowd.utter", std.bytes.of_str(text)) catch { e => fail wrong(e) }
+        p.make("${p.files}/crowd.utter", "crowd")?
+        for threads in [1u64, most] {
+            let (ours, theirs, near) = (1.0e9f64, 1.0e9f64, "")
+            for _ in 0..3u64 {
+                let said = output("${p.files}/crowd", ["--test", "--threads", "$threads"])?
+                let .Some(time) = number_before(said, " ms each") else { fail Trouble { text: "no time in: $said" } }
+                ours = std.f64.min(ours, time)
+                let r = output(p.own, ["crowd-by-hand", "$count", "$threads", half.clone()])?.trim_end().split(" ")
+                theirs = std.f64.min(theirs, std.num.parse_f64(r[0]) catch { _ => fail Trouble { text: "no time by hand" } })
+                near = r[1].clone()
+            }
+            let (a, b) = (std.text.fmt_f64_fixed(ours, 2), std.text.fmt_f64_fixed(theirs, 2))
+            say("| $count | $threads | $a ms | $b ms | ${std.text.fmt_f64_fixed(theirs / ours, 1)} | $near |")?
+        }
+    }
+}
+fn number(text: str) -> u64 fails { Trouble } {
+    std.num.parse_u64(text) catch { _ => fail Trouble { text: "\"$text\" is not a whole number" } }
+}
+fn work(words: [str]) needs { std.sys.Host, std.tasks.Tasks } fails { Trouble } {
+    let first = if words.is_empty() { "" } else { words[0].clone() }
+    if first == "by-hand" && words.len() == 2 {
+        say(by_hand(words[1]))?
+        return
+    }
+    if first == "crowd-by-hand" && words.len() == 4 {
+        let half = std.num.parse_f64(words[3]) catch { _ => fail Trouble { text: "no size" } }
+        let (count, threads) = (number(words[1])?, number(words[2])?)
+        say(crowd(count, threads, half))?
+        return
+    }
+    let counts: Vec<u64> = []
+    if first == "crowd" { for w in words[1..words.len()] { counts.push(number(w)?) } }
+    if counts.is_empty() { counts = [10_000, 100_000] }
+    for w in words {
+        if first == "crowd" || NAMES.to_vec().contains(w) { continue }
+        fail Trouble { text: "there is no program \"$w\"; there are ${std.text.join(NAMES.to_vec(), ", ")} and crowd" }
+    }
+    let p = places()?
+    defer { let _ = try std.sys.Fs.remove_tree(p.files) }
+    if first == "crowd" { many(p, counts)? } else if words.is_empty() { ordinary(p, NAMES)? } else { ordinary(p, words)? }
+}
+pub fn main() -> u8 needs { std.sys.Host } {
+    let words: Vec<str> = []
+    while std.sys.Env.arg(words.len()) is .Some(w) { words.push(move w) }
+    provide { std.tasks.PoolTasks } {
+        match try work(words) {
+            .Ok(_) => 0
+            .Err(trouble) => {
+                std.sys.Stdio.eprintln(trouble.text)
+                1
+            }
+        }
+    }
+}

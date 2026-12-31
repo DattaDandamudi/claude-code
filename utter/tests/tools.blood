@@ -1,0 +1,110 @@
+/// What all tests here use: the finished compiler, the programs it makes, and folders for their files.
+namespace tests
+
+/// How long one program may take, in nanoseconds. Blood itself ends a test after 30 seconds if it does not say otherwise.
+const LONGEST: u64 = 60_000_000_000
+/// The languages, with their words for yes and no.
+const LANGUAGES: [[str; 3]; 8] = [
+    ["en", "yes", "no"], ["es", "sí", "no"], ["fr", "oui", "non"], ["de", "ja", "nein"]
+    ["pt", "sim", "não"], ["hi", "हाँ", "ना"], ["ja", "はい", "いいえ"], ["zh", "真", "假"]
+]
+
+/// How a program ended: its number (-1 if it was stopped) and what it wrote.
+struct Ran { code: i64, out: str, err: str }
+
+fn there(path: str) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(path) catch { std.sys.IoError { .. } => false } }
+/// The folder of the project: here or above.
+fn project() -> str needs { std.sys.Fs, std.test.Asserts } fails { std.sys.IoError } {
+    let here = std.sys.Fs.resolve(".")?
+    let folder = here.clone()
+    while !there("$folder/tests/package.blood") {
+        let up = std.path.parent(folder) ?? ""
+        std.test.assert_msg(up != folder && !up.is_empty(), "the folder of Utter is neither $here nor above it")
+        folder = up
+    }
+    folder
+}
+/// The compiler under test. Without one nothing here can be said to work, so its absence is a failure.
+fn compiler() -> str needs { std.sys.Host, std.test.Asserts } fails { std.sys.IoError } {
+    let named = std.sys.Env.var("UTTER") ?? ""
+    if !named.is_empty() {
+        std.test.assert_msg(there(named), "there is no compiler at $named, which the environment word UTTER names")
+        return if named.starts_with("/") { named } else { "${std.sys.Fs.resolve(".")?}/$named" }
+    }
+    let path = "${project()?}/build/utter"
+    std.test.assert_msg(
+        there(path), "there is no compiler at $path. In the folder of the project, make it with
+    blood build player/main.blood -o build/player
+    blood build compiler/main.blood -o build/first
+    UTTER_SHARE=. build/first pack . -o build/utter
+or name another one: UTTER=path blood test"
+    )
+    path
+}
+/// An empty folder for the files of one test.
+fn own_folder(name: str) -> str needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let folder = "${std.sys.Env.var("TMPDIR") ?? "/tmp"}/utter_tests_${std.os.current_pid()}_$name"
+    if there(folder) { std.sys.Fs.remove_tree(folder)? }
+    std.sys.Fs.make_dir_all(folder)?
+    folder
+}
+fn write(path: str, text: str) needs { std.sys.Fs } fails { std.sys.IoError } { std.sys.Fs.write(path, std.bytes.of_str(text))? }
+fn ending(e: std.sys.Exit) -> i64 {
+    match e {
+        .Code { code } => code.to_i64()
+        _ => -1
+    }
+}
+fn command(program: str, words: [str], folder: str) -> std.sys.Command {
+    let c = std.sys.command(program)
+    for w in words { std.sys.arg(mut c, w) }
+    std.sys.in_dir(mut c, folder)
+    std.sys.timeout(mut c, LONGEST)
+    c
+}
+/// Runs a program in `folder` with nothing to read.
+fn run(program: str, words: [str], folder: str) -> Ran needs { std.sys.Process } fails { std.sys.IoError } {
+    let all = std.sys.run_batch([command(program, words, folder)], 1)?
+    Ran { code: ending(all[0].status), out: all[0].stdout.clone(), err: all[0].stderr.clone() }
+}
+/// Runs a program that reads `input`.
+fn run_with(program: str, words: [str], folder: str, input: [u8]) -> Ran needs { std.sys.Process } fails { std.sys.IoError } {
+    let c = std.sys.spawn_io(command(program, words, folder), std.sys.SpawnOptions.piped())?
+    // A program that does not read its input may already have closed it.
+    let _ = try c.write_all(input)
+    let o = std.sys.IoChild.close(move c)?
+    Ran { code: ending(o.status), out: o.stdout.clone(), err: o.stderr.clone() }
+}
+/// Runs the compiler.
+fn utter(words: [str]) -> Ran needs { std.sys.Host, std.test.Asserts } fails { std.sys.IoError } {
+    run(compiler()?, words, "")?
+}
+/// Makes `program` from a file. `more`: other words for the compiler.
+fn make(source: str, program: str, more: [str]) -> Ran needs { std.sys.Host, std.test.Asserts } fails { std.sys.IoError } {
+    let words: Vec<str> = ["build", "$source", "-o", "$program"]
+    for w in more { words.push(w.clone()) }
+    utter(words)?
+}
+/// The same, when it has to succeed.
+fn made(source: str, program: str, more: [str]) needs { std.sys.Host, std.test.Asserts } fails { std.sys.IoError } {
+    let r = make(source, program, more)?
+    std.test.assert_msg(r.code == 0, "$source is not accepted: ${r.err}")
+}
+/// The program in another language.
+fn translated(source: str, language: str) -> str needs { std.sys.Host, std.test.Asserts } fails { std.sys.IoError } {
+    let r = utter(["translate", "$source", "--to", "$language"])?
+    std.test.assert_msg(r.code == 0 && !r.out.is_empty(), "$source to $language: ${r.err}")
+    r.out
+}
+/// Writes the results instead of comparing them?
+fn keeps() -> bool needs { std.sys.Env } { !(std.sys.Env.var("UTTER_KEEP") ?? "").is_empty() }
+/// The first line in which two texts differ.
+fn difference(got: str, want: str) -> str {
+    let (g, w) = (got.split("\n"), want.split("\n"))
+    for i in 0..std.num.max(g.len(), w.len()) {
+        let a = if i < g.len() { g[i].clone() } else { "(nothing more)" }
+        let b = if i < w.len() { w[i].clone() } else { "(nothing more)" }
+        if a != b { return "line ${i + 1}\n  got    $a\n  wanted $b" }
+    }
+    "no difference"
+}

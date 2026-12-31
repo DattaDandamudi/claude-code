@@ -1,0 +1,797 @@
+/// Random programs are made by the compiler and run, and must print what `random.blood` works out for the same steps.
+/// `UTTER_COMPARE=5000 blood test -k random` tries more than usual.
+///
+/// There are two sorts. The first uses values of every kind, calculations, procedures, loops and tests. The second is all
+/// about loops that work on the items of lists of numbers: the compiler does several rounds of those at once, which nobody
+/// must be able to notice, not from the results, not when two names are the same list, and not from the place where an
+/// item is missing.
+namespace tests
+
+const KINDS: [Kind; 8] = [.Number, .Text, .Numbers, .Texts, .Position, .Table, .Positions, .Rows]
+/// The kinds that can be handed to a calculation and come out of it.
+const PLAIN_KINDS: [Kind; 7] = [.Number, .Text, .Numbers, .Texts, .Position, .Positions, .Rows]
+const CONSTANTS: [f64; 12] = [0.0, 1.0, 2.0, 3.0, 5.0, 7.0, -1.0, -4.0, 0.5, 2.25, 10.0, 63.0]
+const WORDS: [str; 11] = ["", "a", "ab", "b", "ban", "naïve", "x,y", "世界", "Zoë", "0", "12"]
+
+/// A variable that can be seen. `own`: it may be changed here.
+@derive(Copy)
+struct Known { of: u64, kind: Kind, own: bool }
+struct Maker { state: u64, p: Program }
+
+@overflow(wrap)
+fn Maker.below(mut g: Maker, n: u64) -> u64 {
+    g.state = g.state + 0x9E37_79B9_7F4A_7C15
+    let z = g.state
+    z = (z ^ z >> 30) * 0xBF58_476D_1CE4_E5B9
+    z = (z ^ z >> 27) * 0x94D0_49BB_1331_11EB
+    ((z ^ z >> 31) >> 11) % n
+}
+/// True so many times out of 100.
+fn Maker.chance(mut g: Maker, percent: u64) -> bool { g.below(100) < percent }
+/// A whole number from `low` to `high`.
+fn Maker.between(mut g: Maker, low: i64, high: i64) -> i64 { low + g.below((high - low + 1).to_u64()).to_i64() }
+fn Maker.name(mut g: Maker) -> u64 {
+    g.p.names += 1
+    g.p.names - 1
+}
+/// "va", "vb" and so on.
+fn called(of: u64) -> str {
+    let c = of + 1
+    let t = ""
+    while c > 0 {
+        t = "${from_letters([(97 + (c - 1) % 26).to_u32()])}$t"
+        c = (c - 1) / 26
+    }
+    "v$t"
+}
+fn Maker.kind(mut g: Maker, of: [Kind]) -> Kind { of[g.below(of.len())] }
+/// One of the variables of a kind.
+fn Maker.known(mut g: Maker, scope: [Known], kind: Kind) -> Option<u64> {
+    let v: Vec<u64> = []
+    for k in scope { if k.kind == kind { v.push(k.of) } }
+    if v.is_empty() { return .None }
+    .Some(v[g.below(v.len())])
+}
+
+fn constant(x: f64) -> Node { node(.Constant, number_text(x), []).with(0, x) }
+fn words(t: str) -> Node {
+    let n = node(.Words, "\"$t\"", [])
+    n.text = t.clone()
+    n
+}
+fn variable(of: u64) -> Node { node(.Variable, called(of), []).with(of, 0.0) }
+
+fn Maker.value(mut g: Maker, kind: Kind, scope: [Known], deep: u64) -> Node {
+    let known = g.known(scope, kind)
+    if known is .Some(v) && (deep > 2 || g.chance(35)) { return variable(v) }
+    if deep < 3 && g.chance(30) {
+        let fit: Vec<u64> = []
+        for i in 0..g.p.calculations.len() { if g.p.calculations[i].gives == kind { fit.push(i) } }
+        if !fit.is_empty() {
+            let i = fit[g.below(fit.len())]
+            let takes = g.p.calculations[i].takes.clone()
+            let kids: Vec<Node> = []
+            let said: Vec<str> = []
+            for k in takes {
+                let a = g.value(k, scope, deep + 1)
+                said.push(a.said.clone())
+                kids.push(a)
+            }
+            return node(.Call, "(the ${g.p.calculations[i].name} of ${std.text.join(said, " with ")})", kids).with(i, 0.0)
+        }
+    }
+    match kind {
+        .Number => g.number(scope, deep)
+        .Text => g.text(scope, deep)
+        .Position => g.position(scope, deep)
+        .Table => node(.Empty, "(an empty table from texts to numbers)", [])
+        _ => g.list(kind, scope, deep)
+    }
+}
+fn Maker.number(mut g: Maker, scope: [Known], deep: u64) -> Node {
+    if deep > 2 || g.chance(20) {
+        let i = g.below(CONSTANTS.len())
+        return constant(CONSTANTS[i])
+    }
+    let next = deep + 1
+    let k = g.below(17)
+    let a = g.value(.Number, scope, next)
+    match k {
+        0 | 1 | 2 | 3 | 6 => {
+            let b = g.value(.Number, scope, next)
+            return match k {
+                1 => node(.Minus, "(${a.said} minus ${b.said})", [a, b])
+                3 => node(.Kept, "((${a.said} times ${b.said}) kept small)", [a, b])
+                6 => node(.High, "(the larger of ${a.said} and ${b.said})", [a, b])
+                _ => node(.Plus, "(${a.said} plus ${b.said})", [a, b])
+            }
+        }
+        4 => {
+            let b = g.value(.Number, scope, next)
+            let size = node(.Size, "the absolute value of ${b.said}", [b])
+            let under = node(.Plus, "(${size.said} plus 1)", [size, constant(1.0)])
+            return node(.Over, "(${a.said} divided by ${under.said})", [a, under])
+        }
+        5 => return node(.Seven, "((the whole part of ${a.said}) modulo 7)", [a])
+        7 => return node(.Whole, "(the whole part of ${a.said})", [a])
+        8 => {
+            let c = g.condition(scope, deep)
+            let b = g.value(.Number, scope, next)
+            return node(.Either, "(either, when ${c.said}, ${a.said} or else ${b.said})", [c, a, b])
+        }
+        9 => {
+            let x = g.value(.Position, scope, next)
+            let i = g.below(3)
+            return node(.Axis, "(the ${["x", "y", "z"][i]} of ${x.said})", [x]).with(i, 0.0)
+        }
+        10 | 11 | 12 => {
+            let kind: Kind = if k == 10 { .Text } else { g.kind([.Numbers, .Texts, .Positions, .Rows]) }
+            let x = g.value(kind, scope, next)
+            return node(.Length, "(the length of ${x.said})", [x])
+        }
+        13 => {
+            let b = g.value(.Number, scope, next)
+            if g.chance(30) {
+                let l = g.value(.Numbers, scope, next)
+                let i = "(the whole part of (the absolute value of ${a.said})) modulo 2 plus 1"
+                return node(.ItemOfTwo, "(item ($i) of ((a list of ${b.said}, 7) followed by ${l.said}))", [a, b, l])
+            }
+            if g.known(scope, .Numbers) is .Some(v) {
+                let n = called(v)
+                let count = "(the larger of 1 and the length of $n)"
+                let i = "(the whole part of (the absolute value of ${a.said})) modulo $count plus 1"
+                return node(.ItemOr, "(either, when $n is empty, ${b.said} or else item ($i) of $n)", [b, a]).with(v, 0.0)
+            }
+        }
+        14 => if g.known(scope, .Table) is .Some(v) {
+            let t = g.value(.Text, scope, next)
+            return node(.EntryOr, "(the entry for ${t.said} in ${called(v)}, or ${a.said} if there is none)", [t, a]).with(v, 0.0)
+        }
+        15 => {
+            let t = g.value(.Text, scope, next)
+            let l = g.value(.Texts, scope, next)
+            return node(.Place, "(the place of ${t.said} in ${l.said})", [t, l])
+        }
+        _ => {
+            let l = g.value(.Numbers, scope, next)
+            return node(.Last, "(the last item of (${l.said} followed by (a list of ${a.said})))", [l, a])
+        }
+    }
+    a
+}
+fn Maker.text(mut g: Maker, scope: [Known], deep: u64) -> Node {
+    if deep > 2 || g.chance(30) {
+        let i = g.below(WORDS.len())
+        return words(WORDS[i])
+    }
+    let next = deep + 1
+    let k = g.below(9)
+    match k {
+        5 => {
+            let l = g.value(.Texts, scope, next)
+            return node(.Dashed, "(the items of ${l.said} joined by \"-\")", [l])
+        }
+        2 | 8 => {
+            let kind: Kind = if k == 2 { .Number } else { g.kind([.Position, .Numbers, .Texts]) }
+            let x = g.value(kind, scope, next)
+            return node(.Shown, "(${x.said} as text)", [x])
+        }
+        _ => ()
+    }
+    let a = g.value(.Text, scope, next)
+    match k {
+        3 => g.part(a)
+        4 => node(.Reversed, "(${a.said} in reverse)", [a])
+        6 => node(.Replaced, "(${a.said} with \"a\" replaced by \"oo\")", [a])
+        7 => {
+            let l = g.value(.Texts, scope, next)
+            node(.Last, "(the last item of (${l.said} followed by (a list of ${a.said})))", [l, a])
+        }
+        _ => {
+            let b = g.value(.Text, scope, next)
+            node(.Joined, "(${a.said} followed by ${b.said})", [a, b])
+        }
+    }
+}
+fn Maker.part(mut g: Maker, move a: Node) -> Node {
+    let (low, high) = (g.below(4), g.below(6))
+    node(.Part, "(the part of ${a.said} from $low to $high)", [a]).with(low, high.to_f64())
+}
+fn Maker.position(mut g: Maker, scope: [Known], deep: u64) -> Node {
+    let k = g.below(6)
+    let next = deep + 1
+    if deep > 2 || k < 2 {
+        let a = g.value(.Number, scope, next)
+        let b = g.value(.Number, scope, next)
+        let c = g.value(.Number, scope, next)
+        return node(.Point, "(${a.said}, ${b.said}, ${c.said})", [a, b, c])
+    }
+    let a = g.value(.Position, scope, next)
+    match k {
+        2 | 3 => {
+            let b = g.value(.Position, scope, next)
+            if k == 2 { return node(.Added, "(${a.said} plus ${b.said})", [a, b]) }
+            node(.Taken, "(${a.said} minus ${b.said})", [a, b])
+        }
+        4 => node(.Halved, "(${a.said} times 0.5)", [a])
+        _ => {
+            let l = g.value(.Positions, scope, next)
+            node(.Last, "(the last item of (${l.said} followed by (a list of ${a.said})))", [l, a])
+        }
+    }
+}
+fn Maker.list(mut g: Maker, kind: Kind, scope: [Known], deep: u64) -> Node {
+    let next = deep + 1
+    if kind == .Texts && g.chance(10) {
+        if g.known(scope, .Table) is .Some(t) { return node(.Keys, "(the keys of ${called(t)})", []).with(t, 0.0) }
+    }
+    let k = g.below(7)
+    if deep > 2 || k < 3 {
+        let n = g.below(4)
+        if n == 0 {
+            let items = match kind {
+                .Numbers => "numbers"
+                .Texts => "texts"
+                .Positions => "positions"
+                _ => "lists of numbers"
+            }
+            return node(.Listed, "(an empty list of $items)", [])
+        }
+        let kids: Vec<Node> = []
+        let said: Vec<str> = []
+        for _ in 0..n {
+            let a = g.value(kind.items(), scope, next)
+            said.push(a.said.clone())
+            kids.push(a)
+        }
+        return node(.Listed, "(a list of ${std.text.join(said, ", ")})", kids)
+    }
+    if k == 6 && kind == .Texts {
+        let t = g.value(.Text, scope, next)
+        return node(.Split, "(${t.said} split at \"a\")", [t])
+    }
+    let a = g.value(kind, scope, next)
+    match k {
+        3 => {
+            let b = g.value(kind, scope, next)
+            let first = node(.Part, "(the first part of ${a.said})", [a]).with(1, 6.0)
+            node(.Joined, "(${first.said} followed by ${b.said})", [first, b])
+        }
+        4 => g.part(a)
+        5 => node(.Reversed, "(${a.said} in reverse)", [a])
+        _ => if kind == .Numbers { node(.Sorted, "(${a.said} in order)", [a]) } else { a }
+    }
+}
+fn Maker.condition(mut g: Maker, scope: [Known], deep: u64) -> Node {
+    let next = deep + 1
+    let k = g.below(9)
+    let kind: Kind = match k {
+        3 => .Text
+        4 => g.kind([.Numbers, .Texts, .Positions])
+        5 => g.kind([.Numbers, .Texts, .Positions, .Text, .Position, .Rows])
+        6 => g.kind([.Numbers, .Texts, .Text, .Rows])
+        _ => .Number
+    }
+    let a = g.value(kind, scope, next)
+    if k == 6 { return node(.IsEmpty, "(${a.said} is empty)", [a]) }
+    let b = g.value(if k == 4 { kind.items() } else { kind }, scope, next)
+    match k {
+        0 => node(.Less, "(${a.said} is less than ${b.said})", [a, b])
+        1 => node(.AtLeast, "(${a.said} is at least ${b.said})", [a, b])
+        2 | 5 => node(.Same, "(${a.said} is ${b.said})", [a, b])
+        3 | 4 => node(.Contains, "(${a.said} contains ${b.said})", [a, b])
+        7 => node(.Both, "((${a.said} is less than 3) and (${b.said} is greater than 1))", [a, b])
+        _ => node(.OneOf, "((${a.said} is less than 3) or (${b.said} is greater than 1))", [a, b])
+    }
+}
+
+fn Maker.line(mut g: Maker, deep: u64, text: str) { g.p.lines.push("${"    ".repeat(deep)}$text") }
+/// `n` steps, `loops` loops deep. `gives`: the kind of the answer, inside of a calculation. `scope` grows.
+fn Maker.steps(mut g: Maker, n: u64, deep: u64, mut scope: Vec<Known>, loops: u64, gives: Option<Kind>) -> Vec<Step> {
+    let out: Vec<Step> = []
+    for _ in 0..n {
+        if !g.p.procedures.is_empty() && g.chance(10) && g.hand_over(deep, mut scope, mut out) { continue }
+        let own: Vec<Known> = []
+        for k in scope { if k.own { own.push(k) } }
+        let k = g.below(100)
+        if k < 25 || own.is_empty() {
+            let kind = g.kind(KINDS)
+            let a = g.value(kind, scope, 0)
+            g.new_name(deep, mut scope, kind, a, mut out)
+        } else if k < 42 {
+            let i = g.below(own.len())
+            g.becomes(deep, scope, own[i], mut out)
+        } else if k < 60 {
+            let i = g.below(own.len())
+            g.change(deep, scope, own[i], mut out)
+        } else if k < 72 && deep < 5 {
+            let c = g.condition(scope, 0)
+            g.line(deep, "If ${c.said}:")
+            let s = step(.If, 0, [c])
+            s.inside = g.block(1, 3, deep, scope, loops, gives)
+            if g.chance(50) {
+                g.line(deep, "Otherwise:")
+                s.other = g.block(1, 2, deep, scope, loops, gives)
+            }
+            out.push(s)
+        } else if k < 86 && loops < 2 && deep < 5 {
+            g.around(deep, scope, loops, gives, mut out)
+        } else if gives is .Some(kind) && deep > 1 && k < 90 {
+            let c = g.condition(scope, 0)
+            let a = g.value(kind, scope, 0)
+            g.line(deep, "If ${c.said}, the answer is ${a.said}.")
+            out.push(step(.Answer, 0, [c, a]))
+        } else {
+            let kind = g.kind(PLAIN_KINDS)
+            let a = g.value(kind, scope, 0)
+            g.line(deep, "Say ${a.said}.")
+            out.push(step(.Say, 0, [a]))
+        }
+    }
+    out
+}
+/// Steps further inside: what they name is not known outside.
+fn Maker.block(mut g: Maker, least: i64, most: i64, deep: u64, scope: [Known], loops: u64, gives: Option<Kind>) -> Vec<Step> {
+    let inner = scope.to_vec()
+    let n = g.between(least, most).to_u64()
+    g.steps(n, deep + 1, mut inner, loops, gives)
+}
+fn Maker.new_name(mut g: Maker, deep: u64, mut scope: Vec<Known>, kind: Kind, move a: Node, mut out: Vec<Step>) {
+    let x = g.name()
+    g.line(deep, "Let ${called(x)} be ${a.said}.")
+    scope.push(Known { of: x, kind, own: true })
+    out.push(step(.Let, x, [a]))
+}
+/// A procedure gets variables: what it changes in lists and tables stays changed. False if there is no fitting table.
+fn Maker.hand_over(mut g: Maker, deep: u64, mut scope: Vec<Known>, mut out: Vec<Step>) -> bool {
+    let i = g.below(g.p.procedures.len())
+    let takes = g.p.procedures[i].takes.clone()
+    let given: Vec<u64> = []
+    for t in takes {
+        let mine: Vec<u64> = []
+        for k in scope { if k.own && k.kind == t { mine.push(k.of) } }
+        if t != .Table && (mine.is_empty() || g.chance(40)) {
+            // A new variable: what a procedure does to a value without a name is lost.
+            let a = g.value(t, scope, 0)
+            g.new_name(deep, mut scope, t, a, mut out)
+            mine = [scope[scope.len() - 1].of]
+        }
+        if mine.is_empty() { return false }
+        let x = mine[g.below(mine.len())]
+        if given.contains(x) { return false }
+        given.push(x)
+    }
+    let said: Vec<str> = []
+    for x in given { said.push(called(x)) }
+    g.line(deep, "${g.p.procedures[i].name} ${std.text.join(said, " with ")}.")
+    let s = step(.Do, i, [])
+    s.given = given
+    out.push(s)
+    true
+}
+fn Maker.becomes(mut g: Maker, deep: u64, scope: [Known], x: Known, mut out: Vec<Step>) {
+    let n = called(x.of)
+    let a = g.value(x.kind, scope, 0)
+    g.line(deep, "$n becomes ${a.said}.")
+    out.push(step(.Become, x.of, [a]))
+    if x.kind == .Position {
+        g.line(deep, "If (the length of $n) is greater than 100000, $n becomes (1, 2, 3).")
+        out.push(step(.Tame, x.of, []))
+    } else if x.kind != .Number && x.kind != .Table {
+        g.line(deep, "$n becomes (the part of $n from 1 to 12).")
+        out.push(step(.Cut, x.of, []))
+    }
+}
+fn Maker.change(mut g: Maker, deep: u64, scope: [Known], x: Known, mut out: Vec<Step>) {
+    let n = called(x.of)
+    if x.kind == .Table {
+        let t = g.value(.Text, scope, 0)
+        let a = g.value(.Number, scope, 0)
+        g.line(deep, "The entry for ${t.said} in $n becomes ${a.said}.")
+        out.push(step(.SetEntry, x.of, [t, a]))
+    } else if x.kind == .Number {
+        let a = g.value(.Number, scope, 0)
+        g.line(deep, "Increase $n by ${a.said}.")
+        g.line(deep, "$n becomes ($n kept small).")
+        out.push(step(.Grow, x.of, [a]))
+    } else if !x.kind.is_list() {
+        let a = g.value(x.kind, scope, 0)
+        g.line(deep, "Say ${a.said}.")
+        out.push(step(.Say, 0, [a]))
+    } else {
+        let how = g.below(5)
+        if how == 3 {
+            g.line(deep, "If it is not true that $n is empty, remove item (the length of $n) from $n.")
+            out.push(step(.DropLast, x.of, []))
+            return
+        }
+        let a = g.value(x.kind.items(), scope, 0)
+        if how < 2 {
+            g.line(deep, "If the length of $n is less than 9, add ${a.said} to $n.")
+            out.push(step(.Add, x.of, [a]))
+        } else if how == 2 {
+            g.line(deep, "If the length of $n is between 1 and 9, insert ${a.said} at place 1 of $n.")
+            out.push(step(.AddFirst, x.of, [a]))
+        } else {
+            let i = g.value(.Number, scope, 0)
+            let place = "((the whole part of (the absolute value of ${i.said})) modulo (the length of $n) plus 1)"
+            g.line(deep, "If it is not true that $n is empty, item $place of $n becomes ${a.said}.")
+            out.push(step(.SetItem, x.of, [i, a]))
+        }
+    }
+}
+/// A loop of one of four sorts.
+fn Maker.around(mut g: Maker, deep: u64, scope: [Known], loops: u64, gives: Option<Kind>, mut out: Vec<Step>) {
+    let inner = scope.to_vec()
+    let how = g.below(4)
+    let s = step(.Repeat, 0, [])
+    if how == 0 {
+        let x = g.name()
+        s = step(.Count, x, [])
+        s.low = g.between(-1, 2)
+        s.high = g.between(1, 5)
+        g.line(deep, "For each ${called(x)} from ${s.low} to ${s.high}:")
+        inner.push(Known { of: x, kind: .Number, own: false })
+    } else if how == 1 {
+        let kind = g.kind([.Numbers, .Texts, .Positions, .Rows])
+        let a = g.value(kind, scope, 0)
+        let x = g.name()
+        g.line(deep, "For each ${called(x)} in ${a.said}:")
+        s = step(.Each, x, [a])
+        inner.push(Known { of: x, kind: kind.items(), own: false })
+    } else if how == 2 {
+        s.high = g.between(1, 3)
+        g.line(deep, "${s.high} times:")
+    } else {
+        let x = g.name()
+        g.line(deep, "Let ${called(x)} be 0.")
+        out.push(step(.Let, x, [constant(0.0)]))
+        s = step(.While, x, [])
+        s.high = g.between(1, 4)
+        g.line(deep, "While ${called(x)} is less than ${s.high}:")
+        g.line(deep + 1, "Increase ${called(x)} by 1.")
+        inner.push(Known { of: x, kind: .Number, own: false })
+    }
+    s.inside = g.block(1, 3, deep, inner, loops + 1, gives)
+    if g.chance(30) {
+        let c = g.condition(scope, 0)
+        let leaves = g.chance(50)
+        g.line(deep + 1, "If ${c.said}, ${if leaves { "leave the loop" } else { "go on with the next round" }}.")
+        s.inside.push(step(if leaves { .Leave } else { .Next }, 0, [c]))
+    }
+    out.push(s)
+}
+/// The variables that the whole program shares, with what they start with.
+fn Maker.shared(mut g: Maker, mut out: Vec<Step>) -> Vec<Known> {
+    let numbers: Vec<Node> = [constant(4.0), constant(2.0)]
+    let row: Vec<Node> = [constant(1.0), constant(2.0)]
+    let begins: Vec<Node> = [
+        constant(2.0), words("ab"), node(.Listed, "a list called # that starts as (a list of 4, 2)", numbers)
+        node(.Listed, "a list called # that starts as (a list of \"b\", \"naïve\")", [words("b"), words("naïve")])
+        node(.Point, "a position called # that starts at (1, 2, 3)", [constant(1.0), constant(2.0), constant(3.0)])
+        node(.Empty, "a table called # that starts as (an empty table from texts to numbers)", [])
+        node(.Listed, "a list called # that starts as (an empty list of positions)", [])
+        node(
+            .Listed, "a list called # that starts as (a list of (a list of 1, 2), (an empty list of numbers))"
+            [node(.Listed, "", row), node(.Listed, "", [])]
+        )
+    ]
+    begins[0].said = "a number called # that starts at 2"
+    begins[1].said = "a text called # that starts as \"ab\""
+    let scope: Vec<Known> = []
+    let i: u64 = 0
+    for b in move begins {
+        let x = g.name()
+        g.line(0, "There is ${b.said.replace("#", called(x))}.")
+        scope.push(Known { of: x, kind: KINDS[i], own: true })
+        out.push(step(.Let, x, [b]))
+        i += 1
+    }
+    scope
+}
+/// The first sort of program.
+fn any_program(seed: u64) -> Program {
+    let g = Maker { state: seed, p: Program { lines: [], calculations: [], procedures: [], main: [], names: 0 } }
+    let small = "either, when (the absolute value of x) is less than 100000, x or else (the whole part of x) modulo 1009"
+    g.line(0, "To find \"(x) kept small\", use $small.")
+    g.line(0, "To find \"the first part of (items)\", use the part of items from 1 to 6.")
+    let main: Vec<Step> = []
+    let shared = g.shared(mut main)
+    for i in 0..7u64 {
+        // four calculations, then three procedures
+        let is_calculation = i < 4
+        let w = Work { name: "", takes: [], gives: g.kind(PLAIN_KINDS), inputs: [], steps: [], answer: [] }
+        let said: Vec<str> = []
+        let scope: Vec<Known> = if is_calculation { [] } else { shared.clone() }
+        for _ in 0..g.below(3) + 1 {
+            let kind: Kind = if is_calculation { g.kind(PLAIN_KINDS) } else { g.kind(KINDS) }
+            let x = g.name()
+            said.push("(${called(x)})")
+            w.takes.push(kind)
+            w.inputs.push(x)
+            // A procedure may change the lists and tables that it is given.
+            scope.push(Known { of: x, kind, own: !is_calculation && kind != .Number && kind != .Text && kind != .Position })
+        }
+        w.name = "${if is_calculation { "f" } else { "p" }}${["a", "b", "c", "d", "a", "b", "c"][i]}work"
+        let inputs = std.text.join(said, " with ")
+        if is_calculation {
+            g.line(0, "To find \"the ${w.name} of $inputs\":")
+            let n = g.between(2, 5).to_u64()
+            w.steps = g.steps(n, 1, mut scope, 1, .Some(w.gives))
+            let a = g.value(w.gives, scope, 0)
+            g.line(1, "The answer is ${a.said}.")
+            w.answer = [a]
+            g.p.calculations.push(w)
+        } else {
+            g.line(0, "To \"${w.name} $inputs\":")
+            let n = g.between(3, 6).to_u64()
+            w.steps = g.steps(n, 1, mut scope, 1, .None)
+            g.p.procedures.push(w)
+        }
+    }
+    g.line(0, "When the program starts:")
+    let scope = shared.clone()
+    for s in move g.steps(40, 1, mut scope, 0, .None) { main.push(s) }
+    for k in scope {
+        g.line(1, "Say ${called(k.of)}.")
+        main.push(step(.Say, 0, [variable(k.of)]))
+    }
+    g.p.main = main
+    let Maker { p, .. } = g
+    p
+}
+
+/// Numbers from which a list for a loop is made: (k times `a` plus `b`) modulo 13.
+const FACTORS: [f64; 4] = [1.0, 3.0, 0.25, 7.0]
+const OFFSETS: [f64; 3] = [0.0, 0.1, -20.0]
+const SIZES: [u64; 13] = [0, 1, 5, 8, 9, 16, 17, 18, 25, 33, 40, 64, 70]
+const DISTANCES: [i64; 10] = [0, 0, 0, 0, 1, -1, 2, -3, 7, -9]
+/// Which of the lists a, b and c are handed over; the same one may have two or three names.
+const HANDED: [[u64; 3]; 7] = [[0, 1, 2], [0, 1, 2], [1, 2, 0], [0, 0, 1], [0, 1, 0], [1, 0, 0], [0, 0, 0]]
+
+const NAMES: [str; 3] = ["a", "b", "c"]
+
+/// The names inside of a loop over lists.
+struct Inside {
+    lists: [u64; 3]
+    /// the counter, a number that is the same in all rounds, and the place of an item that is, too
+    counter: u64
+    same: u64
+    far: u64
+    /// names that were given in this round
+    own: Vec<u64>
+    /// what the loop needs: (which list, how far from the counter); nothing instead of the distance for the place `far`
+    needs: Vec<(u64, Option<i64>)>
+}
+/// An item of a list, as the node of its place.
+fn Maker.item(mut g: Maker, mut n: Inside) -> Node {
+    let l = g.below(3)
+    let d = DISTANCES[g.below(DISTANCES.len())]
+    n.needs.push((l, .Some(d)))
+    let i = named(n.counter, "i")
+    let place = if d == 0 { i } else {
+        let said = if d > 0 { "(i plus $d)" } else { "(i minus ${0 - d})" }
+        node(.Plus, said, [i, constant(d.to_f64())])
+    }
+    node(.Item, "item ${place.said} of ${["xs", "ys", "zs"][l]}", [place]).with(n.lists[l], 0.0)
+}
+fn named(of: u64, name: str) -> Node { node(.Variable, name, []).with(of, 0.0) }
+/// A number that a round works out.
+fn Maker.worked_out(mut g: Maker, deep: u64, mut n: Inside) -> Node {
+    if deep == 0 || g.chance(25) {
+        let k = g.below(9)
+        if k < 5 || k == 6 && n.own.is_empty() {
+            let i = g.item(mut n)
+            i.said = "(${i.said})"
+            return i
+        }
+        if k == 5 { return named(n.counter, "i") }
+        if k == 6 {
+            let i = g.below(n.own.len())
+            return named(n.own[i], "t${["a", "b", "c"][i]}")
+        }
+        if k == 7 {
+            let l = g.below(3)
+            n.needs.push((l, .None))
+            return node(.Item, "(item far of ${["xs", "ys", "zs"][l]})", [variable(n.far)]).with(n.lists[l], 0.0)
+        }
+        let c = g.below(10)
+        return if c < 5 { named(n.same, "s") } else { constant([0.5f64, 3.0, 0.1, 2.0, 1000.0][c - 5]) }
+    }
+    let a = g.worked_out(deep - 1, mut n)
+    let k = g.below(12)
+    if k >= 8 {
+        return match k {
+            8 => node(.Size, "(the absolute value of ${a.said})", [a])
+            9 => node(.Opposite, "(minus ${a.said})", [a])
+            10 => {
+                let size = node(.Size, "the absolute value of ${a.said}", [a])
+                node(.Root, "(the square root of (${size.said}))", [size])
+            }
+            _ => node(.Whole, "(the whole part of ${a.said})", [a])
+        }
+    }
+    let b = g.worked_out(deep - 1, mut n)
+    match k {
+        0 | 4 => node(.Plus, "(${a.said} plus ${b.said})", [a, b])
+        1 => node(.Minus, "(${a.said} minus ${b.said})", [a, b])
+        2 => node(.Times, "(${a.said} times ${b.said})", [a, b])
+        3 => node(.Over, "(${a.said} divided by ${b.said})", [a, b])
+        _ => {
+            if g.chance(50) { return node(.Low, "(the smaller of ${a.said} and ${b.said})", [a, b]) }
+            node(.High, "(the larger of ${a.said} and ${b.said})", [a, b])
+        }
+    }
+}
+/// A new list of numbers for the variable `of`; gives its length.
+fn Maker.fresh(mut g: Maker, of: u64, name: str, mut main: Vec<Step>) -> u64 {
+    let n = SIZES[g.below(SIZES.len())]
+    let (a, b) = (FACTORS[g.below(FACTORS.len())], OFFSETS[g.below(OFFSETS.len())])
+    g.line(1, "$name becomes (an empty list of numbers).")
+    g.line(1, "For each k from 1 to $n: add (k times ${number_text(a)} plus ${number_text(b)}) modulo 13 to $name.")
+    let kids: Vec<Node> = []
+    for k in 1..n + 1 { kids.push(constant(modulo(k.to_f64() * a + b, 13.0))) }
+    main.push(step(.Let, of, [node(.Listed, "", kids)]))
+    n
+}
+/// The second sort of program: six procedures with a loop each, called with several lists. Only the last call may ask for
+/// items that are not there.
+fn loop_program(seed: u64) -> Program {
+    let g = Maker { state: seed, p: Program { lines: [], calculations: [], procedures: [], main: [], names: 0 } }
+    let needs: Vec<Vec<(u64, Option<i64>)>> = []
+    for w in 0..6u64 {
+        let n = Inside {
+            lists: [g.name(), g.name(), g.name()], counter: g.name(), same: g.name(), far: g.name(), own: [], needs: []
+        }
+        let (first, last) = (g.name(), g.name())
+        let name = "work${["a", "b", "c", "d", "e", "f"][w]}"
+        g.line(0, "To \"$name (xs) and (ys) and (zs) by (s) and (far) from (first) to (last)\":")
+        g.line(1, "For each i from first to last:")
+        // The counter goes from one variable to another: the last two places that are handed over.
+        let around = step(.Through, n.counter, [variable(first), variable(last)])
+        for k in 0..g.between(1, 3).to_u64() {
+            let deep = g.below(4)
+            let a = g.worked_out(deep, mut n)
+            if g.chance(25) {
+                let x = g.name()
+                g.line(2, "Let t${["a", "b", "c"][n.own.len()]} be ${a.said}.")
+                n.own.push(x)
+                around.inside.push(step(.Let, x, [a]))
+                continue
+            }
+            let t = g.item(mut n)
+            let grows = g.chance(40)
+            g.line(2, "${t.said} ${if grows { "increases by" } else { "becomes" }} ${a.said}.")
+            around.inside.push(step(if grows { .ItemGrows } else { .ItemBecomes }, t.of, [a, t.kids[0].clone()]))
+        }
+        needs.push(n.needs.clone())
+        g.p.procedures.push(Work {
+            name: "", takes: [], gives: .Number, inputs: [n.lists[0], n.lists[1], n.lists[2], n.same, n.far, first, last]
+            steps: [around], answer: []
+        })
+    }
+    g.line(0, "When the program starts:")
+    let main: Vec<Step> = []
+    let lists: [u64; 3] = [g.name(), g.name(), g.name()]
+    let numbers: [u64; 4] = [g.name(), g.name(), g.name(), g.name()]
+    let sizes: [u64; 3] = [0; 3]
+    for i in 0..3u64 {
+        g.line(1, "Let ${NAMES[i]} be an empty list of numbers.")
+        sizes[i] = g.fresh(lists[i], NAMES[i], mut main)
+    }
+    for turn in 0..24u64 {
+        let w = g.below(6)
+        if g.chance(40) {
+            let i = g.below(3)
+            sizes[i] = g.fresh(lists[i], NAMES[i], mut main)
+        }
+        let handed = HANDED[g.below(HANDED.len())]
+        let low = [1i64, 1, 2, 5, 12][g.below(5)]
+        let high = [8i64, 17, 30, 64, 70][g.below(5)]
+        let far = [1i64, 2, 4, 8, 20][g.below(5)]
+        let fits = true
+        if turn < 23 {
+            for (l, distance) in needs[w] {
+                let n = sizes[handed[l]].to_i64()
+                if distance is .Some(d) {
+                    low = std.num.max(low, 1 - d)
+                    high = std.num.min(high, n - d)
+                } else if far > n { fits = false }
+            }
+        }
+        if !fits { continue }
+        let s = [2.0f64, -1.0, 0.3, 0.0][g.below(4)]
+        let (x, y, z) = (NAMES[handed[0]], NAMES[handed[1]], NAMES[handed[2]])
+        g.line(1, "Work${["a", "b", "c", "d", "e", "f"][w]} $x and $y and $z by ${number_text(s)} and $far from $low to $high.")
+        for i in 0..4u64 { main.push(step(.Let, numbers[i], [constant([s, far.to_f64(), low.to_f64(), high.to_f64()][i])])) }
+        let call = step(.Do, w, [])
+        for i in 0..3u64 { call.given.push(lists[handed[i]]) }
+        for x in numbers { call.given.push(x) }
+        main.push(call)
+        for i in 0..3u64 {
+            g.line(1, "Say ${NAMES[i]}.")
+            main.push(step(.Say, 0, [variable(lists[i])]))
+        }
+    }
+    g.p.main = main
+    let Maker { p, .. } = g
+    p
+}
+
+fn used(steps: [Step], mut acts: Vec<Act>, mut ops: Vec<Op>) {
+    for s in steps {
+        if !acts.contains(s.act) { acts.push(s.act) }
+        used_values(s.values, mut ops)
+        used(s.inside, mut acts, mut ops)
+        used(s.other, mut acts, mut ops)
+    }
+}
+fn used_values(values: [Node], mut ops: Vec<Op>) {
+    for n in values {
+        if !ops.contains(n.op) { ops.push(n.op) }
+        used_values(n.kids, mut ops)
+    }
+}
+/// The usual number of programs has every step and every way to work out a value that `random.blood` knows.
+test "random programs leave nothing out" {
+    let acts: Vec<Act> = []
+    let ops: Vec<Op> = []
+    for seed in 0..80u64 {
+        for p in [any_program(seed), loop_program(seed)] {
+            used(p.main, mut acts, mut ops)
+            for w in p.calculations {
+                used(w.steps, mut acts, mut ops)
+                used_values(w.answer, mut ops)
+            }
+            for w in p.procedures { used(w.steps, mut acts, mut ops) }
+        }
+    }
+    assert acts.len() == 23 && ops.len() == 47
+}
+
+/// Makes and runs the programs of part `part` out of 8, and compares.
+fn agree(part: u64, loops: bool) needs { std.sys.Host, std.test.Asserts } fails { std.sys.IoError } {
+    let all = (std.num.parse_u64(std.sys.Env.var("UTTER_COMPARE") ?? "") ?? 160) * if loops { 2 } else { 1 }
+    let d = own_folder("random_${loops}_$part")?
+    let (tried, stopped) = (0u64, 0u64)
+    let (first, last) = (all * part / 8, all * (part + 1) / 8)
+    for seed in first..last {
+        let p = if loops { loop_program(seed) } else { any_program(seed) }
+        let (out, why) = p.carried_out()
+        if why == TOO_LONG { continue }
+        let name = "$d/${if loops { "loops" } else { "any" }}$seed"
+        write("$name.utter", "${std.text.join(p.lines, "\n")}\n")?
+        let made = make("$name.utter", name, ["--cpu", if seed % 2 == 0 { "v3" } else { "any" }])?
+        let r = if made.code == 0 { run(name, [], d)? } else { made }
+        if r.out != out || r.code != (if why.is_empty() { 0 } else { 1 }) || !r.err.contains(why) {
+            let kept = "${project()?}/build/failed_${if loops { "loops" } else { "any" }}$seed.utter"
+            std.sys.Fs.make_dir_all("${project()?}/build")?
+            std.sys.Fs.copy_file("$name.utter", kept)?
+            std.test.fail_msg("$kept ended with ${r.code}: ${r.err}\nwanted at its end: $why\n${difference(r.out, out)}")
+        }
+        std.sys.Fs.remove(name)?
+        std.sys.Fs.remove("$name.utter")?
+        tried += 1
+        if !why.is_empty() { stopped += 1 }
+    }
+    std.sys.Stdio.eprintln("${last - first} programs: $tried agree, $stopped of them stop at a missing item")
+    // Nearly all must be short enough to say anything.
+    std.test.assert_msg(tried * 10 >= (last - first) * 8, "only $tried of ${last - first} programs were tried")
+    std.sys.Fs.remove_tree(d)?
+}
+@timeout(secs: 7200) test "random programs, part 1" { provide { std.sys.Host } { agree(0, false)? } }
+@timeout(secs: 7200) test "random programs, part 2" { provide { std.sys.Host } { agree(1, false)? } }
+@timeout(secs: 7200) test "random programs, part 3" { provide { std.sys.Host } { agree(2, false)? } }
+@timeout(secs: 7200) test "random programs, part 4" { provide { std.sys.Host } { agree(3, false)? } }
+@timeout(secs: 7200) test "random programs, part 5" { provide { std.sys.Host } { agree(4, false)? } }
+@timeout(secs: 7200) test "random programs, part 6" { provide { std.sys.Host } { agree(5, false)? } }
+@timeout(secs: 7200) test "random programs, part 7" { provide { std.sys.Host } { agree(6, false)? } }
+@timeout(secs: 7200) test "random programs, part 8" { provide { std.sys.Host } { agree(7, false)? } }
+@timeout(secs: 7200) test "random loops, part 1" { provide { std.sys.Host } { agree(0, true)? } }
+@timeout(secs: 7200) test "random loops, part 2" { provide { std.sys.Host } { agree(1, true)? } }
+@timeout(secs: 7200) test "random loops, part 3" { provide { std.sys.Host } { agree(2, true)? } }
+@timeout(secs: 7200) test "random loops, part 4" { provide { std.sys.Host } { agree(3, true)? } }
+@timeout(secs: 7200) test "random loops, part 5" { provide { std.sys.Host } { agree(4, true)? } }
+@timeout(secs: 7200) test "random loops, part 6" { provide { std.sys.Host } { agree(5, true)? } }
+@timeout(secs: 7200) test "random loops, part 7" { provide { std.sys.Host } { agree(6, true)? } }
+@timeout(secs: 7200) test "random loops, part 8" { provide { std.sys.Host } { agree(7, true)? } }

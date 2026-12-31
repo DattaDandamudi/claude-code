@@ -1,0 +1,127 @@
+/// Moves the corners of finely made models with their bones, a cluster at a time. The rule is the one of `Turn.mixed` in
+/// bones.blood: a corner is turned around its pivot by the mixed turn of its bones, and the pivot goes where the bones
+/// take it.
+namespace player.world
+
+/// A bone after a move, ready to be mixed with others: the quaternion x y z w, the shift, and the same turn as a matrix
+/// with rows a, b and c, whose last number stands before the others so that all fit in two rows of eight.
+@derive(Copy) @repr(C)
+struct Posed { x: f32, y: f32, z: f32, w: f32, shift: Point, cz: f32, a: Point, bx: f32, by: f32, bz: f32, cx: f32, cy: f32 }
+const POSED_BYTES: u64 = 64
+
+fn Turn.posed(t: Turn) -> Posed {
+    let xx = t.x * t.x
+    let yy = t.y * t.y
+    let zz = t.z * t.z
+    Posed {
+        x: t.x, y: t.y, z: t.z, w: t.w, shift: t.shift, cz: 1.0 - 2.0 * (xx + yy),
+        a: point(1.0 - 2.0 * (yy + zz), 2.0 * (t.x * t.y - t.z * t.w), 2.0 * (t.x * t.z + t.y * t.w)),
+        bx: 2.0 * (t.x * t.y + t.z * t.w), by: 1.0 - 2.0 * (xx + zz), bz: 2.0 * (t.y * t.z - t.x * t.w),
+        cx: 2.0 * (t.x * t.z - t.y * t.w), cy: 2.0 * (t.y * t.z + t.x * t.w),
+    }
+}
+/// Rows of numbers that the corners of one cluster are moved into: x, y and z of the places, then of the directions.
+const MOVED_ROW: u64 = 1088
+const MOVED_BYTES: u64 = 6528
+
+/// Moves the points from..from + count of the pool with the bones at `bones`, and their directions if `ways`.
+@overflow(wrap)
+fn move_corners(w: World, from: u64, count: u64, bones: u64, ways: bool, to: u64) needs { std.Unsafe } {
+    let v: u64 = 0
+    while v < count {
+        let at = (from + v) * 4
+        let many = std.num.min(count - v, 8)
+        let x = lanes(w.vx + at)
+        let y = lanes(w.vy + at)
+        let z = lanes(w.vz + at)
+        let (nx, ny, nz) = if ways { unpacked_lanes(whole_lanes(w.corner_normal + at)) } else { (x, x, x) }
+        let bone = player.u32_at(w.corner_bones + at) & 255
+        let together = (whole_lanes(w.corner_bones + at) & n(255)) == n(bone.to_i32())
+        let stiff = whole_lanes(w.corner_weights + at) == n(255)
+        let extra = whole_steps() >= n(many.to_i32())
+        if std.simd.boolx8.all((together & stiff) | extra) {
+            let p = row<Posed>(bones).get(bone.to_u64())
+            let o = to + v * 4
+            put_lanes(o, f(p.a.x) * x + f(p.a.y) * y + f(p.a.z) * z + f(p.shift.x))
+            put_lanes(o + MOVED_ROW, f(p.bx) * x + f(p.by) * y + f(p.bz) * z + f(p.shift.y))
+            put_lanes(o + MOVED_ROW * 2, f(p.cx) * x + f(p.cy) * y + f(p.cz) * z + f(p.shift.z))
+            if ways {
+                put_lanes(o + MOVED_ROW * 3, f(p.a.x) * nx + f(p.a.y) * ny + f(p.a.z) * nz)
+                put_lanes(o + MOVED_ROW * 4, f(p.bx) * nx + f(p.by) * ny + f(p.bz) * nz)
+                put_lanes(o + MOVED_ROW * 5, f(p.cx) * nx + f(p.cy) * ny + f(p.cz) * nz)
+            }
+            v += 8
+            continue
+        }
+        let ax = std.simd.f32x8.to_array(nx)
+        let ay = std.simd.f32x8.to_array(ny)
+        let az = std.simd.f32x8.to_array(nz)
+        for l in 0..many { move_corner(w, from + v + l, bones, point(ax[l], ay[l], az[l]), ways, to + (v + l) * 4) }
+        v += 8
+    }
+}
+@overflow(wrap) @inline
+fn move_corner(w: World, i: u64, bones: u64, way: Point, ways: bool, to: u64) needs { std.Unsafe } {
+    let which = row<u32>(w.corner_bones).get(i)
+    let much = row<u32>(w.corner_weights).get(i)
+    let place = point(row<f32>(w.vx).get(i), row<f32>(w.vy).get(i), row<f32>(w.vz).get(i))
+    let moved = place
+    let ahead = way
+    if much != 0 {
+        let pivot = point(row<f32>(w.pivot_x).get(i), row<f32>(w.pivot_y).get(i), row<f32>(w.pivot_z).get(i))
+        let first = row<Posed>(bones).get((which & 255).to_u64())
+        let one = f(0.0)
+        let two = f(0.0)
+        for k in 0..4u32 {
+            let share = much >> k * 8 & 255
+            if share == 0 { continue }
+            let at = bones + (which >> k * 8 & 255).to_u64() * POSED_BYTES
+            let p = row<Posed>(at).get(0)
+            let s = share.to_f32() * 0.003921568627
+            // A turn and its opposite are the same turn
+            let q = if p.x * first.x + p.y * first.y + p.z * first.z + p.w * first.w < 0.0 { -s } else { s }
+            one = one + lanes(at) * std.simd.f32x8.from_array([q, q, q, q, s, s, s, s])
+            two = two + lanes(at + 32) * f(s)
+        }
+        let a = std.simd.f32x8.to_array(one)
+        let b = std.simd.f32x8.to_array(two)
+        let l = 1.0 / std.f32.sqrt(a[0] * a[0] + a[1] * a[1] + a[2] * a[2] + a[3] * a[3])
+        let t = Turn {
+            x: a[0] * l, y: a[1] * l, z: a[2] * l, w: a[3] * l,
+            shift: point(b[0] * pivot.x + b[1] * pivot.y + b[2] * pivot.z + a[4], b[3] * pivot.x + b[4] * pivot.y + b[5] * pivot.z + a[5],
+                b[6] * pivot.x + b[7] * pivot.y + a[7] * pivot.z + a[6]),
+        }
+        moved = t.moved(place.minus(pivot))
+        if ways { ahead = t.turned(way) }
+    }
+    player.put_f32(to, moved.x)
+    player.put_f32(to + MOVED_ROW, moved.y)
+    player.put_f32(to + MOVED_ROW * 2, moved.z)
+    player.put_f32(to + MOVED_ROW * 3, ahead.x)
+    player.put_f32(to + MOVED_ROW * 4, ahead.y)
+    player.put_f32(to + MOVED_ROW * 5, ahead.z)
+}
+/// Eight directions out of 32 bits each, and back: see `packed_normal`.
+@overflow(wrap) @inline(always)
+fn unpacked_lanes(v: simd<i32, 8>) -> (simd<f32, 8>, simd<f32, 8>, simd<f32, 8>) {
+    let x = std.simd.i32x8.to_f32(v & n(0xffff)) * f(2.0 / 65535.0) - f(1.0)
+    let z = std.simd.i32x8.to_f32((v >> n(16)) & n(0xffff)) * f(2.0 / 65535.0) - f(1.0)
+    let y = f(1.0) - std.simd.f32x8.abs(x) - std.simd.f32x8.abs(z)
+    let t = std.simd.f32x8.max(f(0.0) - y, f(0.0))
+    let ax = x + pick(x >= f(0.0), f(0.0) - t, t)
+    let az = z + pick(z >= f(0.0), f(0.0) - t, t)
+    let l = f(1.0) / std.simd.f32x8.sqrt(ax * ax + y * y + az * az)
+    (ax * l, y * l, az * l)
+}
+@overflow(wrap) @inline(always)
+fn packed_lanes(x: simd<f32, 8>, y: simd<f32, 8>, z: simd<f32, 8>) -> simd<i32, 8> {
+    let s = f(1.0) / std.simd.f32x8.max(std.simd.f32x8.abs(x) + std.simd.f32x8.abs(y) + std.simd.f32x8.abs(z), f(1.0e-20))
+    let a = x * s
+    let c = z * s
+    let below = y < f(0.0)
+    let b = (f(1.0) - std.simd.f32x8.abs(c)) * pick(a >= f(0.0), f(1.0), f(-1.0))
+    let d = (f(1.0) - std.simd.f32x8.abs(a)) * pick(c >= f(0.0), f(1.0), f(-1.0))
+    let one = std.simd.f32x8.to_i32((pick(below, b, a) * f(0.5) + f(0.5)) * f(65535.0) + f(0.5))
+    let two = std.simd.f32x8.to_i32((pick(below, d, c) * f(0.5) + f(0.5)) * f(65535.0) + f(0.5))
+    one | two << n(16)
+}

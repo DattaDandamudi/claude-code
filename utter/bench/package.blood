@@ -1,0 +1,15 @@
+/// How fast finished programs are, side by side with the same work written by hand in Blood. It stands on its own, so
+/// that nothing else has to be built with it. It needs a finished compiler: build/utter, or the one that the environment
+/// word UTTER names.
+///
+///     cd bench && BLOOD_CPU=native blood build main.blood --opt 3 -o ../build/bench && cd ..
+///     build/bench                        six ordinary programs, each five times; the fastest run counts
+///     build/bench nbody words            only these
+///     build/bench crowd                  rules for many things at once, on one thread and on all
+///     build/bench crowd 1000000          this many things
+///
+/// The times mean something only while the machine does nothing else.
+Package {
+    name: "bench"
+    version: "0.2.0"
+}

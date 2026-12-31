@@ -19,7 +19,7 @@ fn sample(mut m: Module) -> utter.ir.Func {
 fn finished(levels: [u64]) -> Vec<u8> needs { std.tasks.Tasks } {
     let m = Module.new()
     let f = sample(mut m)
-    match try link([f], m, levels, b"the player") {
+    match try link([f], [], m, levels, b"the player") {
         .Ok(b) => b
         .Err(_) => []
     }
@@ -96,12 +96,55 @@ test "a program that needs too much memory is refused with a reason" {
     let m = Module.new()
     let f = sample(mut m)
     let _ = m.room(2000000000, 64)
-    match try link([f], m, [0], []) {
+    match try link([f], [], m, [0], []) {
         .Ok(_) => assert false
         .Err(s) => {
             assert s.text.starts_with("the things of this program need {} GB of memory")
             assert s.with[0] is .Own(n) && n == "2.0"
         }
     }
+    }
+}
+/// A function that asks another one, which each program gives it, and has a constant of its own.
+fn asking() -> utter.ir.Func {
+    let b = utter.ir.Build.new("asking", 0, [.L], [])
+    let at = b.f.params[0]
+    let _ = b.call(1, [at], [], utter.ir.ALL)
+    let five = b.cf(5.25)
+    b.store(utter.ir.ptr(at, 0, utter.ir.FIXED), five)
+    b.ret([])
+    b.f.clone()
+}
+test "a function compiled ahead calls what the program gives it" {
+    provide { std.tasks.PoolTasks } {
+    for level in 0..2u64 {
+        let ready = Ready.make(asking(), 1, level == 1)
+        let bytes: Vec<u8> = []
+        ready.write(mut bytes)
+        let from = std.bytes.Reader.new(bytes)
+        let .Some(again) = Ready.read(mut from) else { assert false; return }
+        assert from.is_empty() && again.code.bytes == ready.code.bytes && again.constants == ready.constants
+        let m = Module.new()
+        let start = sample(mut m)
+        let (sym, first) = (m.code(), start.sym)
+        let file = link([start], [Placed { sym, calls: [first], ready: [move again] }], m, [level], []) catch {
+            _ => { assert false; return }
+        }
+        // It stands behind the first function, at the next multiple of 32, and calls that one.
+        let code = piece(file, contract.CODE_AT[level])
+        let calls: u64 = 0
+        for i in 32..code.len() - 5 {
+            if code[i] == 0xe8 && (i + 5 + number(code, i + 1)) & 0xffffffff == 0 { calls += 1 }
+        }
+        assert calls == 1
+    }
+    }
+}
+test "damaged code is not read" {
+    let bytes: Vec<u8> = []
+    Ready.make(asking(), 1, false).write(mut bytes)
+    for n in 0..bytes.len() {
+        let from = std.bytes.Reader.new(bytes[..n])
+        assert Ready.read(mut from) is .None
     }
 }

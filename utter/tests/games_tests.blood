@@ -1,0 +1,213 @@
+/// Real games: the same world in every language, on any number of threads and on every processor; checks, neighbours,
+/// recorded input, sound and budgets.
+namespace tests
+
+/// Makes a program from text.
+fn game(folder: str, name: str, text: str) needs { std.sys.Host, std.test.Asserts } fails { std.sys.IoError } {
+    write("$folder/$name.utter", text)?
+    made("$folder/$name.utter", "$folder/$name", [])?
+}
+/// The state of the world after two seconds, as a number.
+fn hash(program: str, more: [str], folder: str) -> str needs { std.sys.Host, std.test.Asserts } fails { std.sys.IoError } {
+    let words: Vec<str> = ["--hash", "--at", "2"]
+    for w in more { words.push(w.clone()) }
+    let r = run(program, words, folder)?
+    std.test.assert_msg(r.code == 0 && r.out.trim().len() == 16, "$program ended with ${r.code}: ${r.out}${r.err}")
+    r.out.trim()
+}
+/// All checks of a game hold, and there are as many as expected.
+fn holds(name: str, text: str, checks: u64) needs { std.sys.Host, std.test.Asserts } fails { std.sys.IoError } {
+    let d = own_folder(name)?
+    game(d, name, text)?
+    let r = run("$d/$name", ["--test"], d)?
+    std.test.assert_msg(r.code == 0 && r.out.count("pass  ") == checks, "$name ended with ${r.code}:\n${r.out}${r.err}")
+    std.sys.Fs.remove_tree(d)?
+}
+/// The number that stands for the meaning of a program, whatever its language.
+fn meaning(path: str) -> str needs { std.sys.Host, std.test.Asserts } fails { std.sys.IoError } {
+    let r = utter(["check", "$path"])?
+    std.test.assert_msg(r.code == 0 && r.out.contains("meaning "), "$path: ${r.out}${r.err}")
+    let words = r.out.trim().split(" ")
+    words[words.len() - 1].clone()
+}
+
+test "every language makes the same game" {
+    provide { std.sys.Host } {
+        let d = own_folder("hello")?
+        let first = ""
+        for l in LANGUAGES {
+            made("${project()?}/examples/hello/${l[0]}.utter", "$d/hello", [])?
+            let r = run("$d/hello", ["--test"], d)?
+            std.test.assert_msg(r.code == 0, "${l[0]}: ${r.out}${r.err}")
+            let h = hash("$d/hello", [], d)?
+            if first.is_empty() { first = h.clone() }
+            std.test.assert_msg(h == first, "${l[0]}: $h, not $first")
+        }
+        std.sys.Fs.remove_tree(d)?
+    }
+}
+/// The worlds of `examples/NAME.utter` are the same to the last bit for 1, 2 and 7 threads and for processors with and
+/// without AVX-512; its own checks hold; and in every language it means the same.
+fn example(name: str) needs { std.sys.Host, std.test.Asserts } fails { std.sys.IoError } {
+    let source = "${project()?}/examples/$name.utter"
+    let d = own_folder("example_$name")?
+    made(source, "$d/any", ["--cpu", "any"])?
+    made(source, "$d/v3", ["--cpu", "v3"])?
+    let r = run("$d/any", ["--test"], d)?
+    std.test.assert_msg(r.code == 0, "$name: ${r.out}${r.err}")
+    let one = hash("$d/any", ["--threads", "1"], d)?
+    for threads in ["2", "7"] {
+        let h = hash("$d/any", ["--threads", "$threads"], d)?
+        std.test.assert_msg(h == one, "$name with $threads threads: $h, not $one")
+    }
+    let h = hash("$d/v3", ["--threads", "4"], d)?
+    std.test.assert_msg(h == one, "$name without AVX-512: $h, not $one")
+    let m = meaning(source)?
+    for i in 1..LANGUAGES.len() {
+        let language = LANGUAGES[i][0]
+        write("$d/$language.utter", translated(source, language)?)?
+        let other = meaning("$d/$language.utter")?
+        std.test.assert_msg(other == m, "$name in $language means $other, not $m")
+    }
+    std.sys.Fs.remove_tree(d)?
+}
+/// A new example must not be forgotten here.
+test "every example is tried" {
+    provide { std.sys.Host } {
+        let mine = std.sys.Fs.read_text("${project()?}/tests/games_tests.blood")?
+        let n: u64 = 0
+        for f in std.sys.Fs.list("${project()?}/examples")? {
+            if !f.name.ends_with(".utter") { continue }
+            std.test.assert_msg(mine.contains("example(\"${f.name[0..f.name.len() - 6]}\")"), "no test tries examples/${f.name}")
+            n += 1
+        }
+        assert n >= 4
+    }
+}
+test "the harbor" { provide { std.sys.Host } { example("harbor")? } }
+test "the flock" { provide { std.sys.Host } { example("flock")? } }
+test "the coast" { provide { std.sys.Host } { example("coast")? } }
+test "the gallery" { provide { std.sys.Host } { example("gallery")? } }
+test "the dandelions" { provide { std.sys.Host } { example("models")? } }
+
+/// Calculations and their known results.
+const RESULTS: [(str, f64); 32] = [
+    ("2 plus 3 times 4", 14.0), ("(2 plus 3) times 4", 20.0), ("10 minus 4 minus 3", 3.0)
+    ("24 divided by 4 divided by 2", 3.0), ("2 times 3 to the power of 2", 18.0), ("7.5 modulo 2", 1.5)
+    ("minus 7.5 modulo 2", 0.5), ("minus 3 plus 5", 2.0), ("the sine of 1", 0.8414709848078965)
+    ("the cosine of 100", 0.8623188722876839), ("the sine of 90 degrees", 1.0), ("the square root of 2", 1.4142135623730951)
+    ("the absolute value of (3 minus 5)", 2.0), ("the whole part of 2.7", 2.0), ("the fractional part of 2.75", 0.75)
+    ("the smaller of 3 and 2", 2.0), ("the larger of 3 and 2", 3.0), ("the length of (3, 4, 12)", 13.0)
+    ("the y of the direction of (0, 5, 0)", 1.0), ("the distance between (1, 2, 3) and (1, 2, 8)", 5.0)
+    ("the blend from 10 to 20 by 0.25", 12.5), ("either, when 1 is greater than 2, 5 or else 6", 6.0)
+    ("the double of the mean of 2 and 6", 8.0), ("the angle of (1, 0, 0)", 1.5707963267948966), ("pi", 3.141592653589793)
+    ("36 km/h", 10.0), ("2 kilometers", 2000.0), ("50 percent", 0.5), ("2 minutes", 120.0)
+    ("the x of ((1, 2, 3) times (4, 5, 6))", 4.0), ("0.5 to the power of 3", 0.125), ("the time", 0.1)
+]
+test "every calculation gives the known result" {
+    provide { std.sys.Host } {
+        let text = "The seed is 1.\nTo find the double of n, use n times 2.\n"
+        text.push("To find the mean of a and b, use (a plus b) divided by 2.\n")
+        for (e, v) in RESULTS {
+            let near = 2.0e-4 * std.f64.max(std.f64.abs(v), 1.0)
+            let (low, high) = (std.text.fmt_f64_fixed(v - near, 6), std.text.fmt_f64_fixed(v + near, 6))
+            text.push("After 0.1 seconds, it must be true that $e is between $low and $high.\n")
+        }
+        text.push("After 0.1 seconds, it must be true that (it is not true that 1 is greater than 2) and ")
+        text.push("(3 is at least 3 or 1 is less than 0).\n")
+        holds("arithmetic", text, RESULTS.len() + 1)?
+    }
+}
+test "things vanish, return and add up" {
+    provide { std.sys.Host } {
+        holds("life", "The seed is 4. A coin is a kind of thing. There are 1000 coins. Each coin has a value that starts at 3.
+There is a number called purse that starts at 0. There is a number called marks that starts at 0.
+Every tick, for each coin: if its number is less than 401 and the time is less than 0.5, purse increases by its value, and it disappears.
+Every tick, for each coin: marks increases by 0.001.
+Every tick, for each coin: if the time is greater than 0.7, it appears.
+After 0.02 seconds, it must be true that purse is between 1199.9 and 1200.1 and the number of all coins is between 600 and 600.
+After 0.4 seconds, it must be true that purse is between 1199.9 and 1200.1.", 2)?
+    }
+}
+/// Posts in a row, 1 m apart: those inside have 4 others within 2.5 m, the two at the ends have 2.
+test "neighbours match a count by hand" {
+    provide { std.sys.Host } {
+        holds("row", "The seed is 1. A post is a kind of thing. There are 100 posts. Each post has a tally that starts at 0.
+Each post has a gap that starts at 0. Each post has a pull that starts at 0.
+At the start, for each post: its position becomes (its number, 0, 0).
+Every tick, for each post: its tally becomes the number of posts within 2.5 meters, and its gap becomes the distance to the nearest post within 2.5 meters, and its pull becomes the x of the push from posts within 2.5 meters.
+After 0.1 seconds, it must be true that the total tally of all posts is between 394 and 394.
+After 0.1 seconds, it must be true that the average gap of all posts is between 0.9999 and 1.0001.
+After 0.1 seconds, it must be true that the total pull of all posts is between -0.001 and 0.001.
+After 0.1 seconds, it must be true that the tally of the first post is between 2 and 2.", 4)?
+    }
+}
+test "recorded input moves the game" {
+    provide { std.sys.Host } {
+        let d = own_folder("keys")?
+        game(d, "keys", "A hero is a kind of thing. There is 1 hero.
+Every tick, for each hero: if the key \"W\" is held, it moves by (0, 0, 6) per second.
+After 2 seconds, it must be true that the z of the position of the first hero is between 5.9 and 6.1.")?
+        write("$d/keys.txt", "0.5 + W\n1.5 - W\n")?
+        let r = run("$d/keys", ["--test", "--keys", "keys.txt"], d)?
+        std.test.assert_msg(r.code == 0, "${r.out}${r.err}")
+        let r = run("$d/keys", ["--test"], d)?
+        std.test.assert_msg(r.code == 1, "without input the check must fail: ${r.out}${r.err}")
+        std.sys.Fs.remove_tree(d)?
+    }
+}
+/// 440 waves in a second, half as high as they could be, in 48,000 samples for each of the seconds.
+test "sound is the written formula" {
+    provide { std.sys.Host } {
+        let d = own_folder("tone")?
+        game(d, "tone", "The sound is 0.5 times the sine of (the time times 440 times 2 times pi).")?
+        let r = run("$d/tone", ["--sound", "tone.wav"], d)?
+        std.test.assert_msg(r.code == 0, "${r.out}${r.err}")
+        let w = std.sys.Fs.read("$d/tone.wav")?
+        assert w.len() >= 44 + 96000
+        assert std.text.from_utf8_lossy(w[0..4]) == "RIFF" && std.text.from_utf8_lossy(w[8..12]) == "WAVE"
+        let (up, top, before) = (0u64, 0i64, 0i64)
+        for i in 0..48000u64 {
+            let bits = w[44 + i * 2].to_i64() + w[45 + i * 2].to_i64() * 256
+            let s = if bits >= 32768 { bits - 65536 } else { bits }
+            if before < 0 && s >= 0 { up += 1 }
+            if s > top { top = s }
+            before = s
+        }
+        std.test.assert_msg(up >= 439 && up <= 441, "$up waves in one second")
+        std.test.assert_msg(top >= 16300 && top <= 16400, "the highest sample is $top")
+        std.sys.Fs.remove_tree(d)?
+    }
+}
+test "budgets and checks can fail" {
+    provide { std.sys.Host } {
+        let d = own_folder("budgets")?
+        write("$d/fat.utter", "The game must fit in 0.01 megabytes.")?
+        let r = make("$d/fat.utter", "$d/fat", [])?
+        std.test.assert_msg(r.code == 1 && r.err.contains("size budget") && !there("$d/fat"), "${r.code}: ${r.out}${r.err}")
+        game(d, "never", "There is a number called n that starts at 0. Every tick: n increases by 1.
+It must always be true that n is less than 30.")?
+        let r = run("$d/never", ["--test"], d)?
+        std.test.assert_msg(r.code == 1 && r.out.contains("tick 30"), "${r.code}: ${r.out}${r.err}")
+        std.sys.Fs.remove_tree(d)?
+    }
+}
+/// Utter as it is handed out has the steps of a picture as machine code; from a folder it compiles them each time.
+@tag("pictures") @timeout(secs: 120)
+test "a packed compiler makes the same programs" {
+    provide { std.sys.Host } {
+        let d = own_folder("packed")?
+        let packed = run(compiler()?, ["pack", std.sys.Env.var("UTTER_SHARE") ?? project()?, "-o", "$d/utter"], d)?
+        std.test.assert_msg(packed.code == 0, "pack: ${packed.err}")
+        for name in ["coast", "flock"] {
+            let source = "${project()?}/examples/$name.utter"
+            for cpu in ["any", "v3"] {
+                made(source, "$d/a", ["--cpu", "$cpu"])?
+                let r = run("$d/utter", ["build", "$source", "-o", "$d/b", "--cpu", "$cpu"], d)?
+                std.test.assert_msg(r.code == 0, "the packed compiler refuses $name: ${r.err}")
+                std.test.assert_msg(std.sys.Fs.read("$d/a")? == std.sys.Fs.read("$d/b")?, "$name for $cpu differs")
+            }
+        }
+        std.sys.Fs.remove_tree(d)?
+    }
+}

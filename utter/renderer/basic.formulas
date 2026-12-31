@@ -89,6 +89,35 @@ to find noise(p):
     c = lerp(lattice(x, y, z + 1), lattice(x + 1, y, z + 1), u.x)
     d = lerp(lattice(x, y + 1, z + 1), lattice(x + 1, y + 1, z + 1), u.x)
     give lerp(lerp(a, b, u.y), lerp(c, d, u.y), u.z)
+# The same noise, and how it rises along each axis.
+to find bumps(p):
+    f = floor(p)
+    r = p - f
+    x = whole(f.x)
+    y = whole(f.y)
+    z = whole(f.z)
+    u = eased(r)
+    d = r * r * (r - 1) * (r - 1) * 30
+    a = lattice(x, y, z)
+    bx = lattice(x + 1, y, z)
+    by = lattice(x, y + 1, z)
+    bz = lattice(x, y, z + 1)
+    xy = lattice(x + 1, y + 1, z)
+    yz = lattice(x, y + 1, z + 1)
+    zx = lattice(x + 1, y, z + 1)
+    all = lattice(x + 1, y + 1, z + 1)
+    k1 = bx - a
+    k2 = by - a
+    k3 = bz - a
+    k4 = xy - bx - k2
+    k5 = yz - by - k3
+    k6 = zx - bx - k3
+    k7 = all - xy - yz - zx + bx + by + bz - a
+    v = a + k1 * u.x + k2 * u.y + k3 * u.z + k4 * u.x * u.y + k5 * u.y * u.z + k6 * u.z * u.x + k7 * u.x * u.y * u.z
+    gx = d.x * (k1 + k4 * u.y + k6 * u.z + k7 * u.y * u.z)
+    gy = d.y * (k2 + k5 * u.z + k4 * u.x + k7 * u.z * u.x)
+    gz = d.z * (k3 + k6 * u.x + k5 * u.y + k7 * u.x * u.y)
+    give v, (gx, gy, gz)
 to find noise2(px, pz):
     fx = floor(px)
     fz = floor(pz)

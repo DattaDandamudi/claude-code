@@ -13,6 +13,8 @@ const LANGUAGES: [str; 8] = ["en", "es", "fr", "de", "pt", "hi", "ja", "zh"]
 /// What compiled programs run on, made from the package `player`; the archive has it if it was there when the archive was
 /// made.
 const PLAYER: str = "build/player"
+/// The steps of a picture as machine code; only an archive has them.
+const STEPS: str = "build/steps"
 /// The last 8 bytes of a program with an archive: "utshare1".
 const SHARE_MARK: u64 = 0x3165_7261_6873_7475
 const SHARE_TRAILER: u64 = 32
@@ -97,6 +99,11 @@ fn Store.bytes(s: Store, name: str) -> Vec<u8> needs { std.sys.Fs } fails { Prob
         fail Problem.new("a file that belongs to utter is missing: $path: ${io_text(kind)}\nSet UTTER_SHARE to the folder that has it.")
     }
 }
+/// Does the archive have this file?
+fn Store.has(s: Store, name: str) -> bool {
+    for x in s.list { if x.name == name { return true } }
+    false
+}
 fn Store.text(s: Store, name: str) -> str needs { std.sys.Fs } fails { Problem } { std.text.from_utf8_lossy(s.bytes(name)?) }
 
 /// Finds and reads all of it.
@@ -129,6 +136,27 @@ pub fn Share.formulas(s: Share) -> Vec<str> needs { std.sys.Fs } fails { Problem
     for name in utter.picture.FILES { v.push(s.store.text("renderer/$name.formulas")?) }
     v
 }
+/// The steps that make pictures. An archive has them as machine code; a folder has only their formulas, which may have
+/// changed since the last time.
+fn Share.steps(s: Share, levels: Vec<u64>) -> utter.picture.Steps needs { std.sys.Fs, std.tasks.Tasks } fails { Problem } {
+    if s.store.has(STEPS) {
+        let bytes = s.store.bytes(STEPS)?
+        let .Some(steps) = utter.picture.Steps.read(bytes, levels) else { fail Problem.new("this program is damaged") }
+        return steps
+    }
+    made_steps(s.formulas()?, levels)?
+}
+fn made_steps(texts: Vec<str>, levels: Vec<u64>) -> utter.picture.Steps needs { std.tasks.Tasks } fails { Problem } {
+    let made = try read_steps(texts, levels)
+    match move made {
+        .Ok(steps) => steps
+        .Err(e) => fail Problem.new("internal: the picture steps, line ${e.line}: ${e.what}")
+    }
+}
+fn read_steps(texts: Vec<str>, levels: Vec<u64>) -> utter.picture.Steps needs { std.tasks.Tasks } fails { utter.formula.Unread } {
+    let book = utter.picture.read(texts)?
+    utter.picture.Steps.make(book, levels)?
+}
 /// Every file that an archive has.
 fn shared_files() -> Vec<str> {
     let v: Vec<str> = ["grammar/messages.txt"]
@@ -141,7 +169,7 @@ fn shared_files() -> Vec<str> {
     v
 }
 /// Writes this program once more, with everything from a folder behind its code. For making a finished compiler.
-pub fn pack(folder: str, out: str) -> str needs { std.sys.Fs } fails { Problem } {
+pub fn pack(folder: str, out: str) -> str needs { std.sys.Fs, std.tasks.Tasks } fails { Problem } {
     let from = Store { program: "", list: [], folder: folder.clone() }
     let me = "/proc/self/exe"
     let all = std.sys.Fs.read(me) catch { std.sys.IoError { kind, .. } => fail Problem.new("$me: ${io_text(kind)}") }
@@ -156,11 +184,16 @@ pub fn pack(folder: str, out: str) -> str needs { std.sys.Fs } fails { Problem }
         list.push("${all.len()} ${b.len()} $name\n")
         all.append_move(move b)
     }
+    let texts: Vec<str> = []
+    for name in utter.picture.FILES { texts.push(from.text("renderer/$name.formulas")?) }
+    let steps = made_steps(texts, [0, 1])?.bytes()
+    list.push("${all.len()} ${steps.len()} $STEPS\n")
+    all.append_move(move steps)
     let at = all.len()
     all.append_move(std.bytes.of_str(list))
     for x in [at, list.len(), program, SHARE_MARK] { all.push_u64_le(x) }
     write_program(out, all)?
-    "$out: ${names.len()} files, ${all.len() - program} bytes"
+    "$out: ${names.len() + 1} files, ${all.len() - program} bytes"
 }
 /// Writes a program that can be run. One that is running cannot be written to, but it can be replaced.
 pub fn write_program(path: str, bytes: Vec<u8>) needs { std.sys.Fs } fails { Problem } {

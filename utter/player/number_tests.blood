@@ -54,3 +54,20 @@ test "only what is a number is read as one" {
         for s in ["", " 1", "1 ", "abc", "nan", "infinity", "0x10", "1_000", "--1", "1e", "1.2.3", "٣"] { assert read(s).is_nan() }
     }
 }
+test "whole numbers of every length are shown exactly" (seed: u64) {
+    provide { std.Unsafe, Machine } {
+        ready()
+        put_u64(G_RANDOM, seed)
+        let edge: u64 = 1
+        for _ in 0..16u64 {
+            let few: [u64; 5] = [edge - 1, edge, edge + 1, edge * 5, (random() * edge.to_f64() * 10.0).to_u64()]
+            for u in few {
+                let t = number_text(u.to_f64())
+                assert letters(t) == "$u" && u64_at(t + CHARS) == u64_at(t)
+                assert letters(number_text(0.0 - u.to_f64())) == (if u == 0 { "0" } else { "-$u" })
+            }
+            edge *= 10
+        }
+        assert letters(number_text(99999999.5)) == "99999999.5" && letters(number_text(0.5)) == "0.5"
+    }
+}

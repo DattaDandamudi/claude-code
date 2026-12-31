@@ -16,6 +16,32 @@ fn put_head(t: u64, bytes: u64, chars: u64, room: u64) needs { std.Unsafe } {
     std.ffi.MutPtr.from_raw<Head>(t).write(Head { bytes, chars, room })
 }
 
+/// The bytes of a text of at most 15, zeros behind them, and their number in the last byte: two texts are the same if
+/// these 16 bytes are.
+@derive(Copy) @repr(C)
+struct Letters { first: u64, rest: u64 }
+@overflow(wrap) @inline(always)
+fn letters_at(t: u64, n: u64) -> Letters needs { std.Unsafe } {
+    if can_read_16(t + LETTERS) { short_letters(t, n) } else { letters_slowly(t + LETTERS, n) }
+}
+/// The same where `can_read_16` said yes.
+@overflow(wrap) @inline(always)
+fn short_letters(t: u64, n: u64) -> Letters needs { std.Unsafe } {
+    let w = std.ffi.MutPtr.from_raw<Letters>(t + LETTERS).read()
+    let some = (1u64 << (n * 8 & 63)) - 1 // as many bytes as `n` is above 0 or above 8
+    let long = n >= 8
+    Letters { first: if long { w.first } else { w.first & some }, rest: (if long { w.rest & some } else { 0 }) | n << 56 }
+}
+@overflow(wrap) @inline(never)
+fn letters_slowly(p: u64, n: u64) -> Letters needs { std.Unsafe } {
+    let w = Letters { first: 0, rest: n << 56 }
+    for i in 0..n {
+        let b = u8_at(p + i).to_u64()
+        if i < 8 { w.first = w.first | b << (i * 8) } else { w.rest = w.rest | b << (i * 8 - 64) }
+    }
+    w
+}
+
 /// Every byte that does not continue a character begins one.
 @overflow(wrap) @inline
 fn count_chars(at: u64, n: u64) -> u64 needs { std.Unsafe } {
@@ -70,11 +96,42 @@ fn byte_of_char(t: u64, c: u64) -> u64 needs { std.Unsafe } {
     }
     i
 }
-@overflow(wrap)
+/// The 8 decimal digits of a number below 100000000, the first in the lowest byte, each as 0 to 9. All are worked out
+/// at once: the number is split in two halves of 4 digits, those into pairs, and those into digits.
+@overflow(wrap) @inline(always)
+fn eight_digits(u: u64) -> u64 {
+    let fours = u / 10000 | (u % 10000) << 32
+    let hundreds = ((fours * 10486) >> 20) & 0x0000_007f_0000_007f
+    let pairs = hundreds | (fours - hundreds * 100) << 16
+    let tens = ((pairs * 103) >> 10) & 0x000f_000f_000f_000f
+    tens | (pairs - tens * 10) << 8
+}
+const EIGHT_ZEROS: u64 = 0x3030_3030_3030_3030
+/// Added to a whole number below 2^52, this leaves its digits in base 2 at the end.
+const WHOLE: f64 = 4503599627370496.0
+@overflow(wrap) @inline
 fn number_text(v: f64) -> u64 needs { std.Unsafe, Machine } {
+    // the usual case: whole, not below 0, at most 8 digits
+    if v >= 0.0 && v < 1e8 {
+        let w = v + WHOLE
+        if w - WHOLE == v {
+            let digits = eight_digits(w.to_bits() & 0x000f_ffff_ffff_ffff)
+            let none = (digits | 1u64 << 56).trailing_zeros() >> 3 // zeros in front; the last digit always stands
+            let n = 8 - none
+            let t = arena(LETTERS + n + 1)
+            put_head(t, n, n, 0)
+            put_u64(t + LETTERS, (digits | EIGHT_ZEROS) >> (none * 8))
+            put_u8(t + LETTERS + 8, 0) // after 8 digits; behind fewer the zero is there already, and this memory is free
+            return t
+        }
+    }
+    number_text_slowly(v)
+}
+@overflow(wrap) @inline(never)
+fn number_text_slowly(v: f64) -> u64 needs { std.Unsafe, Machine } {
     if v < 1e15 && v > -1e15 {
         let w = v.to_i64()
-        if w.to_f64() == v { // whole numbers, the usual case
+        if w.to_f64() == v {
             let u = if w < 0 { (0 - w).to_u64() } else { w.to_u64() }
             let sign: u64 = if w < 0 { 1 } else { 0 }
             let n: u64 = 1
@@ -111,10 +168,17 @@ fn join(a: u64, b: u64) -> u64 needs { std.Unsafe, Machine } {
     let y = head_at(b)
     let n = x.bytes + y.bytes
     let t = arena(LETTERS + n + 1)
+    let to = t + LETTERS
     put_head(t, n, x.chars + y.chars, 0)
-    copy_bytes(t + LETTERS, a + LETTERS, x.bytes)
-    copy_bytes(t + LETTERS + x.bytes, b + LETTERS, y.bytes)
-    put_u8(t + LETTERS + n, 0)
+    if (x.bytes | y.bytes) < 16 && can_read_16(a + LETTERS) && can_read_16(b + LETTERS) {
+        // What is written too much lies in memory that is free, or is written over by what comes next.
+        put_half(to, half_at(a + LETTERS))
+        put_half(to + x.bytes, half_at(b + LETTERS))
+    } else {
+        copy_bytes(to, a + LETTERS, x.bytes)
+        copy_bytes(to + x.bytes, b + LETTERS, y.bytes)
+    }
+    put_u8(to + n, 0)
     t
 }
 /// "(x, y, z)"
@@ -131,7 +195,12 @@ fn text_own(s: u64, least: u64) -> u64 needs { std.Unsafe, Machine } {
     let t = keep(LETTERS + cap + 1)
     let h = head_at(s)
     put_head(t, h.bytes, h.chars, cap)
-    copy_bytes(t + LETTERS, s + LETTERS, h.bytes + 1)
+    if h.bytes < 16 && can_read_16(s + LETTERS) {
+        // There is always room for 15 letters and the zero byte.
+        put_half(t + LETTERS, half_at(s + LETTERS))
+    } else {
+        copy_bytes(t + LETTERS, s + LETTERS, h.bytes + 1)
+    }
     t
 }
 @overflow(wrap) @inline

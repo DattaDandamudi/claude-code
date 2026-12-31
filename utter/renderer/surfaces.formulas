@@ -392,6 +392,12 @@ to find waves(x, z, f):
     give unit((-dx, 1, -dz))
 
 # One of eight colors of painted metal and wood on houses and streets.
+# Bark, 0 in its cracks to 1 on its plates.
+to find bark(p):
+    bent = noise((p.x * 7, p.y * 5, p.z * 7)) * 0.9
+    a = abs(noise((p.x * 27 + bent, p.y * 5.5, p.z * 27 - bent)))
+    b = abs(noise((p.x * 58 - bent, p.y * 17, p.z * 58 + 7)))
+    give smooth(0.01, 0.2, a) * (0.72 + 0.28 * smooth(0, 0.16, b))
 to find painted_as(k):
     c = one_of(real(k & 3) * 0.25 + 0.1, (0.03, 0.1, 0.06), (0.42, 0.035, 0.025), (0.025, 0.06, 0.17), (0.02, 0.02, 0.022))
     d = one_of(real(k & 3) * 0.25 + 0.1, (0.62, 0.57, 0.46), (0.16, 0.03, 0.035), (0.62, 0.37, 0.04), (0.2, 0.26, 0.3))
@@ -438,6 +444,20 @@ to find weathered(c, u, y, rnd, f):
         r = lerp(r, r * (0.6, 0.56, 0.5), splash * 0.75)
     give r
 
+# The fine structure of a material: four sizes of bumps from `size` down to `least` meters, each as steep as the others, as
+# real rough surfaces are. Each comes in when a pixel is small enough for it, so there is always something finer to see.
+to find fine_structure(p, f, size, least):
+    h = 0
+    g = (0, 0, 0)
+    w = size
+    for each i from 0 to 3:
+        much = smooth(w * 0.5, w * 0.17, f)
+        when much > 0 and w >= least:
+            v, rise = bumps(p / w + i * 19.7)
+            h += v * much
+            g += rise * much
+        w *= 0.4
+    give h, g
 # mat: what the triangle is made of. p, n0, dir: place, normal and view in the thing's own space. f: meters per pixel.
 to find surface(mat, ent, rnd, p, n0, dir, wp, n, f, s, co):
     color = (0.5, 0.5, 0.5)
@@ -451,13 +471,23 @@ to find surface(mat, ent, rnd, p, n0, dir, wp, n, f, s, co):
     lying = abs(n0.y) > 0.7
     lean_u = 0
     lean_y = 0
+    # What `fine_structure` adds at the end: how steep, how dark its dents are, its largest and smallest size, and how much
+    # longer it is along the grain of wood or the way of a brush.
+    grain = 0
+    dents = 0
+    largest = 0.006
+    least = 0.0005
+    long_side = 1
+    long_up = 1
     when mat == 10:
+        grain = 0.4
+        dents = 0.24
         rx = wp.x - floor(wp.x * 0.01 + 0.5) * 100
         rz = wp.z - floor(wp.z * 0.01 + 0.5) * 100
         town = half_city > 0 and abs(wp.x) < half_city + 9 and abs(wp.z) < half_city + 9
         rough = 0.92
         when not town: color = ground_paint(wp, n, open_ground(wp, n, f))
-        when town: color, rough, n = road(wp.x, wp.z, rx, rz, f, f * sqrt(max(abs(dir.y), 0.18)))
+        when town: color, rough, n = road(wp.x, wp.z, rx, rz, f, f)
     when mat == 0:
         # Plaster, painted once and long ago.
         t = chance_of(rnd, 7)
@@ -483,7 +513,14 @@ to find surface(mat, ent, rnd, p, n0, dir, wp, n, f, s, co):
             crack = abs(noise2(u * 0.9 + 31, p.y * 0.9) + 0.3 * noise2(u * 4, p.y * 4))
             color = color * (1 - 0.4 * line(crack, 0.004, f * 1.5 + 0.003) * smooth(0.12, 0.3, sore) * shown)
         color = weathered(color, u, p.y, rnd, f)
+        grain = 0.24
+        dents = 0.07
+        largest = 0.007
+        least = 0.001
     when mat == 16:
+        grain = 0.32
+        dents = 0.12
+        largest = 0.005
         color, lean_u, lean_y = brickwork(u, p.y, rnd, f)
         color = weathered(color, u, p.y, rnd, f)
         rough = 0.9
@@ -493,6 +530,9 @@ to find surface(mat, ent, rnd, p, n0, dir, wp, n, f, s, co):
         k = clouded((p.x * 1.1, p.y * 1.1, p.z * 1.1))
         color = color * (1 + 0.3 * k)
         rough = 0.82
+        grain = 0.2
+        dents = 0.09
+        largest = 0.01
         when f < 0.35 and not lying:
             # Blocks half a story of bricks high, each from another place of the quarry, with thin joints.
             level = floor(p.y / 0.42)
@@ -516,6 +556,9 @@ to find surface(mat, ent, rnd, p, n0, dir, wp, n, f, s, co):
         metal = 0.25
     when mat == 19:
         # Painted wood or metal: a board, the head of a house, a hydrant.
+        grain = 0.045
+        dents = 0.03
+        least = 0.0008
         color = painted_as(rnd & 7)
         rough = 0.42
         when f < 0.03:
@@ -539,6 +582,8 @@ to find surface(mat, ent, rnd, p, n0, dir, wp, n, f, s, co):
         thin = 0.35
     when mat == 21:
         # Rolled steel, zinc plated or painted, dirty below.
+        grain = 0.03
+        dents = 0.05
         color = either(chance_of(rnd, 17) < 0.5, (0.42, 0.42, 0.41), painted_as((rnd >> 5) & 7) * 0.8 + 0.06)
         metal = either(chance_of(rnd, 17) < 0.5, 0.55, 0)
         rough = 0.5
@@ -557,11 +602,17 @@ to find surface(mat, ent, rnd, p, n0, dir, wp, n, f, s, co):
         glow = color * (0.3 * night)
     when mat == 22:
         # Iron, painted black many times, with rust in the corners.
-        rust = smooth(0.26, 0.62, clouded((p.x * 2.3, p.y * 2.3, p.z * 2.3)) + 0.3 * noise((p.x * 23, p.y * 23, p.z * 23)))
-        color = lerp((0.022, 0.023, 0.024), (0.15, 0.062, 0.028), rust * 0.75)
+        grain = 0.09
+        dents = 0.08
+        rust = smooth(0.36, 0.7, clouded((p.x * 2.3, p.y * 2.3, p.z * 2.3)) + 0.3 * noise((p.x * 23, p.y * 23, p.z * 23)))
+        color = lerp((0.022, 0.023, 0.024), (0.11, 0.05, 0.026), rust * 0.6)
         rough = lerp(0.45, 0.9, rust)
     when mat == 23:
         # Doors and the wood of shops: painted or oiled.
+        grain = 0.1
+        dents = 0.1
+        largest = 0.004
+        long_up = 0.07
         k = (rnd >> 8) & 7
         color = either(chance_of(rnd, 18) < 0.3, (0.2, 0.105, 0.05), painted_as(k))
         rough = 0.36
@@ -583,6 +634,9 @@ to find surface(mat, ent, rnd, p, n0, dir, wp, n, f, s, co):
         color = color * (1 - 0.3 * stood)
         rough = 0.95 - 0.7 * wet * stood
     when mat == 25:
+        grain = 0.05
+        dents = 0.03
+        largest = 0.004
         color = lerp((0.68, 0.67, 0.63), (0.6, 0.55, 0.45), chance_of(rnd, 20)) * (1 + 0.12 * noise((p.x * 5, p.y * 2, p.z * 5)))
         rough = 0.42
     when mat == 26:
@@ -595,18 +649,27 @@ to find surface(mat, ent, rnd, p, n0, dir, wp, n, f, s, co):
         rough = 0.35
     when mat == 27:
         # Leaves: each a little different, lighter below, light shines through.
-        k = mixed(whole(floor(p.x * 9)) * 7919 + whole(floor(p.y * 9)) * 104729 + whole(floor(p.z * 9)) * 31337)
-        color = lerp((0.045, 0.1, 0.018), (0.1, 0.15, 0.03), share(k)) * lerp(0.85, 1.25, chance_of(rnd, 23))
-        color = lerp(color, (0.2, 0.17, 0.04), either(share(mixed(k)) < 0.035, 0.7, 0))
-        rough = 0.5
+        k = noise((p.x * 5, p.y * 5, p.z * 5)) * 0.8 + 0.5 + 0.35 * noise((p.x * 19, p.y * 19, p.z * 19))
+        color = lerp((0.04, 0.092, 0.016), (0.1, 0.155, 0.028), sat(k)) * lerp(0.85, 1.25, chance_of(rnd, 23))
+        color = lerp(color, (0.19, 0.17, 0.04), smooth(0.38, 0.6, noise((p.x * 3 + 7, p.y * 3, p.z * 3))) * 0.45)
+        rough = 0.52
         thin = 0.55
+        grain = 0.12
+        dents = 0.12
+        largest = 0.012
     when mat == 28:
-        # Bark: ridges along the trunk, moss on the side away from the sun.
-        ridge = noise((p.x * 26, p.y * 3.4, p.z * 26)) * 0.7 + noise((p.x * 60, p.y * 11, p.z * 60)) * 0.4
-        color = (0.17, 0.135, 0.1) * (1 + 0.65 * ridge)
+        # Bark: plates between cracks that run along the trunk, moss on the side away from the sun.
+        grain = 0.3
+        dents = 0.16
+        largest = 0.007
+        long_up = 0.4
+        high = bark(p)
+        color = lerp((0.045, 0.034, 0.026), (0.21, 0.175, 0.14), high) * (1 + 0.3 * noise((p.x * 140, p.y * 60, p.z * 140)) * smooth(0.01, 0.002, f))
         color = lerp(color, (0.075, 0.095, 0.035), smooth(0.1, 0.6, -n0.z * 0.5 + noise((p.x * 3, p.y * 3, p.z * 3)) * 0.6 - p.y * 0.25) * 0.6)
-        lean_y = ridge * 0.25 * smooth(0.02, 0.004, f)
-        lean_u = noise((p.x * 26 + 5, p.y * 3.4, p.z * 26)) * 0.6 * smooth(0.02, 0.004, f)
+        when f < 0.012:
+            d = max(f, 0.0015)
+            lean_u = (high - bark(p + either(side, (0, 0, d), (d, 0, 0)))) * 0.006 / d * smooth(0.012, 0.004, f)
+            lean_y = (high - bark(p + (0, d, 0))) * 0.006 / d * smooth(0.012, 0.004, f)
         rough = 0.95
     when mat == 29:
         # Signals change together: 28 s for one street, 28 s for the other, 4 s of amber within each, 2 s for all red.
@@ -630,6 +693,9 @@ to find surface(mat, ent, rnd, p, n0, dir, wp, n, f, s, co):
         rough = 0.12
     when mat == 31:
         color = (0.075, 0.052, 0.035) * (1 + 0.6 * noise((p.x * 40, 1, p.z * 40)))
+        grain = 0.6
+        dents = 0.35
+        largest = 0.016
         rough = 0.97
     when mat == 6:
         # Grass of a park, trodden along the paths; the paths and the round square are fine gravel.
@@ -675,6 +741,10 @@ to find surface(mat, ent, rnd, p, n0, dir, wp, n, f, s, co):
             lean_y = lattice(whole(floor(u / 1.5)), whole(floor((p.y - 4.2) / 3.9)), 8) * 0.006
     when mat == 2:
         # Window frames: black, white or green paint, peeling.
+        grain = 0.05
+        dents = 0.04
+        largest = 0.004
+        long_up = 0.2
         color = one_of(chance_of(rnd, 9), (0.045, 0.045, 0.048), (0.6, 0.59, 0.55), (0.6, 0.59, 0.55), (0.05, 0.085, 0.065))
         rough = 0.45
         when f < 0.01:
@@ -683,6 +753,8 @@ to find surface(mat, ent, rnd, p, n0, dir, wp, n, f, s, co):
             rough = rough + 0.4 * peel
     when mat == 3:
         # Concrete as it came out of its forms: boards, holes of the ties, stains.
+        grain = 0.2
+        dents = 0.1
         color = (0.44, 0.425, 0.395) * (1 + 0.35 * clouded(p * 0.7) + 0.16 * (chance_of(rnd, 10) - 0.5))
         rough = 0.88
         when f < 0.03:
@@ -697,11 +769,17 @@ to find surface(mat, ent, rnd, p, n0, dir, wp, n, f, s, co):
         rough = 0.95
     when mat == 5:
         # Zinc and aluminum outside: dull, with streaks.
+        grain = 0.022
+        dents = 0.05
+        largest = 0.012
         color = (0.46, 0.47, 0.48) * (1 + 0.22 * clouded((p.x * 1.6, p.y * 0.7, p.z * 1.6)))
         metal = 0.75
         rough = 0.44 + 0.12 * noise((p.x * 4, p.y * 1.2, p.z * 4))
     when mat == 8:
-        when lying: color, rough, n = pavement(wp.x, wp.z, n, f, f * sqrt(max(abs(dir.y), 0.18)))
+        grain = 0.3
+        dents = 0.16
+        largest = 0.004
+        when lying: color, rough, n = pavement(wp.x, wp.z, n, f, f)
         when not lying:
             # The curb: long stones, scraped by wheels.
             long_way = either(side, wp.z, wp.x)
@@ -722,7 +800,12 @@ to find surface(mat, ent, rnd, p, n0, dir, wp, n, f, s, co):
         color = (0.7, 0.7, 0.65)
     when mat == 11:
         # Wood outside, gray from sun and rain, with its fibers.
-        fiber = noise((p.x * 7 + p.z * 7, p.y * 40, p.x * 9 - p.z * 9))
+        grain = 0.2
+        dents = 0.18
+        largest = 0.004
+        long_side = 0.05
+        far_in = either(side, p.x, p.z)
+        fiber = noise((either(side, p.z, p.x) * 2.5, p.y * 62, far_in * 62)) * 0.8 + noise((either(side, p.z, p.x) * 9, p.y * 210, far_in * 210)) * smooth(0.004, 0.001, f)
         color = lerp((0.21, 0.14, 0.085), (0.25, 0.23, 0.2), 0.45 + 0.3 * noise((p.x * 2, p.y * 2, p.z * 2))) * (1 + 0.35 * fiber)
         rough = 0.82
     when mat == 12:
@@ -734,6 +817,16 @@ to find surface(mat, ent, rnd, p, n0, dir, wp, n, f, s, co):
         along = either(lying, (1, 0, 0), either(side, (0, 0, 1), (1, 0, 0)))
         upward = either(lying, (0, 0, 1), (0, 1, 0))
         n = turned_back(unit(n0 + along * lean_u + upward * lean_y), s, co)
+    # The closer the eye, the finer what it sees.
+    when grain > 0 and f < largest * 0.5:
+        stretch = (either(side, 1, long_side), long_up, either(side, long_side, 1))
+        h, rise = fine_structure(p * stretch, f, largest, least)
+        # Not on water
+        deep = grain * smooth(0.04, 0.3, rough)
+        rise = turned_back(rise * stretch * deep, s, co)
+        n = unit(n - rise + n * dot(rise, n))
+        color = color * max(1 + dents * h, 0.3)
+        rough = clamp(rough - 0.1 * h * smooth(0.04, 0.3, rough), 0.02, 1)
     # The things of the program say themselves what they look like; their exact shape gives the normal.
     things = mat >= 32
     when things:

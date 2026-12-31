@@ -1,0 +1,2640 @@
+/// Meshes of shapes that the program describes by their distance: large cells where the surface is flat, small ones
+/// where it bends and where parts of the shape come near each other.
+///
+/// Space is a tree of cubes ("cells"), kept in bricks of 8 by 8 by 8 cells of one size. A cell is looked at closer until
+/// what the shape does inside it is flat, or one clean edge or corner, or until the cells have the finest size. Only
+/// cells near the surface are ever asked about. Then every cell that the surface passes through gets one point, on the
+/// planes in which the surface cuts its edges, so hard edges and corners stay hard; around each cut edge the points of
+/// the three or four cells that share it form a face. Where large cells meet small ones, the corners of the small ones
+/// that lie on a side of the large one take the values that the large one has there. So both agree on where the surface
+/// passes, and the mesh has no cracks. (Dual contouring, Ju et al. 2002; several points in one cell where several pieces
+/// of the surface pass through it: Nielson 2004, Schaefer et al. 2007.)
+///
+/// Every thread works on bricks of its own. Values on the border of two bricks are worked out in both, always from the
+/// same numbers, so the result never depends on how many threads there are.
+namespace player.world
+
+/// One part of a kind of thing in one variant, and the functions of the program that describe it. See models.blood.
+@derive(Copy) @repr(C)
+pub struct Model {
+    /// the number of the part, for the functions below, and of its kind
+    part: i64
+    kind: u32
+    variant: f32
+    /// the shape lies in the cube from -reach to reach
+    reach: f32
+    /// the size of the smallest cells in meters; 0: about 1/1500 of the size, but at least 0.3 mm
+    finest: f32
+    /// what the triangles are marked with
+    material: u32
+    /// the bone of the kind that the part follows as a whole, or NONE
+    follows: u32
+    /// all parts of the kind, for what stands near a place
+    first_part: u32
+    parts: u32
+    /// the bones of the kind and the first one's number
+    bones: u32
+    first_bone: u32
+    /// the part that strands grow on, and how many to a square meter
+    grows_on: u32
+    density: f32
+    /// addresses of functions, 0 where there is none
+    shape: u64
+    surface: u64
+    bone_rest: u64
+    growth: u64
+    /// u32 for each bone: the bone it hangs on, or NONE; 16 bytes from one to the next
+    hangs: u64
+}
+
+/// Cells along each side of the whole on the first level, the most levels, and the most cells a mesh may get.
+const ACROSS: u64 = 32
+const DEEPEST: u64 = 15
+const MOST_CELLS: u64 = 6000000
+/// How far the mesh may be from the surface, as a share of the finest size.
+const SLACK: f32 = 0.07
+
+// ---------------------------------------------------------------- bricks
+// Places in a brick. Its cell x, y, z has the number x + 8 y + 64 z, a bit in each of the three sets below.
+/// i64: its place among the bricks of its level
+const B_X: u64 = 0
+const B_Y: u64 = 8
+const B_Z: u64 = 16
+const B_LEVEL: u64 = 24
+/// the brick of the level above that it lies in
+const B_UP: u64 = 32
+/// what is known once all cells are there, see `SKIN_BYTES`
+const B_SKIN: u64 = 40
+/// u32: number of its first point and its first cut edge, and how many it has
+const B_FIRST: u64 = 48
+const B_POINTS: u64 = 52
+const B_FIRST_EDGE: u64 = 56
+const B_EDGES: u64 = 60
+/// a pile of notes for the step that follows
+const B_NOTES: u64 = 64
+/// the 27 bricks around it (itself in the middle), and the 8 smaller ones inside; 0 where there is none
+const B_NEAR: u64 = 96
+const B_BELOW: u64 = 312
+/// cells to look at, cells of the mesh, and cells that are divided further
+const B_LOOK: u64 = 384
+const B_LEAF: u64 = 448
+const B_SPLIT: u64 = 512
+/// f32: the distance at the 9 by 9 by 9 corners, known for the corners of its active cells
+const B_VALUES: u64 = 576
+/// cells that must belong to the mesh even if the surface seems to miss them; u64: 1 if the corners of the cells to look
+/// at are not known yet; u64: 1 if the brick is in the lists
+const B_WANTED: u64 = 3496
+const B_BLANK: u64 = 3560
+const B_KNOWN: u64 = 3568
+const BRICK_BYTES: u64 = 3576
+/// The skin: the same values as the mesh sees them; u16: the first point of each cell within the brick; u8: the corners
+/// of each cell that are inside.
+const S_VALUES: u64 = 0
+const S_POINTS: u64 = 2944
+const S_SIGNS: u64 = 3968
+const SKIN_BYTES: u64 = 4544
+
+/// Everything the jobs share.
+@derive(Copy) @repr(C)
+struct Tree {
+    model: Model
+    low: Point
+    /// the size of cells on level 0 and on the last level
+    step: f32
+    fine: f32
+    slack: f32
+    last: u64
+    level: u64
+    /// one pile of bricks for each level, and a table that finds them
+    lists: Row<Pile<u64>>
+    table: Row<u64>
+    places: u64
+    /// what the signs of a cell's corners mean, see `make_cases`
+    cases: Row<u8>
+    /// u64: how many places the shape and the look were asked for
+    asked: Row<u64>
+    /// bricks with cells of the mesh, and other lists that a job works on
+    skins: Pile<u64>
+    work: Pile<u64>
+    looks: Pile<u64>
+    found: Row<f32>
+    // the cut edges and the points of the mesh, see `Edge` and `Spot`
+    edges: Row<Edge>
+    edge_count: u64
+    spots: Row<Spot>
+    points: Row<Point>
+    count: u64
+    /// the edges at each point: those of point i are around[starts[i]..starts[i + 1]]
+    starts: Row<u32>
+    around: Row<u32>
+    corners: Row<u32>
+    firsts: Row<u32>
+    corner_count: u64
+}
+@overflow(wrap) @inline(always)
+fn Tree.size(t: Tree, level: u64) -> f32 { t.step / (1u64 << level).to_f32() }
+@inline(always)
+fn bricks_of(t: Tree, level: u64) -> Pile<u64> needs { std.Unsafe } { t.lists.get(level) }
+
+@overflow(wrap) @inline(always)
+fn near_brick(b: u64, x: i64, y: i64, z: i64) -> u64 needs { std.Unsafe } {
+    player.u64_at(b + B_NEAR + ((x >> 3) + (y >> 3) * 3 + (z >> 3) * 9 + 13).to_u64() * 8)
+}
+@overflow(wrap) @inline(always)
+fn has_bit(set: u64, cell: u64) -> bool needs { std.Unsafe } { player.u64_at(set + cell / 64 * 8) >> (cell & 63) & 1 != 0 }
+@overflow(wrap) @inline(always)
+fn put_bit(set: u64, cell: u64) needs { std.Unsafe } {
+    player.put_u64(set + cell / 64 * 8, player.u64_at(set + cell / 64 * 8) | 1u64 << (cell & 63))
+}
+@overflow(wrap) @inline(always)
+fn drop_bit(set: u64, cell: u64) needs { std.Unsafe } {
+    player.put_u64(set + cell / 64 * 8, player.u64_at(set + cell / 64 * 8) & ~(1u64 << (cell & 63)))
+}
+@overflow(wrap) @inline(always)
+fn any_bit(set: u64) -> bool needs { std.Unsafe } {
+    let some: u64 = 0
+    for i in 0..8u64 { some |= player.u64_at(set + i * 8) }
+    some != 0
+}
+
+/// What stands at a place: nothing the surface touches, a cell of the mesh, a divided cell, or a cell of the mesh that
+/// is twice as large.
+const CELL_NONE: u32 = 0
+const CELL_OF_MESH: u32 = 1
+const CELL_DIVIDED: u32 = 2
+const CELL_LARGER: u32 = 3
+@derive(Copy)
+struct Found { what: u32, brick: u64, cell: u64 }
+
+/// The cell x, y, z of the level of brick b, counted from its first cell, up to 8 cells outside of it.
+@overflow(wrap) @inline(always)
+fn stands_at(b: u64, x: i64, y: i64, z: i64) -> Found needs { std.Unsafe } {
+    let n = if (x | y | z) & ~7 == 0 { b } else { near_brick(b, x, y, z) }
+    let cell = ((x & 7) + (y & 7) * 8 + (z & 7) * 64).to_u64()
+    if n != 0 {
+        if has_bit(n + B_LEAF, cell) { return Found { what: CELL_OF_MESH, brick: n, cell: cell } }
+        if has_bit(n + B_SPLIT, cell) { return Found { what: CELL_DIVIDED, brick: n, cell: cell } }
+    }
+    let up = player.u64_at(b + B_UP)
+    if up == 0 { return Found { what: CELL_NONE, brick: 0, cell: 0 } }
+    let cx = ((player.u64_at(b + B_X) & 1).to_i64() * 8 + x) >> 1
+    let cy = ((player.u64_at(b + B_Y) & 1).to_i64() * 8 + y) >> 1
+    let cz = ((player.u64_at(b + B_Z) & 1).to_i64() * 8 + z) >> 1
+    let u = near_brick(up, cx, cy, cz)
+    let c = ((cx & 7) + (cy & 7) * 8 + (cz & 7) * 64).to_u64()
+    if u != 0 && has_bit(u + B_LEAF, c) { return Found { what: CELL_LARGER, brick: u, cell: c } }
+    Found { what: CELL_NONE, brick: 0, cell: 0 }
+}
+
+@overflow(wrap)
+fn place_of(t: Tree, level: u64, x: u64, y: u64, z: u64) -> u64 needs { std.Unsafe } {
+    let h = (x * 0x9e3779b97f4a7c15) ^ (y * 0xc2b2ae3d27d4eb4f) ^ (z * 0x165667b19e3779f9) ^ (level * 0x27d4eb2f165667c5)
+    h = (h ^ (h >> 29)) * 0xbf58476d1ce4e5b9
+    h = (h ^ (h >> 32)) & (t.places - 1)
+    loop {
+        let b = t.table.get(h)
+        if b == 0 { return h }
+        if player.u64_at(b + B_X) == x && player.u64_at(b + B_Y) == y && player.u64_at(b + B_Z) == z &&
+            player.u64_at(b + B_LEVEL) == level { return h }
+        h = (h + 1) & (t.places - 1)
+    }
+    h
+}
+/// The brick at a place of a level, 0 if there is none.
+@overflow(wrap)
+fn brick_at(t: Tree, level: u64, x: i64, y: i64, z: i64) -> u64 needs { std.Unsafe } {
+    if x < 0 || y < 0 || z < 0 { return 0 }
+    t.table.get(place_of(t, level, x.to_u64(), y.to_u64(), z.to_u64()))
+}
+/// A brick without cells. Nobody knows it yet.
+@overflow(wrap)
+fn fresh_brick(level: u64, x: u64, y: u64, z: u64, up: u64) -> u64 needs { std.Unsafe, player.Machine } {
+    let b = claim(BRICK_BYTES)
+    player.zero_bytes(b, B_VALUES)
+    player.zero_bytes(b + B_WANTED, BRICK_BYTES - B_WANTED)
+    player.put_u64(b + B_X, x)
+    player.put_u64(b + B_Y, y)
+    player.put_u64(b + B_Z, z)
+    player.put_u64(b + B_LEVEL, level)
+    player.put_u64(b + B_UP, up)
+    b
+}
+/// Puts a brick into the list of its level and the table.
+@overflow(wrap)
+fn know_brick(mut t: Tree, b: u64) needs { std.Unsafe, player.Machine } {
+    let level = player.u64_at(b + B_LEVEL)
+    player.put_u64(b + B_KNOWN, 1)
+    let l = t.lists.get(level)
+    l.push(b)
+    t.lists.set(level, l)
+    let known: u64 = 0
+    for i in 0..t.last + 1 { known += t.lists.get(i).count }
+    if known * 2 > t.places {
+        let old = t.table
+        t.places = std.num.max(t.places * 4, 4096)
+        t.table = row(claim(t.places * 8))
+        player.zero_bytes(t.table.at, t.places * 8)
+        old.release()
+        for i in 0..t.last + 1 {
+            let all = t.lists.get(i)
+            for k in 0..all.count { t.settle(all.get(k)) }
+        }
+    } else {
+        t.settle(b)
+    }
+}
+@overflow(wrap)
+fn Tree.settle(t: Tree, b: u64) needs { std.Unsafe } {
+    t.table.set(place_of(t, player.u64_at(b + B_LEVEL), player.u64_at(b + B_X), player.u64_at(b + B_Y), player.u64_at(b + B_Z)), b)
+}
+/// Looks up the bricks around b; with `both`, those get to know b as well.
+@overflow(wrap)
+fn link_brick(t: Tree, b: u64, both: bool) needs { std.Unsafe } {
+    let level = player.u64_at(b + B_LEVEL)
+    let x = player.u64_at(b + B_X).to_i64()
+    let y = player.u64_at(b + B_Y).to_i64()
+    let z = player.u64_at(b + B_Z).to_i64()
+    for i in 0..27u64 {
+        let q = i.to_i64()
+        let o = brick_at(t, level, x + q % 3 - 1, y + q / 3 % 3 - 1, z + q / 9 - 1)
+        player.put_u64(b + B_NEAR + i * 8, o)
+        if both && o != 0 { player.put_u64(o + B_NEAR + (26 - i) * 8, b) }
+    }
+}
+@c_fn("player_link_bricks")
+pub fn link_bricks(index: i64, argument: u64) {
+    provide { std.Unsafe } {
+        let t = row<Tree>(argument).get(0)
+        link_brick(t, bricks_of(t, t.level).get(index.to_u64()), false)
+    }
+}
+
+// ---------------------------------------------------------------- questions to the shape
+/// Places to ask the shape about, sixteen in a packet: x, y, z and the variant, 16 numbers each.
+@derive(Copy)
+struct Places { at: u64, count: u64 }
+@overflow(wrap) @inline(always)
+fn Places.push(mut p: Places, x: f32, y: f32, z: f32) needs { std.Unsafe } {
+    let to = p.at + p.count / 16 * 256 + p.count % 16 * 4
+    player.put_f32(to, x)
+    player.put_f32(to + 64, y)
+    player.put_f32(to + 128, z)
+    p.count += 1
+}
+/// Bytes for n places.
+@overflow(wrap)
+fn places_bytes(n: u64) -> u64 { (n + 15) / 16 * 256 + 64 }
+/// Four places around x, y, z, from whose distances `slope` finds the direction in which the distance grows.
+@overflow(wrap) @inline(always)
+fn Places.push_around(mut p: Places, x: f32, y: f32, z: f32, e: f32) needs { std.Unsafe } {
+    p.push(x + e, y - e, z - e)
+    p.push(x - e, y - e, z + e)
+    p.push(x - e, y + e, z - e)
+    p.push(x + e, y + e, z + e)
+}
+/// Not of length 1: divide by 4 e to get the change with each meter.
+@overflow(wrap) @inline(always)
+fn slope(d: Row<f32>, i: u64) -> Point needs { std.Unsafe } {
+    let a = d.get(i)
+    let b = d.get(i + 1)
+    let c = d.get(i + 2)
+    let e = d.get(i + 3)
+    point(a - b - c + e, c + e - a - b, b + e - a - c)
+}
+@overflow(wrap) @inline(always)
+fn middle_of_four(d: Row<f32>, i: u64) -> f32 needs { std.Unsafe } { (d.get(i) + d.get(i + 1) + d.get(i + 2) + d.get(i + 3)) * 0.25 }
+
+/// The distances at all places; `out` has room for whole packets.
+@overflow(wrap)
+fn Tree.ask(t: Tree, p: Places, out: Row<f32>) needs { std.Unsafe, player.Machine, Work } {
+    if p.count == 0 { return }
+    // The rest of the last packet repeats its last place
+    let last = p.at + (p.count - 1) / 16 * 256
+    let l = (p.count - 1) % 16
+    for k in l + 1..16 {
+        for r in 0..3u64 { player.put_f32(last + r * 64 + k * 4, player.f32_at(last + r * 64 + l * 4)) }
+    }
+    let n = (p.count + 15) / 16
+    for k in 0..n {
+        put_same(p.at + k * 256 + 192, t.model.variant)
+        Work.shape(t.model.shape, t.model.part, p.at + k * 256, out.at + k * 64)
+        // Nothing sticks out of the cube
+        for i in 0..2u64 {
+            let at = p.at + k * 256 + i * 32
+            let to = out.at + k * 64 + i * 32
+            let x = std.simd.f32x8.abs(lanes(at))
+            let y = std.simd.f32x8.abs(lanes(at + 64))
+            let z = std.simd.f32x8.abs(lanes(at + 128))
+            let m = pick(x > y, x, y)
+            let far = pick(m > z, m, z) - f(t.model.reach * 1.005)
+            let d = lanes(to)
+            put_lanes(to, pick(d > far, d, far))
+        }
+    }
+    let _ = player.Machine.add(player.ADD_AT, t.asked.at, (n * 16).to_u32())
+}
+
+// ---------------------------------------------------------------- signs of the corners
+/// The bits of a corner's number are x, y and z. The edges of a cell as in `EDGES`: four along x, four along y, four
+/// along z. For each set of corners that are inside, 16 bytes: for each edge the number of the piece of surface that
+/// cuts it (255 if none does), how many pieces there are, and 1 if on some side of the cell two corners inside stand
+/// across from each other, so that the pieces could be joined in two ways. They are never joined there; two cells with a
+/// common side always agree.
+@overflow(wrap)
+fn make_cases(to: Row<u8>) needs { std.Unsafe } {
+    // the four corners of each side, going around
+    let sides: [[u64; 4]; 6] = [[0, 2, 6, 4], [1, 3, 7, 5], [0, 1, 5, 4], [2, 3, 7, 6], [0, 1, 3, 2], [4, 5, 7, 6]]
+    for s in 0..256u64 {
+        let piece: [u64; 12] = [0; 12]
+        for e in 0..12u64 { piece[e] = e }
+        let doubt: u8 = 0
+        for f in 0..6u64 {
+            let cuts: u64 = 0
+            for k in 0..4u64 { if (s >> sides[f][k] ^ s >> sides[f][(k + 1) & 3]) & 1 != 0 { cuts += 1 } }
+            if cuts == 0 { continue }
+            if cuts == 4 { doubt = 1 }
+            for k in 0..4u64 {
+                // Around each run of corners inside, the edge where it begins is joined to the one where it ends
+                if s >> sides[f][k] & 1 == 0 || s >> sides[f][(k + 3) & 3] & 1 != 0 { continue }
+                let j = k
+                while s >> sides[f][(j + 1) & 3] & 1 != 0 { j += 1 }
+                let a = edge_between(sides[f][(k + 3) & 3], sides[f][k])
+                let b = edge_between(sides[f][j & 3], sides[f][(j + 1) & 3])
+                let from = piece[a]
+                let into = piece[b]
+                for e in 0..12u64 { if piece[e] == from { piece[e] = into } }
+            }
+        }
+        let n: u8 = 0
+        let named: [u8; 12] = [255; 12]
+        for e in 0..12u64 {
+            to.set(s * 16 + e, 255)
+            if (s >> EDGES[e][0] ^ s >> EDGES[e][1]) & 1 == 0 { continue }
+            if named[piece[e]] == 255 {
+                named[piece[e]] = n
+                n += 1
+            }
+            to.set(s * 16 + e, named[piece[e]])
+        }
+        to.set(s * 16 + PIECES, n)
+        to.set(s * 16 + DOUBT, doubt)
+    }
+}
+const PIECES: u64 = 12
+const DOUBT: u64 = 13
+@overflow(wrap)
+fn edge_between(a: u64, b: u64) -> u64 {
+    for e in 0..12u64 { if (EDGES[e][0] == a && EDGES[e][1] == b) || (EDGES[e][0] == b && EDGES[e][1] == a) { return e } }
+    0
+}
+
+// ---------------------------------------------------------------- planes
+/// The point nearest to a number of planes, near the middle of where they were found. Lengths are in cells, from the
+/// middle of the cell.
+@derive(Copy)
+struct Planes {
+    xx: f32, xy: f32, xz: f32, yy: f32, yz: f32, zz: f32
+    /// sum of direction * distance from the origin, of places, and of directions
+    b: Point
+    sum: Point
+    ahead: Point
+    n: f32
+}
+fn Planes.new() -> Planes {
+    let o = point(0.0, 0.0, 0.0)
+    Planes { xx: 0.0, xy: 0.0, xz: 0.0, yy: 0.0, yz: 0.0, zz: 0.0, b: o, sum: o, ahead: o, n: 0.0 }
+}
+@inline(always)
+fn Planes.add(mut q: Planes, n: Point, p: Point) {
+    q.xx += n.x * n.x
+    q.xy += n.x * n.y
+    q.xz += n.x * n.z
+    q.yy += n.y * n.y
+    q.yz += n.y * n.z
+    q.zz += n.z * n.z
+    q.b = q.b.plus(n.times(n.dot(p)))
+    q.sum = q.sum.plus(p)
+    q.ahead = q.ahead.plus(n)
+    q.n += 1.0
+}
+/// In how many directions the planes hold the point (1: a flat place, 2: an edge, 3: a corner), and the point.
+@derive(Copy)
+struct Solved { p: Point, held: u64 }
+/// Directions in which the planes differ by less than `least_share` do not count: moving there would mean little and
+/// carry far.
+@overflow(wrap)
+fn Planes.solve(q: Planes, least_share: f32) -> Solved {
+    if q.n < 0.5 { return Solved { p: point(0.0, 0.0, 0.0), held: 0 } }
+    let k = 1.0 / q.n
+    let m = q.sum.times(k)
+    // the matrix, and what is left to do from the middle
+    let a: [f32; 6] = [q.xx * k, q.yy * k, q.zz * k, q.xy * k, q.xz * k, q.yz * k]
+    let r = point(
+        q.b.x * k - (a[0] * m.x + a[3] * m.y + a[4] * m.z), q.b.y * k - (a[3] * m.x + a[1] * m.y + a[5] * m.z),
+        q.b.z * k - (a[4] * m.x + a[5] * m.y + a[2] * m.z),
+    )
+    // Turns the axes until the matrix has numbers on its diagonal only (Jacobi)
+    let x = point(1.0, 0.0, 0.0)
+    let y = point(0.0, 1.0, 0.0)
+    let z = point(0.0, 0.0, 1.0)
+    for _ in 0..6u64 {
+        let off = a[3] * a[3] + a[4] * a[4] + a[5] * a[5]
+        if off < 1.0e-12 { break }
+        // x and y
+        let (c, s) = turn_away(a[0], a[1], a[3])
+        let (p0, p1, p3) = (a[0], a[1], a[3])
+        a[0] = c * c * p0 - 2.0 * c * s * p3 + s * s * p1
+        a[1] = s * s * p0 + 2.0 * c * s * p3 + c * c * p1
+        a[3] = 0.0
+        let (p4, p5) = (a[4], a[5])
+        a[4] = c * p4 - s * p5
+        a[5] = s * p4 + c * p5
+        let v = x
+        x = v.times(c).minus(y.times(s))
+        y = v.times(s).plus(y.times(c))
+        // x and z
+        let (c2, s2) = turn_away(a[0], a[2], a[4])
+        let (q0, q2, q4) = (a[0], a[2], a[4])
+        a[0] = c2 * c2 * q0 - 2.0 * c2 * s2 * q4 + s2 * s2 * q2
+        a[2] = s2 * s2 * q0 + 2.0 * c2 * s2 * q4 + c2 * c2 * q2
+        a[4] = 0.0
+        let (q3, q5) = (a[3], a[5])
+        a[3] = c2 * q3 - s2 * q5
+        a[5] = s2 * q3 + c2 * q5
+        let w = x
+        x = w.times(c2).minus(z.times(s2))
+        z = w.times(s2).plus(z.times(c2))
+        // y and z
+        let (c3, s3) = turn_away(a[1], a[2], a[5])
+        let (r1, r2, r5) = (a[1], a[2], a[5])
+        a[1] = c3 * c3 * r1 - 2.0 * c3 * s3 * r5 + s3 * s3 * r2
+        a[2] = s3 * s3 * r1 + 2.0 * c3 * s3 * r5 + c3 * c3 * r2
+        a[5] = 0.0
+        let (r3, r4) = (a[3], a[4])
+        a[3] = c3 * r3 - s3 * r4
+        a[4] = s3 * r3 + c3 * r4
+        let u = y
+        y = u.times(c3).minus(z.times(s3))
+        z = u.times(s3).plus(z.times(c3))
+    }
+    let p = m
+    let held: u64 = 0
+    if a[0] > least_share {
+        p = p.plus(x.times(x.dot(r) / a[0]))
+        held += 1
+    }
+    if a[1] > least_share {
+        p = p.plus(y.times(y.dot(r) / a[1]))
+        held += 1
+    }
+    if a[2] > least_share {
+        p = p.plus(z.times(z.dot(r) / a[2]))
+        held += 1
+    }
+    Solved { p: p, held: held }
+}
+/// Cosine and sine of the turn that takes `o` out of the matrix [[a, o], [o, b]].
+@inline(always)
+fn turn_away(a: f32, b: f32, o: f32) -> (f32, f32) {
+    if std.f32.abs(o) < 1.0e-9 { return (1.0, 0.0) }
+    let q = (b - a) / (2.0 * o)
+    let t = (if q >= 0.0 { 1.0 } else { -1.0 }) / (std.f32.abs(q) + std.f32.sqrt(1.0 + q * q))
+    let c = 1.0 / std.f32.sqrt(1.0 + t * t)
+    (c, t * c)
+}
+/// Planes whose directions differ by less than about 18 degrees count as one that bends.
+const BENDS: f32 = 0.025
+
+// ---------------------------------------------------------------- looking closer
+/// Corners along each side of the finer net of a brick, whose places are half a cell apart.
+const NET: u64 = 17
+/// How often one brick may ask in one step.
+const LOOK_ASKS: u64 = 28672
+/// The best guess is that the distances are right within this factor near the surface; farther away they may be worse.
+const TRUST: f32 = 1.3
+
+// What becomes of a cell of the brick that is looked at. Below `CLEAR` nothing is decided yet.
+const NOT_THERE: u8 = 0
+const TO_ASK: u8 = 1
+const MAYBE_EDGE: u8 = 2
+const MAYBE_EMPTY: u8 = 3
+const CLEAR: u8 = 4
+const IS_LEAF: u8 = 5
+const DIVIDE: u8 = 6
+/// Seems to hold one nearly flat piece of the surface.
+const MAYBE_FLAT: u8 = 7
+
+@derive(Copy)
+struct Look {
+    b: u64
+    h: f32
+    slack: f32
+    /// the first corner of the brick, in cells of its level
+    x: u64
+    y: u64
+    z: u64
+    net: Row<f32>
+    state: Row<u8>
+    out: Row<f32>
+    p: Places
+    /// what was asked: cell | kind << 16, and the first place of the answer
+    notes: Pile<u32>
+    answers: Pile<u32>
+    /// for each edge along x, y and z from each corner: its number among the edges found
+    named: Row<u16>
+    /// a place on the surface at that edge, and the direction there
+    at: Pile<Point>
+    ahead: Pile<Point>
+    /// the axis of that edge * 2, and 1 more if its first end is outside
+    ways: Pile<u32>
+    /// cells that hold a hard edge or corner
+    edgy: Pile<u32>
+}
+/// The place of a corner of the finer net.
+@overflow(wrap) @inline(always)
+fn Look.net_place(l: Look, t: Tree, i: u64, j: u64, k: u64) -> Point {
+    let s = l.h * 0.5
+    point(t.low.x + (l.x * 2 + i).to_f32() * s, t.low.y + (l.y * 2 + j).to_f32() * s, t.low.z + (l.z * 2 + k).to_f32() * s)
+}
+
+/// Decides for each cell of one brick whether it stays as it is, is divided, or has nothing in it.
+@c_fn("player_look_closer") @overflow(wrap)
+pub fn look_closer(index: i64, argument: u64) {
+    provide { std.Unsafe, player.Machine, Work } {
+        let t = row<Tree>(argument).get(0)
+        let b = t.looks.get(index.to_u64())
+        let block = claim(1000000)
+        let s = Shelf { at: block }
+        let h = t.size(t.level)
+        let l = Look {
+            b: b, h: h, slack: t.slack, x: player.u64_at(b + B_X) * 8, y: player.u64_at(b + B_Y) * 8, z: player.u64_at(b + B_Z) * 8,
+            net: s.take<f32>(NET * NET * NET), state: s.take<u8>(512), out: s.take<f32>(LOOK_ASKS),
+            p: Places { at: s.take<u8>(places_bytes(LOOK_ASKS)).at, count: 0 }, notes: Pile.new<u32>(), answers: Pile.new<u32>(),
+            named: s.take<u16>(2187), at: Pile.new<Point>(), ahead: Pile.new<Point>(), ways: Pile.new<u32>(), edgy: Pile.new<u32>(),
+        }
+        let values = row<f32>(b + B_VALUES)
+        fill_corners(t, b)
+        for k in 0..9u64 {
+            for j in 0..9u64 {
+                for i in 0..9u64 { l.net.set(i * 2 + NET * (j * 2 + NET * k * 2), values.get(i + 9 * (j + 9 * k))) }
+            }
+        }
+        l.ask_middles(t)
+        let any = l.ask_net(t, s)
+        if any {
+            for c in 0..512u64 { if l.state.get(c) == TO_ASK { l.judge(t, c) } }
+            l.ask_edges(t)
+            l.ask_checks(t)
+            l.check_flat(t)
+            if t.level + 2 >= t.last { l.check_thin(t) }
+            if t.model.surface != 0 { l.check_looks(t) }
+        }
+        l.divide(t)
+        l.notes.release()
+        l.answers.release()
+        l.at.release()
+        l.ahead.release()
+        l.edgy.release()
+        l.ways.release()
+        release(block)
+    }
+}
+/// Asks for the corners of the cells to look at if nobody knows them yet.
+@overflow(wrap)
+fn fill_corners(t: Tree, b: u64) needs { std.Unsafe, player.Machine, Work } {
+    if player.u64_at(b + B_BLANK) == 0 { return }
+    player.put_u64(b + B_BLANK, 0)
+    let p = Places { at: claim(places_bytes(4096)), count: 0 }
+    let out = row<f32>(claim(16384))
+    for round in 0..2u64 {
+        let n: u64 = 0
+        for c in 0..512u64 {
+            if !has_bit(b + B_LOOK, c) { continue }
+            for q in 0..8u64 {
+                let i = (c & 7) + (q & 1)
+                let j = (c >> 3 & 7) + (q >> 1 & 1)
+                let k = (c >> 6) + (q >> 2)
+                if round == 0 {
+                    let v = t.corner(player.u64_at(b + B_LEVEL), player.u64_at(b + B_X) * 8 + i, player.u64_at(b + B_Y) * 8 + j, player.u64_at(b + B_Z) * 8 + k)
+                    p.push(v.x, v.y, v.z)
+                } else {
+                    row<f32>(b + B_VALUES).set(i + 9 * (j + 9 * k), out.get(n))
+                    n += 1
+                }
+            }
+        }
+        if round == 0 { t.ask(p, out) }
+    }
+    release(p.at)
+    out.release()
+}
+/// The corners of cell c that are inside, as bits.
+@overflow(wrap) @inline(always)
+fn signs_of(values: Row<f32>, c: u64) -> u64 needs { std.Unsafe } {
+    let at = (c & 7) + 9 * ((c >> 3 & 7) + 9 * (c >> 6))
+    let m: u64 = 0
+    for q in 0..8u64 { if values.get(at + (q & 1) + (q >> 1 & 1) * 9 + (q >> 2) * 81) < 0.0 { m |= 1u64 << q } }
+    m
+}
+/// Asks for the middle of each cell. Cells that are far from the surface, and cells beside a flat piece of it, are done.
+@overflow(wrap)
+fn Look.ask_middles(mut l: Look, t: Tree) needs { std.Unsafe, player.Machine, Work } {
+    l.p.count = 0
+    for c in 0..512u64 {
+        l.state.set(c, NOT_THERE)
+        if !has_bit(l.b + B_LOOK, c) { continue }
+        l.state.set(c, TO_ASK)
+        let q = l.net_place(t, (c & 7) * 2 + 1, (c >> 3 & 7) * 2 + 1, (c >> 6) * 2 + 1)
+        l.p.push(q.x, q.y, q.z)
+    }
+    t.ask(l.p, l.out)
+    let wide = (if t.level == 0 { 2.5 } else if t.level == 1 { 1.8 } else { TRUST }) * 0.8661 * l.h
+    let i: u64 = 0
+    for c in 0..512u64 {
+        if l.state.get(c) == NOT_THERE { continue }
+        let v = l.out.get(i)
+        i += 1
+        let at = (c & 7) * 2 + NET * ((c >> 3 & 7) * 2 + NET * (c >> 6) * 2)
+        l.net.set(at + 1 + NET + NET * NET, v)
+        let q: [f32; 8] = [0.0; 8]
+        let same = true
+        for k in 0..8u64 {
+            q[k] = l.net.get(at + (k & 1) * 2 + (k >> 1 & 1) * 2 * NET + (k >> 2) * 2 * NET * NET)
+            if (q[k] < 0.0) != (v < 0.0) { same = false }
+        }
+        if !same { continue }
+        if std.f32.abs(v) > wide {
+            l.state.set(c, CLEAR)
+            continue
+        }
+        if t.level < 2 { continue }
+        // Flat, and not in the cell
+        let gx = (q[1] + q[3] + q[5] + q[7] - q[0] - q[2] - q[4] - q[6]) * 0.125
+        let gy = (q[2] + q[3] + q[6] + q[7] - q[0] - q[1] - q[4] - q[5]) * 0.125
+        let gz = (q[4] + q[5] + q[6] + q[7] - q[0] - q[1] - q[2] - q[3]) * 0.125
+        let off: f32 = 0.0
+        for k in 0..8u64 {
+            let e = v + (if k & 1 != 0 { gx } else { -gx }) + (if k & 2 != 0 { gy } else { -gy }) + (if k & 4 != 0 { gz } else { -gz })
+            off = most(off, std.f32.abs(e - q[k]))
+        }
+        if off < 0.03 * l.h { l.state.set(c, CLEAR) }
+    }
+}
+/// Asks for the 27 places of the finer net in and around each cell that is still open. False if there is none.
+@overflow(wrap)
+fn Look.ask_net(mut l: Look, t: Tree, shelf: Shelf) -> bool needs { std.Unsafe, player.Machine, Work } {
+    let s = shelf
+    let wanted = s.take<u32>(NET * NET)
+    let names = s.take<u16>(NET * NET * NET)
+    wanted.fill(NET * NET, 0)
+    let any = false
+    for c in 0..512u64 {
+        if l.state.get(c) != TO_ASK { continue }
+        any = true
+        let r = (c >> 3 & 7) * 2 + NET * (c >> 6) * 2
+        let bits = 7u32 << ((c & 7) * 2).to_u32()
+        for k in 0..3u64 {
+            for j in 0..3u64 { wanted.set(r + j + NET * k, wanted.get(r + j + NET * k) | bits) }
+        }
+    }
+    if !any { return false }
+    l.p.count = 0
+    for r in 0..NET * NET {
+        let w = wanted.get(r)
+        if w == 0 { continue }
+        let j = r % NET
+        let k = r / NET
+        // corners of cells are known; so are the middles of open cells
+        if (j | k) & 1 == 0 { w &= 0xaaaa_aaaa } else if j & k & 1 != 0 { w &= 0x5555_5555 }
+        while w != 0 {
+            let i = w.trailing_zeros().to_u64()
+            w &= w - 1
+            let q = l.net_place(t, i, j, k)
+            names.set(l.p.count, (i + NET * r).to_u16())
+            l.p.push(q.x, q.y, q.z)
+        }
+    }
+    t.ask(l.p, l.out)
+    for i in 0..l.p.count { l.net.set(names.get(i).to_u64(), l.out.get(i)) }
+    // Middles of neighbours that are done were wanted too, but each open cell uses only its own
+    true
+}
+/// Looks at the 27 distances in and around cell c.
+@overflow(wrap)
+fn Look.judge(mut l: Look, t: Tree, c: u64) needs { std.Unsafe } {
+    let at = (c & 7) * 2 + NET * ((c >> 3 & 7) * 2 + NET * (c >> 6) * 2)
+    let v: [f32; 27] = [0.0; 27]
+    let sum: f32 = 0.0
+    let inside: u64 = 0
+    let m: u64 = 0
+    let gx: f32 = 0.0
+    let gy: f32 = 0.0
+    let gz: f32 = 0.0
+    for q in 0..27u64 {
+        let i = q % 3
+        let j = q / 3 % 3
+        let k = q / 9
+        let d = l.net.get(at + i + NET * (j + NET * k))
+        v[q] = d
+        sum += d
+        if d < 0.0 {
+            inside += 1
+            if (i | j | k) & 1 == 0 { m |= 1u64 << (i / 2 + j + k * 2) }
+        }
+        if i == 0 { gx -= d } else if i == 2 { gx += d }
+        if j == 0 { gy -= d } else if j == 2 { gy += d }
+        if k == 0 { gz -= d } else if k == 2 { gz += d }
+    }
+    // The flat function that fits best, and how far off it is at most
+    let mean = sum / 27.0
+    gx /= 18.0
+    gy /= 18.0
+    gz /= 18.0
+    let off: f32 = 0.0
+    for q in 0..27u64 {
+        let e = mean + gx * ((q % 3).to_f32() - 1.0) + gy * ((q / 3 % 3).to_f32() - 1.0) + gz * ((q / 9).to_f32() - 1.0)
+        off = most(off, std.f32.abs(e - v[q]))
+    }
+    let clean = t.cases.get(m * 16 + PIECES) == 1 && t.cases.get(m * 16 + DOUBT) == 0 && !hides_more(m, v)
+    if clean {
+        if off <= l.slack {
+            l.state.set(c, MAYBE_FLAT)
+        } else if off > l.slack * 4.5 && l.h < t.fine * 4.5 {
+            l.state.set(c, MAYBE_EDGE)
+        } else {
+            l.state.set(c, DIVIDE)
+        }
+        return
+    }
+    if inside > 0 && inside < 27 {
+        l.state.set(c, DIVIDE)
+        return
+    }
+    if off <= 0.04 * l.h {
+        l.state.set(c, CLEAR)
+        return
+    }
+    l.state.set(c, MAYBE_EMPTY)
+}
+/// Is a place between corners that are all inside outside, or the other way around? `m`: the corners inside.
+@overflow(wrap)
+fn hides_more(m: u64, v: [f32; 27]) -> bool {
+    for q in 0..27u64 {
+        let i = q % 3
+        let j = q / 3 % 3
+        let k = q / 9
+        // the corners around place q: those on its side in each direction
+        let around = (if i == 0 { 0x55u64 } else if i == 2 { 0xaau64 } else { 0xffu64 }) &
+            (if j == 0 { 0x33u64 } else if j == 2 { 0xccu64 } else { 0xffu64 }) & (if k == 0 { 0x0fu64 } else if k == 2 { 0xf0u64 } else { 0xffu64 })
+        if (m & around == around && v[q] >= 0.0) || (m & around == 0 && v[q] < 0.0) { return true }
+    }
+    false
+}
+/// The change of the distance with each meter at place q of the 27 around cell c, as the net shows it. Its length is 0
+/// where the net does not tell.
+@overflow(wrap)
+fn Look.guess_slope(l: Look, at: u64, i: u64, j: u64, k: u64) -> Point needs { std.Unsafe } {
+    let place = at + i + NET * (j + NET * k)
+    let v = l.net.get(place)
+    let g: [f32; 3] = [0.0; 3]
+    let where: [u64; 3] = [i, j, k]
+    let step: [u64; 3] = [1, NET, NET * NET]
+    for a in 0..3u64 {
+        let before = if where[a] > 0 { v - l.net.get(place - step[a]) } else { 0.0 }
+        let after = if where[a] < 2 { l.net.get(place + step[a]) - v } else { 0.0 }
+        if where[a] == 1 {
+            if std.f32.abs(before - after) > 0.12 * l.h { return point(0.0, 0.0, 0.0) }
+            g[a] = (before + after) * 0.5
+        } else {
+            g[a] = before + after
+        }
+    }
+    let r = 2.0 / l.h
+    let p = point(g[0] * r, g[1] * r, g[2] * r)
+    let n = p.length()
+    if n < 0.7 || n > 1.4 { point(0.0, 0.0, 0.0) } else { p }
+}
+/// Finds the places where the surface cuts the edges of cells that may hold one clean edge or corner of the shape, and
+/// where the nearest surface lies around cells that may be empty.
+@overflow(wrap)
+fn Look.ask_edges(mut l: Look, t: Tree) needs { std.Unsafe, player.Machine, Work } {
+    let e = l.h * 0.02
+    let begun = false
+    l.p.count = 0
+    for c in 0..512u64 {
+        if l.state.get(c) != MAYBE_EDGE { continue }
+        if !begun {
+            l.named.fill(2187, 0xffff)
+            begun = true
+        }
+        let x = c & 7
+        let y = c >> 3 & 7
+        let z = c >> 6
+        let at = x * 2 + NET * (y * 2 + NET * z * 2)
+        for q in 0..12u64 {
+            let c0 = EDGES[q][0]
+            let axis = q / 4
+            let i = c0 & 1
+            let j = c0 >> 1 & 1
+            let k = c0 >> 2
+            let step = if axis == 0 { 1 } else if axis == 1 { NET } else { NET * NET }
+            let place = at + i * 2 + NET * (j * 2 + NET * k * 2)
+            let a = l.net.get(place)
+            let d = l.net.get(place + step * 2)
+            if (a < 0.0) == (d < 0.0) { continue }
+            let key = axis * 729 + x + i + 9 * (y + j + 9 * (z + k))
+            if l.named.get(key) != 0xffff { continue }
+            l.named.set(key, l.at.count.to_u16())
+            let m = l.net.get(place + step)
+            let w = if (a < 0.0) != (m < 0.0) { 0.5 * a / (a - m) } else { 0.5 + 0.5 * m / (m - d) }
+            let p = l.net_place(t, (x + i) * 2, (y + j) * 2, (z + k) * 2)
+            if axis == 0 { p.x += w * l.h } else if axis == 1 { p.y += w * l.h } else { p.z += w * l.h }
+            l.at.push(p)
+            l.ways.push((axis * 2 + (if a < 0.0 { 0 } else { 1 })).to_u32())
+            l.p.push_around(p.x, p.y, p.z, e)
+        }
+    }
+    if l.p.count > 0 {
+        t.ask(l.p, l.out)
+        for i in 0..l.at.count {
+            let g = slope(l.out, i * 4).times(0.25 / e)
+            let n = g.length()
+            // Between two sides of something thin the distance hardly changes, or another side is nearer: that tells
+            // nothing
+            let ways = l.ways.get(i)
+            let along = (if ways / 2 == 0 { g.x } else if ways / 2 == 1 { g.y } else { g.z }) * (if ways & 1 == 0 { 1.0 } else { -1.0 })
+            l.ahead.push(if n > 0.6 && along > -0.1 { g.unit() } else { point(0.0, 0.0, 0.0) })
+            if n > 0.01 { l.at.set(i, l.at.get(i).minus(g.times(middle_of_four(l.out, i * 4) / (n * n)))) }
+        }
+    }
+    // Next questions
+    l.p.count = 0
+    for c in 0..512u64 {
+        let s = l.state.get(c)
+        if s == MAYBE_EDGE { l.check_edge(t, c) } else if s == MAYBE_EMPTY { l.check_empty(t, c) }
+    }
+}
+const ON_SURFACE: u32 = 0
+const FROM_EMPTY: u32 = 1
+const FROM_EDGE: u32 = 2
+/// Is a place in cell c, more than a hundredth of its size away from its sides?
+@overflow(wrap) @inline(always)
+fn Look.holds(l: Look, t: Tree, c: u64, p: Point) -> bool {
+    let q = l.net_place(t, (c & 7) * 2, (c >> 3 & 7) * 2, (c >> 6) * 2)
+    let a = l.h * 0.01
+    let b = l.h * 0.99
+    p.x > q.x + a && p.x < q.x + b && p.y > q.y + a && p.y < q.y + b && p.z > q.z + a && p.z < q.z + b
+}
+/// Asks for the direction at place q of the 27.
+@overflow(wrap)
+fn Look.ask_slope(mut l: Look, t: Tree, c: u64, q: u64, kind: u32) needs { std.Unsafe, player.Machine } {
+    let p = l.net_place(t, (c & 7) * 2 + q % 3, (c >> 3 & 7) * 2 + q / 3 % 3, (c >> 6) * 2 + q / 9)
+    l.notes.push(c.to_u32() | kind << 16 | q.to_u32() << 20)
+    l.answers.push(l.p.count.to_u32())
+    l.p.push_around(p.x, p.y, p.z, l.h * 0.02)
+}
+/// No place around cell c is on the other side of the surface, but some are near it. Where is it?
+@overflow(wrap)
+fn Look.check_empty(mut l: Look, t: Tree, c: u64) needs { std.Unsafe, player.Machine } {
+    let at = (c & 7) * 2 + NET * ((c >> 3 & 7) * 2 + NET * (c >> 6) * 2)
+    // the places whose nearest surface may be in the cell
+    let named: [u64; 6] = [0; 6]
+    let n: u64 = 0
+    for q in 0..27u64 {
+        let i = q % 3
+        let j = q / 3 % 3
+        let k = q / 9
+        let v = l.net.get(at + i + NET * (j + NET * k))
+        let a = std.f32.abs(v)
+        if a > 0.56 * l.h { continue }
+        let g = l.guess_slope(at, i, j, k)
+        let r = g.dot(g)
+        if r > 0.0 && !l.holds(t, c, l.net_place(t, (c & 7) * 2 + i, (c >> 3 & 7) * 2 + j, (c >> 6) * 2 + k).minus(g.times(v / r))) { continue }
+        if n < 6 { named[n] = q }
+        n += 1
+    }
+    if n == 0 || n > 6 {
+        l.state.set(c, if n == 0 { CLEAR } else { DIVIDE })
+        return
+    }
+    for o in 0..n { l.ask_slope(t, c, named[o], FROM_EMPTY) }
+}
+/// Finds the edge or corner of the shape in cell c, and asks whether the surface is really there and nothing else is.
+@overflow(wrap)
+fn Look.check_edge(mut l: Look, t: Tree, c: u64) needs { std.Unsafe, player.Machine } {
+    let x = c & 7
+    let y = c >> 3 & 7
+    let z = c >> 6
+    let at = x * 2 + NET * (y * 2 + NET * z * 2)
+    let middle = l.net_place(t, x * 2 + 1, y * 2 + 1, z * 2 + 1)
+    let r = 1.0 / l.h
+    let n: u64 = 0
+    let ns: [Point; 12] = [point(0.0, 0.0, 0.0); 12]
+    let ps: [Point; 12] = [point(0.0, 0.0, 0.0); 12]
+    let planes = Planes.new()
+    for q in 0..12u64 {
+        let c0 = EDGES[q][0]
+        let c1 = EDGES[q][1]
+        let i = c0 & 1
+        let j = c0 >> 1 & 1
+        let k = c0 >> 2
+        let a = l.net.get(at + i * 2 + NET * (j * 2 + NET * k * 2))
+        let d = l.net.get(at + (c1 & 1) * 2 + NET * ((c1 >> 1 & 1) * 2 + NET * (c1 >> 2) * 2))
+        if (a < 0.0) == (d < 0.0) { continue }
+        let e = l.named.get(q / 4 * 729 + x + i + 9 * (y + j + 9 * (z + k))).to_u64()
+        ns[n] = l.ahead.get(e)
+        ps[n] = l.at.get(e).minus(middle).times(r)
+        if ns[n].dot(ns[n]) < 0.5 {
+            l.state.set(c, DIVIDE)
+            return
+        }
+        planes.add(ns[n], ps[n])
+        n += 1
+    }
+    let v = planes.solve(BENDS).p
+    let far = most(std.f32.abs(v.x), most(std.f32.abs(v.y), std.f32.abs(v.z)))
+    let off: f32 = 0.0
+    for i in 0..n { off = most(off, std.f32.abs(ns[i].dot(v.minus(ps[i])))) }
+    if far > 0.51 || off * l.h > l.slack {
+        l.state.set(c, DIVIDE)
+        return
+    }
+    // Places nearer to a surface than to the planes found
+    let asked: u64 = 0
+    for q in 0..27u64 {
+        let i = q % 3
+        let j = q / 3 % 3
+        let k = q / 9
+        let d = l.net.get(at + i + NET * (j + NET * k))
+        let s = point(i.to_f32() * 0.5 - 0.5, j.to_f32() * 0.5 - 0.5, k.to_f32() * 0.5 - 0.5)
+        let near: f32 = 1.0e30
+        for w in 0..n { near = least(near, std.f32.abs(ns[w].dot(s.minus(ps[w])))) }
+        let a = std.f32.abs(d) * TRUST
+        if a + l.slack > near * l.h { continue }
+        let reach = most(std.f32.abs(s.x), most(std.f32.abs(s.y), std.f32.abs(s.z))) + a * r
+        if reach <= 0.5 {
+            l.state.set(c, DIVIDE)
+            return
+        }
+        if asked == 6 {
+            l.state.set(c, DIVIDE)
+            return
+        }
+        l.ask_slope(t, c, q, FROM_EDGE)
+        asked += 1
+    }
+    l.notes.push(c.to_u32() | ON_SURFACE << 16)
+    l.answers.push(l.p.count.to_u32())
+    let p = middle.plus(v.times(l.h))
+    l.p.push(p.x, p.y, p.z)
+    for i in 0..n * 2 {
+        // each edge, and halfway to it
+        let m = middle.plus((if i & 1 == 0 { ps[i / 2] } else { v.plus(ps[i / 2]).times(0.5) }).times(l.h))
+        l.notes.push(c.to_u32() | ON_SURFACE << 16)
+        l.answers.push(l.p.count.to_u32())
+        l.p.push(m.x, m.y, m.z)
+    }
+}
+/// Reads the answers. A cell that passes every question stays as it is.
+@overflow(wrap)
+fn Look.ask_checks(mut l: Look, t: Tree) needs { std.Unsafe, player.Machine, Work } {
+    t.ask(l.p, l.out)
+    for w in 0..l.notes.count {
+        let note = l.notes.get(w)
+        let c = (note & 511).to_u64()
+        if l.state.get(c) == DIVIDE { continue }
+        let kind = note >> 16 & 15
+        let at = l.answers.get(w).to_u64()
+        if kind == ON_SURFACE {
+            if std.f32.abs(l.out.get(at)) > l.slack * 1.5 { l.state.set(c, DIVIDE) }
+            continue
+        }
+        let q = (note >> 20).to_u64()
+        let g = slope(l.out, at).times(0.25 / (l.h * 0.02))
+        let r = g.dot(g)
+        let p = l.net_place(t, (c & 7) * 2 + q % 3, (c >> 3 & 7) * 2 + q / 3 % 3, (c >> 6) * 2 + q / 9)
+        if r < 0.01 {
+            l.state.set(c, DIVIDE)
+            continue
+        }
+        p = p.minus(g.times(middle_of_four(l.out, at) / r))
+        if !l.holds(t, c, p) { continue }
+        if kind == FROM_EMPTY || l.off_planes(t, c, p) > l.slack * 2.0 { l.state.set(c, DIVIDE) }
+    }
+    for c in 0..512u64 {
+        let s = l.state.get(c)
+        if s == MAYBE_EDGE {
+            l.state.set(c, IS_LEAF)
+            l.edgy.push(c.to_u32())
+        } else if s == MAYBE_EMPTY { l.state.set(c, CLEAR) }
+    }
+}
+/// The distances around a flat cell do not show a groove or a ridge that runs between them. From a little below the
+/// surface a groove is seen as something nearer than it should be, and from above a ridge; so each cell that seems flat
+/// is asked at as many places below and above as it takes to see everything as deep or high as the finest cells.
+@overflow(wrap)
+fn Look.check_flat(mut l: Look, t: Tree) needs { std.Unsafe, player.Machine, Work } {
+    let m: u64 = std.num.min(std.num.max((l.h / t.fine * 0.25 + 0.5).to_u64(), 2), 32)
+    let expected = Pile.new<f32>()
+    l.notes.count = 0
+    l.p.count = 0
+    for c in 0..512u64 {
+        if l.state.get(c) != MAYBE_FLAT { continue }
+        l.state.set(c, IS_LEAF)
+        if l.p.count + m * m * 2 > LOOK_ASKS { l.read_flat(t, mut expected) }
+        // The flat function that fits best
+        let at = (c & 7) * 2 + NET * ((c >> 3 & 7) * 2 + NET * (c >> 6) * 2)
+        let sum: f32 = 0.0
+        let g: [f32; 3] = [0.0; 3]
+        for q in 0..27u64 {
+            let d = l.net.get(at + q % 3 + NET * (q / 3 % 3 + NET * (q / 9)))
+            sum += d
+            g[0] += d * ((q % 3).to_f32() - 1.0)
+            g[1] += d * ((q / 3 % 3).to_f32() - 1.0)
+            g[2] += d * ((q / 9).to_f32() - 1.0)
+        }
+        // the change with each cell, from the middle
+        for k in 0..3u64 { g[k] /= 9.0 }
+        let mean = sum / 27.0
+        let long = std.f32.sqrt(g[0] * g[0] + g[1] * g[1] + g[2] * g[2])
+        let a: u64 = if std.f32.abs(g[0]) > std.f32.abs(g[1]) {
+            if std.f32.abs(g[0]) > std.f32.abs(g[2]) { 0 } else { 2 }
+        } else if std.f32.abs(g[1]) > std.f32.abs(g[2]) { 1 } else { 2 }
+        let u = (a + 1) % 3
+        let v = (a + 2) % 3
+        let middle = l.net_place(t, (c & 7) * 2 + 1, (c >> 3 & 7) * 2 + 1, (c >> 6) * 2 + 1)
+        let deep = 1.0 / m.to_f32()
+        for i in 0..m * m {
+            let q: [f32; 3] = [0.0; 3]
+            q[u] = ((i % m).to_f32() + 0.5) * deep - 0.5
+            q[v] = ((i / m).to_f32() + 0.5) * deep - 0.5
+            q[a] = -(mean + g[u] * q[u] + g[v] * q[v]) / g[a]
+            if std.f32.abs(q[a]) > 0.5 { continue }
+            for side in 0..2u64 {
+                let w = (if side == 0 { -deep } else { deep }) / long
+                l.p.push(middle.x + (q[0] + g[0] * w) * l.h, middle.y + (q[1] + g[1] * w) * l.h, middle.z + (q[2] + g[2] * w) * l.h)
+                expected.push(w * long * long)
+                l.notes.push(c.to_u32())
+            }
+        }
+    }
+    l.read_flat(t, mut expected)
+    expected.release()
+}
+@overflow(wrap)
+fn Look.read_flat(mut l: Look, t: Tree, mut expected: Pile<f32>) needs { std.Unsafe, player.Machine, Work } {
+    t.ask(l.p, l.out)
+    for i in 0..l.p.count {
+        if std.f32.abs(l.out.get(i) - expected.get(i)) > l.slack * 2.5 { l.state.set(l.notes.get(i).to_u64(), DIVIDE) }
+    }
+    l.p.count = 0
+    l.notes.count = 0
+    expected.count = 0
+}
+/// How much of a color (as a square root), a roughness or a metalness may be lost inside of a cell.
+const LOST_COLOR: f32 = 0.05
+/// Divides cells in which the look changes other than evenly: at the edge of a stripe, at a freckle. All are asked at
+/// places as near to each other as the finest cells.
+@overflow(wrap)
+fn Look.check_looks(l: Look, t: Tree) needs { std.Unsafe, player.Machine, Work } {
+    let m: u64 = std.num.min(std.num.max((l.h / t.fine + 0.5).to_u64(), 4), 24)
+    let block = claim(SURF_BYTES + 128 + m * m * 32)
+    let s = Shelf { at: block }
+    let surf = s.take<u8>(SURF_BYTES).at
+    let seen = s.take<f32>(m * m * 7)
+    for c in 0..512u64 {
+        if l.state.get(c) != IS_LEAF { continue }
+        let at = (c & 7) * 2 + NET * ((c >> 3 & 7) * 2 + NET * (c >> 6) * 2)
+        let mean: f32 = 0.0
+        let g: [f32; 3] = [0.0; 3]
+        for q in 0..27u64 {
+            let d = l.net.get(at + q % 3 + NET * (q / 3 % 3 + NET * (q / 9)))
+            mean += d / 27.0
+            g[0] += d * ((q % 3).to_f32() - 1.0) / 9.0
+            g[1] += d * ((q / 3 % 3).to_f32() - 1.0) / 9.0
+            g[2] += d * ((q / 9).to_f32() - 1.0) / 9.0
+        }
+        let way = point(g[0], g[1], g[2]).unit()
+        let a: u64 = if std.f32.abs(g[0]) > std.f32.abs(g[1]) {
+            if std.f32.abs(g[0]) > std.f32.abs(g[2]) { 0 } else { 2 }
+        } else if std.f32.abs(g[1]) > std.f32.abs(g[2]) { 1 } else { 2 }
+        if g[a] == 0.0 { continue }
+        let u = (a + 1) % 3
+        let v = (a + 2) % 3
+        let middle = l.net_place(t, (c & 7) * 2 + 1, (c >> 3 & 7) * 2 + 1, (c >> 6) * 2 + 1)
+        let n: u64 = 0
+        let waiting: u64 = 0
+        for i in 0..m * m {
+            let q: [f32; 3] = [0.0; 3]
+            q[u] = ((i % m).to_f32() + 0.5) / m.to_f32() - 0.5
+            q[v] = ((i / m).to_f32() + 0.5) / m.to_f32() - 0.5
+            q[a] = -(mean + g[u] * q[u] + g[v] * q[v]) / g[a]
+            if std.f32.abs(q[a]) <= 0.5 {
+                put_place(surf, waiting, middle.plus(point(q[0], q[1], q[2]).times(l.h)))
+                put_place(surf + SURF_WAY, waiting, way)
+                seen.set((n + waiting) * 7, q[u])
+                seen.set((n + waiting) * 7 + 1, q[v])
+                waiting += 1
+            }
+            if waiting == 16 || (i + 1 == m * m && waiting > 0) {
+                ask_surface(t.model, surf, waiting)
+                for k in 0..waiting {
+                    let to = seen.from((n + k) * 7 + 2)
+                    for r in 0..3u64 { to.set(r, std.f32.sqrt(most(player.f32_at(surf + SURF_COLOR + r * 64 + k * 4), 0.0))) }
+                    // They matter less than a color
+                    to.set(3, player.f32_at(surf + SURF_ROUGH + k * 4) * 0.5)
+                    to.set(4, player.f32_at(surf + SURF_METAL + k * 4) * 0.5)
+                }
+                n += waiting
+                waiting = 0
+            }
+        }
+        if n > 2 && !is_even(seen, n) { l.state.set(c, DIVIDE) }
+    }
+    release(block)
+}
+/// Whether five numbers at `n` places (two numbers before them) follow a function that rises evenly.
+@overflow(wrap)
+fn is_even(seen: Row<f32>, n: u64) -> bool needs { std.Unsafe } {
+    let same = true
+    for i in 1..n { for r in 2..7u64 { if std.f32.abs(seen.get(i * 7 + r) - seen.get(r)) > 0.004 { same = false } } }
+    if same { return true }
+    let share = 1.0 / n.to_f32()
+    let mean: [f32; 7] = [0.0; 7]
+    for i in 0..n { for r in 0..7u64 { mean[r] += seen.get(i * 7 + r) * share } }
+    let uu: f32 = 1.0e-6
+    let uv: f32 = 0.0
+    let vv: f32 = 1.0e-6
+    for i in 0..n {
+        let u = seen.get(i * 7) - mean[0]
+        let v = seen.get(i * 7 + 1) - mean[1]
+        uu += u * u
+        uv += u * v
+        vv += v * v
+    }
+    let det = most(uu * vv - uv * uv, 1.0e-9)
+    for r in 2..7u64 {
+        let ru: f32 = 0.0
+        let rv: f32 = 0.0
+        for i in 0..n {
+            let d = seen.get(i * 7 + r) - mean[r]
+            ru += (seen.get(i * 7) - mean[0]) * d
+            rv += (seen.get(i * 7 + 1) - mean[1]) * d
+        }
+        let gu = (ru * vv - rv * uv) / det
+        let gv = (rv * uu - ru * uv) / det
+        for i in 0..n {
+            let e = seen.get(i * 7 + r) - mean[r] - gu * (seen.get(i * 7) - mean[0]) - gv * (seen.get(i * 7 + 1) - mean[1])
+            if std.f32.abs(e) > LOST_COLOR { return false }
+        }
+    }
+    true
+}
+/// Where a corner is changed to keep a thin place, only the finest cells know how to draw it.
+@overflow(wrap)
+fn Look.check_thin(mut l: Look, t: Tree) needs { std.Unsafe, player.Machine, Work } {
+    let near = NEAR * t.fine
+    if t.level + 2 == t.last {
+        // Between these places lie others that nobody asked for. Flat cells have been asked from both sides already.
+        let v = row<f32>(claim(64))
+        for i in 0..l.edgy.count {
+            let c = l.edgy.get(i).to_u64()
+            if l.state.get(c) != IS_LEAF { continue }
+            let at = (c & 7) * 2 + NET * ((c >> 3 & 7) * 2 + NET * (c >> 6) * 2)
+            for q in 0..27u64 {
+                let d = l.net.get(at + q % 3 + NET * (q / 3 % 3 + NET * (q / 9)))
+                if std.f32.abs(d) >= near { continue }
+                v.set(0, d)
+                keep_thin_block(
+                    t, v, 1, (l.x * 2 + (c & 7) * 2 + q % 3) * 2, (l.y * 2 + (c >> 3 & 7) * 2 + q / 3 % 3) * 2,
+                    (l.z * 2 + (c >> 6) * 2 + q / 9) * 2,
+                )
+                if is_changed(v.get(0)) {
+                    l.state.set(c, DIVIDE)
+                    break
+                }
+            }
+        }
+        v.release()
+        return
+    }
+    let net = Net.new(NET + 4, (l.x * 2).to_i64() - 2, (l.y * 2).to_i64() - 2, (l.z * 2).to_i64() - 2)
+    let named = Pile.new<u32>()
+    let once = row<u8>(claim(net.side * net.side * net.side))
+    once.fill(net.side * net.side * net.side, 0)
+    for c in 0..512u64 {
+        let what = l.state.get(c)
+        if what == NOT_THERE || what == CLEAR { continue }
+        for q in 0..27u64 {
+            let i = (c & 7) * 2 + q % 3
+            let j = (c >> 3 & 7) * 2 + q / 3 % 3
+            let k = (c >> 6) * 2 + q / 9
+            let to = net.number(i + 2, j + 2, k + 2)
+            let d = l.net.get(i + NET * (j + NET * k))
+            if net.row.get(to) == UNKNOWN { net.row.set(to, d) }
+            if what == IS_LEAF && std.f32.abs(d) < near && once.get(to) == 0 {
+                once.set(to, 1)
+                named.push(to.to_u32())
+            }
+        }
+    }
+    keep_thin(t, net, named.row(), named.count)
+    if named.count > 0 {
+        for c in 0..512u64 {
+            if l.state.get(c) != IS_LEAF { continue }
+            for q in 0..27u64 {
+                let to = net.number((c & 7) * 2 + q % 3 + 2, (c >> 3 & 7) * 2 + q / 3 % 3 + 2, (c >> 6) * 2 + q / 9 + 2)
+                if is_changed(net.row.get(to)) {
+                    l.state.set(c, DIVIDE)
+                    break
+                }
+            }
+        }
+    }
+    named.release()
+    once.release()
+    net.row.release()
+}
+/// How far p is from the nearest plane found at the edges of cell c.
+@overflow(wrap)
+fn Look.off_planes(l: Look, t: Tree, c: u64, p: Point) -> f32 needs { std.Unsafe } {
+    let near: f32 = 1.0e30
+    let at = (c & 7) * 2 + NET * ((c >> 3 & 7) * 2 + NET * (c >> 6) * 2)
+    for q in 0..12u64 {
+        let c0 = EDGES[q][0]
+        let c1 = EDGES[q][1]
+        let i = c0 & 1
+        let j = c0 >> 1 & 1
+        let k = c0 >> 2
+        let a = l.net.get(at + i * 2 + NET * (j * 2 + NET * k * 2))
+        let d = l.net.get(at + (c1 & 1) * 2 + NET * ((c1 >> 1 & 1) * 2 + NET * (c1 >> 2) * 2))
+        if (a < 0.0) == (d < 0.0) { continue }
+        let e = l.named.get(q / 4 * 729 + (c & 7) + i + 9 * ((c >> 3 & 7) + j + 9 * ((c >> 6) + k))).to_u64()
+        near = least(near, std.f32.abs(l.ahead.get(e).dot(p.minus(l.at.get(e)))))
+    }
+    near
+}
+/// Writes down what became of the cells and makes the smaller bricks for those that are divided.
+@overflow(wrap)
+fn Look.divide(l: Look, t: Tree) needs { std.Unsafe, player.Machine } {
+    for c in 0..512u64 {
+        let s = l.state.get(c)
+        if s == NOT_THERE { continue }
+        if s == IS_LEAF || (s == CLEAR && has_bit(l.b + B_WANTED, c)) { put_bit(l.b + B_LEAF, c) }
+        if s != DIVIDE { continue }
+        put_bit(l.b + B_SPLIT, c)
+        let o = (c >> 2 & 1) | (c >> 5 & 1) << 1 | (c >> 8 & 1) << 2
+        let n = player.u64_at(l.b + B_BELOW + o * 8)
+        if n == 0 {
+            n = fresh_brick(t.level + 1, (l.x >> 2) + (o & 1), (l.y >> 2) + (o >> 1 & 1), (l.z >> 2) + (o >> 2), l.b)
+            player.put_u64(l.b + B_BELOW + o * 8, n)
+        }
+        put_eight(n + B_LOOK, c)
+        let from = (c & 7) * 2 + NET * ((c >> 3 & 7) * 2 + NET * (c >> 6) * 2)
+        let to = (c & 3) * 2 + 9 * ((c >> 3 & 3) * 2 + 9 * (c >> 6 & 3) * 2)
+        for q in 0..9u64 {
+            let j = q % 3
+            let k = q / 3
+            player.copy_bytes(n + B_VALUES + (to + 9 * (j + 9 * k)) * 4, l.net.at + (from + NET * (j + NET * k)) * 4, 12)
+        }
+    }
+    player.zero_bytes(l.b + B_LOOK, 64)
+    player.zero_bytes(l.b + B_WANTED, 64)
+}
+/// Sets the bits of the eight smaller cells of cell c in the smaller brick that holds them.
+@overflow(wrap)
+fn put_eight(set: u64, c: u64) needs { std.Unsafe } {
+    let at = (c & 3) * 2 + (c >> 3 & 3) * 16
+    let z = (c >> 6 & 3) * 2
+    for k in 0..2u64 { player.put_u64(set + (z + k) * 8, player.u64_at(set + (z + k) * 8) | 0x303u64 << at) }
+}
+
+// ---------------------------------------------------------------- thin places
+/// Values at corners of the finest cells: `side` of them each way, the first at the corner x, y, z; UNKNOWN where nobody
+/// has asked yet. The two outermost on every side only serve the others.
+@derive(Copy)
+struct Net { row: Row<f32>, side: u64, x: i64, y: i64, z: i64 }
+const UNKNOWN: f32 = 3.0e30
+fn Net.new(side: u64, x: i64, y: i64, z: i64) -> Net needs { std.Unsafe, player.Machine } {
+    let n = Net { row: row(claim(side * side * side * 4)), side: side, x: x, y: y, z: z }
+    n.row.fill(side * side * side, UNKNOWN)
+    n
+}
+@overflow(wrap) @inline(always)
+fn Net.number(n: Net, i: u64, j: u64, k: u64) -> u64 { i + n.side * (j + n.side * k) }
+@overflow(wrap)
+fn Net.place(n: Net, t: Tree, at: u64) -> Point {
+    let s = t.size(t.last)
+    let i = n.x + (at % n.side).to_i64()
+    let j = n.y + (at / n.side % n.side).to_i64()
+    let k = n.z + (at / (n.side * n.side)).to_i64()
+    point(t.low.x + i.to_f32() * s, t.low.y + j.to_f32() * s, t.low.z + k.to_f32() * s)
+}
+/// The number of the k-th of the six corners `far` steps along the net from corner `at`.
+@overflow(wrap) @inline(always)
+fn Net.beside(n: Net, at: u64, k: u64, far: i64) -> u64 {
+    let step = if k / 2 == 0 { 1 } else if k / 2 == 1 { n.side.to_i64() } else { (n.side * n.side).to_i64() }
+    (at.to_i64() + (if k & 1 == 0 { step } else { -step }) * far).to_u64()
+}
+/// How far from the surface a corner may be to count for a thin place, in cells: half of what the cube of a cell
+/// measures along its longest diagonal, and a little more.
+const NEAR: f32 = 0.94
+/// A corner that may be beside a thin place: its number in the net, the first of its answers, the way out of the
+/// thin place there, and how far away its surface is.
+@derive(Copy)
+struct Doubtful { at: u32, answer: u32, ahead: Point, far: f32 }
+/// A sheet thinner than the smallest cells would fall through the net: hardly any corner is inside. So the corners
+/// nearest to its middle count as inside, as many as it takes to leave no hole; in the same way narrow gaps stay open.
+/// The points of the mesh are put on the true surface later. `named` are the `n` corners of the net to look at. Whether
+/// a corner is changed depends on nothing but its place.
+@overflow(wrap)
+fn keep_thin(t: Tree, net: Net, named: Row<u32>, n: u64) needs { std.Unsafe, player.Machine, Work } {
+    let wide = net.row
+    let h = t.fine
+    let left = Pile.new<Doubtful>()
+    let o = point(0.0, 0.0, 0.0)
+    for i in 0..n {
+        let at = named.get(i)
+        if std.f32.abs(wide.get(at.to_u64())) < NEAR * h && !leads_deep(net, at.to_u64(), h) {
+            left.push(Doubtful { at: at, answer: 0, ahead: o, far: 0.0 })
+        }
+    }
+    if left.count == 0 {
+        left.release()
+        return
+    }
+    // Ask for the values that are missing around them
+    let p = Places { at: claim(places_bytes(left.count * 12)), count: 0 }
+    let out = row<f32>(claim(left.count * 48 + 64))
+    let asked = Pile.new<u32>()
+    for i in 0..left.count {
+        for k in 0..12u64 {
+            let q = net.beside(left.get(i).at.to_u64(), k % 6, (k / 6 + 1).to_i64())
+            if wide.get(q) != UNKNOWN { continue }
+            // written below; until then nobody else has to ask
+            wide.set(q, UNKNOWN * 2.0)
+            asked.push(q.to_u32())
+            let v = net.place(t, q)
+            p.push(v.x, v.y, v.z)
+        }
+    }
+    t.ask(p, out)
+    for i in 0..asked.count { wide.set(asked.get(i).to_u64(), out.get(i)) }
+    p.count = 0
+    let m: u64 = 0
+    for i in 0..left.count {
+        let d = left.get(i)
+        if leads_deep(net, d.at.to_u64(), h) { continue }
+        d.answer = p.count.to_u32()
+        let v = net.place(t, d.at.to_u64())
+        p.push_around(v.x, v.y, v.z, h * 0.03)
+        left.set(m, d)
+        m += 1
+    }
+    left.count = m
+    t.ask(p, out)
+    // From the nearest place on the surface, straight through what is behind it
+    p.count = 0
+    for i in 0..m {
+        let d = left.get(i)
+        let g = slope(out, d.answer.to_u64()).times(0.25 / (h * 0.03))
+        let r = most(g.dot(g), 0.01)
+        let v = wide.get(d.at.to_u64())
+        d.ahead = g.unit().times(if v < 0.0 { -1.0 } else { 1.0 })
+        let q = net.place(t, d.at.to_u64()).minus(g.times(v / r))
+        d.far = std.f32.abs(v) / std.f32.sqrt(r)
+        left.set(i, d)
+        for k in 0..6u64 {
+            let e = q.minus(d.ahead.times(THROUGH[k] * h))
+            p.push(e.x, e.y, e.z)
+        }
+    }
+    t.ask(p, out)
+    for i in 0..m {
+        let d = left.get(i)
+        let v = wide.get(d.at.to_u64())
+        let side: f32 = if v < 0.0 { -1.0 } else { 1.0 }
+        for k in 0..5u64 {
+            let w = out.get(i * 6 + k) * side
+            if w <= 0.0 { continue }
+            // Out again on the other side, if it goes on like this. (A distance that is not exact may have led to a
+            // place beside the surface.)
+            if out.get(i * 6 + k + 1) * side - w < 0.5 * h * (THROUGH[k + 1] - THROUGH[k]) { break }
+            let thick = most(THROUGH[k] * h - w, 0.0)
+            let reach = 0.54 * h * (std.f32.abs(d.ahead.x) + std.f32.abs(d.ahead.y) + std.f32.abs(d.ahead.z))
+            if d.far + thick * 0.5 <= reach { wide.set(d.at.to_u64(), -THIN * side) }
+            break
+        }
+    }
+    left.release()
+    asked.release()
+    release(p.at)
+    out.release()
+}
+/// The same for a block of `side` corners each way from the corner x, y, z on.
+@overflow(wrap)
+fn keep_thin_block(t: Tree, values: Row<f32>, side: u64, x: u64, y: u64, z: u64) needs { std.Unsafe, player.Machine, Work } {
+    let net = Net.new(side + 4, x.to_i64() - 2, y.to_i64() - 2, z.to_i64() - 2)
+    let n = side * side * side
+    let named = row<u32>(claim(n * 4))
+    for q in 0..n {
+        let at = net.number(2 + q % side, 2 + q / side % side, 2 + q / (side * side))
+        net.row.set(at, values.get(q))
+        named.set(q, at.to_u32())
+    }
+    keep_thin(t, net, named, n)
+    for q in 0..n { values.set(q, net.row.get(named.get(q).to_u64())) }
+    named.release()
+    net.row.release()
+}
+const THROUGH: [f32; 6] = [0.15, 0.4, 0.75, 1.2, 1.75, 2.3]
+/// Do the values say that behind the surface nearest to a corner nothing is thin? They do if one or two corners farther
+/// along the net the shape is as deep as it must be behind a plain surface.
+@overflow(wrap)
+fn leads_deep(net: Net, at: u64, h: f32) -> bool needs { std.Unsafe } {
+    let v = net.row.get(at)
+    let a = std.f32.abs(v)
+    let side: f32 = if v < 0.0 { -1.0 } else { 1.0 }
+    for k in 0..6u64 {
+        let one = net.row.get(net.beside(at, k, 1))
+        if one >= UNKNOWN { continue }
+        if one * side < 0.0 && a - one * side > NEAR * h { return true }
+        if one * side > a { continue }
+        let two = net.row.get(net.beside(at, k, 2))
+        if two >= UNKNOWN || two * side >= least(one * side, 0.0) { continue }
+        if a - two * side > NEAR * h { return true }
+    }
+    false
+}
+/// On the last level every cell with corners on both sides belongs to the mesh.
+@c_fn("player_take_last") @overflow(wrap)
+pub fn take_last(index: i64, argument: u64) {
+    provide { std.Unsafe, player.Machine, Work } {
+        let t = row<Tree>(argument).get(0)
+        let b = t.looks.get(index.to_u64())
+        fill_corners(t, b)
+        let values = row<f32>(b + B_VALUES)
+        let x = player.u64_at(b + B_X).to_i64() * 8
+        let y = player.u64_at(b + B_Y).to_i64() * 8
+        let z = player.u64_at(b + B_Z).to_i64() * 8
+        let net = Net.new(13, x - 2, y - 2, z - 2)
+        let named = row<u32>(claim(2916))
+        let n: u64 = 0
+        for c in 0..512u64 {
+            if !has_bit(b + B_LOOK, c) { continue }
+            for q in 0..8u64 {
+                let i = (c & 7) + (q & 1)
+                let j = (c >> 3 & 7) + (q >> 1 & 1)
+                let k = (c >> 6) + (q >> 2)
+                let at = net.number(i + 2, j + 2, k + 2)
+                if net.row.get(at) != UNKNOWN { continue }
+                net.row.set(at, values.get(i + 9 * (j + 9 * k)))
+                named.set(n, at.to_u32())
+                n += 1
+            }
+        }
+        keep_thin(t, net, named, n)
+        for w in 0..n {
+            let at = named.get(w).to_u64()
+            values.set(at % 13 - 2 + 9 * (at / 13 % 13 - 2 + 9 * (at / 169 - 2)), net.row.get(at))
+        }
+        named.release()
+        net.row.release()
+        for c in 0..512u64 {
+            if !has_bit(b + B_LOOK, c) { continue }
+            let m = signs_of(values, c)
+            if (m != 0 && m != 255) || has_bit(b + B_WANTED, c) { put_bit(b + B_LEAF, c) }
+        }
+        player.zero_bytes(b + B_LOOK, 64)
+        player.zero_bytes(b + B_WANTED, 64)
+    }
+}
+
+// ---------------------------------------------------------------- the tree
+/// Makes all cells, from the largest to the smallest.
+@overflow(wrap)
+fn grow_tree(mut t: Tree, at: u64) needs { std.Unsafe, player.Machine, Work } {
+    let half = t.model.reach
+    let size = t.step
+    for z in 0..4u64 {
+        for y in 0..4u64 {
+            for x in 0..4u64 {
+                let b = fresh_brick(0, x, y, z, 0)
+                for c in 0..512u64 {
+                    let p = t.corner(0, x * 8 + (c & 7), y * 8 + (c >> 3 & 7), z * 8 + (c >> 6))
+                    let low = least(p.x, least(p.y, p.z))
+                    let high = most(p.x, most(p.y, p.z))
+                    if low + size > -half - size * 0.5 && high < half + size * 0.5 { put_bit(b + B_LOOK, c) }
+                }
+                player.put_u64(b + B_BLANK, 1)
+                if any_bit(b + B_LOOK) { know_brick(mut t, b) } else { release(b) }
+            }
+        }
+    }
+    row<Tree>(at).set(0, t)
+    player.parallel(Work.link_bricks().raw(), at, bricks_of(t, 0).count)
+    look_down(mut t, at, 0, true)
+}
+/// Looks at all cells that have to be looked at, from a level on down. `first`: no bricks below that level exist yet.
+@overflow(wrap)
+fn look_down(mut t: Tree, at: u64, from: u64, first: bool) needs { std.Unsafe, player.Machine, Work } {
+    let level = from
+    while level <= t.last {
+        t.level = level
+        t.looks.count = 0
+        let all = bricks_of(t, level)
+        for i in 0..all.count { if any_bit(all.get(i) + B_LOOK) { t.looks.push(all.get(i)) } }
+        row<Tree>(at).set(0, t)
+        if level == t.last {
+            player.parallel(Work.take_last().raw(), at, t.looks.count)
+            return
+        }
+        player.parallel(Work.look_closer().raw(), at, t.looks.count)
+        let cells: u64 = 0
+        for i in 0..t.looks.count {
+            let b = t.looks.get(i)
+            for o in 0..8u64 {
+                let n = player.u64_at(b + B_BELOW + o * 8)
+                if n == 0 || player.u64_at(n + B_KNOWN) != 0 { continue }
+                know_brick(mut t, n)
+                if !first { link_brick(t, n, true) }
+            }
+            for k in 0..8u64 { cells += player.u64_at(b + B_SPLIT + k * 8).popcount() }
+        }
+        level += 1
+        if first {
+            // Too many cells: this is as fine as it gets
+            if cells * 8 > MOST_CELLS {
+                t.last = level
+                t.fine = t.size(level)
+                t.slack = t.fine * SLACK
+            }
+            t.level = level
+            row<Tree>(at).set(0, t)
+            player.parallel(Work.link_bricks().raw(), at, bricks_of(t, level).count)
+        }
+    }
+}
+/// The place of a corner of the cells of a level. The same corner on another level gives exactly the same place.
+@overflow(wrap) @inline(always)
+fn Tree.corner(t: Tree, level: u64, x: u64, y: u64, z: u64) -> Point {
+    let s = t.size(level)
+    point(t.low.x + x.to_f32() * s, t.low.y + y.to_f32() * s, t.low.z + z.to_f32() * s)
+}
+
+/// Notes every cell of the mesh that touches cells of a quarter of its size. Those must be divided once more.
+@c_fn("player_find_steep") @overflow(wrap)
+pub fn find_steep(index: i64, argument: u64) {
+    provide { std.Unsafe, player.Machine } {
+        let t = row<Tree>(argument).get(0)
+        let b = bricks_of(t, t.level).get(index.to_u64())
+        let notes = row<Pile<u64>>(b + B_NOTES).get(0)
+        notes.count = 0
+        if any_bit(b + B_SPLIT) {
+            for c in 0..512u64 {
+                if !has_bit(b + B_SPLIT, c) { continue }
+                for q in 0..27u64 {
+                    let i = q.to_i64()
+                    let f = stands_at(b, (c & 7).to_i64() + i % 3 - 1, (c >> 3 & 7).to_i64() + i / 3 % 3 - 1, (c >> 6).to_i64() + i / 9 - 1)
+                    if f.what == CELL_LARGER { notes.push(f.brick << 9 | f.cell) }
+                }
+            }
+        }
+        row<Pile<u64>>(b + B_NOTES).set(0, notes)
+    }
+}
+/// Divides cells until neighbours differ by one level at most.
+@overflow(wrap)
+fn smooth_levels(mut t: Tree, at: u64) needs { std.Unsafe, player.Machine, Work } {
+    while smooth_once(mut t, at) {}
+}
+@overflow(wrap)
+fn smooth_once(mut t: Tree, at: u64) -> bool needs { std.Unsafe, player.Machine, Work } {
+    let changed = false
+    let level = t.last
+    while level > 1 {
+        level -= 1
+        t.level = level
+        row<Tree>(at).set(0, t)
+        let all = bricks_of(t, level)
+        player.parallel(Work.find_steep().raw(), at, all.count)
+        t.work.count = 0
+        for i in 0..all.count {
+            let notes = row<Pile<u64>>(all.get(i) + B_NOTES).get(0)
+            for k in 0..notes.count {
+                let note = notes.get(k)
+                if !has_bit((note >> 9) + B_LEAF, note & 511) { continue }
+                drop_bit((note >> 9) + B_LEAF, note & 511)
+                put_bit((note >> 9) + B_SPLIT, note & 511)
+                t.work.push(note)
+            }
+        }
+        if t.work.count == 0 { continue }
+        changed = true
+        t.found = row(claim(t.work.count * 128))
+        row<Tree>(at).set(0, t)
+        player.parallel(Work.ask_corners().raw(), at, t.work.count)
+        for i in 0..t.work.count { divide_cell(mut t, t.work.get(i), t.found.from(i * 32)) }
+        t.found.release()
+        look_down(mut t, at, level, false)
+    }
+    changed
+}
+/// The distances at the 27 corners of the eight smaller cells of a noted cell.
+@c_fn("player_ask_corners") @overflow(wrap)
+pub fn ask_corners(index: i64, argument: u64) {
+    provide { std.Unsafe, player.Machine, Work } {
+        let t = row<Tree>(argument).get(0)
+        let note = t.work.get(index.to_u64())
+        let b = note >> 9
+        let c = note & 511
+        let level = player.u64_at(b + B_LEVEL) + 1
+        let x = (player.u64_at(b + B_X) * 8 + (c & 7)) * 2
+        let y = (player.u64_at(b + B_Y) * 8 + (c >> 3 & 7)) * 2
+        let z = (player.u64_at(b + B_Z) * 8 + (c >> 6)) * 2
+        let p = Places { at: claim(places_bytes(32)), count: 0 }
+        for q in 0..27u64 {
+            let v = t.corner(level, x + q % 3, y + q / 3 % 3, z + q / 9)
+            p.push(v.x, v.y, v.z)
+        }
+        t.ask(p, t.found.from(index.to_u64() * 32))
+        release(p.at)
+    }
+}
+/// Makes the smaller cells of a noted cell. They have to be looked at.
+@overflow(wrap)
+fn divide_cell(mut t: Tree, note: u64, found: Row<f32>) needs { std.Unsafe, player.Machine } {
+    let b = note >> 9
+    let c = note & 511
+    let level = player.u64_at(b + B_LEVEL)
+    let n = ready_brick(
+        mut t, level + 1, player.u64_at(b + B_X) * 2 + (c >> 2 & 1), player.u64_at(b + B_Y) * 2 + (c >> 5 & 1),
+        player.u64_at(b + B_Z) * 2 + (c >> 8 & 1),
+    )
+    put_eight(n + B_LOOK, c)
+    let at = (c & 3) * 2 + 9 * ((c >> 3 & 3) * 2 + 9 * (c >> 6 & 3) * 2)
+    for q in 0..27u64 { row<f32>(n + B_VALUES).set(at + q % 3 + 9 * (q / 3 % 3 + 9 * (q / 9)), found.get(q)) }
+}
+/// The brick at a place of a level, made if it is not there.
+@overflow(wrap)
+fn ready_brick(mut t: Tree, level: u64, x: u64, y: u64, z: u64) -> u64 needs { std.Unsafe, player.Machine } {
+    let b = brick_at(t, level, x.to_i64(), y.to_i64(), z.to_i64())
+    if b != 0 { return b }
+    let up: u64 = 0
+    if level > 0 { up = ready_brick(mut t, level - 1, x >> 1, y >> 1, z >> 1) }
+    b = fresh_brick(level, x, y, z, up)
+    if up != 0 { player.put_u64(up + B_BELOW + ((x & 1) | (y & 1) << 1 | (z & 1) << 2) * 8, b) }
+    know_brick(mut t, b)
+    link_brick(t, b, true)
+    b
+}
+/// Makes sure that the cell x, y, z of a level is divided or on the way to smaller ones.
+@overflow(wrap)
+fn keep_divided(mut t: Tree, level: u64, x: u64, y: u64, z: u64) needs { std.Unsafe, player.Machine } {
+    let b = ready_brick(mut t, level, x >> 3, y >> 3, z >> 3)
+    let c = (x & 7) + (y & 7) * 8 + (z & 7) * 64
+    if has_bit(b + B_SPLIT, c) { return }
+    drop_bit(b + B_LEAF, c)
+    put_bit(b + B_SPLIT, c)
+    if level > 0 { keep_divided(mut t, level - 1, x >> 1, y >> 1, z >> 1) }
+}
+
+// ---------------------------------------------------------------- the skin
+/// Gives brick b a skin: the values at its corners, but where a corner lies on a side of a cell of the mesh that is
+/// twice as large, the value that side has there.
+@c_fn("player_draw_skin") @overflow(wrap)
+pub fn draw_skin(index: i64, argument: u64) {
+    provide { std.Unsafe } {
+        let t = row<Tree>(argument).get(0)
+        let b = t.skins.get(index.to_u64())
+        if player.u64_at(b + B_LEVEL) != t.level { return }
+        let skin = player.u64_at(b + B_SKIN)
+        player.copy_bytes(skin + S_VALUES, b + B_VALUES, 2916)
+        let values = row<f32>(skin + S_VALUES)
+        let up = player.u64_at(b + B_UP)
+        if up != 0 {
+            let ox = (player.u64_at(b + B_X) & 1).to_i64() * 4
+            let oy = (player.u64_at(b + B_Y) & 1).to_i64() * 4
+            let oz = (player.u64_at(b + B_Z) & 1).to_i64() * 4
+            for q in 0..216u64 {
+                let x = (q % 6).to_i64() - 1
+                let y = (q / 6 % 6).to_i64() - 1
+                let z = (q / 36).to_i64() - 1
+                let u = near_brick(up, ox + x, oy + y, oz + z)
+                let c = ((ox + x & 7) + (oy + y & 7) * 8 + (oz + z & 7) * 64).to_u64()
+                if u == 0 || !has_bit(u + B_LEAF, c) { continue }
+                take_side(values, row(player.u64_at(u + B_SKIN) + S_VALUES), c, x * 2, y * 2, z * 2)
+            }
+        }
+        for c in 0..512u64 {
+            if has_bit(b + B_LEAF, c) { player.put_u8(skin + S_SIGNS + c, signs_of(values, c).to_u8()) }
+        }
+    }
+}
+/// Makes the corners of the smaller cells beside a cell twice as large agree with it: where that cell sees no surface,
+/// on an edge or a side, there is none. It is cell c of the brick with the values `from`; its first corner is x, y, z in
+/// `to`.
+@overflow(wrap)
+fn take_side(to: Row<f32>, from: Row<f32>, c: u64, x: i64, y: i64, z: i64) needs { std.Unsafe } {
+    let at = (c & 7) + 9 * ((c >> 3 & 7) + 9 * (c >> 6))
+    // first the corners, then the middles of edges, then those of sides
+    for round in 0..3u64 {
+        for q in 0..27u64 {
+            let i = q % 3
+            let j = q / 3 % 3
+            let k = q / 9
+            if (i & 1) + (j & 1) + (k & 1) != round { continue }
+            let px = x + i.to_i64()
+            let py = y + j.to_i64()
+            let pz = z + k.to_i64()
+            if (px | py | pz) < 0 || px > 8 || py > 8 || pz > 8 { continue }
+            let place = px.to_u64() + 9 * (py.to_u64() + 9 * pz.to_u64())
+            if round == 0 {
+                to.set(place, from.get(at + i / 2 + 9 * (j / 2 + 9 * (k / 2))))
+                continue
+            }
+            let inside: u64 = 0
+            let all: u64 = 0
+            for a in 0..8u64 {
+                let ax = (a & 1) * 2
+                let ay = (a >> 1 & 1) * 2
+                let az = (a >> 2) * 2
+                if (i != 1 && ax != i) || (j != 1 && ay != j) || (k != 1 && az != k) { continue }
+                all += 1
+                if from.get(at + (a & 1) + 9 * ((a >> 1 & 1) + 9 * (a >> 2))) < 0.0 { inside += 1 }
+            }
+            let v = to.get(place)
+            if inside == all && !(v < 0.0) { to.set(place, -CHANGED) } else if inside == 0 && v < 0.0 { to.set(place, CHANGED) }
+        }
+    }
+}
+/// The value of a corner that counts as inside (then with a minus) or outside though the shape says otherwise.
+const CHANGED: f32 = 1.0e-20
+/// The same where it was changed to keep a thin place.
+const THIN: f32 = 1.0e-22
+@inline(always)
+fn is_changed(v: f32) -> bool { std.f32.abs(v) < 1.0e-19 }
+@inline(always)
+fn is_squeezed(v: f32) -> bool { std.f32.abs(v) < 1.0e-21 }
+/// The four cells around an edge, going around it as seen from its end: whether each lies before (0) or behind (1) the
+/// edge in the two directions that follow its own.
+const AROUND_U: [i64; 4] = [0, 1, 1, 0]
+const AROUND_V: [i64; 4] = [0, 0, 1, 1]
+/// An edge of a cell: its direction (x, y, z), and on which side of the cell it lies in the two directions that follow.
+@derive(Copy)
+struct EdgeOf { axis: u64, u: i64, v: i64 }
+@overflow(wrap) @inline(always)
+fn edge_of(e: u64) -> EdgeOf {
+    let k = (e & 3).to_i64()
+    let axis = e / 4
+    if axis == 1 { EdgeOf { axis: 1, u: k >> 1, v: k & 1 } } else { EdgeOf { axis: axis, u: k & 1, v: k >> 1 } }
+}
+@overflow(wrap) @inline(always)
+fn edge_number(axis: u64, u: i64, v: i64) -> u64 {
+    axis * 4 + (if axis == 1 { v + 2 * u } else { u + 2 * v }).to_u64()
+}
+/// One step along the axis, and in the two directions that follow it, as steps in x, y and z.
+@overflow(wrap) @inline(always)
+fn moved(axis: u64, along: i64, u: i64, v: i64) -> (i64, i64, i64) {
+    if axis == 0 { (along, u, v) } else if axis == 1 { (v, along, u) } else { (u, v, along) }
+}
+/// The smaller cell in the divided cell f that lies at one half of the edge beside place q of the ring.
+@overflow(wrap)
+fn smaller_cell(f: Found, axis: u64, half: i64, q: u64) -> Found needs { std.Unsafe } {
+    let (sx, sy, sz) = moved(axis, half, 1 - AROUND_U[q], 1 - AROUND_V[q])
+    let i = (((f.cell & 7) * 2).to_i64() + sx).to_u64()
+    let j = (((f.cell >> 3 & 7) * 2).to_i64() + sy).to_u64()
+    let k = (((f.cell >> 6) * 2).to_i64() + sz).to_u64()
+    let n = player.u64_at(f.brick + B_BELOW + (i >> 3 | j >> 3 << 1 | k >> 3 << 2) * 8)
+    let s = (i & 7) + (j & 7) * 8 + (k & 7) * 64
+    let what = if n == 0 { CELL_NONE } else if has_bit(n + B_LEAF, s) { CELL_OF_MESH } else if has_bit(n + B_SPLIT, s) { CELL_DIVIDED } else {
+        CELL_NONE
+    }
+    Found { what: what, brick: n, cell: s }
+}
+/// The value at one end of the edge of cell f beside place q of the ring.
+@overflow(wrap)
+fn value_beside(f: Found, axis: u64, end: i64, q: u64) -> f32 needs { std.Unsafe } {
+    let (x, y, z) = moved(axis, end, 1 - AROUND_U[q], 1 - AROUND_V[q])
+    let at = (f.cell & 7) + x.to_u64() + 9 * ((f.cell >> 3 & 7) + y.to_u64() + 9 * ((f.cell >> 6) + z.to_u64()))
+    row<f32>(player.u64_at(f.brick + B_SKIN) + S_VALUES).get(at)
+}
+/// Notes the places beside cut edges where there is no cell yet, though the surface passes there.
+@c_fn("player_find_gaps") @overflow(wrap)
+pub fn find_gaps(index: i64, argument: u64) {
+    provide { std.Unsafe, player.Machine } {
+        let t = row<Tree>(argument).get(0)
+        let b = t.skins.get(index.to_u64())
+        let level = player.u64_at(b + B_LEVEL)
+        let skin = player.u64_at(b + B_SKIN)
+        let bx = player.u64_at(b + B_X).to_i64() * 8
+        let by = player.u64_at(b + B_Y).to_i64() * 8
+        let bz = player.u64_at(b + B_Z).to_i64() * 8
+        let notes = row<Pile<u64>>(b + B_NOTES).get(0)
+        notes.count = 0
+        for c in 0..512u64 {
+            if !has_bit(b + B_LEAF, c) { continue }
+            let m = player.u8_at(skin + S_SIGNS + c).to_u64()
+            if m == 0 || m == 255 { continue }
+            for e in 0..12u64 {
+                if (m >> EDGES[e][0] ^ m >> EDGES[e][1]) & 1 == 0 { continue }
+                let g = edge_of(e)
+                for q in 0..4u64 {
+                    let (dx, dy, dz) = moved(g.axis, 0, g.u + AROUND_U[q] - 1, g.v + AROUND_V[q] - 1)
+                    let x = (c & 7).to_i64() + dx
+                    let y = (c >> 3 & 7).to_i64() + dy
+                    let z = (c >> 6).to_i64() + dz
+                    let f = stands_at(b, x, y, z)
+                    if f.what == CELL_NONE {
+                        notes.push(cell_note(level, bx + x, by + y, bz + z))
+                    } else if f.what == CELL_DIVIDED {
+                        // The smaller cell at the half of the edge that is cut. If one of the two is there, it
+                        // knows the value between them
+                        let first = smaller_cell(f, g.axis, 0, q)
+                        let second = smaller_cell(f, g.axis, 1, q)
+                        let at = (c & 7) + 9 * ((c >> 3 & 7) + 9 * (c >> 6))
+                        let v = row<f32>(skin + S_VALUES).from(at)
+                        let p = EDGES[e][0]
+                        let r = EDGES[e][1]
+                        let a = v.get((p & 1) + 9 * ((p >> 1 & 1) + 9 * (p >> 2)))
+                        let d = v.get((r & 1) + 9 * ((r >> 1 & 1) + 9 * (r >> 2)))
+                        let m = (a + d) / 2.0
+                        if first.what == CELL_OF_MESH {
+                            m = value_beside(first, g.axis, 1, q)
+                        } else if second.what == CELL_OF_MESH {
+                            m = value_beside(second, g.axis, 0, q)
+                        }
+                        let half: i64 = if (a < 0.0) != (m < 0.0) { 0 } else { 1 }
+                        let (sx, sy, sz) = moved(g.axis, half, 1 - AROUND_U[q], 1 - AROUND_V[q])
+                        if (if half == 0 { first } else { second }).what == CELL_NONE {
+                            notes.push(cell_note(level + 1, (bx + x) * 2 + sx, (by + y) * 2 + sy, (bz + z) * 2 + sz))
+                        }
+                    }
+                }
+            }
+        }
+        row<Pile<u64>>(b + B_NOTES).set(0, notes)
+    }
+}
+@overflow(wrap) @inline(always)
+fn cell_note(level: u64, x: i64, y: i64, z: i64) -> u64 {
+    level << 57 | (x + 1).to_u64() << 38 | (y + 1).to_u64() << 19 | (z + 1).to_u64()
+}
+/// Finishes the tree: neighbours of nearly the same size, and no place on the surface without a cell.
+@overflow(wrap)
+fn close_tree(mut t: Tree, at: u64) needs { std.Unsafe, player.Machine, Work } {
+    let rounds: u64 = 0
+    loop {
+        smooth_levels(mut t, at)
+        // Skins for all bricks that have cells of the mesh
+        t.skins.count = 0
+        for level in 0..t.last + 1 {
+            let all = bricks_of(t, level)
+            for i in 0..all.count {
+                let b = all.get(i)
+                if !any_bit(b + B_LEAF) { continue }
+                t.skins.push(b)
+                if player.u64_at(b + B_SKIN) == 0 { player.put_u64(b + B_SKIN, claim(SKIN_BYTES)) }
+            }
+        }
+        for level in 0..t.last + 1 {
+            t.level = level
+            row<Tree>(at).set(0, t)
+            player.parallel(Work.draw_skin().raw(), at, t.skins.count)
+        }
+        player.parallel(Work.find_gaps().raw(), at, t.skins.count)
+        t.work.count = 0
+        for i in 0..t.skins.count {
+            let notes = row<Pile<u64>>(t.skins.get(i) + B_NOTES).get(0)
+            for k in 0..notes.count { t.work.push(notes.get(k)) }
+        }
+        let opened = open_cells(mut t)
+        look_down(mut t, at, 0, false)
+        rounds += 1
+        if opened == 0 || rounds > 200 { break }
+    }
+    row<Tree>(at).set(0, t)
+}
+/// Makes all cells on the list. Each may show where the next one is missing. How many are new?
+@overflow(wrap)
+fn open_cells(mut t: Tree) -> u64 needs { std.Unsafe, player.Machine, Work } {
+    let opened: u64 = 0
+    let k: u64 = 0
+    while k < t.work.count {
+        if open_cell(mut t, t.work.get(k)) { opened += 1 }
+        k += 1
+    }
+    opened
+}
+/// Makes a noted cell a cell of the mesh and notes the cells that are missing beside it. False if there was nothing to
+/// make: it is a cell of the mesh already, or part of a larger one that was made since, or lies outside of everything.
+@overflow(wrap)
+fn open_cell(mut t: Tree, note: u64) -> bool needs { std.Unsafe, player.Machine, Work } {
+    let level = note >> 57
+    let x = (note >> 38 & 0x7ffff).to_i64() - 1
+    let y = (note >> 19 & 0x7ffff).to_i64() - 1
+    let z = (note & 0x7ffff).to_i64() - 1
+    let end = (ACROSS << level).to_i64()
+    if x < 0 || y < 0 || z < 0 || x >= end || y >= end || z >= end { return false }
+    for k in 1..level + 1 {
+        let u = brick_at(t, level - k, x >> k.to_i64() >> 3, y >> k.to_i64() >> 3, z >> k.to_i64() >> 3)
+        if u == 0 { continue }
+        let c = ((x >> k.to_i64() & 7) + (y >> k.to_i64() & 7) * 8 + (z >> k.to_i64() & 7) * 64).to_u64()
+        if has_bit(u + B_LEAF, c) || has_bit(u + B_LOOK, c) { return false }
+    }
+    let b = ready_brick(mut t, level, x.to_u64() >> 3, y.to_u64() >> 3, z.to_u64() >> 3)
+    let c = ((x & 7) + (y & 7) * 8 + (z & 7) * 64).to_u64()
+    if has_bit(b + B_LEAF, c) || has_bit(b + B_SPLIT, c) { return false }
+    if level > 0 { keep_divided(mut t, level - 1, x.to_u64() >> 1, y.to_u64() >> 1, z.to_u64() >> 1) }
+    if has_bit(b + B_LOOK, c) { return false }
+    let p = Places { at: claim(places_bytes(16) + 64), count: 0 }
+    for q in 0..8u64 {
+        let v = t.corner(level, x.to_u64() + (q & 1), y.to_u64() + (q >> 1 & 1), z.to_u64() + (q >> 2))
+        p.push(v.x, v.y, v.z)
+    }
+    let out = row<f32>(p.at + 256)
+    t.ask(p, out)
+    if level < t.last {
+        // Perhaps it has to be divided; somebody must look at it
+        put_bit(b + B_LOOK, c)
+        put_bit(b + B_WANTED, c)
+    } else {
+        keep_thin_block(t, out, 2, x.to_u64(), y.to_u64(), z.to_u64())
+        put_bit(b + B_LEAF, c)
+    }
+    let to = row<f32>(b + B_VALUES).from((c & 7) + 9 * ((c >> 3 & 7) + 9 * (c >> 6)))
+    let m: u64 = 0
+    for q in 0..8u64 {
+        to.set((q & 1) + 9 * ((q >> 1 & 1) + 9 * (q >> 2)), out.get(q))
+        if out.get(q) < 0.0 { m |= 1u64 << q }
+    }
+    release(p.at)
+    if level < t.last { return true }
+    for e in 0..12u64 {
+        if (m >> EDGES[e][0] ^ m >> EDGES[e][1]) & 1 == 0 { continue }
+        let g = edge_of(e)
+        for q in 0..4u64 {
+            let (dx, dy, dz) = moved(g.axis, 0, g.u + AROUND_U[q] - 1, g.v + AROUND_V[q] - 1)
+            let f = stands_at(b, (c & 7).to_i64() + dx, (c >> 3 & 7).to_i64() + dy, (c >> 6).to_i64() + dz)
+            if f.what == CELL_NONE { t.work.push(cell_note(level, x + dx, y + dy, z + dz)) }
+        }
+    }
+    true
+}
+
+// ---------------------------------------------------------------- points
+/// An edge that the surface cuts: its first end, its length and axis, the values at its ends, and the points of the
+/// cells around it (the last is NONE if there are three). Then the place on the surface and the direction there.
+@derive(Copy) @repr(C)
+struct Edge { from: Point, size: f32, axis: u32, a: f32, b: f32, spots: [u32; 4], at: Point, ahead: Point }
+/// A point of the mesh: the middle and size of its cell, the way out of the shape there, and in how many directions the
+/// planes around it hold it; `free`: how far it may be from the middle, in cells.
+@derive(Copy) @repr(C)
+struct Spot { middle: Point, size: f32, ahead: Point, held: u32, free: f32 }
+
+/// The four cells around edge e of cell c if this cell is the one that has to deal with it.
+@derive(Copy)
+struct Ring { mine: bool, cells: [Found; 4] }
+@overflow(wrap)
+fn ring_of(b: u64, c: u64, e: u64) -> Ring needs { std.Unsafe } {
+    let g = edge_of(e)
+    let none = Found { what: CELL_NONE, brick: 0, cell: 0 }
+    let r = Ring { mine: false, cells: [none; 4] }
+    let first = true
+    for q in 0..4u64 {
+        let (dx, dy, dz) = moved(g.axis, 0, g.u + AROUND_U[q] - 1, g.v + AROUND_V[q] - 1)
+        let f = stands_at(b, (c & 7).to_i64() + dx, (c >> 3 & 7).to_i64() + dy, (c >> 6).to_i64() + dz)
+        // Its halves belong to the smaller cells
+        if f.what == CELL_DIVIDED { return r }
+        if f.what == CELL_OF_MESH && first {
+            if f.brick != b || f.cell != c { return r }
+            first = false
+        }
+        r.cells[q] = f
+    }
+    r.mine = true
+    r
+}
+/// Gives every cell of brick b its points, and counts its edges.
+@c_fn("player_count_points") @overflow(wrap)
+pub fn count_points(index: i64, argument: u64) {
+    provide { std.Unsafe } {
+        let t = row<Tree>(argument).get(0)
+        let b = t.skins.get(index.to_u64())
+        let skin = player.u64_at(b + B_SKIN)
+        let last = player.u64_at(b + B_LEVEL) == t.last
+        let n: u32 = 0
+        let edges: u32 = 0
+        for c in 0..512u64 {
+            if !has_bit(b + B_LEAF, c) { continue }
+            row<u16>(skin + S_POINTS).set(c, n.to_u16())
+            let m = player.u8_at(skin + S_SIGNS + c).to_u64()
+            if m == 0 || m == 255 { continue }
+            n += if last { t.cases.get(m * 16 + PIECES).to_u32() } else { 1 }
+            for e in 0..12u64 {
+                if (m >> EDGES[e][0] ^ m >> EDGES[e][1]) & 1 != 0 && ring_of(b, c, e).mine { edges += 1 }
+            }
+        }
+        player.put_u32(b + B_POINTS, n)
+        player.put_u32(b + B_EDGES, edges)
+    }
+}
+/// The number of the point of cell f that belongs to its edge beside place q of the ring.
+@overflow(wrap)
+fn point_at(t: Tree, f: Found, axis: u64, q: u64) -> u32 needs { std.Unsafe } {
+    if f.what == CELL_NONE { return NONE }
+    let skin = player.u64_at(f.brick + B_SKIN)
+    let p = player.u32_at(f.brick + B_FIRST) + row<u16>(skin + S_POINTS).get(f.cell).to_u32()
+    if f.what == CELL_LARGER || player.u64_at(f.brick + B_LEVEL) != t.last { return p }
+    let e = edge_number(axis, 1 - AROUND_U[q], 1 - AROUND_V[q])
+    p + t.cases.get(player.u8_at(skin + S_SIGNS + f.cell).to_u64() * 16 + e).to_u32()
+}
+@c_fn("player_list_edges") @overflow(wrap)
+pub fn list_edges(index: i64, argument: u64) {
+    provide { std.Unsafe } {
+        let t = row<Tree>(argument).get(0)
+        let b = t.skins.get(index.to_u64())
+        let level = player.u64_at(b + B_LEVEL)
+        let h = t.size(level)
+        let skin = player.u64_at(b + B_SKIN)
+        let x = player.u64_at(b + B_X) * 8
+        let y = player.u64_at(b + B_Y) * 8
+        let z = player.u64_at(b + B_Z) * 8
+        let to = player.u32_at(b + B_FIRST_EDGE).to_u64()
+        for c in 0..512u64 {
+            if !has_bit(b + B_LEAF, c) { continue }
+            let m = player.u8_at(skin + S_SIGNS + c).to_u64()
+            if m == 0 || m == 255 { continue }
+            let p = player.u32_at(b + B_FIRST).to_u64() + row<u16>(skin + S_POINTS).get(c).to_u64()
+            let n = if level == t.last { t.cases.get(m * 16 + PIECES).to_u64() } else { 1 }
+            let low = t.corner(level, x + (c & 7), y + (c >> 3 & 7), z + (c >> 6))
+            let half = h * 0.5
+            for i in 0..n {
+                t.spots.set(p + i, Spot { middle: low.plus(point(half, half, half)), size: h, ahead: point(0.0, 0.0, 0.0), held: 0, free: 0.5 })
+            }
+            let v = row<f32>(skin + S_VALUES).from((c & 7) + 9 * ((c >> 3 & 7) + 9 * (c >> 6)))
+            for e in 0..12u64 {
+                let c0 = EDGES[e][0]
+                let c1 = EDGES[e][1]
+                if (m >> c0 ^ m >> c1) & 1 == 0 { continue }
+                let r = ring_of(b, c, e)
+                if !r.mine { continue }
+                let axis = e / 4
+                let a = v.get((c0 & 1) + 9 * ((c0 >> 1 & 1) + 9 * (c0 >> 2)))
+                let d = v.get((c1 & 1) + 9 * ((c1 >> 1 & 1) + 9 * (c1 >> 2)))
+                // Around the edge so that the face is seen from outside, each point once
+                let spots: [u32; 4] = [NONE; 4]
+                let k: u64 = 0
+                for q in 0..4u64 {
+                    let w = if a < 0.0 { q } else { 3 - q }
+                    let s = point_at(t, r.cells[w], axis, w)
+                    if s == NONE || (k > 0 && spots[k - 1] == s) || (q == 3 && spots[0] == s) { continue }
+                    spots[k] = s
+                    k += 1
+                }
+                let from = t.corner(level, x + (c & 7) + (c0 & 1), y + (c >> 3 & 7) + (c0 >> 1 & 1), z + (c >> 6) + (c0 >> 2))
+                let o = point(0.0, 0.0, 0.0)
+                t.edges.set(to, Edge { from: from, size: h, axis: axis.to_u32(), a: a, b: d, spots: spots, at: o, ahead: o })
+                to += 1
+            }
+        }
+    }
+}
+/// Cut edges, or points, in one piece of work.
+const EDGES_AT_ONCE: u64 = 256
+@overflow(wrap) @inline(always)
+fn along(e: Edge, w: f32) -> Point {
+    let d = w * e.size
+    if e.axis == 0 { point(e.from.x + d, e.from.y, e.from.z) } else if e.axis == 1 { point(e.from.x, e.from.y + d, e.from.z) } else {
+        point(e.from.x, e.from.y, e.from.z + d)
+    }
+}
+/// Finds the first place from the first end on where an edge goes from one side to the other, step by step.
+@overflow(wrap)
+fn search_edge(t: Tree, edge: Edge) -> Edge needs { std.Unsafe, player.Machine, Work } {
+    let e = edge
+    let p = Places { at: claim(places_bytes(16) + 64), count: 0 }
+    let out = row<f32>(p.at + 256)
+    let low: f32 = 0.0
+    let step: f32 = 1.0 / 17.0
+    for _ in 0..2u64 {
+        p.count = 0
+        for i in 0..16u64 {
+            let q = along(e, low + step * (i + 1).to_f32())
+            p.push(q.x, q.y, q.z)
+        }
+        t.ask(p, out)
+        let k: u64 = 0
+        while k < 16 && (out.get(k) < 0.0) == (e.a < 0.0) { k += 1 }
+        low += step * k.to_f32()
+        step /= 17.0
+    }
+    e.at = along(e, low + step * 8.5)
+    p.count = 0
+    p.push_around(e.at.x, e.at.y, e.at.z, e.size * 0.01)
+    t.ask(p, out)
+    e.ahead = slope(out, 0).unit()
+    release(p.at)
+    e
+}
+/// Finds where the surface cuts each edge and how it stands there.
+@c_fn("player_cut_edges") @overflow(wrap)
+pub fn cut_edges(index: i64, argument: u64) {
+    provide { std.Unsafe, player.Machine, Work } {
+        let t = row<Tree>(argument).get(0)
+        let from = index.to_u64() * EDGES_AT_ONCE
+        let n = std.num.min(EDGES_AT_ONCE, t.edge_count - from)
+        let block = claim(places_bytes(EDGES_AT_ONCE * 4) + EDGES_AT_ONCE * 48 + 1024)
+        let s = Shelf { at: block }
+        let out = s.take<f32>(EDGES_AT_ONCE * 4)
+        let low = s.take<Point>(EDGES_AT_ONCE)
+        let high = s.take<Point>(EDGES_AT_ONCE)
+        let open = s.take<u32>(EDGES_AT_ONCE)
+        let p = Places { at: s.at, count: 0 }
+        // x: the way along the edge, y: the value there; z of `high` is the best guess
+        let left: u64 = 0
+        for i in 0..n {
+            let e = t.edges.get(from + i)
+            low.set(i, point(0.0, e.a, 0.0))
+            high.set(i, point(1.0, e.b, clamp(e.a / (e.a - e.b), 0.001, 0.999)))
+            if is_changed(e.a) || is_changed(e.b) {
+                // The surface may not be on this edge at all. The nearest place to the end that is as it should be
+                high.set(i, point(1.0, e.b, if is_changed(e.a) { 1.0 } else { 0.0 }))
+                continue
+            }
+            open.set(left, i.to_u32())
+            left += 1
+        }
+        for round in 0..4u64 {
+            if left == 0 { break }
+            p.count = 0
+            for k in 0..left {
+                let i = open.get(k).to_u64()
+                let q = along(t.edges.get(from + i), high.get(i).z)
+                p.push(q.x, q.y, q.z)
+            }
+            t.ask(p, out)
+            let o: u64 = 0
+            for k in 0..left {
+                let i = open.get(k)
+                let d = out.get(k)
+                let a = low.get(i.to_u64())
+                let b = high.get(i.to_u64())
+                if std.f32.abs(d) < 0.02 * t.edges.get(from + i.to_u64()).size { continue }
+                if (d < 0.0) == (a.y < 0.0) {
+                    a = point(b.z, d, 0.0)
+                } else {
+                    b = point(b.z, d, 0.0)
+                }
+                // between the two, but never right beside one of them
+                b.z = a.x + (b.x - a.x) * clamp(a.y / (a.y - b.y), 0.1, 0.9)
+                low.set(i.to_u64(), a)
+                high.set(i.to_u64(), b)
+                open.set(o, i)
+                o += 1
+            }
+            left = o
+        }
+        p.count = 0
+        for i in 0..n {
+            let e = t.edges.get(from + i)
+            let q = along(e, high.get(i).z)
+            p.push_around(q.x, q.y, q.z, e.size * 0.03)
+        }
+        t.ask(p, out)
+        for i in 0..n {
+            let e = t.edges.get(from + i)
+            let g = slope(out, i * 4).times(0.25 / (e.size * 0.03))
+            let r = g.dot(g)
+            e.at = along(e, high.get(i).z)
+            let way = (if e.axis == 0 { g.x } else if e.axis == 1 { g.y } else { g.z }) * (if e.a < 0.0 { 1.0 } else { -1.0 })
+            if (way < 0.0 || r < 0.3) && !is_changed(e.a) && !is_changed(e.b) {
+                // This is the wrong side of something thin
+                t.edges.set(from + i, search_edge(t, e))
+                continue
+            }
+            if r > 0.01 {
+                let d = clamp(middle_of_four(out, i * 4) / r, -2.0 * e.size, 2.0 * e.size)
+                e.at = e.at.minus(g.times(d))
+                e.ahead = g.unit()
+            } else {
+                let w: f32 = if e.a < 0.0 { 1.0 } else { -1.0 }
+                e.ahead = if e.axis == 0 { point(w, 0.0, 0.0) } else if e.axis == 1 { point(0.0, w, 0.0) } else { point(0.0, 0.0, w) }
+            }
+            t.edges.set(from + i, e)
+        }
+        release(block)
+    }
+}
+/// The place on the surface near q for the point of a cell, and the direction there.
+@overflow(wrap)
+fn onto_surface(t: Tree, start: Point, c: Spot) -> (Point, Point) needs { std.Unsafe, player.Machine, Work } {
+    let p = Places { at: claim(places_bytes(16) + 64), count: 0 }
+    let out = row<f32>(p.at + 256)
+    let ahead = c.ahead
+    let q = start
+    let e = c.size * 0.03
+    for _ in 0..3u64 {
+        p.count = 0
+        p.push_around(q.x, q.y, q.z, e)
+        t.ask(p, out)
+        let g = slope(out, 0).times(0.25 / e)
+        let r = g.dot(g)
+        if r < 0.05 { break }
+        ahead = g.unit()
+        let w = q.minus(c.middle).times(1.0 / c.size)
+        let d = clamp(middle_of_four(out, 0) / r, -0.5 * c.size, 0.5 * c.size)
+        q = c.middle.plus(way_inside(w, w.minus(g.times(d / c.size)), c.free).times(c.size))
+    }
+    release(p.at)
+    (q, ahead)
+}
+/// From a place in a cell towards another, but not farther out than `far` from the middle.
+@inline(always)
+fn way_inside(from: Point, to: Point, far: f32) -> Point {
+    let a = point(clamp(from.x, -far, far), clamp(from.y, -far, far), clamp(from.z, -far, far))
+    let d = to.minus(a)
+    let w = least(1.0, least(part_inside(a.x, d.x, far), least(part_inside(a.y, d.y, far), part_inside(a.z, d.z, far))))
+    a.plus(d.times(w))
+}
+@inline(always)
+fn part_inside(a: f32, d: f32, far: f32) -> f32 {
+    if d > 1.0e-6 { (far - a) / d } else if d < -1.0e-6 { (-far - a) / d } else { 1.0 }
+}
+/// Puts each point where the planes at its edges meet, or, where they are nearly one plane, in their middle; then onto
+/// the surface.
+@c_fn("player_place_spots") @overflow(wrap)
+pub fn place_spots(index: i64, argument: u64) {
+    provide { std.Unsafe, player.Machine, Work } {
+        let t = row<Tree>(argument).get(0)
+        let from = index.to_u64() * EDGES_AT_ONCE
+        let n = std.num.min(EDGES_AT_ONCE, t.count - from)
+        let block = claim(places_bytes(EDGES_AT_ONCE) + EDGES_AT_ONCE * 4 + 256)
+        let s = Shelf { at: block }
+        let out = s.take<f32>(EDGES_AT_ONCE)
+        let p = Places { at: s.at, count: 0 }
+        // points whose planes look in too many directions to say which way is out
+        let astray = Pile.new<u32>()
+        for i in 0..n {
+            let c = t.spots.get(from + i)
+            let r = 1.0 / c.size
+            let planes = Planes.new()
+            let free: f32 = 0.5
+            for k in t.starts.get(from + i).to_u64()..t.starts.get(from + i + 1).to_u64() {
+                let e = t.edges.get(t.around.get(k).to_u64())
+                planes.add(e.ahead, e.at.minus(c.middle).times(r))
+                if is_squeezed(e.a) || is_squeezed(e.b) { free = 1.2 }
+            }
+            let v = planes.solve(BENDS)
+            let m = planes.sum.times(1.0 / most(planes.n, 1.0))
+            // If they meet in another cell, as far on the way there as this one goes. Points that stay in their cells
+            // cannot make folded faces
+            c.ahead = planes.ahead.unit()
+            c.held = v.held.to_u32()
+            if planes.ahead.length() < 0.7 * planes.n { astray.push((from + i).to_u32()) }
+            c.free = free
+            t.spots.set(from + i, c)
+            t.points.set(from + i, c.middle.plus(way_inside(m, v.p, free).times(c.size)))
+        }
+        for _ in 0..2u64 {
+            p.count = 0
+            for i in 0..n {
+                let q = t.points.get(from + i)
+                p.push(q.x, q.y, q.z)
+            }
+            t.ask(p, out)
+            for i in 0..n {
+                let c = t.spots.get(from + i)
+                let r = 1.0 / c.size
+                let d = clamp(out.get(i), -0.4 * c.size, 0.4 * c.size)
+                let q = t.points.get(from + i).minus(c.middle).times(r)
+                t.points.set(from + i, c.middle.plus(way_inside(q, q.minus(c.ahead.times(d * r)), c.free).times(c.size)))
+            }
+        }
+        for i in 0..astray.count {
+            let k = astray.get(i).to_u64()
+            let c = t.spots.get(k)
+            let (q, ahead) = onto_surface(t, t.points.get(k), c)
+            t.points.set(k, q)
+            c.ahead = ahead
+            t.spots.set(k, c)
+        }
+        astray.release()
+        release(block)
+    }
+}
+
+// ---------------------------------------------------------------- faces
+/// The direction of a triangle, as long as twice its area.
+@inline(always)
+fn across(a: Point, b: Point, c: Point) -> Point { b.minus(a).cross(c.minus(a)) }
+/// How well a triangle looks the way the surface does: 1 fully, below 0 it is folded over.
+@inline(always)
+fn agrees(a: Point, b: Point, c: Point, ahead: Point) -> f32 {
+    let n = across(a, b, c)
+    let l = n.length()
+    if l < 1.0e-12 { 0.0 } else { n.dot(ahead) / l }
+}
+/// The face around an edge: joined across one way or the other, how well does the worse of its two triangles look?
+@derive(Copy)
+struct Ways { one: f32, two: f32 }
+@overflow(wrap)
+fn ways_of(t: Tree, e: Edge) -> Ways needs { std.Unsafe } {
+    let a = t.points.get(e.spots[0].to_u64())
+    let b = t.points.get(e.spots[1].to_u64())
+    let c = t.points.get(e.spots[2].to_u64())
+    if e.spots[3] == NONE {
+        let w = agrees(a, b, c, e.ahead)
+        return Ways { one: w, two: w }
+    }
+    let d = t.points.get(e.spots[3].to_u64())
+    Ways {
+        one: least(agrees(a, b, c, e.ahead), agrees(a, c, d, e.ahead)), two: least(agrees(b, c, d, e.ahead), agrees(b, d, a, e.ahead)),
+    }
+}
+/// Below this a triangle needs help.
+const FOLDED: f32 = 0.1
+@c_fn("player_find_folds") @overflow(wrap)
+pub fn find_folds(index: i64, argument: u64) {
+    provide { std.Unsafe } {
+        let t = row<Tree>(argument).get(0)
+        let from = index.to_u64() * EDGES_AT_ONCE
+        for i in from..std.num.min(from + EDGES_AT_ONCE, t.edge_count) {
+            let w = ways_of(t, t.edges.get(i))
+            row<u8>(t.found.at).set(i, if most(w.one, w.two) < FOLDED { 1 } else { 0 })
+        }
+    }
+}
+/// How badly the faces around point p are folded.
+@overflow(wrap)
+fn folds_at(t: Tree, p: u64) -> f32 needs { std.Unsafe } {
+    let sum: f32 = 0.0
+    for k in t.starts.get(p).to_u64()..t.starts.get(p + 1).to_u64() {
+        let w = ways_of(t, t.edges.get(t.around.get(k).to_u64()))
+        sum += most(FOLDED - most(w.one, w.two), 0.0)
+    }
+    sum
+}
+/// Where the shape is finer than the cells, faces can come out folded. Their points move towards the middle of the
+/// points around them, along the surface, as long as that helps.
+@overflow(wrap)
+fn unfold(t: Tree) needs { std.Unsafe, player.Machine, Work } {
+    let named = Pile.new<u32>()
+    for i in 0..t.edge_count {
+        if row<u8>(t.found.at).get(i) == 0 { continue }
+        let s = t.edges.get(i).spots
+        for k in 0..4u64 { if s[k] != NONE { named.push(s[k]) } }
+    }
+    for _ in 0..4u64 {
+        let changed = false
+        for i in 0..named.count {
+            let p = named.get(i).to_u64()
+            let old = folds_at(t, p)
+            if old <= 0.0 { continue }
+            let before = t.points.get(p)
+            let sum = point(0.0, 0.0, 0.0)
+            let n: f32 = 0.0
+            for k in t.starts.get(p).to_u64()..t.starts.get(p + 1).to_u64() {
+                let s = t.edges.get(t.around.get(k).to_u64()).spots
+                for q in 0..4u64 {
+                    if s[q] == NONE || s[q].to_u64() == p { continue }
+                    sum = sum.plus(t.points.get(s[q].to_u64()))
+                    n += 1.0
+                }
+            }
+            let middle = sum.times(1.0 / n)
+            let best = before
+            for w in 1..4u64 {
+                let (q, _) = onto_surface(t, before.plus(middle.minus(before).times(w.to_f32() / 3.0)), t.spots.get(p))
+                t.points.set(p, q)
+                let now = folds_at(t, p)
+                if now < old - 0.001 {
+                    old = now
+                    best = q
+                    changed = true
+                }
+            }
+            t.points.set(p, best)
+        }
+        if !changed { break }
+    }
+    named.release()
+}
+/// Two triangles for each cut edge with four cells around it, one for each with three. Four points are joined across the
+/// way that lies nearer to the surface.
+@c_fn("player_join_points") @overflow(wrap)
+pub fn join_points(index: i64, argument: u64) {
+    provide { std.Unsafe, player.Machine, Work } {
+        let t = row<Tree>(argument).get(0)
+        let from = index.to_u64() * EDGES_AT_ONCE
+        let n = std.num.min(EDGES_AT_ONCE, t.edge_count - from)
+        let block = claim(places_bytes(EDGES_AT_ONCE * 2) + EDGES_AT_ONCE * 9 + 512)
+        let s = Shelf { at: block }
+        let out = s.take<f32>(EDGES_AT_ONCE * 2)
+        let turned = s.take<u8>(EDGES_AT_ONCE)
+        let p = Places { at: s.at, count: 0 }
+        for i in 0..n {
+            let e = t.edges.get(from + i)
+            turned.set(i, 0)
+            if e.spots[3] == NONE { continue }
+            let q: [Point; 4] = [point(0.0, 0.0, 0.0); 4]
+            for k in 0..4u64 { q[k] = t.points.get(e.spots[k].to_u64()) }
+            let m = q[0].plus(q[2]).times(0.5)
+            let w = q[1].plus(q[3]).times(0.5)
+            let ways = ways_of(t, e)
+            if ways.one < 0.2 || ways.two < 0.2 {
+                turned.set(i, if ways.two > ways.one { 1 } else { 0 })
+            } else if std.f32.abs(m.minus(w).dot(e.ahead)) > 0.01 * e.size {
+                turned.set(i, 2)
+                p.push(m.x, m.y, m.z)
+                p.push(w.x, w.y, w.z)
+            } else {
+                let a = q[0].minus(q[2])
+                let b = q[1].minus(q[3])
+                turned.set(i, if b.dot(b) < a.dot(a) { 1 } else { 0 })
+            }
+        }
+        t.ask(p, out)
+        let k: u64 = 0
+        let to = t.firsts.get(index.to_u64()).to_u64() * 3
+        for i in 0..n {
+            let e = t.edges.get(from + i)
+            let way = turned.get(i)
+            if way == 2 {
+                way = if std.f32.abs(out.get(k + 1)) < std.f32.abs(out.get(k)) { 1 } else { 0 }
+                k += 2
+            }
+            let w = way.to_u64()
+            t.corners.set(to, e.spots[w])
+            t.corners.set(to + 1, e.spots[w + 1])
+            t.corners.set(to + 2, e.spots[w + 2])
+            to += 3
+            if e.spots[3] == NONE { continue }
+            t.corners.set(to, e.spots[w])
+            t.corners.set(to + 1, e.spots[w + 2])
+            t.corners.set(to + 2, e.spots[(w + 3) & 3])
+            to += 3
+        }
+        release(block)
+    }
+}
+
+// ---------------------------------------------------------------- all together
+/// The mesh of a part, and what the steps after it need to know about its points.
+@derive(Copy)
+pub struct Detailed {
+    mesh: Mesh
+    /// for each point the size of its cell, and the way out of the shape as far as the mesh knows it
+    sizes: Row<f32>
+    ahead: Row<Point>
+    /// the size of the smallest cells
+    fine: f32
+    /// how many places the shape was asked for
+    asked: u64
+}
+pub fn Detailed.release(mut d: Detailed) needs { std.Unsafe, player.Machine } {
+    d.mesh.release()
+    d.sizes.release()
+    d.ahead.release()
+}
+/// The size of the smallest cells for a model.
+pub fn Model.detail(m: Model) -> f32 {
+    if m.finest > 0.0 { return m.finest }
+    most(m.reach * 2.0 / 1500.0, 0.0003)
+}
+/// Makes the mesh of a part with cells as small as the model says. Empty if the shape has no surface within its reach.
+@overflow(wrap)
+pub fn detailed_mesh(model: Model) -> Detailed needs { std.Unsafe, player.Machine, Work } {
+    let at = claim(std.mem.size_of<Tree>())
+    let side = model.reach * 2.06
+    let fine = least(model.detail(), side / ACROSS.to_f32())
+    let last: u64 = 0
+    while fine * (ACROSS << last).to_f32() < side && last < DEEPEST - 1 { last += 1 }
+    let step = fine * (1u64 << last).to_f32()
+    // Many shapes are made of round numbers. A corner that is a little off keeps sides of boxes away from the net.
+    let whole = step * ACROSS.to_f32()
+    let o = point(0.0, 0.0, 0.0)
+    let t = Tree {
+        model: model, low: point(-whole * 0.5 - fine * 0.3183, -whole * 0.5 - fine * 0.4142, -whole * 0.5 - fine * 0.2361),
+        step: step, fine: fine, slack: fine * SLACK, last: last, level: 0, lists: row(claim(DEEPEST * 24)), table: row(claim(4096 * 8)),
+        places: 4096, cases: row(claim(4096)), asked: row(claim(64)), skins: Pile.new<u64>(), work: Pile.new<u64>(), looks: Pile.new<u64>(), found: row(0),
+        edges: row(0), edge_count: 0, spots: row(0), points: row(0), count: 0, starts: row(0), around: row(0), corners: row(0),
+        firsts: row(0), corner_count: 0,
+    }
+    player.zero_bytes(t.lists.at, DEEPEST * 24)
+    player.zero_bytes(t.table.at, 4096 * 8)
+    t.asked.set(0, 0)
+    make_cases(t.cases)
+    grow_tree(mut t, at)
+    close_tree(mut t, at)
+    let d = Detailed { mesh: Mesh.new(), sizes: row(0), ahead: row(0), fine: fine, asked: 0 }
+    mesh_of_tree(mut t, at, mut d)
+    d.asked = t.asked.get(0) & 0xffff_ffff
+    d.fine = t.fine
+    for level in 0..DEEPEST {
+        let all = t.lists.get(level)
+        for i in 0..all.count {
+            let b = all.get(i)
+            release(player.u64_at(b + B_SKIN))
+            row<Pile<u64>>(b + B_NOTES).get(0).row().release()
+            release(b)
+        }
+        all.release()
+    }
+    t.lists.release()
+    t.table.release()
+    t.cases.release()
+    t.asked.release()
+    t.skins.release()
+    t.work.release()
+    t.looks.release()
+    release(at)
+    d
+}
+/// The points and triangles of a finished tree.
+@overflow(wrap)
+fn mesh_of_tree(mut t: Tree, at: u64, mut d: Detailed) needs { std.Unsafe, player.Machine, Work } {
+    let bricks = t.skins.count
+    if bricks == 0 { return }
+    player.parallel(Work.count_points().raw(), at, bricks)
+    for i in 0..bricks {
+        let b = t.skins.get(i)
+        player.put_u32(b + B_FIRST, t.count.to_u32())
+        player.put_u32(b + B_FIRST_EDGE, t.edge_count.to_u32())
+        t.count += player.u32_at(b + B_POINTS).to_u64()
+        t.edge_count += player.u32_at(b + B_EDGES).to_u64()
+    }
+    let np = t.count
+    let ne = t.edge_count
+    if np == 0 || ne == 0 { return }
+    t.edges = row(claim(ne * std.mem.size_of<Edge>()))
+    t.spots = row(claim(np * std.mem.size_of<Spot>()))
+    d.mesh.points.reserve(np)
+    d.mesh.points.count = np
+    t.points = d.mesh.points.row()
+    row<Tree>(at).set(0, t)
+    player.parallel(Work.list_edges().raw(), at, bricks)
+    // The edges at each point
+    t.starts = row(claim(np * 4 + 8))
+    t.starts.fill(np + 1, 0)
+    let pieces = (ne + EDGES_AT_ONCE - 1) / EDGES_AT_ONCE
+    t.firsts = row(claim(pieces * 4 + 4))
+    let faces: u32 = 0
+    let sum: u32 = 0
+    for i in 0..ne {
+        if i % EDGES_AT_ONCE == 0 { t.firsts.set(i / EDGES_AT_ONCE, faces) }
+        let s = t.edges.get(i).spots
+        faces += if s[3] == NONE { 1 } else { 2 }
+        for k in 0..4u64 {
+            if s[k] == NONE { continue }
+            t.starts.set(s[k].to_u64(), t.starts.get(s[k].to_u64()) + 1)
+            sum += 1
+        }
+    }
+    t.around = row(claim(sum.to_u64() * 4))
+    sum = 0
+    for i in 0..np + 1 {
+        sum += t.starts.get(i)
+        t.starts.set(i, sum)
+    }
+    let i = ne
+    while i > 0 {
+        i -= 1
+        let s = t.edges.get(i).spots
+        for k in 0..4u64 {
+            if s[k] == NONE { continue }
+            let to = t.starts.get(s[k].to_u64()) - 1
+            t.starts.set(s[k].to_u64(), to)
+            t.around.set(to.to_u64(), i.to_u32())
+        }
+    }
+    let nt = faces.to_u64()
+    d.mesh.corners.reserve(nt * 3)
+    d.mesh.corners.count = nt * 3
+    d.mesh.materials.reserve(nt)
+    d.mesh.materials.count = nt
+    d.mesh.materials.row().fill(nt, std.num.min(t.model.material, 255).to_u8())
+    t.corners = d.mesh.corners.row()
+    t.corner_count = nt * 3
+    row<Tree>(at).set(0, t)
+    player.parallel(Work.cut_edges().raw(), at, pieces)
+    player.parallel(Work.place_spots().raw(), at, (np + EDGES_AT_ONCE - 1) / EDGES_AT_ONCE)
+    t.found = row(claim(ne))
+    row<Tree>(at).set(0, t)
+    player.parallel(Work.find_folds().raw(), at, pieces)
+    unfold(t)
+    t.found.release()
+    player.parallel(Work.join_points().raw(), at, pieces)
+    d.sizes = row(claim(np * 4))
+    d.ahead = row(claim(np * 12))
+    for i in 0..np {
+        let s = t.spots.get(i)
+        d.sizes.set(i, s.size)
+        d.ahead.set(i, s.ahead)
+    }
+    t.edges.release()
+    t.spots.release()
+    t.starts.release()
+    t.around.release()
+    t.firsts.release()
+}

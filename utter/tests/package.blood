@@ -1,0 +1,10 @@
+/// Tests of the finished compiler: they start it as a person would, and look at the programs it makes.
+///
+///   blood test -k tests.                        all of them; BLOOD_JOBS=2 keeps half of a machine with 4 cores free
+///   UTTER=path blood test ...                   another compiler than build/utter
+///   UTTER_KEEP=1 blood test ...                 writes what came out into tests/programs/*.out and into the documents
+///   UTTER_COMPARE=5000 blood test -k random       more random programs than usual
+Package {
+    name: "tests"
+    version: "0.2.0"
+}

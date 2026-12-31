@@ -18,7 +18,9 @@ pub fn pool_of(meshes: Row<Mesh>, n: u64) -> World needs { std.Unsafe, player.Ma
     for i in 0..n {
         let g = grown.get(i)
         let own = g.clusters()
-        let first = if g.count > 0 && g.nt > 0 { g.levels.get(0).materials.get(0).to_u32() } else { 0 }
+        let first = if g.dress.at != 0 {
+            g.dress.get(0).material
+        } else if g.count > 0 && g.nt > 0 { g.levels.get(0).materials.get(0).to_u32() } else { 0 }
         points.set(i, w.points.to_u32())
         let around = g.ball
         if g.leaf.at != 0 {
@@ -46,6 +48,25 @@ pub fn pool_of(meshes: Row<Mesh>, n: u64) -> World needs { std.Unsafe, player.Ma
     w.vy = claim(w.points * 4)
     w.vz = claim(w.points * 4)
     w.corner_normal = claim(w.points * 4)
+    let looks = false
+    let bones = false
+    for i in 0..n {
+        let d = grown.get(i).dress
+        if d.at == 0 { continue }
+        if d.get(0).look.at != 0 { looks = true }
+        if d.get(0).bones.at != 0 { bones = true }
+    }
+    if looks {
+        w.corner_look = claim(w.points * 4)
+        w.corner_more = claim(w.points * 4)
+    }
+    if bones {
+        w.corner_bones = claim(w.points * 4)
+        w.corner_weights = claim(w.points * 4)
+        w.pivot_x = claim(w.points * 4)
+        w.pivot_y = claim(w.points * 4)
+        w.pivot_z = claim(w.points * 4)
+    }
     w.tri = claim(w.triangles * 3)
     w.tri_mat = claim(w.triangles)
     w.tri_normal = claim(w.triangles * 4)
@@ -139,6 +160,7 @@ pub fn pool_nodes(index: i64, argument: u64) {
                     row<f32>(w.vy).set(v0 + e, p.y)
                     row<f32>(w.vz).set(v0 + e, p.z)
                 }
+                if g.dress.at != 0 { pool_dress(w, g.dress.get(0), v0, ways, nv) }
                 player.copy_bytes(w.tri + t0 * 3, l.tri.at + l.starts.get(o).to_u64() * 3, nt * 3)
                 player.copy_bytes(w.tri_mat + t0, l.materials.at + l.starts.get(o).to_u64(), nt)
                 pack_normals(w, v0, t0, nt)
@@ -147,6 +169,27 @@ pub fn pool_nodes(index: i64, argument: u64) {
             row<f32>(w.node_error).set(n, error)
             put_ball(w.node_from + n * 4, w.node_count * 4, ball_around(from, 16))
             put_ball(w.node_around + n * 4, w.node_count * 4, ball_around(around, 16))
+        }
+    }
+}
+/// The directions, looks and bones of a cluster's `nv` corners from `v0` on; `ways` has the numbers of their directions.
+@overflow(wrap)
+fn pool_dress(w: World, d: Dress, v0: u64, ways: Row<u32>, nv: u64) needs { std.Unsafe } {
+    for e in 0..(nv + 15) & ~15 {
+        let i = ways.get(std.num.min(e, nv - 1)).to_u64()
+        row<u32>(w.corner_normal).set(v0 + e, packed_normal(d.ways.get(i)))
+        if w.corner_look != 0 && d.look.at != 0 {
+            row<u32>(w.corner_look).set(v0 + e, d.look.get(i))
+            row<u32>(w.corner_more).set(v0 + e, d.more.get(i))
+        }
+        if w.corner_bones != 0 {
+            let any = d.bones.at != 0
+            let q = if any { d.pivots.get(i) } else { point(0.0, 0.0, 0.0) }
+            row<u32>(w.corner_bones).set(v0 + e, if any { d.bones.get(i) } else { 0 })
+            row<u32>(w.corner_weights).set(v0 + e, if any { d.weights.get(i) } else { 0 })
+            row<f32>(w.pivot_x).set(v0 + e, q.x)
+            row<f32>(w.pivot_y).set(v0 + e, q.y)
+            row<f32>(w.pivot_z).set(v0 + e, q.z)
         }
     }
 }

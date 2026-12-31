@@ -148,7 +148,7 @@ pub fn begin(count: u64, words: u64) needs { std.Unsafe, Machine } {
     }
     if at == 0 { out_of_memory() }
     put_u64(ARENA_FROM, at)
-    put_u64(ARENA_END, at + n)
+    put_u64(ARENA_END, at + n - 64) // short texts are written 16 bytes at a time, which may reach past their end
     put_u64(G_ARENA, at)
     put_u64(G_STACK_LOW, Machine.stack(STACK_AT) - 6291456) // Linux gives the first thread 8 MB
     put_u64(G_RANDOM, u32_at(G_GAME + SEED).to_u64() * 0x9e3779b97f4a7c15 + 0x2545f4914f6cdd1d)

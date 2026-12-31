@@ -1,0 +1,159 @@
+/// Things that never move, sorted so that neighbors stand next to each other, and a box around each group of them: what
+/// the camera does not see is then left out by groups.
+namespace player.world
+
+/// Things in a group.
+const GROUP: u64 = 32
+/// Larger things are everywhere at once (the ground, the water) and come first.
+const EVERYWHERE: f32 = 400.0
+/// Cells along each side of the square that the curve runs through, as a power of two.
+const CURVE: u64 = 11
+
+/// Puts the things into the order of a curve that visits each quarter of a square, and of its quarters, one after the
+/// other.
+@overflow(wrap)
+fn sort_still(w: World, mut things: Pile<Thing>) needs { std.Unsafe, player.Machine } {
+    let n = things.count
+    let low = point(1.0e30, 0.0, 1.0e30)
+    let high = point(-1.0e30, 0.0, -1.0e30)
+    for i in 0..n {
+        let t = things.get(i)
+        if is_everywhere(w, t) { continue }
+        low = point(least(low.x, t.at.x), 0.0, least(low.z, t.at.z))
+        high = point(most(high.x, t.at.x), 0.0, most(high.z, t.at.z))
+    }
+    let cells = 1u64 << CURVE
+    let k = cells.to_f32() * 0.9999 / most(most(high.x - low.x, high.z - low.z), 1.0)
+    // Which place each cell is first used for
+    let starts = row<u32>(claim_zeros((cells * cells + 2) * 4))
+    let cell_of = row<u32>(claim(n * 4))
+    for i in 0..n {
+        let t = things.get(i)
+        let cell = if is_everywhere(w, t) { 0 } else { 1 + (apart_bits(((t.at.x - low.x) * k).to_u64()) | apart_bits(((t.at.z - low.z) * k).to_u64()) << 1) }
+        cell_of.set(i, cell.to_u32())
+        starts.set(cell, starts.get(cell) + 1)
+    }
+    let sum: u32 = 0
+    for c in 0..cells * cells + 1 {
+        let own = starts.get(c)
+        starts.set(c, sum)
+        sum += own
+    }
+    let sorted = Pile.new<Thing>()
+    sorted.reserve(n)
+    sorted.count = n
+    for i in 0..n {
+        let c = cell_of.get(i).to_u64()
+        sorted.set(starts.get(c).to_u64(), things.get(i))
+        starts.set(c, starts.get(c) + 1)
+    }
+    starts.release()
+    cell_of.release()
+    things.release()
+    things = sorted
+}
+@overflow(wrap)
+fn is_everywhere(w: World, t: Thing) -> bool needs { std.Unsafe } {
+    row<Geo>(w.geos).get(t.geo.to_u64()).around.r * t.scale > EVERYWHERE
+}
+/// The bits of a number below 65536, with an empty place after each.
+@overflow(wrap)
+fn apart_bits(v: u64) -> u64 {
+    let x = (v | v << 8) & 0x00ff_00ff
+    x = (x | x << 4) & 0x0f0f_0f0f
+    x = (x | x << 2) & 0x3333_3333
+    (x | x << 1) & 0x5555_5555
+}
+/// The box around the balls of each group of still things, and their largest radius.
+@overflow(wrap)
+fn find_groups(mut w: World) needs { std.Unsafe, player.Machine } {
+    let n = (w.still + GROUP - 1) / GROUP
+    w.group_step = ((n + 15) & ~15) * 4
+    release(w.group_low)
+    release(w.group_high)
+    release(w.group_r)
+    w.group_low = claim(w.group_step * 3)
+    w.group_high = claim(w.group_step * 3)
+    w.group_r = claim(w.group_step)
+    w.groups = n
+    let balls: [u64; 3] = [w.ball_x, w.ball_y, w.ball_z]
+    for g in 0..n {
+        let to = std.num.min((g + 1) * GROUP, w.still)
+        let largest: f32 = 0.0
+        for i in g * GROUP..to { largest = most(largest, row<f32>(w.ball_r).get(i)) }
+        row<f32>(w.group_r).set(g, largest)
+        for d in 0..3u64 {
+            let low: f32 = 1.0e30
+            let high: f32 = -1.0e30
+            for i in g * GROUP..to {
+                let p = row<f32>(balls[d]).get(i)
+                let r = row<f32>(w.ball_r).get(i)
+                low = least(low, p - r)
+                high = most(high, p + r)
+            }
+            player.put_f32(w.group_low + d * w.group_step + g * 4, low)
+            player.put_f32(w.group_high + d * w.group_step + g * 4, high)
+        }
+    }
+}
+/// The groups that the camera may see: the number of the first thing of each. Things that move are taken in the order
+/// they have, without a look at the group.
+@overflow(wrap)
+fn Canvas.list_groups(mut c: Canvas, w: World) needs { std.Unsafe, player.Machine } {
+    c.groups.count = 0
+    if c.from == 0 {
+        c.groups.reserve(w.groups + (c.to + GROUP) / GROUP)
+        let g: u64 = 0
+        while g < w.groups {
+            let m = whole_steps() < n(std.num.min(w.groups - g, 8).to_i32())
+            for k in 0..c.plane_count {
+                // The corner of the box that is farthest along the plane's direction
+                let p = c.planes[k]
+                let x = lanes((if p.x > 0.0 { w.group_high } else { w.group_low }) + g * 4)
+                let y = lanes((if p.y > 0.0 { w.group_high } else { w.group_low }) + w.group_step + g * 4)
+                let z = lanes((if p.z > 0.0 { w.group_high } else { w.group_low }) + w.group_step * 2 + g * 4)
+                m = m & (f(p.x) * x + f(p.y) * y + f(p.z) * z + f(c.distances[k]) >= f(0.0))
+            }
+            if c.camera.parallel { m = m & (lanes(w.group_r + g * 4) * f(c.camera.scale) >= f(0.7)) }
+            let bits = std.simd.boolx8.bitmask(m)
+            while bits != 0 {
+                c.groups.push(((g + bits.trailing_zeros().to_u64()) * GROUP).to_u32())
+                bits &= bits - 1
+            }
+            g += 8
+        }
+    }
+    let i = std.num.max(c.from, w.still)
+    while i < c.to {
+        c.groups.push(i.to_u32())
+        i += GROUP
+    }
+}
+/// Whether a box is behind everything the picture in `far` shows.
+@overflow(wrap)
+fn Canvas.hides_box(c: Canvas, low: Point, high: Point) -> bool needs { std.Unsafe } {
+    let e = c.far_camera
+    let x0: f32 = 1.0e30
+    let x1: f32 = -1.0e30
+    let y0: f32 = 1.0e30
+    let y1: f32 = -1.0e30
+    let near: f32 = 1.0e30
+    for k in 0..8u64 {
+        let d = point(if k & 1 != 0 { high.x } else { low.x }, if k & 2 != 0 { high.y } else { low.y }, if k & 4 != 0 { high.z } else { low.z }).minus(e.at)
+        let z = d.dot(e.ahead)
+        if z <= e.near { return false }
+        near = least(near, z)
+        let x = e.middle_x + e.focus * d.dot(e.right) / z
+        let y = e.middle_y - e.focus * d.dot(e.up) / z
+        x0 = least(x0, x)
+        x1 = most(x1, x)
+        y0 = least(y0, y)
+        y1 = most(y1, y)
+    }
+    x0 = (x0 - 1.0) / 8.0
+    y0 = (y0 - 1.0) / 8.0
+    x1 = (x1 + 1.0) / 8.0
+    y1 = (y1 + 1.0) / 8.0
+    if x0 < 0.0 || y0 < 0.0 || x1 >= c.far_width.to_f32() || y1 >= c.far_height.to_f32() { return false }
+    c.covers(x0.to_u64(), y0.to_u64(), x1.to_u64(), y1.to_u64(), 1.0 / near)
+}

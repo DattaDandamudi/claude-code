@@ -20,8 +20,31 @@ pub shareable extern service Work {
     @c_symbol("player_work_out_corners") fn work_out_corners() -> std.ffi.CFn<fn(i64, u64)>
     @c_symbol("player_draw_tile") fn draw_tile() -> std.ffi.CFn<fn(i64, u64)>
     @c_symbol("player_put_back") fn put_back() -> std.ffi.CFn<fn(i64, u64)>
+    @c_symbol("player_link_bricks") fn link_bricks() -> std.ffi.CFn<fn(i64, u64)>
+    @c_symbol("player_look_closer") fn look_closer() -> std.ffi.CFn<fn(i64, u64)>
+    @c_symbol("player_take_last") fn take_last() -> std.ffi.CFn<fn(i64, u64)>
+    @c_symbol("player_find_steep") fn find_steep() -> std.ffi.CFn<fn(i64, u64)>
+    @c_symbol("player_ask_corners") fn ask_corners() -> std.ffi.CFn<fn(i64, u64)>
+    @c_symbol("player_draw_skin") fn draw_skin() -> std.ffi.CFn<fn(i64, u64)>
+    @c_symbol("player_find_gaps") fn find_gaps() -> std.ffi.CFn<fn(i64, u64)>
+    @c_symbol("player_count_points") fn count_points() -> std.ffi.CFn<fn(i64, u64)>
+    @c_symbol("player_list_edges") fn list_edges() -> std.ffi.CFn<fn(i64, u64)>
+    @c_symbol("player_cut_edges") fn cut_edges() -> std.ffi.CFn<fn(i64, u64)>
+    @c_symbol("player_place_spots") fn place_spots() -> std.ffi.CFn<fn(i64, u64)>
+    @c_symbol("player_find_folds") fn find_folds() -> std.ffi.CFn<fn(i64, u64)>
+    @c_symbol("player_join_points") fn join_points() -> std.ffi.CFn<fn(i64, u64)>
+    @c_symbol("player_find_ways") fn find_ways() -> std.ffi.CFn<fn(i64, u64)>
+    @c_symbol("player_bake_looks") fn bake_looks() -> std.ffi.CFn<fn(i64, u64)>
+    @c_symbol("player_measure_limb") fn measure_limb() -> std.ffi.CFn<fn(i64, u64)>
+    @c_symbol("player_weigh_bones") fn weigh_bones() -> std.ffi.CFn<fn(i64, u64)>
+    @c_symbol("player_soften_shares") fn soften_shares() -> std.ffi.CFn<fn(i64, u64)>
+    @c_symbol("player_settle_shares") fn settle_shares() -> std.ffi.CFn<fn(i64, u64)>
+    @c_symbol("player_root_strands") fn root_strands() -> std.ffi.CFn<fn(i64, u64)>
+    @c_symbol("player_grow_strands") fn grow_strands() -> std.ffi.CFn<fn(i64, u64)>
     /// The distance to the surface of a kind of thing at 16 places: x, y, z with 16 numbers each, `out` takes 16.
     @indirect fn shape(at: u64, kind: i64, place: u64, out: u64)
+    /// How 16 places of a part look, see `ask_surface`.
+    @indirect fn surface(at: u64, part: i64, places: u64)
     /// The light of 16 things of a kind from number `first` on: r, g, b with 16 numbers each.
     @indirect fn light(at: u64, kind: i64, first: i64, out: u64)
 }

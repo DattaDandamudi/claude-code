@@ -60,3 +60,20 @@ test "a variable grows letter by letter, also by itself" {
         free_value(u64_at(slot), TEXT)
     }
 }
+test "texts of all short lengths join, wherever a page ends" {
+    provide { std.Unsafe, Machine } {
+        ready()
+        let page = (arena(16384) + 8191) & 0xffff_ffff_ffff_f000
+        for n in 0..20u64 {
+            for m in 0..20u64 {
+                let a = text_before(page, n, 'a')
+                let b = text_before(page + 4096 - m, m, 'b')
+                let t = join(a, b)
+                let lasting = text_own(t, 0)
+                assert letters(t) == "${"a".repeat(n)}${"b".repeat(m)}" && u64_at(t + CHARS) == n + m
+                assert letters(lasting) == letters(t) && letters(join(b, a)) == "${"b".repeat(m)}${"a".repeat(n)}"
+                drop_block(lasting)
+            }
+        }
+    }
+}

@@ -77,6 +77,10 @@ fn half_at(at: u64) -> [u8; 16] needs { std.Unsafe } { std.ffi.MutPtr.from_raw<[
 @overflow(wrap) @inline(always)
 fn put_half(at: u64, v: [u8; 16]) needs { std.Unsafe } { std.ffi.MutPtr.from_raw<[u8; 16]>(at).write(v) }
 
+/// May 16 bytes be read here although fewer are known to be there? The others lie in the same page of 4096 bytes, so
+/// reading them does no harm; what they are is never used.
+@overflow(wrap) @inline(always)
+fn can_read_16(at: u64) -> bool { (at & 4095) <= 4080 }
 /// Copies between places that do not overlap. Small sizes take two overlapping moves.
 @overflow(wrap) @inline(always)
 fn copy_bytes(to: u64, from: u64, n: u64) needs { std.Unsafe } {

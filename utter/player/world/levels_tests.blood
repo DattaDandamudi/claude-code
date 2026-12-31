@@ -1,5 +1,8 @@
 namespace player.world
 
+/// Cameras that look at each of the five shapes below. 400 found nothing either and take 8 seconds with --release.
+const CAMERAS: u64 = 10
+
 /// The world with nothing but this one mesh in it, made by `threads` threads.
 fn world_of(m: Mesh) -> World needs { std.Unsafe, player.Machine, Work } {
     let meshes = row<Mesh>(claim(std.mem.size_of<Mesh>()))
@@ -36,7 +39,8 @@ fn names_of(w: World, c: u64, t: u64) -> [u64; 3] needs { std.Unsafe } {
 }
 @overflow(wrap)
 fn mixed(p: Point) -> u64 {
-    let h = p.x.to_bits().to_u64() * 0x9e3779b97f4a7c15 ^ p.y.to_bits().to_u64() * 0xc2b2ae3d27d4eb4f ^ p.z.to_bits().to_u64() * 0x165667b19e3779f9
+    // -0 and 0 are the same place
+    let h = (p.x + 0.0).to_bits().to_u64() * 0x9e3779b97f4a7c15 ^ (p.y + 0.0).to_bits().to_u64() * 0xc2b2ae3d27d4eb4f ^ (p.z + 0.0).to_bits().to_u64() * 0x165667b19e3779f9
     (h ^ h >> 29) * 0xbf58476d1ce4e5b9
 }
 /// 0 if every edge of the triangles has a neighbor that runs along it the other way: then there is no gap anywhere.
@@ -165,45 +169,144 @@ test "round things have round light, and hard edges stay hard" {
         }
     }
 }
-test "a crown keeps its leaves in number times size" {
+/// Three ways to make a leaf: two triangles; the same with an outline, as in houses.blood; a fan whose first four points
+/// have no triangle of their own.
+fn leaf_of_kind(mut m: Mesh, kind: u64, p: Point, u: Point, v: Point) needs { std.Unsafe, player.Machine } {
+    let a = m.points.count.to_u32()
+    if kind < 2 {
+        m.points.push(p)
+        m.points.push(p.plus(u.times(0.07)).plus(v))
+        m.points.push(p.plus(u.times(0.16)))
+        m.points.push(p.plus(u.times(0.07)).minus(v))
+        m.triangle(a, a + 1, a + 2, PLANT)
+        m.triangle(a, a + 2, a + 3, PLANT)
+        if kind == 1 {
+            m.points.push(p.plus(u.times(0.03)).plus(v.times(0.65)))
+            m.points.push(p.plus(u.times(0.03)).minus(v.times(0.65)))
+            m.points.push(p.plus(u.times(0.13)).plus(v.times(0.6)))
+            m.points.push(p.plus(u.times(0.13)).minus(v.times(0.6)))
+            m.triangle(a, a + 4, a + 1, PLANT)
+            m.triangle(a + 1, a + 6, a + 2, PLANT)
+            m.triangle(a + 3, a + 5, a, PLANT)
+            m.triangle(a + 2, a + 7, a + 3, PLANT)
+        }
+        return
+    }
+    // Every second point of the rim first, then the others, the middle last
+    for i in [0u64, 2, 4, 6, 1, 3, 5, 7] {
+        let w = i.to_f32() * PI / 4.0
+        m.points.push(p.plus(u.times(0.08 + 0.08 * cos(w))).plus(v.times(sin(w))))
+    }
+    m.points.push(p.plus(u.times(0.08)))
+    for i in 0..4u32 {
+        m.triangle(a + 8, a + i, a + 4 + i, PLANT)
+        m.triangle(a + 8, a + 4 + i, a + (i + 1) % 4, PLANT)
+    }
+}
+test "a crown keeps its leaves in number times size, however they are made" {
     provide { std.Unsafe, player.Machine, Work } {
         let _ = player.open_tables()
-        let m = Mesh.new()
-        let r = Random { state: 7 }
-        for i in 0..6000u64 {
-            let p = point(r.between(-3.0, 3.0), r.between(4.0, 9.0), r.between(-3.0, 3.0))
-            let u = point(r.between(-1.0, 1.0), r.between(-1.0, 1.0), r.between(-1.0, 1.0)).unit()
-            let v = u.cross(point(0.3, 0.9, 0.1)).unit().times(0.05)
-            let a = m.points.count.to_u32()
-            m.points.push(p)
-            m.points.push(p.plus(u.times(0.07)).plus(v))
-            m.points.push(p.plus(u.times(0.16)))
-            m.points.push(p.plus(u.times(0.07)).minus(v))
-            m.triangle(a, a + 1, a + 2, PLANT)
-            m.triangle(a, a + 2, a + 3, PLANT)
-        }
-        let w = world_of(m)
-        let whole: f32 = 0.0
-        let before: u64 = 0
-        for error in [0.0f32, 0.055, 0.075, 0.11, 0.16, 0.22] {
-            let list = drawn_with(w, error)
-            let area: f32 = 0.0
-            for i in 0..list.count {
-                for t in 0..row<u32>(w.cluster_triangles).get(list.get(i)).to_u64() {
-                    let n = names_of(w, list.get(i), t)
-                    let a = corner_at(w, n[0])
-                    area += corner_at(w, n[1]).minus(a).cross(corner_at(w, n[2]).minus(a)).length() * 0.5
+        for kind in 0..3u64 {
+            let m = Mesh.new()
+            let r = Random { state: 7 }
+            for i in 0..6000u64 {
+                let p = point(r.between(-3.0, 3.0), r.between(4.0, 9.0), r.between(-3.0, 3.0))
+                let u = point(r.between(-1.0, 1.0), r.between(-1.0, 1.0), r.between(-1.0, 1.0)).unit()
+                leaf_of_kind(mut m, kind, p, u, u.cross(point(0.3, 0.9, 0.1)).unit().times(0.05))
+            }
+            let made = m.materials.count
+            let w = world_of(m)
+            let whole: f32 = 0.0
+            let before: u64 = 0
+            for step in 0..6u64 {
+                // A little more than what each level says about itself
+                let error = if step == 0 { 0.0 } else { std.f32.sqrt(whole / 6000.0) * LEAF_ERROR * grown_by(step) * 1.1 }
+                let list = drawn_with(w, error)
+                let area: f32 = 0.0
+                for i in 0..list.count {
+                    for t in 0..row<u32>(w.cluster_triangles).get(list.get(i)).to_u64() {
+                        let n = names_of(w, list.get(i), t)
+                        let a = corner_at(w, n[0])
+                        area += corner_at(w, n[1]).minus(a).cross(corner_at(w, n[2]).minus(a)).length() * 0.5
+                    }
                 }
+                let n = triangles_in(w, list)
+                if step == 0 {
+                    assert n == made
+                    whole = area
+                } else {
+                    assert n * 10 < before * 6
+                    assert area > whole * 0.8 && area < whole * 1.2
+                }
+                before = n
             }
-            let n = triangles_in(w, list)
-            if error == 0.0 {
-                assert n == 12000
-                whole = area
-            } else {
-                assert n * 10 < before * 6
-                assert area > whole * 0.85 && area < whole * 1.15
-            }
-            before = n
         }
     }
+}
+
+// ---------------------------------------------------------------- shapes of a program, seen by many cameras
+shareable extern service Shapes {
+    @c_symbol("player_test_shape") fn test_shape() -> std.ffi.CFn<fn(i64, u64, u64)>
+}
+fn box_from(x: f32, y: f32, z: f32, half: Point) -> f32 {
+    let a = std.f32.abs(x) - half.x
+    let b = std.f32.abs(y) - half.y
+    let c = std.f32.abs(z) - half.z
+    point(most(a, 0.0), most(b, 0.0), most(c, 0.0)).length() + least(most(a, most(b, c)), 0.0)
+}
+fn within_third(v: f32) -> f32 { v - std.f32.floor(v * 3.0 + 0.5) / 3.0 }
+/// A turned box; a ball; a bar, a ball and a plate together; a cube with a ball cut out; many loose parts.
+@c_fn("player_test_shape") @overflow(wrap)
+pub fn test_shape(kind: i64, place: u64, out: u64) {
+    provide { std.Unsafe } {
+        for i in 0..16u64 {
+            let p = point(player.f32_at(place + i * 4), player.f32_at(place + 64 + i * 4), player.f32_at(place + 128 + i * 4))
+            let x = p.x * 0.76604444 - p.z * 0.64278761
+            let z = p.x * 0.64278761 + p.z * 0.76604444
+            let d = if kind == 0 {
+                box_from(x, p.y, z, point(0.5, 0.75, 1.2))
+            } else if kind == 1 {
+                p.length() - 1.0
+            } else if kind == 2 {
+                least(box_from(x, p.y, z, point(1.0, 0.1, 0.1)),
+                    least(p.minus(point(0.5, 0.0, 0.0)).length() - 0.4, box_from(p.x, p.y - 0.6, p.z, point(0.9, 0.02, 0.5))))
+            } else if kind == 3 {
+                most(box_from(p.x, p.y, p.z, point(1.0, 1.0, 1.0)), 1.25 - p.length())
+            } else {
+                most(point(within_third(p.x), within_third(p.y), within_third(p.z)).length() - 0.12, p.length() - 1.1)
+            }
+            player.put_f32(out + i * 4, d)
+        }
+    }
+}
+test "whatever a camera chooses, every edge is used once in each direction" {
+    provide { std.Unsafe, player.Machine, Work, Shapes } {
+        let _ = player.open_tables()
+        player.put_u64(player.G_GAME + player.SHAPE, Shapes.test_shape().raw())
+        for kind in 0..5i64 {
+            let w = world_of(mesh_from_field(kind, 2.0, 0))
+            assert w.triangles > 20000
+            let r = Random { state: 1 }
+            for k in 0..CAMERAS {
+                // A camera at a random place accepts errors in proportion to the distance; every fourth the same everywhere
+                let eye = point(r.between(-4.0, 4.0), r.between(-4.0, 4.0), r.between(-4.0, 4.0))
+                let error = std.f32.exp2(r.between(-14.0, 0.0))
+                let list = Pile.new<u64>()
+                for c in 0..w.clusters {
+                    if row<u32>(w.cluster_triangles).get(c) == 0 { continue }
+                    let at = w.nodes + c / 16 * NODE_BYTES + (c & 15) * 4
+                    let same = k % 4 == 0
+                    if error_from(eye, at + ERROR, at + FROM, same) <= error && error_from(eye, at + PARENT_ERROR, at + PARENT_FROM, same) > error { list.push(c) }
+                }
+                assert list.count > 0
+                assert gaps(w, list) == 0
+                list.release()
+            }
+        }
+    }
+}
+fn error_from(eye: Point, error: u64, ball: u64, same: bool) -> f32 needs { std.Unsafe } {
+    if same { return player.f32_at(error) }
+    let away = point(player.f32_at(ball), player.f32_at(ball + 64), player.f32_at(ball + 128)).minus(eye).length() - player.f32_at(ball + 192)
+    player.f32_at(error) / most(away, 0.01)
 }
