@@ -176,6 +176,10 @@ struct Cx {
     /// did this statement make temporary values, and did any since the loop began?
     temps: bool,
     made: bool,
+    /// Whoever asks for the next value will keep it. A calculation that made a list then hands over the list itself:
+    /// this one.
+    keeps: bool,
+    handed: V,
 }
 struct Inst {
     sym: u32,
@@ -493,6 +497,8 @@ impl<'a> Low<'a> {
             ret_cells: 0,
             answered: usize::MAX,
             in_calc: false,
+            keeps: false,
+            handed: NONE,
             recursive: false,
             inlined: vec![],
             inst: None,
@@ -548,6 +554,7 @@ impl<'a> Low<'a> {
             }
             "rt_noise" | "rt_rough" | "rt_lane_pow" | "rt_lane_atan2" | "rt_ground" | "rt_street" | "rt_lane_item" => mem::STACK,
             "rt_own" | "rt_empty_own" => mem::ARENA,
+            "rt_adopt" => mem::ALL,
             "rt_append" => mem::STACK | mem::GLOB | mem::ITEM | mem::HEAD | mem::ARENA,
             "rt_assign" | "rt_refill" | "rt_keep" | "rt_free" | "rt_clear" | "rt_grow" | "rt_reserve" | "rt_insert"
             | "rt_remove" | "rt_drop" | "rt_entry" | "rt_parallel" | "rt_grid" | "rt_integrate" | "rt_fill" => mem::ALL,

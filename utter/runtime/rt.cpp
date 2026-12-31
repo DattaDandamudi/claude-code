@@ -568,14 +568,17 @@ void rt_assign(void** slot, const void* v, Type t) {
     rt_free(o, t);
     return;
   }
-  void* n = copy(v, t, 1);
+  rt_adopt(old, copy(v, t, 1), t);
+}
+/// The list or table in `box` becomes `n`, which was made for it.
+void rt_adopt(void* box, void* n, Type t) {
   if ((t & 15) == T_LIST) {
-    List x = *(List*)old;
-    *(List*)old = *(List*)n;
+    List x = *(List*)box;
+    *(List*)box = *(List*)n;
     *(List*)n = x;
   } else {
-    Table x = *(Table*)old;
-    *(Table*)old = *(Table*)n;
+    Table x = *(Table*)box;
+    *(Table*)box = *(Table*)n;
     *(Table*)n = x;
   }
   rt_free(n, t);

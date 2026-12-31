@@ -1,0 +1,69 @@
+[ Calculations that make a list or table and hand it over, in every way it can be used. ]
+To find "sorted (xs)":
+    Let out be an empty list of numbers.
+    If the length of xs is 0, the answer is out.
+    Let low be an empty list of numbers.
+    Let high be an empty list of numbers.
+    Let middle be item 1 of xs.
+    For each i from 2 to the length of xs:
+        If item i of xs is less than middle, add item i of xs to low, otherwise add item i of xs to high.
+    out becomes sorted low.
+    Add middle to out.
+    For each x in sorted high: add x to out.
+    The answer is out.
+To find "halves of (xs)":
+    Let out be an empty list of lists of numbers.
+    Let one be an empty list of numbers.
+    Let two be an empty list of numbers.
+    For each i from 1 to the length of xs:
+        If i is at most the length of xs divided by 2, add item i of xs to one, otherwise add item i of xs to two.
+    Add one to out.
+    Add two to out.
+    The answer is out.
+To find "letters of (t)":
+    Let seen be an empty table from texts to numbers.
+    For each i from 1 to the length of t:
+        Let c be character i of t.
+        The entry for c in seen becomes (the entry for c in seen, or 0 if there is none) plus 1.
+    The answer is seen.
+To find "up to (n) or (other)":
+    Let xs be an empty list of numbers.
+    For each i from 1 to n:
+        If i is greater than 5:
+            Let big be a list of i and n.
+            The answer is big.
+        Add i to xs.
+    If other is 0, the answer is xs.
+    The answer is other as a list.
+To find "(x) as a list":
+    Let xs be a list of x and x.
+    The answer is xs.
+When the program starts:
+    Let xs be a list of 5, 3, 9, 1, 7, 7 and 2.
+    Say sorted xs.
+    Let ys be sorted xs.
+    Add 100 to ys.
+    Say ys.
+    xs becomes sorted xs.
+    Say xs.
+    ys becomes sorted ys.
+    Say (the length of (sorted ys)) plus the length of (halves of xs).
+    Let both be halves of xs.
+    Add (sorted (item 2 of both)) to both.
+    Item 1 of both becomes sorted (item 1 of both).
+    Say both.
+    Let found be letters of "banana".
+    Say the entry for "a" in found.
+    found becomes letters of "apple".
+    Say the entry for "p" in found.
+    Say up to 3 or 0.
+    Say up to 3 or 8.
+    Say up to 9 or 0.
+    Let total be 0.
+    For each i from 1 to 300000:
+        Let some be up to 5 or 0.
+        some becomes up to 4 or 0.
+        Increase total by the length of some plus the length of (up to 3 or 0).
+        If i modulo 3 is 0, go on with the next round.
+        Increase total by item 1 of (item 1 of (halves of some)).
+    Say total.

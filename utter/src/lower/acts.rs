@@ -102,13 +102,34 @@ impl Low<'_> {
                 Home::Cells(first)
             }
             _ => {
-                let t = cx.b.cl(v.t);
-                let p = self.rt(cx, "rt_own", vec![v.v[0], t], &[Ty::L]);
+                let p = self.own(cx, v);
                 self.keep(cx, p, v.t)
             }
         };
         let name = self.call_it(name);
         cx.vars.push(Some(Var { t: v.t, home, input: false, name }));
+    }
+    /// A lasting copy of a text, list or table; the value itself if a calculation just handed it over.
+    pub(super) fn own(&mut self, cx: &mut Cx, v: Val) -> V {
+        if std::mem::replace(&mut cx.handed, NONE) == v.v[0] {
+            return v.v[0];
+        }
+        let t = cx.b.cl(v.t);
+        self.rt(cx, "rt_own", vec![v.v[0], t], &[Ty::L])
+    }
+    /// A value that will be kept with `own` or put into a list or table.
+    pub(super) fn to_keep(&mut self, n: &N, cx: &mut Cx) -> R<Val> {
+        cx.keeps = n.op == "call";
+        let v = self.ex(n, cx);
+        cx.keeps = false;
+        v
+    }
+    /// Does this calculation hand over the list or table it made, so that nobody has to copy it? It does if each of its
+    /// answers is a variable of its own.
+    fn hands_over(&self, f: usize, t: Option<T>) -> bool {
+        let u = self.units[f].as_ref().unwrap();
+        let mine = |n: &N| n.op != "answer" || n.kids[0].op == "param#" && n.kids[0].id() >= u.inputs.len();
+        t.is_some_and(is_box) && u.kind == UnitKind::Calc && !within(&u.body, &mut |n| !mine(n))
     }
     /// The function now owns `p` and will free it.
     fn keep(&mut self, cx: &mut Cx, p: V, t: T) -> Home {
@@ -312,7 +333,8 @@ impl Low<'_> {
             }
             Place::Box(p, t) => {
                 let t = cx.b.cl(t);
-                self.rt(cx, "rt_refill", vec![p, v.v[0], t], &[]);
+                let handed = std::mem::replace(&mut cx.handed, NONE) == v.v[0];
+                self.rt(cx, if handed { "rt_adopt" } else { "rt_refill" }, vec![p, v.v[0], t], &[]);
             }
             Place::Shared(_) => {}
         }
@@ -332,12 +354,7 @@ impl Low<'_> {
     }
     /// Puts a lasting copy of a value into fresh memory of a list or table.
     fn settle(&mut self, cx: &mut Cx, m: Mem, v: Val) {
-        let v = if is_ref(v.t) {
-            let t = cx.b.cl(v.t);
-            one(v.t, self.rt(cx, "rt_own", vec![v.v[0], t], &[Ty::L]))
-        } else {
-            v
-        };
+        let v = if is_ref(v.t) { one(v.t, self.own(cx, v)) } else { v };
         self.store_item(cx, m, v);
     }
 
@@ -421,7 +438,7 @@ impl Low<'_> {
                 Self::put(cx, cx.live, x);
             }
             "let" => {
-                let v = self.ex(&k[1], cx)?;
+                let v = self.to_keep(&k[1], cx)?;
                 if lanes && is_ref(v.t) {
                     Self::texts_only_in_scripts(cx)?;
                 }
@@ -447,7 +464,7 @@ impl Low<'_> {
                         return Ok(());
                     }
                 }
-                let v = self.ex(&k[1], cx)?;
+                let v = self.to_keep(&k[1], cx)?;
                 let p = self.place_of(&k[0], cx, true)?;
                 self.change(cx, p, v, &k[1])?;
             }
@@ -543,7 +560,18 @@ impl Low<'_> {
                     self.insts.get_mut(&key).unwrap().ret = Some(v.t);
                 }
                 let mut r = v.v[..Self::parts(v.t)].to_vec();
-                if is_ref(v.t) {
+                let f = cx.inst.as_ref().map(|i| i.0).filter(|f| self.hands_over(*f, cx.ret));
+                if f.is_some() {
+                    if let Some(i) = cx.owned.iter().position(|o| o.0 == r[0]) {
+                        let mine = cx.owned.remove(i);
+                        self.free_from(cx, 0);
+                        cx.owned.insert(i, mine);
+                    } else {
+                        r = vec![self.own(cx, v)];
+                        self.free_from(cx, 0);
+                    }
+                    self.wind_all(cx);
+                } else if is_ref(v.t) {
                     let t = cx.b.cl(v.t);
                     let yes = cx.b.cl(1);
                     r = vec![self.rt(cx, "rt_temp", vec![r[0], t, cx.start, yes], &[Ty::L])];
@@ -582,7 +610,7 @@ impl Low<'_> {
                     );
                 }
                 Self::only_scripts(cx, "changing a list")?;
-                let v = self.ex(&k[0], cx)?;
+                let v = self.to_keep(&k[0], cx)?;
                 let (l, _) = self.list_place(&k[1], cx, v.t, &k[0])?;
                 if is_ref(v.t) || v.t == VEC {
                     let p = self.rt(cx, "rt_grow", vec![l], &[Ty::L]);
@@ -607,7 +635,7 @@ impl Low<'_> {
             }
             "insert" => {
                 Self::only_scripts(cx, "changing a list")?;
-                let (v, i) = (self.ex(&k[0], cx)?, self.num(&k[1], cx)?);
+                let (v, i) = (self.to_keep(&k[0], cx)?, self.num(&k[1], cx)?);
                 let (l, _) = self.list_place(&k[2], cx, v.t, &k[0])?;
                 let w = self.here(cx);
                 let p = self.rt(cx, "rt_insert", vec![l, i, w], &[Ty::L]);
@@ -1210,6 +1238,7 @@ impl Low<'_> {
         self.call_unit(f, &n.kids[1..], cx).map(|_| ())
     }
     fn call_unit(&mut self, f: usize, args: &[N], cx: &mut Cx) -> R<Option<Val>> {
+        let keeps = std::mem::take(&mut cx.keeps);
         let fx = self.effects[f].clone();
         let mut given: Vec<V> = vec![];
         let mut types = vec![];
@@ -1252,13 +1281,23 @@ impl Low<'_> {
             return e("this calculation uses itself before any answer is known; give the simplest case first (\"if …: the answer is …\")");
         }
         let tys = ret.map(Self::machine).unwrap_or_default();
-        let r = cx.b.call(sym, given, &tys, mem::ALL);
+        let mut r = cx.b.call(sym, given, &tys, mem::ALL);
+        let hands_over = self.hands_over(f, ret);
+        if hands_over && !keeps {
+            let (t, start, yes) = (cx.b.cl(ret.unwrap()), cx.start, cx.b.cl(1));
+            let mine = r[0];
+            r = vec![self.rt(cx, "rt_temp", vec![mine, t, start, yes], &[Ty::L])];
+            self.rt(cx, "rt_free", vec![mine, t], &[]);
+        }
         for (p, t) in after {
             let t = cx.b.cl(t);
             self.rt(cx, "rt_free", vec![p, t], &[]);
         }
+        if hands_over && keeps {
+            cx.handed = r[0];
+        }
         Ok(ret.map(|t| {
-            cx.temps |= is_ref(t);
+            cx.temps |= is_ref(t) && !(hands_over && keeps);
             let mut v = [NONE; 3];
             r.iter().zip(v.iter_mut()).for_each(|(r, v)| *v = *r);
             Val { t, v }

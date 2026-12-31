@@ -43,6 +43,7 @@ void* rt_temp(const void* v, Type t, const void* mark, i64 answer);  // the same
 void rt_free(void* v, Type t);
 void* rt_empty(Type t, i64 owned);
 void rt_assign(void** slot, const void* v, Type t);
+void rt_adopt(void* box, void* n, Type t);
 void rt_refill(void* box, const void* v, Type t);  // new contents for a list or table that stays where it is
 void rt_keep(void* box, const void* v, Type t);    // first contents for a shared list or table
 i64 rt_equal(const void* a, const void* b, Type t);
