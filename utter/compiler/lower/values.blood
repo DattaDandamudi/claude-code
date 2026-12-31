@@ -438,7 +438,8 @@ fn Low.ex(mut me: Low, n: u64, mut cx: Cx) -> Value fails { utter.Say } {
         "random" | "pick" => me.random_of(n, op == "pick", mut cx)?
         "item" => if lanes { me.lane_item(n, mut cx)? } else { me.item_of(n, mut cx)? }
         "mod" | "power" | "neg" | "join" | "cut" | "common" | "blend" | "x" | "y" | "z" | "sin" | "cos" | "exp" | "log" | "abs"
-        | "sqrt" | "floor" | "frac" | "len" | "dir" | "angle" | "min" | "max" | "dist" | "mix" | "bitand" | "bitor" | "bitxor" => {
+        | "sqrt" | "floor" | "frac" | "len" | "dir" | "angle" | "min" | "max" | "dist" | "mix"
+        | "bitand" | "bitor" | "bitxor" => {
             me.calculated(op, n, mut cx)?
         }
         "its" | "facing" | "number" | "time" | "point" | "normal" | "countnear" | "distnear" | "pushnear" | "avgnear" | "nearest"

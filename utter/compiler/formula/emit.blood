@@ -4,6 +4,9 @@
 /// value with 16 lanes, what is the same for all stays a single number, and a run of neighbours stays known as such,
 /// so that memory is read in one piece where it can be. "when" and "while" on lanes keep a mask, and values set under
 /// a mask change only where it is set.
+///
+/// The graphics chip takes the pixels one by one instead. With `one` set, a lane stands for the pixel itself: nothing is
+/// the same for all, there are no masks, and "when" and "while" are ordinary branches and loops.
 namespace utter.formula
 
 @derive(Copy, Eq, Show)
@@ -47,6 +50,8 @@ pub struct Emit {
     level: u64
     line: u64
     answer: Vec<Got>
+    /// one pixel at a time
+    one: bool
     pub outside: Map<str, Outside>
 }
 
@@ -224,6 +229,7 @@ fn Emit.join(mut e: Emit, names: [str], one: u64, move a: Vec<u64>, two: u64, mo
     e.unrow(names, ids)
 }
 fn Emit.any(mut e: Emit, m: u64) -> u64 {
+    if e.one { return m }
     let bits = e.b.bits(m)
     let zero = e.b.cl(0)
     e.b.bin(.Ne, bits, zero)
@@ -275,9 +281,9 @@ fn Emit.set_all(mut e: Emit, book: Book, s: Step) fails { Unread } {
 }
 fn Emit.when(mut e: Emit, book: Book, s: Step) fails { Unread } {
     let on = e.expr(book, s.values[0])?
-    if on.kind != .M {
-        // The same for all pixels: one side runs.
-        let c = e.u(on)?
+    if on.kind != .M || e.one {
+        // The same for all pixels, or there is only one: one side runs.
+        let c = if on.kind == .M { on.a } else { e.u(on)? }
         if e.b.whole(c) is .Some(k) { return e.inside(book, if k != 0 { s.body } else { s.other })? }
         return e.split(book, s, c)?
     }
@@ -347,7 +353,18 @@ struct Rounds {
 fn Emit.open(mut e: Emit, names: [str], from: u64, last: u64) -> Rounds fails { Unread } {
     let before = e.row(names)?
     e.b.scope()
-    let c = e.b.bin(.Le, from, last)
+    let c = e.up_to(from, last)
+    e.open_on(names, move before, from, c)
+}
+/// Is one number of rounds not above another?
+fn Emit.up_to(mut e: Emit, a: u64, b: u64) -> u64 {
+    let x = e.b.f.vals[a]
+    let y = e.b.f.vals[b]
+    if x.ty == .I && x.op == .Const && y.op == .Const { return e.b.cl(if x.imm <= y.imm { 1 } else { 0 }) }
+    e.b.bin(.Le, a, b)
+}
+/// Starts rounds if `c` holds; the caller has opened a scope for them.
+fn Emit.open_on(mut e: Emit, names: [str], move before: Vec<u64>, from: u64, c: u64) -> Rounds {
     let go = e.b.block()
     let never = e.b.block()
     e.b.br(c, go, never)
@@ -367,7 +384,7 @@ fn Emit.open(mut e: Emit, names: [str], from: u64, last: u64) -> Rounds fails { 
     Rounds { never, before: move before, first: begun.first, id: begun.id, at: begun.params[begun.params.len() - 1] }
 }
 fn Emit.close(mut e: Emit, names: [str], move r: Rounds, last: u64, step: i64) fails { Unread } {
-    let k = e.b.cl(step)
+    let k = if e.one { e.b.ci(step.to_i32()) } else { e.b.cl(step) }
     let next = e.b.bin(.Add, r.at, k)
     let c = e.b.bin(.Le, next, last)
     e.close_on(names, move r, next, c)?
@@ -407,19 +424,19 @@ fn Emit.each(mut e: Emit, book: Book, s: Step) fails { Unread } {
         }
         return
     }
-    let first = e.u(from)?
-    let last = e.u(to)?
+    let first = if e.one { e.i(from)? } else { e.u(from)? }
+    let last = if e.one { e.i(to)? } else { e.u(to)? }
     let names: Vec<str> = []
     e.changed(s.body, mut names)
     let r = e.open(names, first, last)?
-    e.rename(name, Got.of(.U, r.at))
+    e.rename(name, Got.of(if e.one { .I } else { .U }, r.at))
     e.inside(book, s.body)?
     e.close(names, move r, last, 1)?
 }
 /// The steps once for each value that occurs, with the value the same for all pixels that take part.
 fn Emit.different(mut e: Emit, book: Book, s: Step) fails { Unread } {
     let v = e.expr(book, s.values[0])?
-    if v.kind == .U || v.kind == .Num {
+    if v.kind == .U || v.kind == .Num || e.one {
         e.rename(s.names[0], v)
         return e.inside(book, s.body)?
     }
@@ -472,7 +489,29 @@ fn Emit.rename(mut e: Emit, name: str, g: Got) {
     let top = e.envs.len() - 1
     e.envs[top].insert(name.clone(), Var { got: g, level: e.level, mask: e.mask })
 }
+/// "while" for a single pixel.
+fn Emit.rounds_of_one(mut e: Emit, book: Book, s: Step) fails { Unread } {
+    let names: Vec<str> = []
+    e.changed(s.body, mut names)
+    let before = e.row(names)?
+    let on = e.expr(book, s.values[0])?
+    let c = e.m(on)?
+    e.b.scope()
+    let one = e.b.ci(1)
+    let r = e.open_on(names, move before, one, c)
+    e.inside(book, s.body)?
+    let again = e.expr(book, s.values[0])?
+    let c = e.m(again)?
+    let next = e.b.bin(.Add, r.at, one)
+    if s.most > 0 {
+        let last = e.b.ci(s.most.to_i32())
+        let more = e.b.bin(.Le, next, last)
+        c = e.b.bin(.And, c, more)
+    }
+    e.close_on(names, move r, next, c)?
+}
 fn Emit.rounds(mut e: Emit, book: Book, s: Step) fails { Unread } {
+    if e.one { return e.rounds_of_one(book, s)? }
     let names: Vec<str> = []
     e.changed(s.body, mut names)
     let outer = e.mask
@@ -580,7 +619,7 @@ fn Emit.name(mut e: Emit, book: Book, name: str) -> Got fails { Unread } {
             return Got.three(a, b, e.start_of(book, t.slot + 2)?)
         }
         let id = e.start_of(book, t.slot)?
-        return Got.of(if t.whole { .U } else { .F }, id)
+        return Got.of(if !t.whole { .F } else if e.one { .I } else { .U }, id)
     }
     fail e.wrong("there is nothing called $name here")
 }
@@ -751,7 +790,7 @@ fn Emit.read_row(mut e: Emit, book: Book, t: Table, at: Got) -> Got fails { Unre
 fn Emit.put(mut e: Emit, book: Book, name: str, at: Got, v: Got) fails { Unread } {
     let t = e.table(book, name)?
     if !t.changes || t.wide != 4 { fail e.wrong("$name is not said to be changing") }
-    if at.kind != .R { fail e.wrong("numbers can only be put at the pixel's own place") }
+    if at.kind != .R && !(e.one && at.kind == .I) { fail e.wrong("numbers can only be put at the pixel's own place") }
     if t.three {
         let three = e.v(v)?
         e.put_row(book, t, at, Got.of(.F, three.a))?
@@ -868,7 +907,7 @@ fn Emit.basic(mut e: Emit, name: str, got: [Got]) -> Got fails { Unread } {
             e.need(name, got, 1)?
             let m = e.m(got[0])?
             let here = if e.mask == utter.ir.NONE { m } else { e.b.bin(.And, m, e.mask) }
-            Got.of(.B, e.any(here))
+            Got.of(if e.one { .M } else { .B }, e.any(here))
         }
         "dot" => {
             e.need(name, got, 2)?
@@ -893,7 +932,7 @@ fn Emit.call(mut e: Emit, name: str, got: [Got]) -> Vec<Got> fails { Unread } {
     for i in 0..got.len() {
         let g = got[i]
         if i < whole {
-            args.push(e.u(g)?)
+            args.push(if e.one && g.kind == .I { g.a } else { e.u(g)? })
             continue
         }
         starts.push(rows.len())
@@ -931,23 +970,37 @@ fn Emit.call(mut e: Emit, name: str, got: [Got]) -> Vec<Got> fails { Unread } {
     out
 }
 
+fn Emit.new(move b: utter.ir.Build, line: u64, move outside: Map<str, Outside>, one: bool) -> Emit {
+    Emit { b: move b, envs: [Map.new()], given: Map.new(), mask: utter.ir.NONE, level: 0, line, answer: [], one, outside: move outside }
+}
+/// Reads everything that is given from its row.
+fn Emit.take(mut e: Emit, book: Book, row: u64) {
+    for t in book.tables.values_view() {
+        for i in t.slot..t.slot + (if t.three { 3 } else { 1 }) {
+            let m = utter.ir.ptr(row, (i * 8).to_i64(), utter.ir.FIXED)
+            let v = if t.single && !t.whole {
+                e.b.load_splat(m)
+            } else {
+                e.b.load(if t.single && e.one { .I } else { .L }, m)
+            }
+            e.given.insert(book.slots[i].clone(), v)
+        }
+    }
+}
+fn Emit.done(move e: Emit) -> utter.ir.Func {
+    let Emit { b, .. } = move e
+    let utter.ir.Build { f, .. } = move b
+    f
+}
 /// One step of a picture as a function of (given, x0, x1, y0, y1): it works on the pixels from x0 to before x1 of the
 /// rows from y0 to before y1. `given` is where the numbers and addresses of `Book.slots` stand, 8 bytes each. x0 is a
 /// multiple of 16, and rows have room up to the next one.
 pub fn pixels(book: Book, name: str, sym: u64, move outside: Map<str, Outside>) -> utter.ir.Func fails { Unread } {
     let r = book.by_name.get(name) catch { _ => fail Unread { line: 0, what: "there is no step called $name" } }
     let b = utter.ir.Build.new(name, sym, [.L, .L, .L, .L, .L], [])
-    let e = Emit {
-        b: move b, envs: [Map.new()], given: Map.new(), mask: utter.ir.NONE, level: 0, line: book.rules[r].line, answer: [], outside: move outside
-    }
+    let e = Emit.new(move b, book.rules[r].line, move outside, false)
     let p = e.b.f.params.clone()
-    for t in book.tables.values_view() {
-        for i in t.slot..t.slot + (if t.three { 3 } else { 1 }) {
-            let m = utter.ir.ptr(p[0], (i * 8).to_i64(), utter.ir.FIXED)
-            let v = if t.single && !t.whole { e.b.load_splat(m) } else { e.b.load(.L, m) }
-            e.given.insert(book.slots[i].clone(), v)
-        }
-    }
+    e.take(book, p[0])
     let one = e.b.cl(1)
     let last_x = e.b.bin(.Sub, p[2], one)
     let last_y = e.b.bin(.Sub, p[4], one)
@@ -960,7 +1013,49 @@ pub fn pixels(book: Book, name: str, sym: u64, move outside: Map<str, Outside>) 
     e.close(none, move runs, last_x, 16)?
     e.close(none, move rows, last_y, 1)?
     e.b.ret([])
-    let Emit { b: done, .. } = move e
-    let utter.ir.Build { f, .. } = move done
-    f
+    Emit.done(move e)
+}
+/// The same step for the graphics chip, as a function of (given, x, y): it works on one pixel.
+pub fn pixel(book: Book, name: str, sym: u64, move outside: Map<str, Outside>) -> utter.ir.Func fails { Unread } {
+    let r = book.by_name.get(name) catch { _ => fail Unread { line: 0, what: "there is no step called $name" } }
+    let b = utter.ir.Build.new(name, sym, [.L, .I, .I], [])
+    let e = Emit.new(move b, book.rules[r].line, move outside, true)
+    let p = e.b.f.params.clone()
+    e.take(book, p[0])
+    e.rename("x", Got.of(.I, p[1]))
+    e.rename("y", Got.of(.I, p[2]))
+    e.steps(book, book.rules[r].body)?
+    e.b.ret([])
+    Emit.done(move e)
+}
+/// A named formula for compiled code on the graphics chip, as a function of (given, from, to). What it takes and what it
+/// gives stand there as rows of lanes, 64 bytes each. `takes` has 3 for three numbers together and 1 for a single one.
+pub fn formula(book: Book, name: str, sym: u64, takes: [u64], move outside: Map<str, Outside>) -> utter.ir.Func fails { Unread } {
+    let r = book.by_name.get(name) catch { _ => fail Unread { line: 0, what: "there is no formula called $name" } }
+    let b = utter.ir.Build.new(name, sym, [.L, .L, .L], [])
+    let e = Emit.new(move b, book.rules[r].line, move outside, true)
+    let p = e.b.f.params.clone()
+    e.take(book, p[0])
+    let at: i64 = 0
+    for i in 0..takes.len() {
+        let v: [u64; 3] = [utter.ir.NONE; 3]
+        for c in 0..takes[i] {
+            v[c] = e.b.load(.F, utter.ir.ptr(p[1], at, utter.ir.FIXED))
+            at += 64
+        }
+        e.rename(book.rules[r].params[i], if takes[i] == 3 { Got.three(v[0], v[1], v[2]) } else { Got.of(.F, v[0]) })
+    }
+    e.steps(book, book.rules[r].body)?
+    let all = std.mem.replace(mut e.answer, [])
+    at = 0
+    for g in all {
+        let v = if g.kind == .V { g } else { Got.of(.F, e.f(g)?) }
+        for x in [v.a, v.b, v.c] {
+            if x == utter.ir.NONE { continue }
+            e.b.store(utter.ir.ptr(p[2], at, utter.ir.STACK), x)
+            at += 64
+        }
+    }
+    e.b.ret([])
+    Emit.done(move e)
 }

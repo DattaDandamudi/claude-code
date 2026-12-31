@@ -53,7 +53,9 @@ fn check_limit(t: utter.syntax.Trees, n: u64, l: Limit) fails { utter.Say } {
     let found: Vec<str> = []
     units(t, n, mut found)
     let .Some(v) = t.constant(n) else { fail utter.say("this number cannot be worked out: it divides by zero") }
-    for q in found { if q != l.want { fail utter.say_with("{} is needed here, not {}", [.Word(l.want.clone()), .Word(q.clone())]) } }
+    for q in found {
+        if q != l.want { fail utter.say_with("{} is needed here, not {}", [.Word(l.want.clone()), .Word(q.clone())]) }
+    }
     if found.is_empty() {
         let unit = match l.want {
             "an angle" => "degrees"
@@ -69,6 +71,7 @@ fn check_limit(t: utter.syntax.Trees, n: u64, l: Limit) fails { utter.Say } {
     let sign = if l.want == "a share" { "%" } else { "" }
     fail utter.say_with("{}{} is outside what works here: {} to {}{}", [
         utter.With.num(std.f64.round(v * scale * 1000.0) / 1000.0), .Own(sign.clone())
-        utter.With.num(std.f64.round(l.least * scale * 100.0) / 100.0), utter.With.num(std.f64.round(l.most * scale)), .Own(sign.clone())
+        utter.With.num(std.f64.round(l.least * scale * 100.0) / 100.0), utter.With.num(std.f64.round(l.most * scale))
+            .Own(sign.clone())
     ])
 }

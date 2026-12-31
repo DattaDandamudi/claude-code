@@ -1,0 +1,121 @@
+namespace player
+
+const NUMBERS: u64 = LIST | NUMBER << 4
+const TEXTS: u64 = LIST | TEXT << 4
+/// texts to numbers, and numbers to lists of texts
+const COUNTS: u64 = TABLE | TEXT << 4 | NUMBER << 8
+const GROUPS: u64 = TABLE | NUMBER << 4 | TEXTS << 8
+
+fn add_number(l: u64, v: f64) needs { std.Unsafe, Machine } { put_f64(grow(l), v) }
+fn number_key(v: f64) -> u64 { v.to_bits() }
+/// Sets the entry of an owned table of counts.
+fn set_count(t: u64, key: str, v: f64) needs { std.Unsafe, Machine } { put_f64(entry(t, text_from(key), true, 0), v) }
+
+test "a list grows, takes items in the middle and gives them up again" {
+    provide { std.Unsafe, Machine } {
+        ready()
+        let l = empty_value(NUMBERS, true)
+        for i in 0..1000u64 { add_number(l, i.to_f64()) }
+        put_f64(insert(l, 1.0, 0), -1.0)
+        put_f64(insert(l, 1002.0, 0), 2000.0)
+        put_f64(insert(l, 3.0, 0), 0.5)
+        assert u64_at(l) == 1003
+        remove(l, 1003.0, 0)
+        remove(l, 1.0, 0)
+        assert letters(show(slice(l, 1.0, 4.0), NUMBERS)) == "(0, 0.5, 1, 2)"
+        assert letters(show(slice(l, 1000.0, 5000.0), NUMBERS)) == "(998, 999)" && letters(show(slice(l, 3.0, 2.0), NUMBERS)) == "()"
+        let place = arena(8)
+        put_f64(place, 500.0)
+        assert place_of(l, place) == 502.0
+        let few = slice(l, 1.0, 3.0)
+        assert letters(show(chain(reversed(few), few), NUMBERS)) == "(1, 0.5, 0, 0, 0.5, 1)"
+        free_value(l, NUMBERS)
+    }
+}
+test "sorting orders numbers and texts" (seed: u64) {
+    provide { std.Unsafe, Machine } {
+        ready()
+        put_u64(G_RANDOM, seed)
+        for n in [0u64, 1, 2, 24, 25, 100, 3000] {
+            let l = list_make(NUMBER, n, false)
+            let t = list_make(TEXT, n, false)
+            let sum = 0.0
+            for i in 0..n {
+                let v = std.f64.floor(random() * 500.0) - 250.0
+                sum += v
+                add_number(l, if i % 50 == 49 { std.f64.NAN } else { v })
+                let text = number_text(v)
+                put_u64(grow(t), text)
+            }
+            let a = sorted(l)
+            let b = sorted(t)
+            assert u64_at(a) == n && u64_at(b) == n
+            for i in 1..std.num.max(n, 1u64) {
+                let x = f64_at(u64_at(a + ITEMS) + i * 8 - 8)
+                let y = f64_at(u64_at(a + ITEMS) + i * 8)
+                assert x <= y || y.is_nan()
+                assert compare_texts(u64_at(u64_at(b + ITEMS) + i * 8 - 8), u64_at(u64_at(b + ITEMS) + i * 8)) <= 0
+            }
+        }
+    }
+}
+test "a table keeps the order in which its entries came" {
+    provide { std.Unsafe, Machine } {
+        ready()
+        let t = empty_value(COUNTS, true)
+        let first: [(str, f64); 5] = [("one", 1.0), ("two", 2.0), ("three", 3.0), ("", 0.0), ("two", 22.0)]
+        for (k, v) in first { set_count(t, k, v) }
+        assert letters(show(t, COUNTS)) == "(one: 1, two: 22, three: 3, : 0)"
+        drop_entry(t, text_from("two"))
+        drop_entry(t, text_from("missing"))
+        set_count(t, "two", 2.0)
+        assert letters(show(t, COUNTS)) == "(one: 1, three: 3, : 0, two: 2)"
+        assert look(t, text_from("three")) != 0 && look(t, text_from("Three")) == 0
+        assert letters(glue(keys_of(t), text_from("+"))) == "one+three++two"
+        free_value(t, COUNTS)
+    }
+}
+test "tables find every key after many entries came and went" (seed: u64) {
+    provide { std.Unsafe, Machine } {
+        ready()
+        put_u64(G_RANDOM, seed)
+        let t = empty_value(COUNTS, true)
+        let want: Map<u64, f64> = Map.new()
+        for _ in 0..5000u64 {
+            put_u64(G_ARENA, u64_at(ARENA_FROM))
+            let k = (random() * 700.0).to_u64()
+            if random() < 0.4 {
+                drop_entry(t, text_from("key $k"))
+                let _ = want.remove(k)
+            } else {
+                let v = random()
+                set_count(t, "key $k", v)
+                let _ = want.insert(k, v)
+            }
+        }
+        assert u64_at(t) == want.len()
+        for k in 0..700u64 {
+            let at = look(t, text_from("key $k"))
+            if want.get_cloned(k) is .Some(v) { assert at != 0 && f64_at(at) == v } else { assert at == 0 }
+        }
+        free_value(t, COUNTS)
+    }
+}
+test "zero and minus zero are one key, and lists inside a table are copies" {
+    provide { std.Unsafe, Machine } {
+        ready()
+        let t = empty_value(GROUPS, true)
+        assert entry(t, number_key(0.0), true, 0) == entry(t, number_key(-0.0), true, 0) && u64_at(t) == 1
+        let words = split_text(text_from("a,b,,c"), text_from(","))
+        assert u64_at(words) == 4 && u64_at(split_text(text_from("añb"), text_from(""))) == 3
+        refill(u64_at(entry(t, number_key(7.0), true, 0)), words, TEXTS)
+        let copy = copy_value(t, GROUPS, true)
+        assert same_value(t, copy, GROUPS)
+        let text = text_from("d")
+        put_u64(grow(u64_at(look(copy, number_key(7.0)))), copy_value(text, TEXT, true))
+        assert !same_value(t, copy, GROUPS)
+        assert letters(show(t, GROUPS)) == "(0: (), 7: (a, b, , c))" && letters(show(copy, GROUPS)) == "(0: (), 7: (a, b, , c, d))"
+        free_value(t, GROUPS)
+        free_value(copy, GROUPS)
+    }
+}

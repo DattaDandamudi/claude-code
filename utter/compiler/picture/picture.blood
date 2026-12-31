@@ -26,27 +26,37 @@ fn nothing(mut m: utter.link.Module, takes: u64, mut out: Vec<utter.ir.Func>) ->
     out.push(b.f)
     sym
 }
+/// One step, ready for the code generator.
+fn step(book: utter.formula.Book, name: str, sym: u64, shape: u64, surface: u64, ground: u64, ground_color: u64) -> utter.ir.Func
+    fails { utter.formula.Unread } {
+    let outside: Map<str, utter.formula.Outside> = Map.new()
+    outside.insert("ground_shape", utter.formula.Outside { sym: ground, whole: 0, together: false, from: 3, gives: [1] })
+    outside.insert("ground_paint", utter.formula.Outside { sym: ground_color, whole: 0, together: false, from: 6, gives: [3] })
+    outside.insert("shape_of", utter.formula.Outside { sym: shape, whole: 1, together: false, from: 3, gives: [1] })
+    // The same row of lanes as `Surf` in the player: place, place in the world, normal, thing; color, roughness, metal, glow.
+    outside.insert("look_of", utter.formula.Outside { sym: surface, whole: 1, together: true, from: 10, gives: [3, 1, 1, 3] })
+    let f = utter.formula.pixels(book, name, sym, move outside)?
+    utter.ir.optimize(mut f)
+    f
+}
 /// The functions of all steps, ready for the code generator. Their table goes to `g_picture`.
-pub fn steps(book: utter.formula.Book, looks: Looks, mut m: utter.link.Module) -> Vec<utter.ir.Func> fails { utter.formula.Unread } {
+pub fn steps(book: utter.formula.Book, looks: Looks, mut m: utter.link.Module) -> Vec<utter.ir.Func>
+    needs { std.tasks.Tasks } fails { utter.formula.Unread } {
     let out: Vec<utter.ir.Func> = []
     let shape = looks.shape ?? nothing(mut m, 3, mut out)
     let surface = looks.surface ?? nothing(mut m, 2, mut out)
     let ground = looks.ground ?? nothing(mut m, 2, mut out)
     let ground_color = looks.ground_color ?? nothing(mut m, 3, mut out)
     let pointers: Vec<utter.link.Pointer> = []
+    let syms: Vec<(u64, u64)> = []
     for i in 0..contract.STEPS.len() {
-        let outside: Map<str, utter.formula.Outside> = Map.new()
-        outside.insert("ground_shape", utter.formula.Outside { sym: ground, whole: 0, together: false, from: 3, gives: [1] })
-        outside.insert("ground_paint", utter.formula.Outside { sym: ground_color, whole: 0, together: false, from: 6, gives: [3] })
-        outside.insert("shape_of", utter.formula.Outside { sym: shape, whole: 1, together: false, from: 3, gives: [1] })
-        // The same row of lanes as `Surf` in the player: place, place in the world, normal, thing; color, roughness, metal, glow.
-        outside.insert("look_of", utter.formula.Outside { sym: surface, whole: 1, together: true, from: 10, gives: [3, 1, 1, 3] })
         let sym = m.code()
-        let f = utter.formula.pixels(book, contract.STEPS[i], sym, move outside)?
-        utter.ir.optimize(mut f)
         pointers.push(utter.link.Pointer { at: i * 8, sym, add: 0 })
-        out.push(move f)
+        syms.push((i, sym))
     }
+    let made = std.tasks.par_map_dynamic(syms, 1, { s => try step(book, contract.STEPS[s.0], s.1, shape, surface, ground, ground_color) })
+    made.reverse()
+    while (try made.pop()).ok() is .Some(f) { out.push(f?) }
     let bytes: Vec<u8> = Vec.filled(contract.STEPS.len() * 8, 0)
     let names: Vec<u8> = []
     for n in book.slots {

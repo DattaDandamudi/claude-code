@@ -4,7 +4,7 @@ namespace utter.link
 
 /// Compiles everything for each processor level in `levels` (0: AVX2, 1: AVX-512) and returns the finished file.
 /// `player` holds the bytes of the player program. Fails when the program needs more memory than there is room for.
-pub fn link(funcs: [utter.ir.Func], module: Module, levels: [u64], player: [u8]) -> Vec<u8> fails { utter.Say } {
+pub fn link(funcs: [utter.ir.Func], module: Module, levels: [u64], player: [u8]) -> Vec<u8> needs { std.tasks.Tasks } fails { utter.Say } {
     if contract.ROOM_AT + module.memory() > contract.ROOM_END {
         let gb = std.text.fmt_f64_fixed_ties_even(module.memory().to_f64() / 1000000000.0, 1)
         fail utter.say_with("the things of this program need {} GB of memory; the most a program can have is 1.6 GB",
@@ -12,14 +12,20 @@ pub fn link(funcs: [utter.ir.Func], module: Module, levels: [u64], player: [u8])
     }
     let parts: Vec<Part> = []
     let asked: u32 = 0
-    for l in levels {
-        lay_out(funcs, module, l, mut parts)?
-        asked |= 1u32 << l.to_u32()
-    }
+    for l in levels { asked |= 1u32 << l.to_u32() }
+    // Each level is work for a thread of its own.
+    let made = std.tasks.par_map_dynamic(levels, 1, { l => try laid_out(funcs, module, l) })
+    made.reverse()
+    while (try made.pop()).ok() is .Some(r) { parts.append_move(r?) }
     if module.memory() > 0 {
         parts.push(Part { at: contract.ROOM_AT, bytes: [], memory: module.memory(), flags: 3, levels: asked })
     }
     write_file(player, parts, asked)
+}
+fn laid_out(funcs: [utter.ir.Func], module: Module, level: u64) -> Vec<Part> fails { utter.Say } {
+    let parts: Vec<Part> = []
+    lay_out(funcs, module, level, mut parts)?
+    parts
 }
 /// A piece whose place in the file is not known yet.
 pub struct Part { pub at: u64, pub bytes: Vec<u8>, pub memory: u64, pub flags: u32, pub levels: u32 }

@@ -2,9 +2,13 @@
 ///
 /// Addresses are u64, numbers f64, whole numbers i64. `place` is always the address of the text that says where in the
 /// program we are, like "file.utter:12", which ends with a zero byte.
+///
+/// Each function stands here twice. `do_...` may use raw memory. `rt_...` is what compiled programs call: with
+/// `signal_safe`, Blood enters it directly instead of saving its own state around every call, which would cost more than
+/// most of these functions do.
 namespace player
 
-@c_fn("player_do_adopt") @overflow(wrap)
+@c_fn("player_do_adopt")
 pub fn do_adopt(box: u64, n: u64, t: i64) {
     provide { std.Unsafe } { adopt(box, n, t.to_u64()) }
 }
@@ -12,33 +16,33 @@ pub fn do_adopt(box: u64, n: u64, t: i64) {
 pub fn do_append(slot: u64, b: u64) {
     provide { std.Unsafe, Machine } { append(slot, b) }
 }
-@c_fn("player_do_assign") @overflow(wrap)
+@c_fn("player_do_assign")
 pub fn do_assign(slot: u64, v: u64, t: i64) {
     provide { std.Unsafe, Machine } { assign(slot, v, t.to_u64()) }
 }
-@c_fn("player_do_atan2") @overflow(wrap)
+@c_fn("player_do_atan2")
 pub fn do_atan2(y: f64, x: f64) -> f64 { arctan2(y, x) }
-@c_fn("player_do_average") @overflow(wrap)
+@c_fn("player_do_average")
 pub fn do_average(a: u64, alive: u64, n: i64) -> f64 {
     provide { std.Unsafe } { average_column(a, alive, n.to_u64()) }
 }
-@c_fn("player_do_chain") @overflow(wrap)
+@c_fn("player_do_chain")
 pub fn do_chain(a: u64, b: u64) -> u64 {
     provide { std.Unsafe, Machine } { chain(a, b) }
 }
-@c_fn("player_do_char") @overflow(wrap)
+@c_fn("player_do_char")
 pub fn do_char(t: u64, i: f64, place: u64) -> u64 {
     provide { std.Unsafe, Machine } { text_char(t, i, place) }
 }
-@c_fn("player_do_clear") @overflow(wrap)
+@c_fn("player_do_clear")
 pub fn do_clear(v: u64, t: i64) {
     provide { std.Unsafe } { free_items(v, t.to_u64()) }
 }
-@c_fn("player_do_clock") @overflow(wrap)
+@c_fn("player_do_clock")
 pub fn do_clock() -> f64 {
     provide { std.Unsafe, Machine } { epoch_seconds() }
 }
-@c_fn("player_do_code") @overflow(wrap)
+@c_fn("player_do_code")
 pub fn do_code(t: u64, place: u64) -> f64 {
     provide { std.Unsafe, Machine } { first_code(t, place) }
 }
@@ -46,55 +50,55 @@ pub fn do_code(t: u64, place: u64) -> f64 {
 pub fn do_compare(a: u64, b: u64) -> i64 {
     provide { std.Unsafe } { compare_texts(a, b) }
 }
-@c_fn("player_do_cos") @overflow(wrap)
+@c_fn("player_do_cos")
 pub fn do_cos(x: f64) -> f64 { circular(x, 1) }
-@c_fn("player_do_count") @overflow(wrap)
+@c_fn("player_do_count")
 pub fn do_count(alive: u64, n: i64) -> f64 {
     provide { std.Unsafe } { count_column(alive, n.to_u64()) }
 }
-@c_fn("player_do_drop") @overflow(wrap)
+@c_fn("player_do_drop")
 pub fn do_drop(t: u64, key: i64) {
     provide { std.Unsafe } { drop_entry(t, key.to_u64()) }
 }
-@c_fn("player_do_empty") @overflow(wrap)
+@c_fn("player_do_empty")
 pub fn do_empty(t: i64, owned: i64) -> u64 {
     provide { std.Unsafe, Machine } { empty_value(t.to_u64(), owned != 0) }
 }
-@c_fn("player_do_entry") @overflow(wrap)
+@c_fn("player_do_entry")
 pub fn do_entry(t: u64, key: i64, make: i64, place: u64) -> u64 {
     provide { std.Unsafe, Machine } { entry(t, key.to_u64(), make != 0, place) }
 }
-@c_fn("player_do_equal") @overflow(wrap)
+@c_fn("player_do_equal")
 pub fn do_equal(a: u64, b: u64, t: i64) -> i64 {
     provide { std.Unsafe } { if same_value(a, b, t.to_u64()) { 1 } else { 0 } }
 }
-@c_fn("player_do_exp") @overflow(wrap)
+@c_fn("player_do_exp")
 pub fn do_exp(x: f64) -> f64 { exp_parts(x, 0.0) }
-@c_fn("player_do_fail_answer") @overflow(wrap)
+@c_fn("player_do_fail_answer")
 pub fn do_fail_answer(place: u64) {
     provide { std.Unsafe, Machine } { fail_with(place, NO_ANSWER, 0.0, 0, 0) }
 }
-@c_fn("player_do_fail_check") @overflow(wrap)
+@c_fn("player_do_fail_check")
 pub fn do_fail_check(place: u64, what: u64) {
     provide { std.Unsafe, Machine } { fail_check(place, what) }
 }
-@c_fn("player_do_fail_deep") @overflow(wrap)
+@c_fn("player_do_fail_deep")
 pub fn do_fail_deep(place: u64) {
     provide { std.Unsafe, Machine } { fail_with(place, TOO_DEEP, 0.0, 0, 0) }
 }
-@c_fn("player_do_fail_index") @overflow(wrap)
+@c_fn("player_do_fail_index")
 pub fn do_fail_index(i: f64, n: i64, place: u64) {
     provide { std.Unsafe, Machine } { fail_index(i, n, place) }
 }
-@c_fn("player_do_fail_step") @overflow(wrap)
+@c_fn("player_do_fail_step")
 pub fn do_fail_step(i: f64, place: u64) {
     provide { std.Unsafe, Machine } { fail_with(place, BAD_STEP, i, 0, 0) }
 }
-@c_fn("player_do_fail_thing") @overflow(wrap)
+@c_fn("player_do_fail_thing")
 pub fn do_fail_thing(i: f64, n: i64, place: u64) {
     provide { std.Unsafe, Machine } { fail_thing(i, n, place) }
 }
-@c_fn("player_do_fail_whole") @overflow(wrap)
+@c_fn("player_do_fail_whole")
 pub fn do_fail_whole(i: f64, place: u64) {
     provide { std.Unsafe, Machine } { fail_with(place, NOT_WHOLE, i, 0, 0) }
 }
@@ -102,35 +106,35 @@ pub fn do_fail_whole(i: f64, place: u64) {
 pub fn do_file_exists(path: u64) -> i64 {
     provide { std.Unsafe, Machine } { if system(ACCESS, path + LETTERS, 0, 0, 0) == 0 { 1 } else { 0 } }
 }
-@c_fn("player_do_fill") @overflow(wrap)
+@c_fn("player_do_fill")
 pub fn do_fill(a: u64, n: i64, v: f64) {
     provide { std.Unsafe } { fill_column(a, n.to_u64(), v) }
 }
-@c_fn("player_do_find") @overflow(wrap)
+@c_fn("player_do_find")
 pub fn do_find(t: u64, what: u64) -> f64 {
     provide { std.Unsafe } { find_text(t, what) }
 }
-@c_fn("player_do_fixed") @overflow(wrap)
+@c_fn("player_do_fixed")
 pub fn do_fixed(v: f64, decimals: f64) -> u64 {
     provide { std.Unsafe, Machine } { fixed_text(v, decimals) }
 }
-@c_fn("player_do_free") @overflow(wrap)
+@c_fn("player_do_free")
 pub fn do_free(v: u64, t: i64) {
     provide { std.Unsafe } { free_value(v, t.to_u64()) }
 }
-@c_fn("player_do_from_code") @overflow(wrap)
+@c_fn("player_do_from_code")
 pub fn do_from_code(c: f64, place: u64) -> u64 {
     provide { std.Unsafe, Machine } { text_from_code(c, place) }
 }
-@c_fn("player_do_glue") @overflow(wrap)
+@c_fn("player_do_glue")
 pub fn do_glue(l: u64, by: u64) -> u64 {
     provide { std.Unsafe, Machine } { glue(l, by) }
 }
-@c_fn("player_do_grid") @overflow(wrap)
+@c_fn("player_do_grid")
 pub fn do_grid(g: u64, size: f32, n: i64, position: u64, alive: u64, id: u64, columns: u64, count: i64, stride: i64) {
     provide { std.Unsafe, Machine, Pieces } { build_grid(g, size, n.to_u64(), position, alive, id, columns, count.to_u64(), stride.to_u64()) }
 }
-@c_fn("player_do_ground") @overflow(wrap)
+@c_fn("player_do_ground")
 pub fn do_ground(p: u64, out: u64) {
     provide { std.Unsafe, Machine } { ground_height(p, out) }
 }
@@ -142,15 +146,15 @@ pub fn do_grow(l: u64) -> u64 {
 pub fn do_has(t: u64, key: i64) -> i64 {
     provide { std.Unsafe } { if look(t, key.to_u64()) != 0 { 1 } else { 0 } }
 }
-@c_fn("player_do_input") @overflow(wrap)
+@c_fn("player_do_input")
 pub fn do_input() -> u64 {
     provide { std.Unsafe, Machine } { input_line() }
 }
-@c_fn("player_do_insert") @overflow(wrap)
+@c_fn("player_do_insert")
 pub fn do_insert(l: u64, at: f64, place: u64) -> u64 {
     provide { std.Unsafe, Machine } { insert(l, at, place) }
 }
-@c_fn("player_do_integrate") @overflow(wrap)
+@c_fn("player_do_integrate")
 pub fn do_integrate(position: u64, speed: u64, stride: i64, n: i64) {
     provide { std.Unsafe, Machine, Pieces } { integrate(position, speed, stride.to_u64(), n.to_u64()) }
 }
@@ -162,11 +166,11 @@ pub fn do_is_number(t: u64) -> i64 {
 pub fn do_join(a: u64, b: u64) -> u64 {
     provide { std.Unsafe, Machine } { join(a, b) }
 }
-@c_fn("player_do_keep") @overflow(wrap)
+@c_fn("player_do_keep")
 pub fn do_keep(box: u64, v: u64, t: i64) {
     provide { std.Unsafe, Machine } { keep_value(box, v, t.to_u64()) }
 }
-@c_fn("player_do_keys") @overflow(wrap)
+@c_fn("player_do_keys")
 pub fn do_keys(t: u64) -> u64 {
     provide { std.Unsafe, Machine } { keys_of(t) }
 }
@@ -178,7 +182,7 @@ pub fn do_lane_atan2(yx: u64, out: u64) {
         put_lanes(out, low)
     }
 }
-@c_fn("player_do_lane_item") @overflow(wrap)
+@c_fn("player_do_lane_item")
 pub fn do_lane_item(l: u64, at: u64, out: u64, place: u64) {
     provide { std.Unsafe, Machine } { lane_item(l, at, out, place) }
 }
@@ -190,21 +194,21 @@ pub fn do_lane_pow(ab: u64, out: u64) {
         put_lanes(out, low)
     }
 }
-@c_fn("player_do_log") @overflow(wrap)
+@c_fn("player_do_log")
 pub fn do_log(x: f64) -> f64 { log_of(x) }
 @c_fn("player_do_look") @overflow(wrap)
 pub fn do_look(t: u64, key: i64) -> u64 {
     provide { std.Unsafe } { look(t, key.to_u64()) }
 }
-@c_fn("player_do_lower") @overflow(wrap)
+@c_fn("player_do_lower")
 pub fn do_lower(t: u64) -> u64 {
     provide { std.Unsafe, Machine } { recase(t, false) }
 }
-@c_fn("player_do_more_input") @overflow(wrap)
+@c_fn("player_do_more_input")
 pub fn do_more_input() -> i64 {
     provide { std.Unsafe, Machine } { if has_input() { 1 } else { 0 } }
 }
-@c_fn("player_do_most") @overflow(wrap)
+@c_fn("player_do_most")
 pub fn do_most(a: u64, alive: u64, n: i64, sign: f64) -> f64 {
     provide { std.Unsafe } { most_of_column(a, alive, n.to_u64(), sign) }
 }
@@ -216,33 +220,33 @@ pub fn do_noise(p: u64, out: u64) {
         put_lanes(out, low)
     }
 }
-@c_fn("player_do_num_text") @overflow(wrap)
+@c_fn("player_do_num_text")
 pub fn do_num_text(v: f64) -> u64 {
     provide { std.Unsafe, Machine } { number_text(v) }
 }
-@c_fn("player_do_own") @overflow(wrap)
+@c_fn("player_do_own")
 pub fn do_own(v: u64, t: i64) -> u64 {
     provide { std.Unsafe, Machine } { copy_value(v, t.to_u64(), true) }
 }
-@c_fn("player_do_parallel") @overflow(wrap)
+@c_fn("player_do_parallel")
 pub fn do_parallel(body: u64, count: i64) {
     provide { std.Unsafe, Machine } { if count > 0 { parallel(body, 0, count.to_u64()) } }
 }
-@c_fn("player_do_parse") @overflow(wrap)
+@c_fn("player_do_parse")
 pub fn do_parse(t: u64, place: u64) -> f64 {
     provide { std.Unsafe, Machine } { parse_text(t, place) }
 }
-@c_fn("player_do_part") @overflow(wrap)
+@c_fn("player_do_part")
 pub fn do_part(t: u64, first: f64, last: f64) -> u64 {
     provide { std.Unsafe, Machine } { text_part(t, first, last) }
 }
-@c_fn("player_do_place") @overflow(wrap)
+@c_fn("player_do_place")
 pub fn do_place(l: u64, item: u64) -> f64 {
     provide { std.Unsafe } { place_of(l, item) }
 }
-@c_fn("player_do_pow") @overflow(wrap)
+@c_fn("player_do_pow")
 pub fn do_pow(a: f64, b: f64) -> f64 { power(a, b) }
-@c_fn("player_do_quit") @overflow(wrap)
+@c_fn("player_do_quit")
 pub fn do_quit() {
     provide { std.Unsafe, Machine } { leave(0) }
 }
@@ -250,19 +254,19 @@ pub fn do_quit() {
 pub fn do_random() -> f64 {
     provide { std.Unsafe } { random() }
 }
-@c_fn("player_do_read_file") @overflow(wrap)
+@c_fn("player_do_read_file")
 pub fn do_read_file(path: u64, place: u64) -> u64 {
     provide { std.Unsafe, Machine } { read_file(path, place) }
 }
-@c_fn("player_do_refill") @overflow(wrap)
+@c_fn("player_do_refill")
 pub fn do_refill(box: u64, v: u64, t: i64) {
     provide { std.Unsafe, Machine } { refill(box, v, t.to_u64()) }
 }
-@c_fn("player_do_remove") @overflow(wrap)
+@c_fn("player_do_remove")
 pub fn do_remove(l: u64, at: f64, place: u64) {
     provide { std.Unsafe, Machine } { remove(l, at, place) }
 }
-@c_fn("player_do_replace") @overflow(wrap)
+@c_fn("player_do_replace")
 pub fn do_replace(t: u64, a: u64, b: u64) -> u64 {
     provide { std.Unsafe, Machine } { replace_text(t, a, b) }
 }
@@ -270,7 +274,7 @@ pub fn do_replace(t: u64, a: u64, b: u64) -> u64 {
 pub fn do_reserve(l: u64) {
     provide { std.Unsafe, Machine } { reserve(l) }
 }
-@c_fn("player_do_reversed") @overflow(wrap)
+@c_fn("player_do_reversed")
 pub fn do_reversed(l: u64) -> u64 {
     provide { std.Unsafe, Machine } { reversed(l) }
 }
@@ -282,70 +286,70 @@ pub fn do_rough(p: u64, out: u64) {
         put_lanes(out, low)
     }
 }
-@c_fn("player_do_say") @overflow(wrap)
+@c_fn("player_do_say")
 pub fn do_say(t: u64) {
     provide { std.Unsafe, Machine } { say(t) }
 }
-@c_fn("player_do_say_num") @overflow(wrap)
+@c_fn("player_do_say_num")
 pub fn do_say_num(v: f64) {
     provide { std.Unsafe, Machine } { say_number(v) }
 }
-@c_fn("player_do_show") @overflow(wrap)
+@c_fn("player_do_show")
 pub fn do_show(v: u64, t: i64) -> u64 {
     provide { std.Unsafe, Machine } { show(v, t.to_u64()) }
 }
-@c_fn("player_do_sin") @overflow(wrap)
+@c_fn("player_do_sin")
 pub fn do_sin(x: f64) -> f64 { circular(x, 0) }
-@c_fn("player_do_slice") @overflow(wrap)
+@c_fn("player_do_slice")
 pub fn do_slice(l: u64, first: f64, last: f64) -> u64 {
     provide { std.Unsafe, Machine } { slice(l, first, last) }
 }
-@c_fn("player_do_sorted") @overflow(wrap)
+@c_fn("player_do_sorted")
 pub fn do_sorted(l: u64) -> u64 {
     provide { std.Unsafe, Machine } { sorted(l) }
 }
-@c_fn("player_do_split") @overflow(wrap)
+@c_fn("player_do_split")
 pub fn do_split(t: u64, by: u64) -> u64 {
     provide { std.Unsafe, Machine } { split_text(t, by) }
 }
-@c_fn("player_do_stop") @overflow(wrap)
+@c_fn("player_do_stop")
 pub fn do_stop(why: u64, place: u64) {
     provide { std.Unsafe, Machine } { stop_with(why, place) }
 }
-@c_fn("player_do_street") @overflow(wrap)
+@c_fn("player_do_street")
 pub fn do_street(q: u64, out: u64) {
     provide { std.Unsafe, Machine } { street_near(q, out) }
 }
-@c_fn("player_do_sum") @overflow(wrap)
+@c_fn("player_do_sum")
 pub fn do_sum(a: u64, alive: u64, n: i64) -> f64 {
     provide { std.Unsafe } { sum_column(a, alive, n.to_u64()) }
 }
-@c_fn("player_do_temp") @overflow(wrap)
+@c_fn("player_do_temp")
 pub fn do_temp(v: u64, t: i64, mark: u64, answer: i64) -> u64 {
     provide { std.Unsafe, Machine } { lasting(v, t.to_u64(), mark, answer != 0) }
 }
-@c_fn("player_do_trim") @overflow(wrap)
+@c_fn("player_do_trim")
 pub fn do_trim(t: u64) -> u64 {
     provide { std.Unsafe, Machine } { trim_text(t) }
 }
-@c_fn("player_do_upper") @overflow(wrap)
+@c_fn("player_do_upper")
 pub fn do_upper(t: u64) -> u64 {
     provide { std.Unsafe, Machine } { recase(t, true) }
 }
-@c_fn("player_do_vec_text") @overflow(wrap)
+@c_fn("player_do_vec_text")
 pub fn do_vec_text(x: f64, y: f64, z: f64) -> u64 {
     provide { std.Unsafe, Machine } { position_text(x, y, z) }
 }
-@c_fn("player_do_words") @overflow(wrap)
+@c_fn("player_do_words")
 pub fn do_words() -> u64 {
     provide { std.Unsafe, Machine } { command_words() }
 }
-@c_fn("player_do_write_file") @overflow(wrap)
+@c_fn("player_do_write_file")
 pub fn do_write_file(path: u64, t: u64, add: i64, place: u64) {
     provide { std.Unsafe, Machine } { save_file(path, t, add != 0, place) }
 }
 
-// ENTRIES
+// ---------------------------------------------------------------- what compiled programs call
 @c_fn("rt_adopt", signal_safe: true)
 pub fn rt_adopt(box: u64, n: u64, t: i64) { do_adopt(box, n, t) }
 @c_fn("rt_append", signal_safe: true)

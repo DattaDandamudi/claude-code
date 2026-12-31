@@ -1,0 +1,203 @@
+/// Which way through the blocks a function takes, in the form a graphics chip needs: neighbouring pixels go together, so
+/// each branch and each loop has to say where its ways meet again.
+///
+/// The blocks come from "when", "for" and "while" and are nested, but no longer say so. Here it is found out again:
+/// * a block that leads back to one it cannot be reached without closes a loop; the only place the loop is left to is
+///   where its ways meet
+/// * the ways of a branch meet in the block that has no way around the branch and is reached in more than one way
+/// * a branch with a side that never comes back (it returns, or goes on with the next round) meets on the other side
+namespace utter.gpu
+
+const NONE: u64 = utter.ir.NONE
+
+/// Why something cannot run on the graphics chip.
+pub struct Cannot { pub why: str }
+
+struct Round {
+    /// the block every round begins with
+    head: u64
+    /// the loop around this one
+    around: u64
+    /// where it goes on after the loop; NONE if it never does
+    leave: u64
+}
+struct Flow {
+    /// all blocks that can be reached, each after those that every way to it passes through
+    order: Vec<u64>
+    /// the place of each block in `order`
+    place: Vec<u64>
+    /// the last block that every way to this one passes through
+    above: Vec<u64>
+    /// Each loop stands after the loops around it.
+    rounds: Vec<Round>
+    /// the innermost loop of each block
+    round: Vec<u64>
+    /// for a block that ends with a branch: where its ways meet, NONE if nothing has to be said about it
+    meet: Vec<u64>
+}
+/// Gives each side of a branch a block that nothing else leads to.
+fn split_sides(mut f: utter.ir.Func) {
+    let comes: Vec<u64> = Vec.filled(f.blocks.len(), 0)
+    let next: Vec<u64> = []
+    for k in f.blocks { k.term.next(mut next) }
+    for t in next { comes[t] += 1 }
+    for b in 0..f.blocks.len() {
+        let .Br { on, yes, no } = f.blocks[b].term else { continue }
+        let sides: [u64; 2] = [yes, no]
+        for i in 0..2u64 {
+            if comes[sides[i]] < 2 { continue }
+            let depth = f.blocks[b].depth
+            f.blocks.push(utter.ir.Block { params: [], ins: [], term: .Jmp { to: sides[i], args: [] }, depth })
+            sides[i] = f.blocks.len() - 1
+        }
+        f.blocks[b].term = .Br { on, yes: sides[0], no: sides[1] }
+    }
+}
+/// Can block `b` only be reached through `a`?
+fn Flow.under(w: Flow, a: u64, b: u64) -> bool {
+    let at = b
+    while w.place[at] > w.place[a] { at = w.above[at] }
+    at == a
+}
+/// Is loop `a` the loop `b`, or around it?
+fn Flow.holds(w: Flow, a: u64, b: u64) -> bool {
+    let at = b
+    while at != NONE && at != a { at = w.rounds[at].around }
+    at == a
+}
+/// Does going from a block of loop `r` to block `t` mean the next round or the end of the loop?
+fn Flow.leaps(w: Flow, r: u64, t: u64) -> bool { r != NONE && (w.rounds[r].head == t || !w.holds(r, w.round[t])) }
+fn Flow.of(f: utter.ir.Func) -> Flow fails { Cannot } {
+    let n = f.blocks.len()
+    let reach = f.reached()
+    let w = Flow {
+        order: [], place: Vec.filled(n, NONE), above: Vec.filled(n, NONE), rounds: [], round: Vec.filled(n, NONE), meet: Vec.filled(n, NONE)
+    }
+    for b in utter.ir.order(f) {
+        if !reach[b] { continue }
+        w.place[b] = w.order.len()
+        w.order.push(b)
+    }
+    let from: Vec<Vec<u64>> = Vec.filled(n, [])
+    let next: Vec<u64> = []
+    for b in w.order {
+        next.clear()
+        f.blocks[b].term.next(mut next)
+        for t in next { from[t].push(b) }
+    }
+    w.find_above(from)
+    w.find_rounds(f, from)?
+    for b in w.order {
+        let .Br { yes, no, .. } = f.blocks[b].term else { continue }
+        w.meet[b] = w.meeting(f, from, b, yes, no)?
+    }
+    w
+}
+/// The last block that every way to a block passes through, for all blocks.
+fn Flow.find_above(mut w: Flow, from: [Vec<u64>]) {
+    w.above[0] = 0
+    let changed = true
+    while changed {
+        changed = false
+        for i in 1..w.order.len() {
+            let b = w.order[i]
+            let best = NONE
+            for p in from[b] {
+                if w.above[p] == NONE { continue }
+                if best == NONE {
+                    best = p
+                    continue
+                }
+                let q = p
+                while q != best {
+                    while w.place[q] > w.place[best] { q = w.above[q] }
+                    while w.place[best] > w.place[q] { best = w.above[best] }
+                }
+            }
+            if w.above[b] != best {
+                w.above[b] = best
+                changed = true
+            }
+        }
+    }
+}
+fn Flow.find_rounds(mut w: Flow, f: utter.ir.Func, from: [Vec<u64>]) fails { Cannot } {
+    for i in 0..w.order.len() {
+        let head = w.order[i]
+        let todo: Vec<u64> = []
+        for p in from[head] {
+            if w.place[p] < w.place[head] { continue }
+            if !w.under(head, p) { fail Cannot { why: "\"${f.name}\" has a loop with two entrances" } }
+            todo.push(p)
+        }
+        if todo.is_empty() { continue }
+        let r = w.rounds.len()
+        w.rounds.push(Round { head, around: w.round[head], leave: NONE })
+        // Everything from which the end of a round can be reached without a new one.
+        let seen: Vec<bool> = Vec.filled(f.blocks.len(), false)
+        seen[head] = true
+        w.round[head] = r
+        while todo.try_pop() is .Some(b) {
+            if seen[b] { continue }
+            seen[b] = true
+            w.round[b] = r
+            for p in from[b] { todo.push(p) }
+        }
+    }
+    let next: Vec<u64> = []
+    let i = w.rounds.len()
+    while i > 0 {
+        i -= 1
+        let ways: Vec<u64> = []
+        for b in w.order {
+            if !w.holds(i, w.round[b]) { continue }
+            next.clear()
+            f.blocks[b].term.next(mut next)
+            for t in next { if !w.holds(i, w.round[t]) && !ways.contains(t) { ways.push(t) } }
+        }
+        // A way that only returns belongs to the loop, as long as there is another one.
+        let open: Vec<u64> = []
+        for t in ways { if t == w.rounds[i].head || !w.ends(f, t, NONE) { open.push(t) } }
+        if open.is_empty() && !ways.is_empty() { open.push(ways[ways.len() - 1]) }
+        if open.len() > 1 { fail Cannot { why: "\"${f.name}\" has a loop that goes on at two places" } }
+        if !open.is_empty() { w.rounds[i].leave = open[0] }
+        for t in ways {
+            if open.contains(t) { continue }
+            for b in w.order { if w.round[b] == w.rounds[i].around && w.under(t, b) { w.round[b] = i } }
+        }
+    }
+}
+/// Does every way from block `t` end in a return, or in a leap out of the round `r`, before it gets to a block that can
+/// also be reached without `t`?
+fn Flow.ends(w: Flow, f: utter.ir.Func, t: u64, r: u64) -> bool {
+    let next: Vec<u64> = []
+    for b in w.order {
+        if !w.under(t, b) || r != NONE && !w.holds(r, w.round[b]) { continue }
+        next.clear()
+        f.blocks[b].term.next(mut next)
+        for x in next { if !w.under(t, x) && !w.leaps(r, x) { return false } }
+    }
+    true
+}
+fn Flow.meeting(w: Flow, f: utter.ir.Func, from: [Vec<u64>], b: u64, yes: u64, no: u64) -> u64 fails { Cannot } {
+    let r = w.round[b]
+    if w.leaps(r, yes) || w.leaps(r, no) { return NONE }
+    let found = NONE
+    for t in w.order {
+        if t == b || w.above[t] != b || from[t].len() < 2 || w.round[t] != r && !w.heads_inside(t, r) { continue }
+        let ways: u64 = 0
+        for p in from[t] { if w.place[p] < w.place[t] { ways += 1 } }
+        if ways < 2 { continue }
+        if found != NONE { fail Cannot { why: "\"${f.name}\" has a branch whose sides meet at two places" } }
+        found = t
+    }
+    if found != NONE { return found }
+    if w.ends(f, yes, r) { return no }
+    if w.ends(f, no, r) { return yes }
+    fail Cannot { why: "\"${f.name}\" has a branch whose sides never meet" }
+}
+/// Is block `t` the beginning of a loop directly inside loop `r`?
+fn Flow.heads_inside(w: Flow, t: u64, r: u64) -> bool {
+    let own = w.round[t]
+    own != NONE && w.rounds[own].head == t && w.rounds[own].around == r
+}

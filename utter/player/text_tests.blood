@@ -1,0 +1,62 @@
+namespace player
+
+test "texts are joined and counted in characters" {
+    provide { std.Unsafe, Machine } {
+        ready()
+        let t = join(text_from("für "), text_from("日本語 😀"))
+        assert letters(t) == "für 日本語 😀"
+        assert u64_at(t) == 19 && u64_at(t + CHARS) == 9
+        assert letters(text_part(t, 5.0, 7.0)) == "日本語"
+        assert letters(text_part(t, -3.0, 2.0)) == "fü" && letters(text_part(t, 8.0, 99.0)) == " 😀" && letters(text_part(t, 4.0, 3.0)) == ""
+        assert find_text(t, text_from("語")) == 7.0 && find_text(t, text_from("x")) == 0.0 && find_text(t, text_from("")) == 1.0
+        assert letters(recase(text_from("ÀÉ straße Ωмир ĳ"), true)) == "ÀÉ STRAßE ΩМИР Ĳ"
+        assert letters(recase(text_from("ÀÉ ΩМИР Ÿ"), false)) == "àé ωмир ÿ"
+        assert letters(trim_text(text_from(" \t a b \n"))) == "a b" && letters(trim_text(text_from("   "))) == ""
+        assert letters(replace_text(text_from("banana"), text_from("an"), text_from("[AN]"))) == "b[AN][AN]a"
+        assert letters(replace_text(text_from("aaa"), text_from("a"), text_from(""))) == ""
+        assert letters(replace_text(text_from("aaa"), text_from(""), text_from("x"))) == "aaa"
+        assert first_code(text_from("😀"), 0) == 128512.0 && letters(text_from_code(8364.0, 0)) == "€"
+        assert letters(position_text(1.0, -0.5, 0.1)) == "(1, -0.5, 0.1)"
+    }
+}
+test "texts are found at every place, also far behind the first 32 bytes" {
+    provide { std.Unsafe, Machine } {
+        ready()
+        for n in 0..100u64 {
+            let s = ""
+            for _ in 0..n { s.push("a") }
+            let t = text_from("${s}ab${s}")
+            assert find_bytes(t, text_from("ab"), 0) == n.to_i64()
+            assert find_bytes(t, text_from("ab"), n + 1) == -1
+        }
+    }
+}
+test "texts are in the order of their bytes" {
+    provide { std.Unsafe, Machine } {
+        ready()
+        let sorted = ["", "Z", "a", "aa", "ab", "abcdefgh", "abcdefghi", "abcdefgi", "b", "é", "日"]
+        for i in 0..sorted.len() {
+            for j in 0..sorted.len() {
+                let c = compare_texts(text_from(sorted[i]), text_from(sorted[j]))
+                assert c == (if i < j { -1 } else if i > j { 1 } else { 0 })
+            }
+        }
+    }
+}
+test "a variable grows letter by letter, also by itself" {
+    provide { std.Unsafe, Machine } {
+        ready()
+        let slot = arena(8)
+        put_u64(slot, NO_TEXT)
+        let want = ""
+        for i in 0..500u64 {
+            let more = "${i % 7}ü"
+            append(slot, text_from(more))
+            want.push(more)
+        }
+        assert letters(u64_at(slot)) == want
+        append(slot, u64_at(slot))
+        assert letters(u64_at(slot)) == "$want$want" && u64_at(u64_at(slot) + CHARS) == 2000
+        free_value(u64_at(slot), TEXT)
+    }
+}

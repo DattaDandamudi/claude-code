@@ -310,13 +310,13 @@ fn assign(slot: u64, v: u64, t: u64) needs { std.Unsafe, Machine } {
     let old = u64_at(slot)
     if old == v { return }
     if t == TEXT {
-        let n = u64_at(v)
+        let h = head_at(v)
+        let n = h.bytes
         let cap = u64_at(old + TEXT_ROOM)
         if cap >= n && cap <= n * 4 + 64 {
-            move_bytes(old + LETTERS, v + LETTERS, n + 1)
-            let chars = u64_at(v + CHARS)
-            put_u64(old, n)
-            put_u64(old + CHARS, chars)
+            // Two texts never overlap: a part of a text is a copy of it.
+            copy_bytes(old + LETTERS, v + LETTERS, n + 1)
+            put_head(old, n, h.chars, cap)
             return
         }
         put_u64(slot, text_own(v, n))

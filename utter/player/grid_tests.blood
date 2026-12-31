@@ -1,0 +1,49 @@
+namespace player
+
+/// Things at random places in a grid with cells of 2: every cell must hold exactly its things, in rising order.
+fn check_grid(n: u64, spread: f64, size: f32) needs { std.Unsafe, Machine, Pieces } {
+    let stride = (n + 31) / 16 * 16
+    let position = arena(stride * 12)
+    let alive = arena(stride * 4)
+    let id = arena(stride * 4)
+    let to = arena(stride * 4)
+    let columns = arena(16)
+    let g = arena(80)
+    zero_bytes(g, 80)
+    let there: u64 = 0
+    for i in 0..stride {
+        for k in 0..3u64 { put_f32(position + (i + k * stride) * 4, ((random() - 0.5) * spread).to_f32()) }
+        put_f32(alive + i * 4, if i % 7 != 3 { 1.0 } else { 0.0 })
+        if i < n && i % 7 != 3 { there += 1 }
+    }
+    put_u64(columns, position)
+    put_u64(columns + 8, to)
+    build_grid(g, size, n, position, alive, id, columns, 1, stride)
+    let nx = u32_at(g + 12).to_u64()
+    let cells = nx * u32_at(g + 16).to_u64()
+    let start = u64_at(g + 24)
+    assert u32_at(start) == 0 && u32_at(start + cells * 4).to_u64() == there && u32_at(start + cells * 4 + 4).to_u64() == there
+    for c in 0..cells {
+        let from = u32_at(start + c * 4).to_u64()
+        let end = u32_at(start + c * 4 + 4).to_u64()
+        assert from <= end
+        for k in from..end {
+            let i = u32_at(id + k * 4).to_u64()
+            assert i < n && i % 7 != 3 && (k == from || u32_at(id + k * 4 - 4).to_u64() < i)
+            let x = ((f32_at(position + i * 4) - f32_at(g)) * f32_at(g + 8)).to_u64()
+            let z = ((f32_at(position + (i + 2 * stride) * 4) - f32_at(g + 4)) * f32_at(g + 8)).to_u64()
+            assert z * nx + x == c && f32_at(to + k * 4) == f32_at(position + i * 4)
+        }
+    }
+}
+test "every cell of a grid holds its things in rising order" (seed: u64) {
+    provide { std.Unsafe, Machine, Pieces } {
+        ready()
+        put_u64(G_RANDOM, seed)
+        for n in [0u64, 1, 9, 1000, 20000] {
+            put_u64(G_ARENA, u64_at(ARENA_FROM))
+            check_grid(n, 100.0, 2.0)
+        }
+        check_grid(500, 1000000.0, 0.01) // far too many cells: they become larger
+    }
+}

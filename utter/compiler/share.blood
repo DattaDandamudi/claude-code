@@ -10,8 +10,9 @@ namespace utter
 
 /// The grammars, in the order in which languages are listed.
 const LANGUAGES: [str; 8] = ["en", "es", "fr", "de", "pt", "hi", "ja", "zh"]
-/// What compiled programs run on; the archive has it if it was there when the archive was made.
-const PLAYER: str = "player"
+/// What compiled programs run on, made from the package `player`; the archive has it if it was there when the archive was
+/// made.
+const PLAYER: str = "build/player"
 /// The last 8 bytes of a program with an archive: "utshare1".
 const SHARE_MARK: u64 = 0x3165_7261_6873_7475
 const SHARE_TRAILER: u64 = 32
@@ -97,7 +98,9 @@ fn Store.text(s: Store, name: str) -> str needs { std.sys.Fs } fails { Problem }
 
 /// Finds and reads all of it.
 pub fn Share.load() -> Share needs { std.sys.Fs, std.sys.Env, std.sys.Process } fails { Problem } {
-    let store = Store.find()
+    Share.from(Store.find())?
+}
+fn Share.from(move store: Store) -> Share needs { std.sys.Fs } fails { Problem } {
     let langs: Vec<utter.syntax.Lang> = []
     for code in LANGUAGES {
         let text = store.text("grammar/$code.txt")?

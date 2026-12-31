@@ -1,0 +1,89 @@
+namespace player
+
+/// Opens the memory of the player once for all tests of this program, and starts anew what a program starts with.
+fn ready() needs { std.Unsafe, Machine } {
+    if open_tables() { begin(0, 0) }
+    put_u64(G_ARENA, u64_at(ARENA_FROM))
+}
+/// The letters of a text of the running program.
+fn letters(t: u64) -> str needs { std.Unsafe } {
+    let b: Vec<u8> = []
+    for i in 0..u64_at(t) { b.push(u8_at(t + LETTERS + i)) }
+    assert u8_at(t + LETTERS + u64_at(t)) == 0
+    std.text.from_utf8_lossy(b)
+}
+
+test "temporary memory comes in steps of 16 bytes and starts anew" {
+    provide { std.Unsafe, Machine } {
+        ready()
+        let a = arena(1)
+        let b = arena(17)
+        let c = arena(16)
+        assert a % 16 == 0 && b == a + 16 && c == b + 32
+        assert is_temporary(a) && !is_temporary(G_ARENA)
+        put_u64(G_ARENA, a)
+        assert arena(8) == a
+    }
+}
+test "a block that was given back is the next one of its size" {
+    provide { std.Unsafe, Machine } {
+        ready()
+        // small ones, and large ones that keep their size in front
+        for bytes in [1u64, 16, 40, 480, 497, 5000, 300000, 3000000] {
+            let a = keep(bytes)
+            let b = keep(bytes)
+            assert a % 16 == 0 && b % 16 == 0 && a != b
+            zero_bytes(a, bytes)
+            put_u8(a + bytes - 1, 7)
+            drop_block(a)
+            drop_block(b)
+            assert keep(bytes) == b && keep(bytes) == a
+        }
+        drop_block(0)
+    }
+}
+test "a large block grows and keeps what is in it" {
+    provide { std.Unsafe, Machine } {
+        ready()
+        let n: u64 = 1000
+        let at = large_block(n)
+        for i in 0..n / 8 { put_u64(at + i * 8, i * i) }
+        while n < 40000000 {
+            at = large_grow(at, 1000, n * 3)
+            n *= 3
+            put_u8(at + n - 1, 1)
+        }
+        for i in 0..125u64 { assert u64_at(at + i * 8) == i * i }
+        large_free(at)
+    }
+}
+test "bytes are copied, moved, compared and cleared in every size" {
+    provide { std.Unsafe, Machine } {
+        ready()
+        let from = arena(400)
+        let to = arena(400)
+        for n in 0..150u64 {
+            for i in 0..400u64 {
+                put_u8(from + i, (i * 7 + n).to_u8())
+                put_u8(to + i, 255)
+            }
+            copy_bytes(to + 1, from + 3, n)
+            assert same_bytes(to + 1, from + 3, n) && compare_bytes(to + 1, from + 3, n) == 0
+            assert u8_at(to) == 255 && u8_at(to + 1 + n) == 255
+            if n > 0 {
+                let last = u8_at(to + n)
+                put_u8(to + n, last ^ 1)
+                assert !same_bytes(to + 1, from + 3, n)
+                assert compare_bytes(to + 1, from + 3, n) == (if last % 2 == 0 { 1 } else { -1 })
+            }
+            // overlapping, in both directions
+            move_bytes(from + 5, from, n)
+            for i in 0..n { assert u8_at(from + 5 + i) == (i * 7 + n).to_u8() }
+            move_bytes(from + 2, from + 5, n)
+            for i in 0..n { assert u8_at(from + 2 + i) == (i * 7 + n).to_u8() }
+            zero_bytes(to + 1, n)
+            for i in 0..n { assert u8_at(to + 1 + i) == 0 }
+            assert u8_at(to) == 255 && u8_at(to + 1 + n) == 255
+        }
+    }
+}

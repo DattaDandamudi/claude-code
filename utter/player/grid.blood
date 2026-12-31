@@ -139,7 +139,7 @@ fn build_grid(g: u64, wanted: f32, n: u64, position: u64, alive: u64, id: u64, c
     parallel(Pieces.gather_column().raw(), a, count)
 }
 /// The cell along one side; "not a number" lands in cell 0.
-@inline(always)
+@overflow(wrap) @inline(always)
 fn cell_of(v: f32, n: f32) -> i32 { if !(v > 0.0) { 0 } else if v >= n { n.to_i32() - 1 } else { v.to_i32() } }
 @c_fn("player_cells") @overflow(wrap)
 pub fn find_cells(piece: i64, argument: u64) -> u64 {

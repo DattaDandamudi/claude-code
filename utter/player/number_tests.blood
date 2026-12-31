@@ -1,0 +1,56 @@
+namespace player
+
+fn shown(v: f64, decimals: i64) -> str needs { std.Unsafe } {
+    let n = format_number(v, decimals, SCRATCH)
+    let b: Vec<u8> = []
+    for i in 0..n { b.push(u8_at(SCRATCH + i)) }
+    std.text.from_utf8_lossy(b)
+}
+fn read(s: str) -> f64 needs { std.Unsafe } { read_number(SCRATCH + 4096, put_bytes(SCRATCH + 4096, s)) }
+
+test "numbers are shown with as many digits as they need" {
+    provide { std.Unsafe, Machine } {
+        ready()
+        let cases: [(f64, str); 22] = [
+            (0.0, "0"), (-0.0, "0"), (1.0, "1"), (-17.0, "-17"), (0.1, "0.1"), (1.0 / 3.0, "0.3333333333333333"), (1e15, "1000000000000000")
+            (1e20, "100000000000000000000"), (1e21, "1e21"), (1.5e300, "1.5e300"), (1e-7, "0.0000001"), (9.9e-8, "9.9e-8"), (5e-324, "5e-324")
+            (1.7976931348623157e308, "1.7976931348623157e308"), (123456789012345680.0, "123456789012345680"), (0.30000000000000004, "0.30000000000000004")
+            (std.f64.INFINITY, "infinity"), (-std.f64.INFINITY, "-infinity"), (std.f64.NAN, "not a number"), (1e23, "1e23"), (9007199254740993.0, "9007199254740992")
+            // two texts are equally near here: the larger one counts
+            (641899775998850.25, "641899775998850.3")
+        ]
+        for (v, s) in cases { std.test.assert_eq("shown", shown(v, -1), s) }
+    }
+}
+test "decimals are rounded to the nearest, and halves to the even digit" {
+    provide { std.Unsafe, Machine } {
+        ready()
+        let cases: [(f64, i64, str); 14] = [
+            (0.5, 0, "0"), (1.5, 0, "2"), (2.5, 0, "2"), (0.125, 2, "0.12"), (0.375, 2, "0.38"), (-1.0, 3, "-1.000"), (0.0, 2, "0.00"), (1.005, 2, "1.00")
+            (1e21, 2, "1e21"), (999.9999, 2, "1000.00"), (0.1, 20, "0.10000000000000000555"), (0.1, 25, "0.1000000000000000055511151"), (-2.5, 19, "-2.5000000000000000000")
+            (std.f64.NAN, 2, "not a number")
+        ]
+        for (v, d, s) in cases { std.test.assert_eq("decimals", shown(v, d), s) }
+    }
+}
+test "a shown number reads back as the same number" (seed: u64) {
+    provide { std.Unsafe, Machine } {
+        ready()
+        put_u64(G_RANDOM, seed)
+        for _ in 0..2000u64 {
+            let bits = (random() * 4294967296.0).to_u64() << 32 | (random() * 4294967296.0).to_u64()
+            let v = std.f64.from_bits(bits)
+            if !(std.f64.abs(v) < std.f64.INFINITY) { continue }
+            assert read(shown(v, -1)) == v
+            let w = (random() - 0.5) * 1e6
+            assert read(shown(w, -1)) == w
+        }
+    }
+}
+test "only what is a number is read as one" {
+    provide { std.Unsafe, Machine } {
+        ready()
+        assert read("12") == 12.0 && read("-0.5") == -0.5 && read("1e3") == 1000.0
+        for s in ["", " 1", "1 ", "abc", "nan", "infinity", "0x10", "1_000", "--1", "1e", "1.2.3", "٣"] { assert read(s).is_nan() }
+    }
+}

@@ -1,0 +1,150 @@
+namespace utter
+
+fn Share.reads(s: Share, code: str, text: str) -> Program fails { Faults } {
+    let p = Program.new()
+    let lang = utter.syntax.language(s.langs, code) ?? 0
+    p.read(s.langs, [Input { name: "t", text: text.clone(), lang, wording: .None }])?
+    p
+}
+/// The meaning number of a text, or what is wrong with it.
+fn Share.meant(s: Share, code: str, text: str) -> str {
+    match try s.reads(code, text) {
+        .Ok(p) => hex16(p.hash())
+        .Err(e) => e.show()
+    }
+}
+/// Reads a file and all that it uses.
+fn Share.reads_file(s: Share, path: str) -> Loaded needs { std.sys.Fs } fails { Problem } {
+    s.read([path.clone()], .None, Map.new()) catch { Faults { list } => fail Problem.new(Faults { list: move list }.show()) }
+}
+
+test "the number of a meaning never changes" {
+    provide { std.sys.Host } {
+        let s = known()?
+        // From the compiler that was written in Rust.
+        assert s.meant("en", "A car is a kind of thing. A street light is a kind of thing. There are 5 cars.
+Each car has a speed that starts at 1.5.
+There is a number called flight height that starts at 943238624648691.25.
+To find \"the double of (x)\", use x times 2.
+Every tick, for each car:
+    its speed becomes the double of its speed.
+    if its speed is greater than 0.001 and flight height is less than 3, it disappears.
+") == "601cb8bce2f42516"
+        // characters that cannot be seen on their own
+        assert s.meant("en", "When the program starts: say \"a\\\\b \u{200b}\u{301} 🙂 \u{a0}x\t\u{1} é 'q'\".\n") == "45806f3cca2b71a7"
+    }
+}
+test "eight programs written by hand with natural names, one for each language, are one program" {
+    provide { std.sys.Host } {
+        let s = known()?
+        let first: u64 = 0
+        for i in 0..LANGUAGES.len() {
+            let path = "${s.store.folder}/examples/hello/${LANGUAGES[i]}.utter"
+            let p = s.reads_file(path)?
+            assert p.lang == i
+            if i == 0 { first = p.program.hash() }
+            assert p.program.hash() == first
+        }
+    }
+}
+test "a program goes through every language and comes back" {
+    provide { std.sys.Host } {
+        let s = known()?
+        for name in ["examples/flock", "tests/programs/values"] {
+            let p = s.reads_file("${s.store.folder}/$name.utter")?
+            for l in s.langs {
+                let there = s.reads(l.code, p.program.write(l, false)?)?
+                assert there.hash() == p.program.hash()
+                assert there.write(s.langs[0], false)? == p.program.write(s.langs[0], false)?
+            }
+        }
+    }
+}
+test "more than one meaning is a mistake, not a guess" {
+    provide { std.sys.Host } {
+        let e = known()?.meant("en", "There is a number called a that starts at 1. There is a number called b that starts at 1. There is a number called c that starts at 1. Every tick: if a is greater than 1 and it is not true that b is greater than 1 and c is greater than 1, a becomes 0.")
+        assert e.contains("more than one meaning") && e.split("•").len() == 3
+    }
+}
+test "numbers that differ by country" {
+    provide { std.sys.Host } {
+        let s = known()?
+        assert s.meant("es", "La semilla es 1.000.").starts_with("t:1: ")
+        let same: Vec<(str, str, str)> = [
+            ("es", "La semilla es 1,5.", "The seed is 1.5.")
+            ("es", "La semilla es 1000.", "The seed is 1,000.")
+            ("hi", "बीज १,००,००० है।", "The seed is 100,000.")
+            ("ja", "カメラは(1、200、300)にあり、(0、0、0)を見ています。", "The camera is at (1, 200, 300) and looks at (0, 0, 0).")
+        ]
+        for (code, text, english) in same {
+            let m = s.meant(code, text)
+            assert m.len() == 16 && m == s.meant("en", english)
+        }
+    }
+}
+test "hidden direction marks are refused" {
+    provide { std.sys.Host } {
+        let s = known()?
+        for c in ["\u{202e}", "\u{2066}", "\u{200f}"] { assert s.meant("en", "The seed$c is 7.").contains("hidden") }
+    }
+}
+test "contractions and inflection" {
+    provide { std.sys.Host } {
+        let s = known()?
+        let a = s.meant("es", "Coche/coches es un tipo de cosa. El color del coche es (1; 0; 0).")
+        assert a.len() == 16
+        assert a == s.meant("es", "Coche/coches es un tipo de cosa. El color de cada coche es (1; 0; 0).")
+        assert a == s.meant("fr", "Une voiture/voitures est un type de chose. La couleur de la voiture est (1 ; 0 ; 0).")
+    }
+}
+test "mistakes are explained" {
+    provide { std.sys.Host } {
+        let s = known()?
+        let cars = "A car is a kind of thing. There are 5 cars. "
+        let cases: Vec<(str, str)> = [
+            ("The seed is purple.", "⟦?⟧ purple")
+            ("Every tick, for each car: its fuel becomes 4.", "expected")
+            ("A car is a kind of thing.", "\"car\" already exists")
+            ("Every tick: score increases by 1.", "expected")
+            ("There is fog with a visibility of (5 divided by 0).", "⟦?⟧")
+            ("To find \"the sum of (x) and (x)\", use x.", "is the name of two inputs")
+            ("To find \"(x)\", use x.", "at least one word")
+            ("Say \"a.", "this text never ends")
+            // names that are empty
+            ("There is a number called \"\" that starts at 1.", "at least one word")
+            ("There is a list called \" \" that starts as an empty list of numbers.", "at least one word")
+        ]
+        for (text, want) in cases {
+            let got = s.meant("en", "$cars$text")
+            if !got.contains(want) { assert "$text\n$got" == want }
+        }
+    }
+}
+test "every library speaks every language" {
+    provide { std.sys.Host } {
+        let s = known()?
+        for name in LIBRARIES {
+            let p = s.reads("en", "This program uses the library \"$name\".") catch { Faults { .. } => Program.new() }
+            let folder = own_folder("library")?
+            let path = "$folder/a.utter"
+            write_file(path, "This program uses the library \"$name\".\n")?
+            let used = s.reads_file(path)?
+            std.sys.Fs.remove_tree(folder)?
+            assert used.program.sents.len() > p.sents.len()
+            for f in used.program.names.funcs {
+                let .Phrase { forms, .. } = f else { assert false }
+                for l in s.langs {
+                    let there = false
+                    for w in forms { there = there || w.lang == l.code }
+                    assert there
+                }
+            }
+            for l in s.langs {
+                let title = ""
+                for lib in s.libraries { if lib.name == name { title = lib.title(l.code) } }
+                let .Some(found) = s.library(title) else { assert false }
+                assert s.libraries[found].name == name
+            }
+        }
+    }
+}

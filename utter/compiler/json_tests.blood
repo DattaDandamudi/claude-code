@@ -1,0 +1,28 @@
+namespace utter
+
+fn again(s: str) -> str { if J.read(s) is .Some(j) { j.show() } else { "none" } }
+
+test "values are written as they were read" {
+    for s in ["null", "true", "false", "0", "-1.5", "\"\"", "[]", "{}", "[1,[2,[]],{\"a\":{\"b\":[null]}}]", "{\"é\":\"語 🙂\"}"] {
+        assert again(s) == s
+    }
+    assert again(" { \"a\" : [ 1 , 2 ] ,\n\"b\" : true }\t") == "{\"a\":[1,2],\"b\":true}"
+    assert again("1e3") == "1000"
+}
+test "escapes" {
+    assert again("\"\\u0041\\n\\t\\\\\\/\\\"\\u0001\"") == "\"A\\n\\u0009\\\\/\\\"\\u0001\""
+    // halves of characters belong together
+    assert again("\"\\ud83d\\ude42\"") == "\"🙂\""
+    for s in ["\"\\ud83d\"", "\"\\ude42\"", "\"\\ud83dx\"", "\"\\u12\"", "\"\\u12g4\""] { assert again(s) == "none" }
+}
+test "what is no value" {
+    for s in ["", "nul", "[1", "[1,]", "{\"a\"}", "{\"a\":1,}", "{1:2}", "\"a", "1 2", "[1}", "tru e", "--1"] { assert again(s) == "none" }
+    // far too deep
+    assert again("[".repeat(100000)) == "none"
+    assert again("${"[".repeat(150)}${"]".repeat(150)}") == "${"[".repeat(150)}${"]".repeat(150)}"
+}
+test "parts are found by name" {
+    let .Some(j) = J.read("{\"a\":{\"b\":7,\"c\":\"x\"},\"d\":-3}") else { assert false }
+    assert j.get("a").get("b").num() == 7 && j.get("a").get("c").str() == "x"
+    assert j.get("d").num() == 0 && j.get("e").get("f") is .Null && j.get("a").str() == ""
+}

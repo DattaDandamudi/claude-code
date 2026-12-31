@@ -1,0 +1,63 @@
+namespace player
+
+test "sums and extremes leave out what is gone" {
+    provide { std.Unsafe, Machine } {
+        ready()
+        for n in [0u64, 1, 15, 16, 17, 1024, 1100, 5000] {
+            let a = arena((n + 16) * 4)
+            let alive = arena((n + 16) * 4)
+            let sum = 0.0
+            let count: u64 = 0
+            for i in 0..n + 16 {
+                // behind the last thing stands something that must not count
+                put_f32(a + i * 4, if i < n { (i % 100).to_f32() - 30.0 } else { 1e9 })
+                put_f32(alive + i * 4, if i % 3 != 0 { 1.0 } else { 0.0 })
+                if i < n && i % 3 != 0 {
+                    sum += (i % 100).to_f64() - 30.0
+                    count += 1
+                }
+            }
+            assert sum_column(a, alive, n) == sum && count_column(alive, n) == count.to_f64()
+            assert average_column(a, alive, n) == (if count > 0 { sum / count.to_f64() } else { 0.0 })
+            let top = most_of_column(a, alive, n, 1.0)
+            let low = most_of_column(a, alive, n, -1.0)
+            if n >= 1024 { assert top == 69.0 && low == -30.0 }
+            if n <= 1 { assert top == 0.0 && low == 0.0 }
+            fill_column(a, n, 2.5)
+            if n > 0 { assert f32_at(a) == 2.5 && f32_at(a + n * 4 - 4) == 2.5 }
+            assert f32_at(a + n * 4) == 1e9
+        }
+    }
+}
+test "noise is smooth, stays between -1 and 1 and does not change" {
+    provide { std.Unsafe, Machine } {
+        ready()
+        let x = std.simd.f32x8.from_array([0.0, 0.25, 0.5, 0.75, 1.0, -7.3, 1000.5, 5000000.0])
+        let v: [f32; 8] = std.simd.f32x8.to_array(smooth8(x, all8(0.3), all8(-2.0)))
+        for k in v { assert k >= -1.0 && k <= 1.0 }
+        // the places before the last one are near enough for the fast way: both ways must agree
+        let near = std.simd.f32x8.from_array([0.0, 0.25, 0.5, 0.75, 1.0, -7.3, 1000.5, 1.0])
+        let w: [f32; 8] = std.simd.f32x8.to_array(smooth8(near, all8(0.3), all8(-2.0)))
+        for i in 0..7u64 { assert v[i] == w[i] }
+        assert v[4] == w[7]
+        assert std.f32.abs(v[1] - v[2]) < 0.6
+        let r: [f32; 8] = std.simd.f32x8.to_array(rough8(near, all8(0.3), all8(-2.0)))
+        for k in r { assert k > -1.0 && k < 1.0 }
+    }
+}
+test "whole numbers are cut as the processor does it" {
+    let v: [i32; 8] = std.simd.i32x8.to_array(cut8(std.simd.f32x8.from_array([1.9, -1.9, 0.0, 2147483520.0, 2147483648.0, -2147483648.0, -3e9, std.f32.NAN])))
+    let low: i32 = -2147483648
+    assert v == [1, -1, 0, 2147483520, low, low, low, low]
+    let w: [i32; 8] = std.simd.i32x8.to_array(near8(std.simd.f32x8.from_array([0.0, 1.0, -1.0, 4194303.0, -4194303.0, 77.0, -500.0, 65536.0])))
+    assert w == [0, 1, -1, 4194303, -4194303, 77, -500, 65536]
+}
+test "elementary functions are exact where they should be and close elsewhere" {
+    assert circular(0.0, 0) == 0.0 && circular(0.0, 1) == 1.0 && exp_parts(0.0, 0.0) == 1.0
+    for i in 1..200u64 {
+        let x = i.to_f64() * 0.37
+        assert std.f64.abs(circular(x, 0) - std.f64.sin(x)) < 1e-15 && std.f64.abs(circular(x, 1) - std.f64.cos(x)) < 1e-15
+        assert std.f64.abs(arctan2(x, -3.0) - std.f64.atan2(x, -3.0)) < 1e-15
+        assert std.f64.abs(exp_parts(x, 0.0) / std.f64.exp(x) - 1.0) < 1e-15
+    }
+}

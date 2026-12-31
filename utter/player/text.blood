@@ -6,6 +6,16 @@ const CHARS: u64 = 8
 const TEXT_ROOM: u64 = 16
 const LETTERS: u64 = 24
 
+/// The three numbers in front, read at once.
+@derive(Copy) @repr(C)
+struct Head { bytes: u64, chars: u64, room: u64 }
+@overflow(wrap) @inline(always)
+fn head_at(t: u64) -> Head needs { std.Unsafe } { std.ffi.MutPtr.from_raw<Head>(t).read() }
+@overflow(wrap) @inline(always)
+fn put_head(t: u64, bytes: u64, chars: u64, room: u64) needs { std.Unsafe } {
+    std.ffi.MutPtr.from_raw<Head>(t).write(Head { bytes, chars, room })
+}
+
 /// Every byte that does not continue a character begins one.
 @overflow(wrap) @inline
 fn count_chars(at: u64, n: u64) -> u64 needs { std.Unsafe } {
@@ -97,12 +107,14 @@ fn fixed_text(v: f64, decimals: f64) -> u64 needs { std.Unsafe, Machine } {
 }
 @overflow(wrap) @inline
 fn join(a: u64, b: u64) -> u64 needs { std.Unsafe, Machine } {
-    let n = u64_at(a)
-    let m = u64_at(b)
-    let t = text_room(n + m)
-    copy_bytes(t + LETTERS, a + LETTERS, n)
-    copy_bytes(t + LETTERS + n, b + LETTERS, m)
-    put_u64(t + CHARS, u64_at(a + CHARS) + u64_at(b + CHARS))
+    let x = head_at(a)
+    let y = head_at(b)
+    let n = x.bytes + y.bytes
+    let t = arena(LETTERS + n + 1)
+    put_head(t, n, x.chars + y.chars, 0)
+    copy_bytes(t + LETTERS, a + LETTERS, x.bytes)
+    copy_bytes(t + LETTERS + x.bytes, b + LETTERS, y.bytes)
+    put_u8(t + LETTERS + n, 0)
     t
 }
 /// "(x, y, z)"
@@ -117,11 +129,9 @@ fn position_text(x: f64, y: f64, z: f64) -> u64 needs { std.Unsafe, Machine } {
 fn text_own(s: u64, least: u64) -> u64 needs { std.Unsafe, Machine } {
     let cap = if least < 15 { 15 } else { least }
     let t = keep(LETTERS + cap + 1)
-    let n = u64_at(s)
-    put_u64(t, n)
-    put_u64(t + CHARS, u64_at(s + CHARS))
-    put_u64(t + TEXT_ROOM, cap)
-    copy_bytes(t + LETTERS, s + LETTERS, n + 1)
+    let h = head_at(s)
+    put_head(t, h.bytes, h.chars, cap)
+    copy_bytes(t + LETTERS, s + LETTERS, h.bytes + 1)
     t
 }
 @overflow(wrap) @inline

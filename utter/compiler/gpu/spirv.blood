@@ -1,0 +1,206 @@
+/// The binary form in which a graphics chip takes its programs (SPIR-V 1.5): 32-bit words, one instruction after the
+/// other. The first word of each holds its length and what it does. Types, constants and results are numbered from 1.
+namespace utter.gpu
+
+// What an instruction does.
+const EXT_IMPORT: u32 = 11
+const EXT: u32 = 12
+const MEMORY_MODEL: u32 = 14
+const ENTRY: u32 = 15
+const MODE: u32 = 16
+const CAPABILITY: u32 = 17
+const T_VOID: u32 = 19
+const T_BOOL: u32 = 20
+const T_INT: u32 = 21
+const T_FLOAT: u32 = 22
+const T_VECTOR: u32 = 23
+const T_STRUCT: u32 = 30
+const T_POINTER: u32 = 32
+const T_FUNCTION: u32 = 33
+const TRUE: u32 = 41
+const FALSE: u32 = 42
+const CONSTANT: u32 = 43
+const FUNCTION: u32 = 54
+const PARAMETER: u32 = 55
+const FUNCTION_END: u32 = 56
+const FUNCTION_CALL: u32 = 57
+const VARIABLE: u32 = 59
+const LOAD: u32 = 61
+const STORE: u32 = 62
+const ACCESS: u32 = 65
+const DECORATE: u32 = 71
+const DECORATE_PART: u32 = 72
+const PUT_TOGETHER: u32 = 80
+const TAKE_PART: u32 = 81
+const F_TO_S: u32 = 110
+const S_TO_F: u32 = 111
+const U_CONVERT: u32 = 113
+const S_CONVERT: u32 = 114
+const U_TO_POINTER: u32 = 120
+const SAME_BITS: u32 = 124
+const S_NEGATE: u32 = 126
+const F_NEGATE: u32 = 127
+const I_ADD: u32 = 128
+const F_ADD: u32 = 129
+const I_SUB: u32 = 130
+const F_SUB: u32 = 131
+const I_MUL: u32 = 132
+const F_MUL: u32 = 133
+const S_DIV: u32 = 135
+const F_DIV: u32 = 136
+const B_EQ: u32 = 164
+const B_NE: u32 = 165
+const B_OR: u32 = 166
+const B_AND: u32 = 167
+const B_NOT: u32 = 168
+const SELECT: u32 = 169
+const I_EQ: u32 = 170
+const I_NE: u32 = 171
+const U_LT: u32 = 176
+const S_LT: u32 = 177
+const S_LE: u32 = 179
+const F_EQ: u32 = 180
+const F_NE: u32 = 183
+const F_LT: u32 = 184
+const F_LE: u32 = 188
+const SHR: u32 = 194
+const SAR: u32 = 195
+const SHL: u32 = 196
+const I_OR: u32 = 197
+const I_XOR: u32 = 198
+const I_AND: u32 = 199
+const I_NOT: u32 = 200
+const PHI: u32 = 245
+const LOOP_MERGE: u32 = 246
+const SELECTION_MERGE: u32 = 247
+const LABEL: u32 = 248
+const BRANCH: u32 = 249
+const BRANCH_IF: u32 = 250
+const RETURN: u32 = 253
+const RETURN_VALUE: u32 = 254
+const UNREACHABLE: u32 = 255
+
+// Functions of the set "GLSL.std.450".
+const EXT_ABS: u32 = 4
+const EXT_ABS_WHOLE: u32 = 5
+const EXT_FLOOR: u32 = 8
+const EXT_SQRT: u32 = 31
+const EXT_MIN: u32 = 37
+const EXT_MIN_WHOLE: u32 = 39
+const EXT_MAX: u32 = 40
+const EXT_MAX_WHOLE: u32 = 42
+
+// Kinds of memory.
+const IN_INPUT: u32 = 1
+const IN_FUNCTION: u32 = 7
+const IN_PUSHED: u32 = 9
+const IN_BUFFER: u32 = 5349
+
+/// Appends one instruction.
+fn put(mut out: Vec<u32>, code: u32, words: [u32]) {
+    out.push(((words.len() + 1).to_u32() << 16) | code)
+    for w in words { out.push(w) }
+}
+/// Appends a text as words, with a zero byte at its end.
+fn put_text(mut out: Vec<u32>, text: str) {
+    let word: u32 = 0
+    let at: u32 = 0
+    for c in std.bytes.of_str(text) {
+        word |= c.to_u32() << at
+        at += 8
+        if at == 32 {
+            out.push(word)
+            word = 0
+            at = 0
+        }
+    }
+    out.push(word)
+}
+/// A program for the chip while it is written. Its parts stand in a fixed order, so each collects on its own.
+struct Spirv {
+    next: u32
+    marks: Vec<u32>
+    /// types, constants and what lives outside of functions
+    fixed: Vec<u32>
+    code: Vec<u32>
+    /// types and constants that are there already
+    known: Map<Vec<u32>, u32>
+    /// the set of functions "GLSL.std.450"
+    maths: u32
+}
+fn Spirv.new() -> Spirv { Spirv { next: 2, marks: [], fixed: [], code: [], known: Map.new(), maths: 1 } }
+fn Spirv.id(mut s: Spirv) -> u32 {
+    s.next += 1
+    s.next - 1
+}
+/// A type: equal ones are written once.
+fn Spirv.type_of(mut s: Spirv, code: u32, parts: [u32]) -> u32 {
+    let key: Vec<u32> = [code]
+    for p in parts { key.push(p) }
+    if s.known.lookup(key) is .Some(id) { return id }
+    let id = s.id()
+    let words: Vec<u32> = [id]
+    for p in parts { words.push(p) }
+    put(mut s.fixed, code, words)
+    s.known.insert(move key, id)
+    id
+}
+fn Spirv.nothing(mut s: Spirv) -> u32 { s.type_of(T_VOID, []) }
+fn Spirv.bool(mut s: Spirv) -> u32 { s.type_of(T_BOOL, []) }
+fn Spirv.word(mut s: Spirv) -> u32 { s.type_of(T_INT, [32, 0]) }
+fn Spirv.long(mut s: Spirv) -> u32 { s.type_of(T_INT, [64, 0]) }
+fn Spirv.real(mut s: Spirv) -> u32 { s.type_of(T_FLOAT, [32]) }
+fn Spirv.pointer(mut s: Spirv, to: u32, memory: u32) -> u32 { s.type_of(T_POINTER, [memory, to]) }
+/// A constant of type `ty`.
+fn Spirv.constant(mut s: Spirv, code: u32, ty: u32, value: [u32]) -> u32 {
+    let key: Vec<u32> = [code, ty]
+    for w in value { key.push(w) }
+    if s.known.lookup(key) is .Some(id) { return id }
+    let id = s.id()
+    let words: Vec<u32> = [ty, id]
+    for w in value { words.push(w) }
+    put(mut s.fixed, code, words)
+    s.known.insert(move key, id)
+    id
+}
+fn Spirv.word_of(mut s: Spirv, x: u32) -> u32 {
+    let t = s.word()
+    s.constant(CONSTANT, t, [x])
+}
+fn Spirv.long_of(mut s: Spirv, x: u64) -> u32 {
+    let t = s.long()
+    s.constant(CONSTANT, t, [(x & 0xffffffff).to_u32(), (x >> 32).to_u32()])
+}
+fn Spirv.real_of(mut s: Spirv, x: f32) -> u32 {
+    let t = s.real()
+    s.constant(CONSTANT, t, [std.f32.to_bits(x)])
+}
+fn Spirv.bool_of(mut s: Spirv, x: bool) -> u32 {
+    let t = s.bool()
+    s.constant(if x { TRUE } else { FALSE }, t, [])
+}
+/// Puts everything together. `entry` is the function that the chip starts, once for each pixel in blocks of 8 x 8, and
+/// `outside` is what it uses from outside of functions.
+fn Spirv.finish(s: Spirv, entry: u32, outside: [u32]) -> Vec<u8> {
+    // The number that every such file begins with, the version, who wrote it (nobody that is registered), one more than
+    // the largest number of a result, and a zero.
+    let out: Vec<u32> = [0x07230203, 0x00010500, 0, s.next, 0]
+    // Shader, Int64, PhysicalStorageBufferAddresses
+    for c in [1u32, 11, 5347] { put(mut out, CAPABILITY, [c]) }
+    let words: Vec<u32> = [s.maths]
+    put_text(mut words, "GLSL.std.450")
+    put(mut out, EXT_IMPORT, words)
+    // PhysicalStorageBuffer64, GLSL450
+    put(mut out, MEMORY_MODEL, [5348, 1])
+    let words: Vec<u32> = [5, entry]
+    put_text(mut words, "main")
+    for o in outside { words.push(o) }
+    put(mut out, ENTRY, words)
+    put(mut out, MODE, [entry, 17, 8, 8, 1])
+    out.append_copy(s.marks)
+    out.append_copy(s.fixed)
+    out.append_copy(s.code)
+    let bytes: Vec<u8> = Vec.with_capacity(out.len() * 4)
+    for w in out { for i in 0..4u32 { bytes.push(((w >> (i * 8)) & 255).to_u8()) } }
+    bytes
+}

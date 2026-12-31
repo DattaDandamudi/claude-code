@@ -110,6 +110,10 @@ fn Program.declare(mut p: Program, mut t: utter.syntax.Trees, n: u64, l: utter.s
     let op = t.op(n)
     let new = t.kid(n, utter.syntax.introduced(op) ?? 0)
     let text = t.nodes[new].text.clone()
+    for part in text.split(if op == "kind" { "/" } else { "\n" }) {
+        // nothing could ever read such a name again
+        if part.trim().is_empty() { fail say_with("\"{}\" needs at least one word beside its inputs", [.Own(move text)]) }
+    }
     if op == "kind" {
         let forms = text.split("/")
         if forms.len() == 1 && l.code == "en" { forms.push(utter.syntax.plural(forms[0])) }

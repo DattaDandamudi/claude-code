@@ -1,0 +1,328 @@
+namespace utter
+
+/// Grows random trees: any that the grammar allows, with no regard for whether they make a sensible program.
+struct Dice {
+    state: u64
+    t: utter.syntax.Trees
+}
+const NUMBERS: [f64; 11] = [0.0, 1.0, 2.0, 0.5, 14.0, 0.02, 1200.0, 1200300.0, 3.25, 100.0, 0.001]
+const TITLES: [str; 5] = ["W", "Harbor City", "One, two: three (four)", "a.b, c", "それ、を"]
+const TEXTS: [str; 7] = ["", "one", " two, and three. ", "a \"quoted\" word", "speed", "score", "x: (y)"]
+const VARIABLES: [str; 4] = ["i", "old amount", "left", "Wert"]
+
+fn Dice.below(mut d: Dice, n: u64) -> u64 {
+    d.state = d.state ^ d.state << 13
+    d.state = d.state ^ d.state >> 7
+    d.state = d.state ^ d.state << 17
+    (d.state >> 20) % n
+}
+fn add_ops(table: [[str; 2]], class: utter.syntax.Class, mut out: Vec<utter.syntax.OpDef>) {
+    for x in table { out.push(utter.syntax.OpDef { name: x[0].clone(), class, slots: x[1].clone() }) }
+}
+fn all_ops() -> Vec<utter.syntax.OpDef> {
+    let v: Vec<utter.syntax.OpDef> = []
+    add_ops(utter.syntax.SENTENCES, .Sent, mut v)
+    add_ops(utter.syntax.ACTIONS, .Act, mut v)
+    add_ops(utter.syntax.CONDITIONS, .Cond, mut v)
+    add_ops(utter.syntax.VALUES, .Expr, mut v)
+    add_ops(utter.syntax.KINDS, .Type, mut v)
+    v
+}
+/// Has it parts that may be as large as itself?
+fn is_nested(slots: str) -> bool {
+    for i in 0..slots.len() {
+        if "e0tcSa".contains(slots[i..i + 1]) { return true }
+    }
+    false
+}
+fn Dice.class(mut d: Dice, c: utter.syntax.Class, deep: u64, mut scope: Vec<str>) -> u64 {
+    let v: Vec<utter.syntax.OpDef> = []
+    for o in all_ops() {
+        if o.class == c && (deep > 0 || !is_nested(o.slots)) { v.push(o.clone()) }
+    }
+    let i = d.below(v.len())
+    d.node(v[i], deep, mut scope)
+}
+fn less(deep: u64) -> u64 { if deep > 0 { deep - 1 } else { 0 } }
+fn Dice.two(mut d: Dice, op: str, a: u8, b: u8, deep: u64, mut scope: Vec<str>) -> u64 {
+    let x = d.grow(a, deep, mut scope)
+    let y = d.grow(b, deep, mut scope)
+    d.t.node(op, [x, y])
+}
+fn Dice.func(mut d: Dice, op: str, i: u64, inputs: u64, deep: u64, mut scope: Vec<str>) -> u64 {
+    let kids: Vec<u64> = [d.t.sym("func#", i)]
+    for _ in 0..inputs { kids.push(d.grow('e', deep, mut scope)) }
+    d.t.node(op, move kids)
+}
+/// A part of one kind; `scope` has the names known at this place.
+fn Dice.grow(mut d: Dice, ty: u8, deep: u64, mut scope: Vec<str>) -> u64 {
+    match ty {
+        '#' => {
+            let i = d.below(NUMBERS.len())
+            d.t.num(NUMBERS[i])
+        }
+        'h' => {
+            let m = d.below(1440)
+            d.t.num(m.to_f64() / 60.0)
+        }
+        's' => {
+            let i = d.below(TITLES.len())
+            d.t.text("text", TITLES[i])
+        }
+        'k' | 'K' | 'W' => {
+            let i = d.below(2)
+            d.t.sym("kind#", i)
+        }
+        'p' => {
+            let i = d.below(utter.syntax.PROPS.len() + 2)
+            d.t.sym("prop#", i)
+        }
+        'f' => d.t.sym("func#", 0)
+        'y' => {
+            if deep > 0 { return d.class(.Type, deep, mut scope) }
+            let i = d.below(2)
+            d.t.node(["t_number", "t_text"][i], [])
+        }
+        'l' => d.place(deep, mut scope)
+        'n' => d.constant(mut scope)
+        'S' => d.actions(deep, mut scope)
+        'c' => match if deep > 0 { d.below(5) } else { 9 } {
+            0 => d.two("and", 'c', 'c', less(deep), mut scope)
+            1 => d.two("or", 'c', 'c', less(deep), mut scope)
+            2 => {
+                let call = d.func("call", 3, 1, less(deep), mut scope)
+                d.t.node("istrue", [call])
+            }
+            _ => d.class(.Cond, deep, mut scope)
+        }
+        _ => d.value(deep, mut scope)
+    }
+}
+/// Something that can change.
+fn Dice.place(mut d: Dice, deep: u64, mut scope: Vec<str>) -> u64 {
+    let which = if deep > 0 { d.below(6) } else { d.below(2) }
+    match which {
+        2 => return d.two("item", 'e', 'l', less(deep), mut scope)
+        3 => return d.two("entry", 'e', 'l', less(deep), mut scope)
+        4 => {
+            let l = d.grow('l', less(deep), mut scope)
+            return d.t.node("last", [l])
+        }
+        5 => {
+            let p = d.grow('p', 0, mut scope)
+            let k = d.grow('k', 0, mut scope)
+            let e = d.grow('e', less(deep), mut scope)
+            return d.t.node("propof", [p, k, e])
+        }
+        _ => ()
+    }
+    if which == 0 && scope.len() > 0 {
+        let i = d.below(scope.len())
+        return d.t.sym("param#", i)
+    }
+    let i = d.below(2)
+    d.t.sym("glob#", i)
+}
+/// A number, with a unit most of the time.
+fn Dice.constant(mut d: Dice, mut scope: Vec<str>) -> u64 {
+    let v = d.grow('#', 0, mut scope)
+    if d.below(3) > 0 {
+        let units: Vec<str> = []
+        for o in all_ops() { if utter.syntax.unit(o.name) is .Some(_) { units.push(o.name.clone()) } }
+        let i = d.below(units.len())
+        v = d.t.node(units[i], [v])
+    }
+    if d.below(5) == 0 { d.t.node("neg", [v]) } else { v }
+}
+fn Dice.actions(mut d: Dice, deep: u64, mut scope: Vec<str>) -> u64 {
+    let known = scope.len()
+    let v: Vec<u64> = []
+    for _ in 0..1 + d.below(3) {
+        let which = d.below(12)
+        let a = if which == 0 {
+            // names that end with a list in parentheses
+            d.func("do", 4, 2, std.num.min(deep, 1), mut scope)
+        } else if which == 1 && deep > 0 {
+            let n = scope.len()
+            let one = utter.syntax.def("let") ?? utter.syntax.OpDef { name: "let", class: .Act, slots: "ue" }
+            let first = d.node(one, deep, mut scope)
+            scope.push(d.t.nodes[d.t.kid(first, 0)].text.clone())
+            let second = d.class(.Act, less(deep), mut scope)
+            scope.truncate(n)
+            d.t.node("seq", [first, second])
+        } else {
+            d.class(.Act, deep, mut scope)
+        }
+        if d.t.op(a) == "let" { scope.push(d.t.nodes[d.t.kid(a, 0)].text.clone()) }
+        v.push(a)
+    }
+    scope.truncate(known)
+    d.t.node("seq", move v)
+}
+fn Dice.value(mut d: Dice, deep: u64, mut scope: Vec<str>) -> u64 {
+    match if deep > 0 { d.below(9) } else { 7 } {
+        0 | 1 => {
+            let i = d.below(utter.syntax.INFIX.len())
+            d.two(utter.syntax.INFIX[i].name, 'e', 'e', less(deep), mut scope)
+        }
+        2 => {
+            let kids: Vec<u64> = []
+            while kids.len() < 3 {
+                let k = d.grow('e', less(deep), mut scope)
+                // "(the list of a, b, c)" is a list of three. Positions have no lists in them, so nobody needs the other.
+                if d.t.op(k) != "list" { kids.push(k) }
+            }
+            d.t.node("vec", move kids)
+        }
+        3 => d.func("call", 2, 2, less(deep), mut scope)
+        7 => match d.below(5) {
+            0 => d.grow('n', 0, mut scope)
+            1 if scope.len() > 0 => {
+                let i = d.below(scope.len())
+                d.t.sym("param#", i)
+            }
+            2 => {
+                let i = d.below(2)
+                d.t.sym("glob#", i)
+            }
+            3 => {
+                let i = d.below(TEXTS.len())
+                d.t.text("text", TEXTS[i])
+            }
+            _ => {
+                let p = d.grow('p', 0, mut scope)
+                d.t.node("its", [p])
+            }
+        }
+        _ => d.class(.Expr, deep, mut scope)
+    }
+}
+fn Dice.node(mut d: Dice, o: utter.syntax.OpDef, deep: u64, mut scope: Vec<str>) -> u64 {
+    let known = scope.len()
+    let kids: Vec<u64> = []
+    let name: Option<str> = .None
+    for i in 0..o.slots.len() {
+        match o.slots.byte(i) {
+            'u' => {
+                let k = d.below(4)
+                let t = VARIABLES[k].clone()
+                while scope.contains(t) { t.push("x") }
+                kids.push(d.t.text("new", t))
+                name = .Some(move t)
+            }
+            'a' => {
+                let n = 1 + d.below(if o.name == "call" { 2 } else { 4 })
+                if o.name == "call" { kids[0] = d.t.sym("func#", n - 1) }
+                for _ in 0..n { kids.push(d.grow('e', less(deep), mut scope)) }
+            }
+            'S' => {
+                if name is .Some(t) { scope.push(t.clone()) }
+                kids.push(d.grow('S', less(deep), mut scope))
+                scope.truncate(known)
+            }
+            s => kids.push(d.grow(s, less(deep), mut scope))
+        }
+    }
+    d.t.node(o.name, move kids)
+}
+/// A sentence that introduces something: its name, its inputs, and what it does.
+fn Dice.unit(mut d: Dice, op: str, name: str, inputs: Vec<str>, phrase: bool, body: u8) -> u64 {
+    let kids: Vec<u64> = []
+    for i in inputs { kids.push(d.t.text("new", i)) }
+    if phrase {
+        kids = [d.t.add(utter.syntax.Node { op: "phrase", kids: move kids, num: 0.0, text: name.clone() })]
+    } else {
+        kids.insert(0, d.t.text("new", name)) catch { NotFound {} => () }
+    }
+    let scope: Vec<str> = []
+    for i in inputs { scope.push(i.clone()) }
+    kids.push(d.grow(body, 3, mut scope))
+    d.t.node(op, move kids)
+}
+const WORLD: str = "A car is a kind of thing. A street light is a kind of thing. Each car has a speed that starts at 1.
+Each street light has a top speed that starts at 2. There is a number called flight height that starts at 60.
+There is a number called score that starts at 0."
+
+/// Puts a sentence into a program, and what it introduces among the names.
+fn Program.put(mut p: Program, mut d: Dice, l: utter.syntax.Lang, n: u64) fails { Say } {
+    let n = n
+    if utter.syntax.introduced(d.t.nodes[n].op) is .Some(i) {
+        let kids = d.t.nodes[n].kids.clone()
+        kids[i] = p.declare(mut d.t, n, l)?
+        n = d.t.with(n, move kids)
+    }
+    p.sents.push(Sent { n, file: 0, line: 0, lib: false })
+}
+/// Random sentences of every sort, at least once each in five rounds.
+fn random_program(s: Share, mut d: Dice, round: u64) -> Program fails { Faults, Say } {
+    let p = s.reads("en", WORLD)?
+    let en = s.langs[0]
+    d.t = std.mem.replace(mut p.trees, utter.syntax.Trees.new())
+    let long = round % 2 == 1
+    let one: Vec<str> = ["input"]
+    let two: Vec<str> = ["left side", "amount"]
+    let units: Vec<u64> = [
+        d.unit(if long { "calc" } else { "func" }, "wave", one, false, if long { 'S' } else { 'e' })
+        d.unit("func", "big wave", two, false, 'e')
+        d.unit(if long { "valueis" } else { "value" }, "the way from (left side) to (amount)", two, true, if long { 'e' } else { 'S' })
+        d.unit(if long { "test" } else { "testis" }, "(input) is rather big", one, true, if long { 'S' } else { 'c' })
+        d.unit("action", "shake (left side) by (amount)", two, true, 'S')
+    ]
+    for u in units { p.put(mut d, en, u)? }
+    let plain: Vec<utter.syntax.OpDef> = []
+    let shared: Vec<str> = []
+    for o in all_ops() {
+        if o.class == .Sent && utter.syntax.introduced(o.name) is .None { plain.push(o.clone()) }
+        if o.name.starts_with("glob") { shared.push(o.name.clone()) }
+    }
+    for i in 0..12u64 {
+        let scope: Vec<str> = []
+        let n = d.node(plain[(round * 12 + i) % plain.len()], 4, mut scope)
+        p.put(mut d, en, n)?
+    }
+    let name = d.t.text("new", "late")
+    let scope: Vec<str> = []
+    let start = d.grow('e', 2, mut scope)
+    let last = d.t.node(shared[round % shared.len()], [name, start])
+    p.put(mut d, en, last)?
+    p.trees = std.mem.replace(mut d.t, utter.syntax.Trees.new())
+    p
+}
+fn mark_used(t: utter.syntax.Trees, n: u64, mut used: Set<str>) {
+    let _ = used.insert(t.op(n))
+    for k in t.nodes[n].kids { mark_used(t, k, mut used) }
+}
+/// What is written and read again is the same program, for random programs. `write` proves each sentence as it goes and
+/// fails if it cannot; the whole text is then read again from nothing. UTTER_ROUNDS=3000 looks harder.
+fn survives(code: str) needs { std.sys.Fs, std.sys.Env, std.sys.Stdio } fails { Problem, Faults, Say } {
+    let s = known()?
+    let rounds = std.num.parse_u64(std.sys.Env.var("UTTER_ROUNDS") ?? "") ?? 60
+    let d = Dice { state: 0x9e3779b97f4a7c15, t: utter.syntax.Trees.new() }
+    let used: Set<str> = Set.new()
+    let l = s.langs[utter.syntax.language(s.langs, code) ?? 0]
+    for round in 0..rounds {
+        let p = random_program(s, mut d, round)?
+        for x in p.sents { mark_used(p.trees, x.n, mut used) }
+        for parens in [false, true] {
+            let t = p.write(l, parens) catch { Problem { text } => {
+                std.sys.Stdio.eprintln("$code, round $round: $text")
+                assert false
+                return
+            } }
+            let q = s.reads(code, t)?
+            assert p.hash() == q.hash()
+        }
+    }
+    let never: Vec<str> = []
+    for o in all_ops() { if !used.contains(o.name) { never.push(o.name.clone()) } }
+    for o in utter.syntax.INFIX { if !used.contains(o.name) { never.push(o.name.clone()) } }
+    assert std.text.join(never, " ") == ""
+}
+test "any program survives English" { provide { std.sys.Host } { survives("en")? } }
+test "any program survives Spanish" { provide { std.sys.Host } { survives("es")? } }
+test "any program survives French" { provide { std.sys.Host } { survives("fr")? } }
+test "any program survives German" { provide { std.sys.Host } { survives("de")? } }
+test "any program survives Portuguese" { provide { std.sys.Host } { survives("pt")? } }
+test "any program survives Hindi" { provide { std.sys.Host } { survives("hi")? } }
+test "any program survives Japanese" { provide { std.sys.Host } { survives("ja")? } }
+test "any program survives Chinese" { provide { std.sys.Host } { survives("zh")? } }

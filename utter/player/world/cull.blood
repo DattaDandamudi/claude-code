@@ -1,0 +1,319 @@
+/// Which clusters a camera sees, and at which level of detail.
+namespace player.world
+
+/// Everything the jobs that draw one view share. One of these is kept for the eye and one for the shadow maps; its rows
+/// stay from picture to picture.
+@derive(Copy) @repr(C)
+struct Canvas {
+    /// the address of a copy of the world
+    world: u64
+    camera: Camera
+    /// how many pixels of error are fine
+    error: f32
+    /// what the camera sees is on the inner side of all these planes
+    planes: [Point; 5]
+    distances: [f32; 5]
+    plane_count: u64
+    /// only what throws a shadow
+    casting: bool
+
+    // ---- what is drawn into; `id` may be 0
+    depth: u64
+    id: u64
+    stride: u64
+    /// 64 by 64 pixels each
+    columns: u64
+    rows: u64
+    /// the tiles are empty at first
+    fresh: bool
+
+    // ---- the farthest depth in each 8 by 8 pixels, from the last picture until this one is drawn
+    far: u64
+    far_width: u64
+    far_height: u64
+    far_room: u64
+    far_camera: Camera
+    far_known: bool
+    /// keep it up to date
+    far_wanted: bool
+
+    // ---- lists of culling, one of each for every piece of THINGS things
+    from: u64
+    to: u64
+    lists: u64
+    now: Row<Pile<u64>>
+    late: Row<Pile<u64>>
+    /// the second round: what the last picture hid is looked at again
+    second: bool
+
+    // ---- for each visible cluster
+    vis_inst: Row<u32>
+    vis_tri: Row<u32>
+    vis_cluster: Row<u32>
+    /// its first corner in the rows below; the box of its triangles in pixels; its nearest depth; how many triangles face
+    /// the camera and have the middle of a pixel in their box
+    first: Row<u32>
+    box_x0: Row<i32>
+    box_y0: Row<i32>
+    box_x1: Row<i32>
+    box_y1: Row<i32>
+    nearest: Row<f32>
+    kept_count: Row<u32>
+    visible: u64
+    visible_room: u64
+    /// clusters from here on are to be drawn now
+    drawn_from: u64
+    /// 128 places for each visible cluster: corners (8 bits each) and number of a triangle, LARGE if it is one; its box
+    kept: Row<u32>
+    kept_x0: Row<i32>
+    kept_y0: Row<i32>
+    kept_x1: Row<i32>
+    kept_y1: Row<i32>
+    drawn_a: Row<u32>
+    drawn_b: Row<u32>
+    drawn_c: Row<u32>
+
+    // ---- corners: in 1/256 pixels, 1 / distance, and from the eye
+    screen_x: u64
+    screen_y: u64
+    screen_z: u64
+    seen_x: u64
+    seen_y: u64
+    seen_z: u64
+    seen_corner: u64
+    seen: u64
+    seen_room: u64
+
+    // ---- triangles that had to be cut at the edge of what the camera sees, one list for each piece of CLUSTERS clusters
+    cut_lists: u64
+    cut: Row<Pile<Cut>>
+    cuts: Pile<Cut>
+    // ---- what stands in each tile: starts[q]..starts[q + 1] in refs, nearest first
+    order: Pile<u64>
+    order_spare: Pile<u64>
+    counts: Row<u32>
+    starts: Pile<u32>
+    refs: Pile<u32>
+    tiles: Pile<u64>
+    tiles_spare: Pile<u64>
+    /// one byte for each tile that something was drawn into, if not 0
+    touched: u64
+
+    /// for those who measure: clusters looked at twice, clusters in tiles that something else hides
+    looked_twice: u64
+    rejected: u64
+}
+/// Things in one piece of culling.
+const THINGS: u64 = 256
+/// Stands in a list for all clusters of a thing.
+const ALL_OF_IT: u64 = 0xffff_ffff
+
+/// The planes around what the camera sees.
+@overflow(wrap)
+fn Canvas.look_through(mut c: Canvas, camera: Camera) {
+    c.camera = camera
+    let w = camera.width.to_f32()
+    let h = camera.height.to_f32()
+    if camera.parallel {
+        let hx = w / (2.0 * camera.scale)
+        let hy = h / (2.0 * camera.scale)
+        c.planes[0] = camera.right
+        c.planes[1] = camera.right.times(-1.0)
+        c.planes[2] = camera.up
+        c.planes[3] = camera.up.times(-1.0)
+        for i in 0..4u64 { c.distances[i] = -c.planes[i].dot(camera.at) + (if i < 2 { hx } else { hy }) }
+        c.plane_count = 4
+        return
+    }
+    // The middle may be a part of a pixel away from the middle of the picture
+    let tx = (w * 0.5 + std.f32.abs(camera.middle_x - w * 0.5)) / camera.focus
+    let ty = (h * 0.5 + std.f32.abs(camera.middle_y - h * 0.5)) / camera.focus
+    c.planes[0] = camera.ahead.times(tx).plus(camera.right).unit()
+    c.planes[1] = camera.ahead.times(tx).minus(camera.right).unit()
+    c.planes[2] = camera.ahead.times(ty).plus(camera.up).unit()
+    c.planes[3] = camera.ahead.times(ty).minus(camera.up).unit()
+    c.planes[4] = camera.ahead
+    for i in 0..5u64 { c.distances[i] = -c.planes[i].dot(camera.at) }
+    c.distances[4] -= camera.near
+    c.plane_count = 5
+}
+/// Whether a ball is behind everything the picture in `far` shows.
+@overflow(wrap)
+fn Canvas.hides(c: Canvas, p: Point, r: f32) -> bool needs { std.Unsafe } {
+    let d = p.minus(c.far_camera.at)
+    let z = d.dot(c.far_camera.ahead)
+    if z - r <= c.far_camera.near { return false }
+    let x = d.dot(c.far_camera.right)
+    let y = d.dot(c.far_camera.up)
+    let near = 1.0 / (z - r)
+    let k = c.far_camera.focus
+    let cx = c.far_camera.middle_x + k * x / z
+    let cy = c.far_camera.middle_y - k * y / z
+    let wide = k * r * near * 1.25 + 2.0
+    let fx0 = (cx - wide) / 8.0
+    let fx1 = (cx + wide) / 8.0
+    let fy0 = (cy - wide) / 8.0
+    let fy1 = (cy + wide) / 8.0
+    if fx0 < 0.0 || fy0 < 0.0 || fx1 >= c.far_width.to_f32() || fy1 >= c.far_height.to_f32() { return false }
+    let x0 = fx0.to_u64()
+    let x1 = fx1.to_u64()
+    let y0 = fy0.to_u64()
+    let y1 = fy1.to_u64()
+    if (x1 - x0) * (y1 - y0) > 256 { return false }
+    let n8 = f(near)
+    let last = n((x1 - x0).to_i32())
+    for j in y0..y1 + 1 {
+        let at = c.far + (j * c.far_width + x0) * 4
+        let i: u64 = 0
+        while i <= x1 - x0 {
+            let open = (lanes(at + i * 4) <= n8) & (whole_steps() + n(i.to_i32()) <= last)
+            if std.simd.boolx8.any(open) { return false }
+            i += 8
+        }
+    }
+    true
+}
+
+/// Pixels of error if a cluster with this error is drawn, seen from its ball. A parent never reports less than its child.
+@inline(always)
+fn seen_error(error: simd<f32, 8>, from: u64, step: u64, eye: Point, k: f32, near: f32, flat: bool) -> simd<f32, 8> needs { std.Unsafe } {
+    if flat { return error * f(k) }
+    let dx = lanes(from) - f(eye.x)
+    let dy = lanes(from + step) - f(eye.y)
+    let dz = lanes(from + step * 2) - f(eye.z)
+    let away = std.simd.f32x8.sqrt(dx * dx + dy * dy + dz * dz) - lanes(from + step * 3)
+    error * f(k) / std.simd.f32x8.max(away, f(near))
+}
+/// Things index * THINGS .. of the canvas.
+@c_fn("player_cull_things") @overflow(wrap)
+pub fn cull_things(index: i64, argument: u64) {
+    provide { std.Unsafe, player.Machine } {
+        let c = row<Canvas>(argument).get(0)
+        let w = row<World>(c.world).get(0)
+        let q = index.to_u64()
+        let now = c.now.get(q)
+        let late = c.late.get(q)
+        now.count = 0
+        if c.second {
+            for i in 0..late.count {
+                let v = late.get(i)
+                let thing = v >> 32
+                if v & 0xffff_ffff == ALL_OF_IT {
+                    let p = point(row<f32>(w.ball_x).get(thing), row<f32>(w.ball_y).get(thing), row<f32>(w.ball_z).get(thing))
+                    if !c.hides(p, row<f32>(w.ball_r).get(thing)) { cull_thing(c, w, thing, mut now, mut late) }
+                } else if !cluster_hidden(c, w, thing, v & 0xffff_ffff) {
+                    now.push(v)
+                }
+            }
+            c.now.set(q, now)
+            return
+        }
+        late.count = 0
+        let i = c.from + q * THINGS
+        let to = std.num.min(i + THINGS, c.to)
+        while i < to {
+            let x = lanes(w.ball_x + i * 4)
+            let y = lanes(w.ball_y + i * 4)
+            let z = lanes(w.ball_z + i * 4)
+            let r = lanes(w.ball_r + i * 4)
+            let m = whole_steps() < n(std.num.min(to - i, 8).to_i32())
+            for k in 0..c.plane_count {
+                let p = c.planes[k]
+                m = m & (f(p.x) * x + f(p.y) * y + f(p.z) * z + f(c.distances[k]) >= f(0.0) - r)
+            }
+            if c.camera.parallel { m = m & (r * f(c.camera.scale) >= f(0.7)) }
+            let bits = std.simd.boolx8.bitmask(m)
+            while bits != 0 {
+                let thing = i + bits.trailing_zeros().to_u64()
+                bits &= bits - 1
+                if c.casting {
+                    let material = row<Geo>(w.geos).get(row<u32>(w.inst_geo).get(thing).to_u64()).material
+                    if material == WATER.to_u32() || material == GROUND.to_u32() { continue }
+                }
+                let p = point(row<f32>(w.ball_x).get(thing), row<f32>(w.ball_y).get(thing), row<f32>(w.ball_z).get(thing))
+                if c.far_known && c.hides(p, row<f32>(w.ball_r).get(thing)) {
+                    late.push(thing << 32 | ALL_OF_IT)
+                    continue
+                }
+                cull_thing(c, w, thing, mut now, mut late)
+            }
+            i += 8
+        }
+        c.now.set(q, now)
+        c.late.set(q, late)
+    }
+}
+@overflow(wrap)
+fn cluster_hidden(c: Canvas, w: World, i: u64, cluster: u64) -> bool needs { std.Unsafe } {
+    let at = w.nodes + cluster / 16 * NODE_BYTES + (cluster & 15) * 4 + AROUND
+    let k = row<f32>(w.inst_scale).get(i)
+    let p = point(player.f32_at(at), player.f32_at(at + 64), player.f32_at(at + 128)).times(k)
+    let q = turned(p, row<f32>(w.inst_sin).get(i), row<f32>(w.inst_cos).get(i))
+    let place = point(row<f32>(w.inst_at_x).get(i), row<f32>(w.inst_at_y).get(i), row<f32>(w.inst_at_z).get(i))
+    c.hides(q.plus(place), player.f32_at(at + 192) * k)
+}
+/// The clusters of one thing whose own error is fine and whose parent's is not, and that the camera may see.
+@overflow(wrap)
+fn cull_thing(c: Canvas, w: World, i: u64, mut now: Pile<u64>, mut late: Pile<u64>) needs { std.Unsafe, player.Machine } {
+    let g = row<Geo>(w.geos).get(row<u32>(w.inst_geo).get(i).to_u64())
+    let place = point(row<f32>(w.inst_at_x).get(i), row<f32>(w.inst_at_y).get(i), row<f32>(w.inst_at_z).get(i))
+    let s = row<f32>(w.inst_sin).get(i)
+    let co = row<f32>(w.inst_cos).get(i)
+    let scale = row<f32>(w.inst_scale).get(i)
+    // The camera in the space of the mesh
+    let planes = c.planes
+    let distances = c.distances
+    for k in 0..c.plane_count {
+        planes[k] = turned_back(c.planes[k], s, co)
+        distances[k] = (c.planes[k].dot(place) + c.distances[k]) / scale
+    }
+    let eye = turned_back(c.camera.at.minus(place), s, co).times(1.0 / scale)
+    let flat = c.camera.parallel
+    let k = if flat { c.camera.scale * scale } else { c.camera.focus }
+    let near = c.camera.near / scale
+    let step = w.node_count * 4
+    let b = g.first_node.to_u64()
+    let end = b + g.nodes.to_u64()
+    while b < end {
+        let m = seen_error(lanes(w.node_error + b * 4), w.node_from + b * 4, step, eye, k, near, flat) > f(c.error)
+        m = m & (whole_steps() < n(std.num.min(end - b, 8).to_i32()))
+        if std.simd.boolx8.any(m) {
+            let x = lanes(w.node_around + b * 4)
+            let y = lanes(w.node_around + b * 4 + step)
+            let z = lanes(w.node_around + b * 4 + step * 2)
+            let r = f(0.0) - lanes(w.node_around + b * 4 + step * 3)
+            for p in 0..c.plane_count {
+                m = m & (f(planes[p].x) * x + f(planes[p].y) * y + f(planes[p].z) * z + f(distances[p]) >= r)
+            }
+        }
+        let bits = std.simd.boolx8.bitmask(m)
+        while bits != 0 {
+            let node = b + bits.trailing_zeros().to_u64()
+            bits &= bits - 1
+            for half in 0..2u64 {
+                let at = w.nodes + node * NODE_BYTES + half * 32
+                let v = (seen_error(lanes(at + ERROR), at + FROM, 64, eye, k, near, flat) <= f(c.error)) &
+                    (seen_error(lanes(at + PARENT_ERROR), at + PARENT_FROM, 64, eye, k, near, flat) > f(c.error))
+                if !std.simd.boolx8.any(v) { continue }
+                let x = lanes(at + AROUND)
+                let y = lanes(at + AROUND + 64)
+                let z = lanes(at + AROUND + 128)
+                let r = f(0.0) - lanes(at + AROUND + 192)
+                for p in 0..c.plane_count {
+                    v = v & (f(planes[p].x) * x + f(planes[p].y) * y + f(planes[p].z) * z + f(distances[p]) >= r)
+                }
+                let seen = std.simd.boolx8.bitmask(v)
+                while seen != 0 {
+                    let cluster = node * 16 + half * 8 + seen.trailing_zeros().to_u64()
+                    seen &= seen - 1
+                    if c.far_known && cluster_hidden(c, w, i, cluster) {
+                        if !c.second { late.push(i << 32 | cluster) }
+                    } else {
+                        now.push(i << 32 | cluster)
+                    }
+                }
+            }
+        }
+        b += 8
+    }
+}

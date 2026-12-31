@@ -1,0 +1,296 @@
+/// From clusters to triangles on the screen: each corner is worked out once, and only triangles that can show are kept.
+namespace player.world
+
+/// A triangle with corners in 1/256 pixels, the front side counterclockwise on a screen whose y points up.
+@derive(Copy)
+struct Cut { x: [i64; 3], y: [i64; 3], z: [f32; 3], id: u32, x0: i32, y0: i32, x1: i32, y1: i32 }
+/// Clusters in one piece of work.
+const CLUSTERS: u64 = 64
+/// Marks a kept triangle that is too large for sums with 32 bits.
+const LARGE: u32 = 0x8000_0000
+/// Triangles up to this size are not large: 60 pixels.
+const SMALL_SIDE: i32 = 15360
+
+@overflow(wrap) @inline(always)
+fn eight(at: u64, i: [u64; 8]) -> simd<i32, 8> needs { std.Unsafe } {
+    let r = row<i32>(at)
+    std.simd.i32x8.from_array([r.get(i[0]), r.get(i[1]), r.get(i[2]), r.get(i[3]), r.get(i[4]), r.get(i[5]), r.get(i[6]), r.get(i[7])])
+}
+@overflow(wrap) @inline(always)
+fn eight_real(at: u64, i: [u64; 8]) -> simd<f32, 8> needs { std.Unsafe } {
+    let r = row<f32>(at)
+    std.simd.f32x8.from_array([r.get(i[0]), r.get(i[1]), r.get(i[2]), r.get(i[3]), r.get(i[4]), r.get(i[5]), r.get(i[6]), r.get(i[7])])
+}
+@inline(always)
+fn low(a: simd<i32, 8>, b: simd<i32, 8>) -> simd<i32, 8> { std.simd.i32x8.min(a, b) }
+@inline(always)
+fn high(a: simd<i32, 8>, b: simd<i32, 8>) -> simd<i32, 8> { std.simd.i32x8.max(a, b) }
+
+/// Works on clusters `drawn_from` + index * CLUSTERS .. of the visible ones.
+@c_fn("player_work_out_corners") @overflow(wrap)
+pub fn work_out_corners(index: i64, argument: u64) {
+    provide { std.Unsafe, player.Machine } {
+        let c = row<Canvas>(argument).get(0)
+        let w = row<World>(c.world).get(0)
+        let cut = c.cut.get(index.to_u64())
+        cut.count = 0
+        let from = c.drawn_from + index.to_u64() * CLUSTERS
+        for place in from..std.num.min(from + CLUSTERS, c.visible) { work_out_cluster(c, w, place, mut cut) }
+        c.cut.set(index.to_u64(), cut)
+    }
+}
+@overflow(wrap)
+fn work_out_cluster(c: Canvas, w: World, place: u64, mut cut: Pile<Cut>) needs { std.Unsafe, player.Machine } {
+    let i = c.vis_inst.get(place).to_u64()
+    let cluster = c.vis_cluster.get(place).to_u64()
+    let v0 = row<u32>(w.cluster_v).get(cluster)
+    let nv = row<u32>(w.cluster_points).get(cluster).to_u64()
+    let o = c.first.get(place).to_u64()
+    let at = point(row<f32>(w.inst_at_x).get(i), row<f32>(w.inst_at_y).get(i), row<f32>(w.inst_at_z).get(i))
+    let s = row<f32>(w.inst_sin).get(i)
+    let co = row<f32>(w.inst_cos).get(i)
+    let k = row<f32>(w.inst_scale).get(i)
+    let m = c.camera
+    // right, up and ahead of the camera in the space of the mesh
+    let r = point((m.right.x * co - m.right.z * s) * k, m.right.y * k, (m.right.x * s + m.right.z * co) * k)
+    let u = point((m.up.x * co - m.up.z * s) * k, m.up.y * k, (m.up.x * s + m.up.z * co) * k)
+    let d = point((m.ahead.x * co - m.ahead.z * s) * k, m.ahead.y * k, (m.ahead.x * s + m.ahead.z * co) * k)
+    let rel = at.minus(m.at)
+    let t = point(m.right.dot(rel), m.up.dot(rel), m.ahead.dot(rel))
+    let outside = f(0.0) > f(0.0)
+    let nearest = f(0.0)
+    let v: u64 = 0
+    while v < nv {
+        let from = (v0.to_u64() + v) * 4
+        let to = (o + v) * 4
+        let x = lanes(w.vx + from)
+        let y = lanes(w.vy + from)
+        let z = lanes(w.vz + from)
+        let cx = f(r.x) * x + f(r.y) * y + f(r.z) * z + f(t.x)
+        let cy = f(u.x) * x + f(u.y) * y + f(u.z) * z + f(t.y)
+        let cz = f(d.x) * x + f(d.y) * y + f(d.z) * z + f(t.z)
+        let sx = f(0.0)
+        let sy = f(0.0)
+        let iz = f(0.0)
+        if m.parallel {
+            sx = f(m.middle_x) + cx * f(m.scale)
+            sy = f(m.middle_y) - cy * f(m.scale)
+            iz = f(1.0) - (cz + f(m.deep)) / f(2.0 * m.deep)
+        } else {
+            iz = f(1.0) / std.simd.f32x8.max(cz, f(m.near))
+            sx = f(m.middle_x) + f(m.focus) * cx * iz
+            sy = f(m.middle_y) - f(m.focus) * cy * iz
+            outside = outside | (cz < f(m.near)) | (std.simd.f32x8.abs(sx) > f(8192.0)) | (std.simd.f32x8.abs(sy) > f(8192.0))
+        }
+        sx = std.simd.f32x8.min(std.simd.f32x8.max(sx, f(-30000.0)), f(30000.0))
+        sy = std.simd.f32x8.min(std.simd.f32x8.max(sy, f(-30000.0)), f(30000.0))
+        put_whole_lanes(c.screen_x + to, std.simd.f32x8.to_i32(floor_lanes(sx * f(256.0) + f(0.5))))
+        put_whole_lanes(c.screen_y + to, std.simd.f32x8.to_i32(floor_lanes(sy * f(256.0) + f(0.5))))
+        put_lanes(c.screen_z + to, iz)
+        nearest = std.simd.f32x8.max(nearest, iz)
+        if c.seen_x != 0 {
+            put_lanes(c.seen_x + to, cx)
+            put_lanes(c.seen_y + to, cy)
+            put_lanes(c.seen_z + to, cz)
+            put_whole_lanes(c.seen_corner + to, whole_steps() + n((v0.to_u64() + v).to_i32()))
+        }
+        v += 8
+    }
+    c.nearest.set(place, std.simd.f32x8.reduce_max(nearest))
+    c.kept_count.set(place, 0)
+    let t0 = c.vis_tri.get(place).to_u64()
+    let nt = row<u32>(w.cluster_triangles).get(cluster).to_u64()
+    let thin = row<u8>(w.tri_mat).get(t0) == LEAF
+    if std.simd.boolx8.any(outside) {
+        cut_cluster(c, w, place, t0, nt, o, thin, mut cut)
+        return
+    }
+    keep_triangles(c, w, place, t0, nt, o, thin)
+}
+/// Lists the triangles of a cluster that face the camera and may cover the middle of a pixel.
+@overflow(wrap)
+fn keep_triangles(c: Canvas, w: World, place: u64, t0: u64, nt: u64, o: u64, thin: bool) needs { std.Unsafe } {
+    let sx = c.screen_x + o * 4
+    let sy = c.screen_y + o * 4
+    let right = n(c.camera.width.to_i32() - 1)
+    let bottom = n(c.camera.height.to_i32() - 1)
+    let none = n(0)
+    let all_x0 = n(0x7fff_ffff)
+    let all_y0 = all_x0
+    let all_x1 = n(-1)
+    let all_y1 = all_x1
+    let base = place * MOST_TRIANGLES
+    let kept: u64 = 0
+    let b: u64 = 0
+    while b < nt {
+        let ia: [u64; 8] = [0; 8]
+        let ib: [u64; 8] = [0; 8]
+        let ic: [u64; 8] = [0; 8]
+        for l in 0..8u64 {
+            // Four bytes at once; the next row has room after its end
+            let q = player.u32_at(w.tri + (t0 + b + l) * 3)
+            ia[l] = (q & 255).to_u64()
+            ib[l] = (q >> 8 & 255).to_u64()
+            ic[l] = (q >> 16 & 255).to_u64()
+        }
+        let ax = eight(sx, ia)
+        let ay = eight(sy, ia)
+        let bx = eight(sx, ib)
+        let by = eight(sy, ib)
+        let cx = eight(sx, ic)
+        let cy = eight(sy, ic)
+        let lx = low(ax, low(bx, cx))
+        let hx = high(ax, high(bx, cx))
+        let ly = low(ay, low(by, cy))
+        let hy = high(ay, high(by, cy))
+        let x0 = high((lx + n(127)) >> n(8), none)
+        let y0 = high((ly + n(127)) >> n(8), none)
+        let x1 = low((hx - n(128)) >> n(8), right)
+        let y1 = low((hy - n(128)) >> n(8), bottom)
+        let small = (hx - lx < n(SMALL_SIDE)) & (hy - ly < n(SMALL_SIDE))
+        // Twice the area: exact for small ones, and for others good enough to leave out most of what faces away
+        let area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay)
+        let rough = real(bx - ax) * real(cy - ay) - real(cx - ax) * real(by - ay)
+        let shows = if thin { small & (area != none) } else { small & (area < none) }
+        if !std.simd.boolx8.all(small) { shows = shows | (rough < f(if thin { 1.0e30 } else { 1.0 })) & !small }
+        let m = shows & (x0 <= x1) & (y0 <= y1) & (whole_steps() < n(std.num.min(nt - b, 8).to_i32()))
+        let bits = std.simd.boolx8.bitmask(m)
+        if bits != 0 {
+            all_x0 = low(all_x0, pick_whole(m, x0, all_x0))
+            all_y0 = low(all_y0, pick_whole(m, y0, all_y0))
+            all_x1 = high(all_x1, pick_whole(m, x1, all_x1))
+            all_y1 = high(all_y1, pick_whole(m, y1, all_y1))
+            let ax0 = std.simd.i32x8.to_array(x0)
+            let ay0 = std.simd.i32x8.to_array(y0)
+            let ax1 = std.simd.i32x8.to_array(x1)
+            let ay1 = std.simd.i32x8.to_array(y1)
+            let little = std.simd.boolx8.bitmask(small)
+            let turned = std.simd.boolx8.bitmask(area < none)
+            while bits != 0 {
+                let l = bits.trailing_zeros()
+                let e = l.to_u64()
+                bits &= bits - 1
+                let t = b + e
+                let i0 = ia[e].to_u32()
+                let i1 = ib[e].to_u32()
+                let i2 = ic[e].to_u32()
+                // Small ones are kept with a positive area, so nobody has to ask again
+                let v = if little >> l & 1 == 0 {
+                    i0 | i1 << 8 | i2 << 16 | LARGE
+                } else if turned >> l & 1 != 0 {
+                    i0 | i2 << 8 | i1 << 16
+                } else {
+                    i0 | i1 << 8 | i2 << 16
+                }
+                c.kept.set(base + kept, v | t.to_u32() << 24)
+                c.kept_x0.set(base + kept, ax0[e])
+                c.kept_y0.set(base + kept, ay0[e])
+                c.kept_x1.set(base + kept, ax1[e])
+                c.kept_y1.set(base + kept, ay1[e])
+                kept += 1
+                if c.drawn_a.at != 0 {
+                    c.drawn_a.set(base + t, o.to_u32() + i0)
+                    c.drawn_b.set(base + t, o.to_u32() + i1)
+                    c.drawn_c.set(base + t, o.to_u32() + i2)
+                }
+            }
+        }
+        b += 8
+    }
+    c.kept_count.set(place, kept.to_u32())
+    if kept == 0 { return }
+    c.box_x0.set(place, least_of(all_x0))
+    c.box_y0.set(place, least_of(all_y0))
+    c.box_x1.set(place, -least_of(none - all_x1))
+    c.box_y1.set(place, -least_of(none - all_y1))
+}
+@inline(always)
+fn real(v: simd<i32, 8>) -> simd<f32, 8> { std.simd.i32x8.to_f32(v) }
+@inline(always)
+fn least_of(v: simd<i32, 8>) -> i32 {
+    let a = std.simd.i32x8.to_array(v)
+    let r = a[0]
+    for i in 1..8u64 { r = std.num.min(r, a[i]) }
+    r
+}
+
+// ---------------------------------------------------------------- what reaches behind the camera
+/// Cuts all triangles of a cluster to what the camera sees, and splits what is left into triangles again.
+@overflow(wrap)
+fn cut_cluster(c: Canvas, w: World, place: u64, t0: u64, nt: u64, o: u64, thin: bool, mut cut: Pile<Cut>)
+    needs { std.Unsafe, player.Machine }
+{
+    for t in 0..nt {
+        let p: [Point; 12] = [point(0.0, 0.0, 0.0); 12]
+        let names: [u64; 3] = [0; 3]
+        for k in 0..3u64 {
+            let v = o + row<u8>(w.tri).get((t0 + t) * 3 + k).to_u64()
+            names[k] = v
+            p[k] = point(row<f32>(c.seen_x).get(v), row<f32>(c.seen_y).get(v), row<f32>(c.seen_z).get(v))
+        }
+        let before = cut.count
+        cut_triangle(c.camera, p, ((place + 1) << 7 | t).to_u32(), thin, mut cut)
+        if cut.count > before && c.drawn_a.at != 0 {
+            let at = place * MOST_TRIANGLES + t
+            c.drawn_a.set(at, names[0].to_u32())
+            c.drawn_b.set(at, names[1].to_u32())
+            c.drawn_c.set(at, names[2].to_u32())
+        }
+    }
+}
+@overflow(wrap)
+fn cut_triangle(m: Camera, first: [Point; 12], id: u32, thin: bool, mut cut: Pile<Cut>) needs { std.Unsafe, player.Machine } {
+    let p = first
+    let count: u64 = 3
+    let g = 8192.0 / m.focus
+    let normals: [Point; 5] = [point(0.0, 0.0, 1.0), point(1.0, 0.0, g), point(-1.0, 0.0, g), point(0.0, 1.0, g), point(0.0, -1.0, g)]
+    for k in 0..5u64 {
+        if count < 3 { return }
+        let q: [Point; 12] = [point(0.0, 0.0, 0.0); 12]
+        let made: u64 = 0
+        let off = if k == 0 { -m.near } else { 0.0 }
+        for i in 0..count {
+            let a = p[i]
+            let b = p[if i + 1 == count { 0 } else { i + 1 }]
+            let da = normals[k].dot(a) + off
+            let db = normals[k].dot(b) + off
+            if da >= 0.0 {
+                q[made] = a
+                made += 1
+            }
+            if (da >= 0.0) != (db >= 0.0) {
+                q[made] = a.plus(b.minus(a).times(da / (da - db)))
+                made += 1
+            }
+        }
+        p = q
+        count = made
+    }
+    if count < 3 { return }
+    let x: [i64; 12] = [0; 12]
+    let y: [i64; 12] = [0; 12]
+    let z: [f32; 12] = [0.0; 12]
+    for i in 0..count {
+        let iz = 1.0 / most(p[i].z, m.near)
+        x[i] = std.f32.floor((m.middle_x + m.focus * p[i].x * iz) * 256.0 + 0.5).to_i64()
+        y[i] = std.f32.floor((m.middle_y - m.focus * p[i].y * iz) * 256.0 + 0.5).to_i64()
+        z[i] = iz
+    }
+    for i in 1..count - 1 {
+        let area = (x[i] - x[0]) * (y[i + 1] - y[0]) - (x[i + 1] - x[0]) * (y[i] - y[0])
+        if area == 0 || (area > 0 && !thin) { continue }
+        let j = if area < 0 { i + 1 } else { i }
+        let k = if area < 0 { i } else { i + 1 }
+        let lx = std.num.min(x[0], std.num.min(x[j], x[k]))
+        let hx = std.num.max(x[0], std.num.max(x[j], x[k]))
+        let ly = std.num.min(y[0], std.num.min(y[j], y[k]))
+        let hy = std.num.max(y[0], std.num.max(y[j], y[k]))
+        let t = Cut {
+            x: [x[0], x[j], x[k]], y: [y[0], y[j], y[k]], z: [z[0], z[j], z[k]], id: id,
+            x0: std.num.max((lx + 127) >> 8, 0).to_i32(), y0: std.num.max((ly + 127) >> 8, 0).to_i32(),
+            x1: std.num.min((hx - 128) >> 8, m.width.to_i64() - 1).to_i32(),
+            y1: std.num.min((hy - 128) >> 8, m.height.to_i64() - 1).to_i32(),
+        }
+        if t.x0 <= t.x1 && t.y0 <= t.y1 { cut.push(t) }
+    }
+}

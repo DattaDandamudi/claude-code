@@ -58,7 +58,8 @@ pub fn lower(p: utter.Program, files: Vec<str>, l: utter.syntax.Lang) -> Lowered
     let me = Low.new(p, utter.syntax.Trees { nodes: move nodes }, files, l)
     me.run()?
 }
-fn Low.new(p: view utter.Program, move t: utter.syntax.Trees, files: view Vec<str>, l: view utter.syntax.Lang) -> Low from { p, files, l } {
+fn Low.new(p: view utter.Program, move t: utter.syntax.Trees, files: view Vec<str>, l: view utter.syntax.Lang) -> Low
+    from { p, files, l } {
     let m = utter.link.Module.new()
     let yes = text_blob(mut m, l.msgs.get_cloned("yes") ?? "yes")
     let no = text_blob(mut m, l.msgs.get_cloned("no") ?? "no")
@@ -135,7 +136,8 @@ fn Low.run(mut me: Low) -> Lowered fails { Mistakes } {
     me.gather()
     for k in 0..kinds {
         me.alive.push(me.m.room(me.stride(k) * 4, 64))
-        for i in 0..std.num.min(me.p.kind_props[k].len(), utter.syntax.PROPS.len()) { let _ = me.col(k, me.p.kind_props[k][i], 0) }
+        let first = std.num.min(me.p.kind_props[k].len(), utter.syntax.PROPS.len())
+        for i in 0..first { let _ = me.col(k, me.p.kind_props[k][i], 0) }
     }
     let w = World {
         set: Map.new(), title: "", shape: [], light: [], surface: [], looks: Vec.from_fn(kinds, { _ => [] })
@@ -243,7 +245,9 @@ fn Low.sentence(mut me: Low, op: str, n: u64, i: u64, mut w: World) fails { utte
             let p = me.kid_id(n, 1)
             let t = me.property_type(kd, me.kid(n, 2))?
             if t > VEC { fail utter.say_with("things can have numbers and positions, but this is {}", [.Word(type_name(t))]) }
-            if (me.prop_ty[p] ?? t) != t { fail utter.say_with("\"{}\" was a different kind of value before", [.Own(me.pname(p))]) }
+            if (me.prop_ty[p] ?? t) != t {
+                fail utter.say_with("\"{}\" was a different kind of value before", [.Own(me.pname(p))])
+            }
             me.prop_ty[p] = .Some(t)
             me.site = 1000 + i * 64
             let body = me.t.node("set", [me.kid(n, 1), me.kid(n, 2)])
@@ -437,7 +441,9 @@ fn Low.tables(mut me: Low, w: World) {
         push_float(mut info, w.set.get(k) ?? 0.0)
     }
     push_int(mut info, 0)
-    for b in [w.set.contains("water"), w.seen.contains("ground"), w.seen.contains("sound")] { push_int(mut info, if b { 1 } else { 0 }) }
+    for b in [w.set.contains("water"), w.seen.contains("ground"), w.seen.contains("sound")] {
+        push_int(mut info, if b { 1 } else { 0 })
+    }
     push_int(mut info, kinds)
     push_int(mut info, w.checks.len())
     push_int(mut info, if w.alive { 0 } else { 1 })

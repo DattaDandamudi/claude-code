@@ -126,7 +126,7 @@ fn hex16(v: u64) -> str {
 fn fixed(v: f64, digits: u64) -> str { std.text.fmt_f64_fixed(v, digits) }
 
 /// Makes the program; gives its path.
-fn Share.build(s: Share, p: Loaded, out: str, cpu: str) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock } fails { Problem } {
+fn Share.build(s: Share, p: Loaded, out: str, cpu: str) needs { std.sys.Fs, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks } fails { Problem } {
     match cpu { "any" | "v3" | "v4" | "native" => (), _ => fail Problem.new("unknown processor $cpu; try: any v3 v4 native") }
     let l = s.langs[p.lang]
     let start = std.sys.Clock.now()
@@ -217,7 +217,7 @@ fn put_over(f: str, part: str, bytes: [u8]) needs { std.sys.Fs } fails { std.sys
 }
 
 fn command(cmd: str, move a: Vec<str>) -> u8
-    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock }
+    needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.Stdio, std.sys.Clock, std.tasks.Tasks }
     fails { Problem } {
     let w = Words.read(cmd, move a)?
     if cmd == "help" || cmd == "--help" || cmd == "-h" {
@@ -295,11 +295,13 @@ pub fn main() -> u8 needs { std.sys.Fs, std.sys.Env, std.sys.Process, std.sys.St
         std.sys.Stdio.eprintln(HELP)
         return 1
     }
-    match try command(cmd, move a) {
-        .Ok(code) => code
-        .Err(e) => {
-            std.sys.Stdio.eprintln(e.text)
-            1
+    provide { std.tasks.PoolTasks } {
+        match try command(cmd, move a) {
+            .Ok(code) => code
+            .Err(e) => {
+                std.sys.Stdio.eprintln(e.text)
+                1
+            }
         }
     }
 }

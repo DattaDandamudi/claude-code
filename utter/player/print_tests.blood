@@ -1,0 +1,25 @@
+namespace player
+
+/// The messages stand in two places, here and among the translations; their numbers must agree.
+test "the messages are the last ones of grammar/messages.txt, in the same order" {
+    provide { std.Unsafe, Machine } {
+        ready()
+        put_bytes(SCRATCH, "grammar/messages.txt\0")
+        let (at, n) = read_whole(SCRATCH)
+        assert at != 0
+        let all: Vec<str> = []
+        let b: Vec<u8> = []
+        for i in 0..n.to_u64() { b.push(u8_at(at + i)) }
+        for l in std.text.from_utf8_lossy(b).lines() {
+            if !l.is_empty() && !l.starts_with(" ") && !l.starts_with("/") { all.push(l.clone()) }
+        }
+        assert all.len() >= ENGLISH.len()
+        for i in 0..ENGLISH.len() {
+            std.test.assert_eq("message", all[all.len() - ENGLISH.len() + i].trim(), ENGLISH[i].trim())
+        }
+    }
+}
+test "every error of Linux has a message" {
+    assert error_message(2) == NO_FILE && error_message(-2) == NO_FILE && error_message(-21) == NO_FILE + 2
+    assert ENGLISH[error_message(-28)] == "the disk is full" && ENGLISH[error_message(-9999)] == "the system refused"
+}

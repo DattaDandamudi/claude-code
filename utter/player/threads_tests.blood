@@ -1,0 +1,23 @@
+namespace player
+
+shareable extern service Marks {
+    @c_symbol("player_test_mark") fn mark() -> std.ffi.CFn<fn(i64, u64)>
+}
+/// Raises the number with this index, whoever does it.
+@c_fn("player_test_mark") @overflow(wrap)
+pub fn test_mark(i: i64, argument: u64) {
+    provide { std.Unsafe, Machine } { let _ = Machine.add(ADD_AT, argument + i.to_u64() * 4, 1) }
+}
+test "every piece of a loop is done exactly once" {
+    provide { std.Unsafe, Machine, Helper, Marks } {
+        ready()
+        let marks = arena(4000)
+        for threads in [1u64, 4] {
+            // threads are started once
+            if threads > 1 { start_threads(threads) }
+            zero_bytes(marks, 4000)
+            for round in 0..200u64 { parallel(Marks.mark().raw(), marks, round * 5) }
+            for i in 0..1000u64 { assert u32_at(marks + i * 4).to_u64() == 199 - i / 5 }
+        }
+    }
+}

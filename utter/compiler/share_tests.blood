@@ -1,0 +1,49 @@
+namespace utter
+
+/// Everything, from the folder that this project lies in.
+fn known() -> Share needs { std.sys.Fs } fails { Problem } {
+    let near = std.sys.Fs.exists("grammar/en.txt") catch { std.sys.IoError { .. } => false }
+    Share.from(Store { program: "", list: [], folder: if near { "." } else { ".." } })?
+}
+/// A folder for files that a test makes.
+fn own_folder(name: str) -> str needs { std.sys.Fs, std.sys.Env } fails { std.sys.IoError } {
+    let folder = "${std.sys.Env.var("TMPDIR") ?? "/tmp"}/utter_test_${std.os.current_pid()}_$name"
+    std.sys.Fs.make_dir_all(folder)?
+    folder
+}
+
+test "a program with an archive has every file, also when it is packed again" {
+    provide { std.sys.Host } {
+        let s = known()?
+        let folder = own_folder("archive")?
+        let path = "$folder/packed"
+        let _ = pack(s.store.folder, path)?
+        let .Some(o) = open_archive(path)? else { assert false }
+        let packed = Store { program: path.clone(), list: [], folder: "" }
+        for x in o.list { packed.list.push(Stored { name: x.name.clone(), at: x.at, bytes: x.bytes }) }
+        let names = shared_files()
+        assert o.list.len() >= names.len()
+        for name in names { assert packed.bytes(name)? == s.store.bytes(name)? }
+        // what is in front of the archive is this program, byte by byte
+        let me = std.sys.Fs.read("/proc/self/exe")?
+        let all = std.sys.Fs.read(path)?
+        assert o.program == me.len() && all.view_of()[..o.program] == me.view_of()
+        // a file that was cut off has no archive
+        write_program(path, all.view_of()[..all.len() - 1].to_vec())?
+        assert open_archive(path)? is .None
+        std.sys.Fs.remove_tree(folder)?
+    }
+}
+test "a file is replaced whole or not at all" {
+    provide { std.sys.Host } {
+        let folder = own_folder("replace")?
+        let path = "$folder/a"
+        replace_file(path, std.bytes.of_str("one"), 0o600)?
+        put_text(path, "two")?
+        assert std.sys.Fs.read_text(path)? == "two"
+        assert std.sys.Fs.stat_follow_os(std.path.OsPath.from_str(path))?.mode & 0o777 == 0o600
+        assert (try replace_file("$folder/none/a", std.bytes.of_str("x"), 0o644)) is .Err(_)
+        assert std.sys.Fs.list(folder)?.len() == 1
+        std.sys.Fs.remove_tree(folder)?
+    }
+}

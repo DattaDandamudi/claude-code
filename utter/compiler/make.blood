@@ -51,7 +51,7 @@ fn is_script(m: utter.link.Module) -> bool {
     false
 }
 /// Adds the steps that make pictures.
-fn Compiled.with_pictures(mut c: Compiled, texts: Vec<str>) fails { Say } {
+fn Compiled.with_pictures(mut c: Compiled, texts: Vec<str>) needs { std.tasks.Tasks } fails { Say } {
     if is_script(c.module) { return }
     let looks = utter.picture.Looks {
         shape: placed(c.module, GAME_SHAPE), surface: placed(c.module, GAME_SURFACE)
@@ -63,7 +63,8 @@ fn Compiled.with_pictures(mut c: Compiled, texts: Vec<str>) fails { Say } {
         .Err(e) => fail say("internal: the picture steps, line ${e.line}: ${e.what}")
     }
 }
-fn add_steps(texts: Vec<str>, looks: utter.picture.Looks, mut m: utter.link.Module) -> Vec<utter.ir.Func> fails { utter.formula.Unread } {
+fn add_steps(texts: Vec<str>, looks: utter.picture.Looks, mut m: utter.link.Module) -> Vec<utter.ir.Func>
+    needs { std.tasks.Tasks } fails { utter.formula.Unread } {
     let book = utter.picture.read(texts)?
     utter.picture.steps(book, looks, mut m)?
 }
@@ -91,7 +92,7 @@ fn has_avx512() -> bool needs { std.sys.Fs } {
     false
 }
 /// The bytes of the finished program.
-fn Compiled.finish(mut c: Compiled, texts: Vec<str>, player: Vec<u8>, levels: Vec<u64>) -> Vec<u8> fails { Say } {
+fn Compiled.finish(mut c: Compiled, texts: Vec<str>, player: Vec<u8>, levels: Vec<u64>) -> Vec<u8> needs { std.tasks.Tasks } fails { Say } {
     c.with_pictures(texts)?
     utter.link.link(c.funcs, c.module, levels, player)?
 }

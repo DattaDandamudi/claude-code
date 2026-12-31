@@ -1,0 +1,24 @@
+namespace utter.syntax
+
+test "numbers are written with as few digits as say which one it is" {
+    let cases: Vec<(f64, str)> = [
+        (0.0, "0"), (-0.0, "-0"), (1.0, "1"), (-2.5, "-2.5"), (1200300.0, "1200300"), (0.1, "0.1"), (0.02, "0.02")
+        (1e21, "1000000000000000000000"), (1.5e-7, "0.00000015"), (-3e-9, "-0.000000003"), (123456789.125, "123456789.125")
+        (9007199254740992.0, "9007199254740992"), (1.0 / 3.0, "0.3333333333333333")
+        // two are equally near: the one farther from zero
+        (943238624648691.25, "943238624648691.3"), (-1747326353620666.25, "-1747326353620666.3")
+    ]
+    for (v, want) in cases { assert decimal(v) == want }
+}
+test "small letters, words and spaces" {
+    assert text_of(lowered(chars("ÀÉ ΣΩ ÑandÜ"))) == "àé σω ñandü"
+    // a letter that would become two stays as it is
+    assert lower(0x130) == 0x130 && upper(0xdf) == 0xdf
+    for c in chars("aZ0_éहि語ー") { assert is_word(c) }
+    for c in chars(" .,;:!?()\"“”、。…") { assert !is_word(c) }
+    assert is_space(' ') && is_space(0x3000) && is_space(0xa0) && !is_space(0x200b)
+}
+test "characters that cannot be seen on their own" {
+    for c in chars("a é 語 🙂 ~ £ ¡") { assert is_visible(c) }
+    for c in [0u32, 10, 0x7f, 0x9f, 0xa0, 0xad, 0x301, 0x200b, 0x200e, 0x202e, 0x3000, 0xe000, 0xfeff, 0x10ffff] { assert !is_visible(c) }
+}

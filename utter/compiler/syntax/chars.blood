@@ -47,6 +47,7 @@ pub fn alike(a: str, b: str) -> bool { a == b || lowered(chars(a)) == lowered(ch
 pub fn decimal(v: f64) -> str {
     let s = ""
     std.text.push_f64_shortest(mut s, v)
+    if s.len() > 14 { s = rounded_up(s, v) }
     let e = s.find("e") ?? s.len()
     if e == s.len() || v.is_nan() { return if s.ends_with(".0") { s[..s.len() - 2].clone() } else { move s } }
     // "1.5e-7": the digits, and where the point goes among them
@@ -64,6 +65,43 @@ pub fn decimal(v: f64) -> str {
     out.push(digits)
     for _ in digits.len()..power.to_u64() + 1 { out.push("0") }
     out
+}
+/// Of two shortest numbers that are equally near, the one that is farther from zero; `s` has the one that ends with an
+/// even digit.
+fn rounded_up(s: str, v: f64) -> str {
+    let e = s.find("e") ?? s.len()
+    let digits = std.num.parse_u64(s[..e].clone().replace("-", "").replace(".", "")) ?? 0
+    if digits < 10_000_000_000_000 || digits > MOST { return s.clone() }
+    // the first 19 digits, and what they would be half way to the next number that is as short
+    let near = std.text.fmt_f64_sci(v.abs(), 18)
+    let at = near.find("e") ?? near.len()
+    let all = std.num.parse_u64(near[..at].clone().replace(".", "")) ?? 0
+    let half = digits
+    while half <= all / 10 { half = if half == digits { half * 10 + 5 } else { half * 10 } }
+    let power = std.num.parse_i64(near[at + 1..]) ?? 0
+    if half != all || !is_exactly(v.abs(), all, power - 18) { return s.clone() }
+    let up = s[..e - 1].clone()
+    std.text.push_byte(mut up, s.byte(e - 1) + 1)
+    up.push(s[e..])
+    up
+}
+/// Is a number that is close to `n` times ten to the `power` that number exactly?
+fn is_exactly(v: f64, n: u64, power: i64) -> bool {
+    let bits = v.to_bits()
+    let a = odd_part(bits & 0xf_ffff_ffff_ffff | (if bits >> 52 != 0 { 1 << 52 } else { 0 }))
+    let b = odd_part(n)
+    // what is left of ten once the twos are gone
+    for _ in 0..power.abs().to_u64() {
+        if a > MOST || b > MOST { return false }
+        if power < 0 { a *= 5 } else { b *= 5 }
+    }
+    a == b
+}
+const MOST: u64 = 3_000_000_000_000_000_000
+fn odd_part(n: u64) -> u64 {
+    let n = n
+    while n > 0 && n & 1 == 0 { n = n >> 1 }
+    n
 }
 pub fn trim_end(s: str) -> str {
     let n = s.len()

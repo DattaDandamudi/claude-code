@@ -4,7 +4,10 @@ namespace utter.lower
 /// English, from the folder of grammars beside this package.
 fn english() -> Vec<utter.syntax.Lang> needs { std.sys.Fs } fails { utter.syntax.Broken } {
     for folder in ["grammar", "../grammar"] {
-        let text = std.sys.Fs.read_text("$folder/en.txt") catch { std.sys.IoError { .. } => continue, std.Malformed { .. } => continue }
+        let text = std.sys.Fs.read_text("$folder/en.txt") catch {
+            std.sys.IoError { .. } => continue
+            std.Malformed { .. } => continue
+        }
         return [utter.syntax.Lang.load(text)?]
     }
     fail utter.syntax.Broken { text: "the folder with the grammars is missing" }
@@ -24,7 +27,9 @@ fn told_about(langs: Vec<utter.syntax.Lang>, p: utter.Program) -> str {
     out
 }
 fn told(langs: Vec<utter.syntax.Lang>, text: str) -> str {
-    let p = read_sentences(langs, text) catch { utter.Faults { list } => return "not read: ${utter.Faults { list: move list }.show()}" }
+    let p = read_sentences(langs, text) catch {
+        utter.Faults { list } => return "not read: ${utter.Faults { list: move list }.show()}"
+    }
     told_about(langs, p)
 }
 /// Behind each program is a part of what must be said about it. Gives the first that is answered in another way.
@@ -43,7 +48,9 @@ fn first_other_action(langs: Vec<utter.syntax.Lang>, before: str, cases: Vec<(st
 }
 /// Every function of a program as text, before anything links it.
 fn compiled_text(langs: Vec<utter.syntax.Lang>, text: str) -> str {
-    let p = read_sentences(langs, text) catch { utter.Faults { list } => return "not read: ${utter.Faults { list: move list }.show()}" }
+    let p = read_sentences(langs, text) catch {
+        utter.Faults { list } => return "not read: ${utter.Faults { list: move list }.show()}"
+    }
     let r = lower(p, ["t"], langs[0]) catch { Mistakes { .. } => return told_about(langs, p) }
     let out = std.bytes.Bytes.new()
     for f in r.funcs { f.write(mut out) }
@@ -58,8 +65,10 @@ fn functions_of(langs: Vec<utter.syntax.Lang>, text: str) -> str {
     std.text.join(names, ", ")
 }
 const CARS: str = "A car is a kind of thing. A lamp is a kind of thing. There are 5 cars. There are 5 lamps.\n"
-const SHARED: str = "There is a number called score that starts at 0. There is a list called marks that starts as a list of 1 and 2.
-There is a table called ages that starts as an empty table from texts to numbers. There is a text called motto that starts as \"go\".\n"
+const SHARED: str = "There is a number called score that starts at 0.
+There is a list called marks that starts as a list of 1 and 2.
+There is a table called ages that starts as an empty table from texts to numbers.
+There is a text called motto that starts as \"go\".\n"
 
 test "settled numbers must make sense" {
     provide { std.sys.Host } {
@@ -80,13 +89,15 @@ test "settled numbers must make sense" {
 test "mistakes in what happens to every thing" {
     provide { std.sys.Host } {
         assert first_other(english()?, "$CARS$SHARED", [
-            ("Every tick, for each car: its position becomes 4.", "4: three parts (x, y, z) are needed here, but this is a single number"),
+            ("Every tick, for each car: its position becomes 4.",
+                "6: three parts (x, y, z) are needed here, but this is a single number"),
             ("Every tick, for each car: its size becomes (1; 2; 3).", "a single number is needed here"),
             ("Every tick, for each car: score becomes 4.", "only one could win"),
             ("Every tick, for each car: motto increases by 1.", "things can only add to shared numbers"),
             ("Every tick, for each car: add 1 to marks.", "changing a list works in rules without \"for each\""),
             ("Each car has a name that starts at \"x\".", "texts, lists and tables work in rules without \"for each\""),
-            ("Each car has a goal that starts at 1. Each lamp has a goal that starts at (1; 2; 3).", "was a different kind of value before"),
+            ("Each car has a goal that starts at 1. Each lamp has a goal that starts at (1; 2; 3).",
+                "was a different kind of value before"),
             ("Each lamp has a power that starts at the average speed of all cars. Each car has a speed that starts at 1.",
                 "\"speed\" is used before it is introduced"),
         ]) == ""
@@ -120,7 +131,7 @@ test "mistakes in calculations are told where they are" {
             ("To find the half of x: say x.", "2: this calculation never gives an answer"),
             ("To find the half of x:\n    If x is 1, the answer is 1.\n    The answer is \"one\".\n",
                 "this calculation answers with a number elsewhere, but this is a text"),
-            ("There is a number called score that starts at 0.\nTo find the half of x:\n    Score becomes 1.\n    The answer is x.\n",
+            ("There is a number called n that starts at 0.\nTo find the half of x:\n    N becomes 1.\n    The answer is x.\n",
                 "4: a calculation may not change shared values"),
             ("To find the half of x:\n    The answer is x.\n    Say 1.\n", "4: this can never happen"),
         ]) == ""
@@ -153,7 +164,8 @@ test "omissions are pointed out" {
         let notes = told(langs, "A car is a kind of thing. The shape of a car is a ball of radius 1.")
         assert notes.contains("car")
         assert notes.contains("camera")
-        assert !told(langs, "${CARS}The camera is at (1; 2; 3) and looks at (0; 0; 0). The shape of a car is a ball of radius 1.").contains("camera")
+        let seen = "The camera is at (1; 2; 3) and looks at (0; 0; 0). The shape of a car is a ball of radius 1."
+        assert !told(langs, "$CARS$seen").contains("camera")
     }
 }
 fn odd_tree(mut t: utter.syntax.Trees, kind: str) -> u64 {
@@ -186,11 +198,14 @@ fn odd_tree(mut t: utter.syntax.Trees, kind: str) -> u64 {
 test "trees that no sentence gives" {
     provide { std.sys.Host } {
         let langs = english()?
-        let before = "To find the half of x: the answer is x divided by 2. To find the third of x, use x divided by 3. There is a number called score that starts at 0."
+        let before = "To find the half of x: the answer is x divided by 2."
         let cases: Vec<(str, str)> = [
-            ("late name", "this name has no value yet"), ("half as action", "\"half\" is a calculation: use its answer in a sentence"),
-            ("odd action", "internal: pi is not an action"), ("odd value", "internal: gt is not a value"),
-            ("odd condition", "internal: pi is not a condition"), ("odd place", "only something with a name can be changed: Pi"),
+            ("late name", "this name has no value yet"),
+            ("half as action", "\"half\" is a calculation: use its answer in a sentence"),
+            ("odd action", "internal: pi is not an action"),
+            ("odd value", "internal: gt is not a value"),
+            ("odd condition", "internal: pi is not a condition"),
+            ("odd place", "only something with a name can be changed: Pi"),
         ]
         for (kind, want) in cases {
             let p = read_sentences(langs, before) catch { utter.Faults { .. } => { assert false; return } }
@@ -203,7 +218,7 @@ test "trees that no sentence gives" {
 }
 test "a shared number that grows every tick" {
     provide { std.sys.Host } {
-        let text = compiled_text(english()?, "There is a number called score that starts at 0.\nEvery tick: score increases by 1.\n")
+        let text = compiled_text(english()?, "There is a number called score that starts at 0. Every tick: score increases by 1.")
         // One value at a time, in double precision: load, add, store.
         assert text.contains("""
             val Const D 4294967295 4294967295 4294967295 4607182418800017408 4294967295 1 0
@@ -230,8 +245,9 @@ The camera is at (1; 2; 3) and looks at (0; 0; 0).
 "
         // The half and the sum are worked out where they are needed, so neither is a function of its own in the end.
         let first = "shared value, shared value, shared value, shared value, start of speed chunk, start of speed"
-        let rules = "rule in line 5 chunk, rule in line 5, line 10"
-        assert functions_of(langs, text) == "$first, $rules, camera, start, tick, check, shape, surface, light, ground, groundcolor, sound"
+        let rules = "rule in line 7 chunk, rule in line 7, line 12"
+        let rest = "camera, start, tick, check, shape, surface, light, ground, groundcolor, sound"
+        assert functions_of(langs, text) == "$first, $rules, $rest"
     }
 }
 test "cells stay in order, each once" {

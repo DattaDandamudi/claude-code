@@ -1,0 +1,152 @@
+# What things are made of: how each material returns the light that falls on it.
+#
+# The numbers are those of the contract with the compiler:
+#   0 plain, 1 skin, 2 cloth, 3 leather, 4 hair, 5 eye, 6 paint, 7 glass, 8 metal, 9 leaf, 10 wood, 11 stone, 12 rubber, 13 water
+#
+# Lengths are meters. Sources: how far light travels in skin: Jensen et al. 2001 ("skin1"); skin's two layers of oil: d'Eon and
+# Luebke 2007; cloth fuzz: Estevez and Kulla 2017; hair: Marschner et al. 2003 in the short form of Karis 2016.
+
+# ---- fine structure, by the place on the thing itself; `foot` is the size of a pixel there, `near` how far it can be seen
+to find grain(p, size, foot): give noise(p / size) * smooth(0.6, 0.2, foot / size)
+# A direction leaned by how a height changes to both sides; `slope` has the change of height for a meter along x, y and z.
+to find leaned(n, slope): give unit(n - (slope - n * dot(slope, n)))
+to find slope_of_grain(p, size, foot, deep):
+    much = smooth(0.7, 0.25, foot / size)
+    s = (0, 0, 0)
+    when much > 0:
+        q = p / size
+        a = noise(q)
+        s = (noise(q + (0.2, 0, 0)) - a, noise(q + (0, 0.2, 0)) - a, noise(q + (0, 0, 0.2)) - a) * (5 * deep / size * much)
+    give s
+# Yarns that go over and under each other: the height of the cloth (0 to 1) at u, v, counted in yarns.
+to find weave(u, v):
+    a = abs(fract(u) - 0.5) * 2
+    b = abs(fract(v) - 0.5) * 2
+    over = either(fract((floor(u) + floor(v)) * 0.5) < 0.25, 1, 0)
+    round_a = sqrt(max(1 - a * a, 0))
+    round_b = sqrt(max(1 - b * b, 0))
+    give max(round_a * (0.55 + 0.45 * over * round_b), round_b * (1 - 0.45 * over * round_a))
+# Denim: the threads across show as slanted lines.
+to find twill(u, v):
+    a = abs(fract(u + v * 0.5) - 0.5) * 2
+    give sqrt(max(1 - a * a, 0)) * (0.8 + 0.2 * sqrt(max(1 - abs(fract(v * 2) - 0.5) * 2, 0)))
+
+# The surface up close: a new direction and roughness, and how much of the color is left in the hollows.
+to find up_close(made, p, n, foot, rough):
+    m = n
+    r = rough
+    left = 1
+    when made == 1 and foot < 0.0012:
+        # Skin: pores, and the net of fine lines between them.
+        s = slope_of_grain(p, 0.0011, foot, 0.00005) + slope_of_grain(p + (3, 1, 7), 0.0004, foot, 0.000016)
+        m = leaned(n, s)
+        pore = noise(p / 0.0011) * smooth(0.7, 0.25, foot / 0.0011)
+        left = 1 - 0.1 * max(-pore, 0)
+        r = clamp(rough + pore * 0.06, 0.2, 1)
+    when made == 2 and foot < 0.0008:
+        # Cloth: yarns of half a millimeter, laid over the side that the surface faces most.
+        ax = abs(n.x)
+        ay = abs(n.y)
+        az = abs(n.z)
+        side = ax > ay and ax > az
+        top = ay >= ax and ay >= az
+        u = either(side, p.z, p.x) / 0.0005
+        v = either(top, p.z, p.y) / 0.0005
+        much = smooth(0.0008, 0.0002, foot)
+        h = weave(u, v)
+        hu = (weave(u + 0.15, v) - h) * (much * 0.9)
+        hv = (weave(u, v + 0.15) - h) * (much * 0.9)
+        m = unit(n - (either(side, 0, hu), either(top, 0, hv), either(side, hu, either(top, hv, 0))))
+        left = 1 - much * (1 - h) * 0.55
+    when made == 3 and foot < 0.002:
+        # Leather: small flat cells with creases between them.
+        s = slope_of_grain(p, 0.0016, foot, 0.00012) + slope_of_grain(p + (5, 2, 1), 0.0007, foot, 0.00003)
+        m = leaned(n, s)
+        left = 1 - 0.18 * max(-noise(p / 0.0016), 0) * smooth(0.002, 0.0006, foot)
+    when made == 6 and foot < 0.004:
+        # Paint is never quite flat: soft waves of some millimeters.
+        m = leaned(n, slope_of_grain(p, 0.009, foot, 0.000003))
+    when made == 11 or made == 10 or made == 12:
+        m = leaned(n, slope_of_grain(p, 0.0021, foot, 0.00007))
+    give m, r, left
+
+# ---- light from one direction
+# One layer that shines: roughness in, light out; without the color of the surface.
+to find glint(n, view, l, rough, nl, nv):
+    h = unit(l + view)
+    al = max(rough * rough, 0.012)
+    give min(sharpness(sat(dot(n, h)), al) * uncovered(nl, nv, al), 60)
+to find at_edge(f0, vh): give f0 + (1 - f0) * fifth(1 - vh)
+to find bell(width, x): give exp(-0.5 * x * x / (width * width)) / (width * 2.5066283)
+
+# `n` is the surface up close, `m` the smooth one below it, `bend` how curved it is (1 / radius in meters), `thin` how much
+# light comes through from behind, `lit` how much of the light arrives. For hair `n` is the direction of the strand.
+to find sent_back(made, color, f0, rough, thin, bend, n, m, view, l, lit):
+    nl = dot(n, l)
+    c = sat(nl)
+    nv = max(dot(n, view), 0.02)
+    h = unit(l + view)
+    vh = sat(dot(view, h))
+    out = (0, 0, 0)
+    usual = made != 1 and made != 2 and made != 4 and made != 6
+    when usual:
+        out = (color * (c / PI + thin * sat(-nl) * 0.19098593) + at_edge(f0, vh) * (glint(n, view, l, rough, c, nv) * c)) * lit
+    when made == 1:
+        # Light goes in and comes out some way off, red the farthest. So round places are lit past the edge of the light,
+        # shadows have a red rim, and red sees the smooth surface where blue sees every pore.
+        w = min((0.0036733, 0.0013661, 0.00068281) * (bend * 1.4), 0.6)
+        ml = dot(m, l)
+        soft = (lerp(nl, ml, 0.85), lerp(nl, ml, 0.55), lerp(nl, ml, 0.35))
+        got = max(soft + w, 0) / ((1 + w) * (1 + w))
+        rim = 1 - (1 - lit) * (1 - lit)
+        arrives = (lerp(lit, rim, 0.4), lerp(lit, rim, 0.14), lerp(lit, rim, 0.04))
+        out = color * got * arrives / PI
+        # through ears, nostrils and fingers against the light
+        out += (0.9, 0.24, 0.1) * color * (thin * thin * sat(0.25 - ml) * 0.22 * (0.3 + 0.7 * lit))
+        shine = glint(n, view, l, rough * 0.72, c, nv) * 0.4 + glint(n, view, l, rough * 1.25, c, nv) * 0.6
+        out += (0.028 + 0.972 * fifth(1 - vh)) * shine * c * lit
+    when made == 2:
+        # Short fibers stand up from the yarn and catch light from the side.
+        sh = sqrt(max(1 - sat(dot(n, h)) * sat(dot(n, h)), 0.0001))
+        fuzz = 2.3 * quick_pow(sh, 2.8) * 0.15915494 * (1 / (4 * (c + nv - c * nv) + 0.01))
+        wrap = sat((nl + 0.18) / 1.3924)
+        tint = (sqrt(color.x), sqrt(color.y), sqrt(color.z))
+        out = (color * (wrap * 0.9 / PI + thin * sat(-nl) * 0.19) + tint * (fuzz * c * 0.16)) * lit
+    when made == 6:
+        # Color and metal flakes, then a layer of clear lacquer that mirrors by itself.
+        through = 1 - at_edge(0.04, vh)
+        body = color * (c * 0.55 / PI) + color * (glint(n, view, l, 0.42, c, nv) * c * 0.75)
+        out = (body * (through * through) + at_edge(0.04, vh) * (glint(m, view, l, 0.09, c, nv) * c)) * lit
+    when made == 4:
+        out = strand_light(color, rough, n, view, l) * lit
+    give out
+
+# A fiber of hair: light off its scales, light straight through it, and light mirrored at its back wall, which takes the color
+# of the hair twice and makes the second, colored band.
+to find strand_light(color, rough, t, view, l):
+    sl = clamp(dot(t, l), -1, 1)
+    sv = clamp(dot(t, view), -1, 1)
+    cd = max(sqrt(max(0.5 * (1 + sqrt((1 - sl * sl) * (1 - sv * sv)) + sl * sv), 0)), 0.05)
+    lp = l - t * sl
+    vp = view - t * sv
+    cp = clamp(dot(lp, vp) / sqrt(dot(lp, lp) * dot(vp, vp) + 0.0001), -1, 1)
+    half = sqrt(sat(0.5 + 0.5 * cp))
+    a = max(rough * rough, 0.03)
+    dark = max(color, 0.002)
+    # off the scales, which lean 2 to 3 degrees towards the root
+    r = bell(a, sl + sv + 0.07) * 0.25 * half * at_edge(0.0465, sqrt(sat(0.5 + 0.5 * dot(view, l))))
+    out = (r, r, r)
+    # through
+    bent = 1 / (1.19 / cd + 0.36 * cd)
+    hh = half * (1 + bent * (0.6 - 0.8 * cp))
+    f = at_edge(0.0465, cd * sqrt(sat(1 - hh * hh)))
+    way = 0.5 * sqrt(sat(1 - hh * hh * bent * bent)) / cd
+    out += taken(dark, way) * (bell(a * 0.5, sl + sv - 0.035) * (1 - f) * (1 - f) * exp(-3.65 * cp - 3.98))
+    # off the back wall
+    f = at_edge(0.0465, cd * 0.5)
+    out += taken(dark, 0.8 / cd) * (bell(a * 2, sl + sv - 0.14) * (1 - f) * (1 - f) * f * exp(17 * cp - 16.78))
+    # what has gone through many fibers
+    aside = unit(view - t * sv)
+    out += (sqrt(dark.x), sqrt(dark.y), sqrt(dark.z)) * dark * ((dot(aside, l) + 1) * 0.25 / PI * 1.2)
+    give max(out, 0)
+to find taken(color, way): give (quick_pow(color.x, way), quick_pow(color.y, way), quick_pow(color.z, way))

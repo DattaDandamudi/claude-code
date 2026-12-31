@@ -498,10 +498,11 @@ fn emit(mut s: Shape, points: Row<Point>, np: u64, l: Level, stamps: Row<u32>, p
             tri.set(i - from * 3, places.get(v).to_u8())
         }
         let end = (v0 + k.to_u64() + 15) & ~15
+        // The places up to the next multiple of 16 repeat the last point, so that nobody has to leave them out
         for i in v0 + k.to_u64()..end {
-            s.vx.set(i, 0.0)
-            s.vy.set(i, 0.0)
-            s.vz.set(i, 0.0)
+            s.vx.set(i, s.vx.get(i - 1))
+            s.vy.set(i, s.vy.get(i - 1))
+            s.vz.set(i, s.vz.get(i - 1))
         }
         s.vx.count = end
         s.vy.count = end
