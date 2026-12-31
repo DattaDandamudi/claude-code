@@ -35,7 +35,7 @@ A built program has its own options (`--help`): picture size and quality, `--fra
 
 | Area | Included |
 |---|---|
-| Language | About 120 sentence and phrase forms in each of 8 languages. A sentence with two meanings is an error that shows both, never a guess. |
+| Language | About 110 sentence and phrase forms in each of 8 languages. A sentence with two meanings is an error that shows both, never a guess. |
 | Behaviour | Rules for each thing, neighbour queries, shared numbers, functions, key input, checks at a time or on every tick. |
 | Geometry | Shapes from formulas, turned into meshes with Nanite-style automatic detail and occlusion culling. |
 | World | Cities, palms, street lamps, terrain, water, all from the seed and your formulas. |
@@ -57,11 +57,11 @@ Rules run faster than hand-written plain C++ with the same algorithm and threads
 
 | Things | C++ | Utter | |
 |---|---|---|---|
-| 10,000 | 1.55 ms | 0.56 ms | 2.8× |
-| 100,000 | 17.0 ms | 6.2 ms | 2.8× |
-| 1,000,000 | 231 ms | 100 ms | 2.3× |
+| 10,000 | 1.28 ms | 0.54 ms | 2.4× |
+| 100,000 | 16.9 ms | 5.9 ms | 2.9× |
+| 1,000,000 | 213 ms | 98 ms | 2.2× |
 
-Expert C++ with hand-written vector instructions would close that gap; Utter's advantage is that you never write it. Reading and checking the city program takes 0.2 ms and compiling it about 0.45 s.
+The smallest size varies most between runs (2.4× and 2.8× in two). Expert C++ with hand-written vector instructions would probably close that gap (not measured); Utter's advantage is that you never write it. Reading and checking the city program takes 0.2 ms and compiling it about 0.45 s.
 
 ## Tested
 

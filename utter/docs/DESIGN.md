@@ -21,7 +21,7 @@ Rules become C++ that works on 16 things at a time, compiled by clang. Neighbour
 
 ## Pictures
 
-- **Geometry.** Formulas become meshes, meshes become clusters of up to 128 triangles in a hierarchy of detail. Per cluster, the version whose error is under one pixel is drawn. Edges between clusters are locked while simplifying, so there are no cracks.
+- **Geometry.** Formulas become meshes, meshes become clusters of up to 128 triangles in a hierarchy of detail. Per cluster, the version whose error is under one pixel is drawn. Edges between clusters are locked while simplifying, which is meant to rule out cracks. No automatic test looks for cracks yet; the nearest one compares automatic detail with drawing every triangle.
 - **Visibility.** A software rasteriser stores only which triangle covers each pixel; shading happens once per visible pixel. What the last frame hid is tested again, so nothing pops in late.
 - **Shadows.** Four nested maps. Still scenery is kept between frames; only tiles touched by moving things are redrawn.
 - **Light.** Precomputed sky, 160×90×64 fog cells lit by sun and lamps, lamps sorted into cells, rooms drawn behind windows by formula.
