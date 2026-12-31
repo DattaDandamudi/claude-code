@@ -150,3 +150,75 @@ to find strand_light(color, rough, t, view, l):
     out += (sqrt(dark.x), sqrt(dark.y), sqrt(dark.z)) * dark * ((dot(aside, l) + 1) * 0.25 / PI * 1.2)
     give max(out, 0)
 to find taken(color, way): give (quick_pow(color.x, way), quick_pow(color.y, way), quick_pow(color.z, way))
+
+# ---- the models of the program, as they were built: see player/world
+# For every corner: where it stands in the model at rest, the direction of the surface, and how it looks.
+given has_models: whole
+table corner_at: threes
+table corner_normal, corner_look, corner_more: whole
+# The corners in this picture: meters from the eye along right, up and ahead, and which corner of the models each one is.
+table seen_x, seen_y, seen_z: numbers
+table seen_normal, seen_corner: whole
+table drawn_a, drawn_b, drawn_c: whole
+# For every part: what it is made of; 1 when its look changes from thing to thing or with time; its finest detail in meters.
+table part_made, part_changes: bytes
+table part_fine: numbers
+
+to find low_byte(v, k): give real((v >> k) & 255) * 0.00392156863
+# How much each corner of a drawn triangle counts at a place q (as the camera sees it).
+to find weights(a, b, c, q):
+    n = cross(b - a, c - a)
+    s = 1 / max(dot(n, n), 1e-24)
+    u = sat(dot(cross(b - q, c - q), n) * s)
+    v = sat(dot(cross(c - q, a - q), n) * s)
+    all = max(u + v, 1)
+    give u / all, v / all
+to find seen_at(i): give (seen_x[i], seen_y[i], seen_z[i])
+# The look of a model at a pixel: `way` leads from the eye to the place, along the directions of the world.
+to find model_look(seen, k, way, foot):
+    t = seen - 128
+    ia = drawn_a[t]
+    ib = drawn_b[t]
+    ic = drawn_c[t]
+    q = (dot(way, right), dot(way, up), dot(way, ahead))
+    a = seen_at(ia)
+    b = seen_at(ib)
+    c = seen_at(ic)
+    u, v = weights(a, b, c, q)
+    w = 1 - u - v
+    ca = seen_corner[ia]
+    cb = seen_corner[ib]
+    cc = seen_corner[ic]
+    pa = corner_at[ca]
+    pb = corner_at[cb]
+    pc = corner_at[cc]
+    p = pa * u + pb * v + pc * w
+    rest = unit(unpacked(corner_normal[ca]) * u + unpacked(corner_normal[cb]) * v + unpacked(corner_normal[cc]) * w)
+    now = unit(unpacked(seen_normal[ia]) * u + unpacked(seen_normal[ib]) * v + unpacked(seen_normal[ic]) * w)
+    la = corner_look[ca]
+    lb = corner_look[cb]
+    lc = corner_look[cc]
+    root = (low_byte(la, 0), low_byte(la, 8), low_byte(la, 16)) * u + (low_byte(lb, 0), low_byte(lb, 8), low_byte(lb, 16)) * v
+    root += (low_byte(lc, 0), low_byte(lc, 8), low_byte(lc, 16)) * w
+    rough = low_byte(la, 24) * u + low_byte(lb, 24) * v + low_byte(lc, 24) * w
+    ma = corner_more[ca]
+    mb = corner_more[cb]
+    mc = corner_more[cc]
+    metal = low_byte(ma, 0) * u + low_byte(mb, 0) * v + low_byte(mc, 0) * w
+    open = low_byte(ma, 8) * u + low_byte(mb, 8) * v + low_byte(mc, 8) * w
+    bend = low_byte(ma, 16) * u + low_byte(mb, 16) * v + low_byte(mc, 16) * w
+    thin = low_byte(ma, 24) * u + low_byte(mb, 24) * v + low_byte(mc, 24) * w
+    # The fine structure is worked out on the model at rest, so it stays on the skin when a person moves. How the
+    # triangle lies there and how it lies now says how to turn the direction.
+    made = whole(part_made[k])
+    fine, rough, left = up_close(made, p, rest, foot, rough)
+    ra = unit(pb - pa)
+    rc = unit(cross(pb - pa, pc - pa))
+    rb = cross(rc, ra)
+    na = unit(b - a)
+    nc = unit(cross(b - a, c - a))
+    nb = cross(nc, na)
+    lean = fine - rest
+    moved = na * dot(lean, ra) + nb * dot(lean, rb) + nc * dot(lean, rc)
+    n = unit(now + right * moved.x + up * moved.y + ahead * moved.z)
+    give root * root * left, rough, metal, open, bend * bend * 2000, thin, made, p, rest, now, n

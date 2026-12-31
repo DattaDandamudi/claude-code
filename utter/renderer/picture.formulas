@@ -97,13 +97,38 @@ for each pixel light:
                 slope_x = ground_height(wp.x + e, wp.z) - ground_height(wp.x - e, wp.z)
                 slope_z = ground_height(wp.x, wp.z + e) - ground_height(wp.x, wp.z - e)
                 flat = unit((-slope_x, 2 * e, -slope_z))
-        color, rough, metal, glow, thin, n = surface(tri_mat[tri], inst_ent[i], rnd, p, n0, dir0, wp, flat, foot, s, c)
+        mat = whole(tri_mat[tri])
+        model = has_models != 0 and mat >= 32
+        color, rough, metal, glow, thin, n = surface(either(model, whole(2), mat), inst_ent[i], rnd, p, n0, dir0, wp, flat, foot, s, c)
         view = -dir
+        made = whole(0)
+        bend = 0
+        open = 1
+        soft = n
+        when any(model):
+            when model:
+                k = mat - 32
+                color, rough, metal, open, bend, thin, made, p, rest, soft, n = model_look(seen, k, rel, foot)
+                glow = (0, 0, 0)
+                # Close by, or where the look depends on the thing or the time, the program itself says how it looks here.
+                when part_changes[k] != 0 or foot < part_fine[k] * 0.5:
+                    for each different m in k:
+                        color, rough, metal, glow = look_of(m, p, wp, rest, inst_ent[i], color, rough, metal, (0, 0, 0))
+                    rough = clamp(rough, 0.02, 1)
+                    metal = sat(metal)
+                    glow *= 2.1
+                flat = either(dot(flat, soft) > 0, flat, -flat)
+                # Seen from a very flat angle, a leaned direction can look away from the eye.
+                n = unit(n + view * max(0.02 - dot(n, view), 0))
+        skin = made == 1
+        hair = made == 4
+        lacquer = made == 6
+        thin = either(made == 0 and model, 0, thin)
         chance = speckle(x, y, turn)
         nv = max(dot(n, view), 0.02)
         r2 = max(rough, 0.03)
         al = r2 * r2
-        f0 = lerp((0.04, 0.04, 0.04), color, metal)
+        f0 = lerp(either(skin, (0.028, 0.028, 0.028), (0.04, 0.04, 0.04)), color, metal)
         dif = color * (1 - metal)
 
         # Shade where things touch.
@@ -121,7 +146,7 @@ for each pixel light:
             w = ray(ax, ay) / max(az, 1e-9) - rel
             dd = dot(w, w)
             near += either(ok and az > 0, max(0, dot(w, flat) - 0.0012 * z - 0.01) / (dd + 0.04) * sat(1.6 - dd), 0)
-        ao = 1 / (1 + near * 0.84)
+        ao = open / (1 + near * 0.84)
 
         # Light that bounces off surfaces up to 5 meters away, as far as the picture before shows them.
         bounced = (0, 0, 0)
@@ -148,7 +173,12 @@ for each pixel light:
 
         # The sun or the moon.
         nl = dot(n, key)
-        when nl > 0 or thin > 0:
+        when made != 0 and (dot(soft, key) > -0.4 or thin > 0 or hair):
+            # Tight hollows, too small for the shadow maps, close themselves against light from the side.
+            lit = sun_seen(wp, flat, chance) * sat(open * 2.5 + dot(soft, key) * 0.6)
+            for each different m in made:
+                out += key_light * sent_back(m, either(m == 8, (0, 0, 0), dif), f0, r2, thin, bend, n, soft, view, key, lit)
+        when made == 0 and (nl > 0 or thin > 0):
             lit = sun_seen(wp, flat, chance)
             h = unit(key + view)
             f = f0 + (1 - f0) * fifth(1 - sat(dot(view, h)))
@@ -170,14 +200,23 @@ for each pixel light:
                         w = sat(1 - d2 * d2 / (r2l * r2l))
                         w = w * w / (d2 + 0.35)
                         q = q / sqrt(d2 + 0.000001)
-                        ql = sat(dot(n, q))
+                        when made != 0:
+                            for each different m in made:
+                                out += lamp_color[l] * (0.55 * w) * sent_back(m, either(m == 8, (0, 0, 0), dif), f0, max(r2, 0.12), thin, bend, n, soft, view, q, open)
+                        ql = either(made != 0, 0, sat(dot(n, q)))
                         h = unit(q + view)
                         f = f0 + (1 - f0) * fifth(1 - sat(dot(view, h)))
                         shine = f * min(sharpness(sat(dot(n, h)), ap) * uncovered(ql, nv, ap), 40)
-                        out += lamp_color[l] * 0.55 * ((dif / PI + shine) * (ql * w) + dif * (thin * w * 0.1))
+                        out += lamp_color[l] * 0.55 * ((dif / PI + shine) * (ql * w) + dif * (either(made != 0, 0, thin) * w * 0.1))
 
         # What it mirrors: the sky, or what is in the picture.
-        ks = mirror_share(f0, r2, nv)
+        ks = mirror_share(f0, r2, nv) * either(hair, 0.25, 1)
+        # Lacquer mirrors by itself; the flakes below it only glow with the sky.
+        when lacquer:
+            out += dif * mean_sky * (0.25 * see)
+            ks = mirror_share((0.04, 0.04, 0.04), 0.05, nv)
+            r2 = 0.05
+            n = soft
         when ks.x + ks.y + ks.z > 0.01:
             rn = n
             when r2 < 0.42:
