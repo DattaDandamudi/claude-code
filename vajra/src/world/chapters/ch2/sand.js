@@ -32,6 +32,6 @@ export class Sand {
   puddle(x, z, rx, rz, rot, y) { return this.blot(x, z, rx, rz, 0, rot, () => y); }
   mesh(K, name, color = [0.92, 0.78, 0.66], wet = false) {
     if (!this.parts.length) return null; const g = mergeGeometries(this.parts), M = K.G.mat, c = new THREE.Color().setRGB(...color), m = wet ? M?.patch?.(new THREE.MeshStandardMaterial({ name: name, color: c, roughness: 0.05 }), { kit: false, macro: 0, detail: 0, wet: 0, dust: 0, snow: 0, instanceVar: 0, specular: 0.55, flag: 3 }) : M?.get?.('dust_ground', { vUp: true, color: c, kit: false, unique: true }); const mat = m || new THREE.MeshStandardMaterial({ color: 0x8a6f58 }); wrap(mat, wet);
-    const o = K.mesh(g, mat, { shadow: false }); o.name = name; o.onBeforeRender = () => { if (wet) mat.roughness = K.G.render?.q?.ssr ? 0.05 : 0.42; /* without reflections of the place itself a mirror shows nothing but sky: damp stone then */ if (mat.onBeforeCompile !== mat.__sand) wrap(mat, wet); }; g.computeBoundingSphere(); return o;
+    const o = K.mesh(g, mat, { shadow: false }); o.name = name; o.onBeforeRender = () => { if (wet) mat.roughness = K.G.render?.q?.ssr ? 0.05 : 0.8; /* without reflections of the place itself a mirror shows nothing but sky: damp stone then */ if (mat.onBeforeCompile !== mat.__sand) wrap(mat, wet); }; g.computeBoundingSphere(); return o;
   }
 }

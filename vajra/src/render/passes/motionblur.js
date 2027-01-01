@@ -57,7 +57,8 @@ export default class MotionBlurPass {
   }
   render(ctx) {
     const u = this.u, G = this.G, q = ctx.q, dt = clamp(ctx.dt, 1 / 240, 1 / 20), cine = G.cine?.playing || G.state?.current === 'cinematic', open = (cine ? 1 / 64 : 1 / 96) * this.shutter * (this.p.get('grade')?.treat?.shutter ?? 1), k = clamp(open / dt, 0, 1.4) * q.motionBlur * (q.motionBlurAmount ?? 1);
-    if (ctx.cut || k < 0.02) return; u.uV.value.set(ctx.outRes.x * k, ctx.outRes.y * k, this.max); u.uPairs.value = q.renderScale >= 0.85 ? 8 : 5;
+    const as = ctx.outRes.x / ctx.outRes.y, re = this.as !== undefined && as !== this.as; this.as = as; // a window of another shape moves every point on screen: that is no motion
+    if (ctx.cut || re || k < 0.02) return; u.uV.value.set(ctx.outRes.x * k, ctx.outRes.y * k, this.max); u.uPairs.value = q.renderScale >= 0.85 ? 8 : 5;
     ctx.fs(this.mPack, this.pack); ctx.fs(this.mH, this.row); u.tRow.value = this.row.texture; ctx.fs(this.mV, this.tile); u.tTile.value = this.tile.texture; ctx.fs(this.mN, this.near); u.tPack.value = this.pack.texture; u.tNear.value = this.near.texture; ctx.fs(this.mG, ctx.outTarget); ctx.swapOut();
   }
 }

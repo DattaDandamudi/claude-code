@@ -1,6 +1,6 @@
 """Step 6. Brings skin, costume, cloth and hair together: culls what nobody can see, thins the simulated grids to game density, writes skin weights and the bones of everything that swings. -> S/asm.pkl"""
 import sys, pickle; from geo import *; from scipy.spatial import cKDTree; import scipy.sparse as sp
-B = Body(); rig = B.rig; cos = pickle.load(open(S + '/costume.pkl', 'rb')); hair, braid_bones = pickle.load(open(S + '/hair.pkl', 'rb')); dr = np.load(S + '/drape.npz'); nB = len(rig.names); rng = np.random.default_rng(5)
+B = Body(); rig = B.rig; cos = pickle.load(open(S + '/costume.pkl', 'rb')); hair, braid_bones, far, sb_, _ = pickle.load(open(S + '/hair.pkl', 'rb')); dr = np.load(S + '/drape.npz'); nB = len(rig.names); rng = np.random.default_rng(5)
 MORPHS = ['blink', 'brow_down', 'jaw_open', 'mouth_smile', 'mouth_frown']
 def T3(p): return tris(p.F)[0]
 def lap(V, T, extra=()): # welded adjacency
@@ -69,15 +69,14 @@ def tassels(k, n):
     V = np.concatenate([q.V for q in ps]); F = np.concatenate([q.F + i * len(ps[0].V) for i, q in enumerate(ps)]); q = Part('tassels_' + k, 'scarf', V, F, np.concatenate([q.UV for q in ps]), 'tassel'); W = np.zeros((len(V), NJ())); W[:, info[k][1][-1]] = 1; q.W = W; return q
 out += [tassels('tail_a', 11), tassels('tail_b', 10)]
 # ------------------------------------------------ hair and costume weights
-for p in hair:
-    if 'chain' in p.meta: _, t, sb, _, _ = p.meta['chain']; hd = np.zeros(NJ()); hd[rig.ix['DEF-head']] = 1; b = sstep(.01, .07, t)[:, None]; p.W = hd * (1 - b) + chainW(t, sb, bidx) * b
-    else: p.W = grow(p.W)
+from hair import weights
+for p in hair + far: p.W = weights(p, rig, [b[0] for b in braid_bones], sb_)
 for p in cos: p.W = grow(p.W)
 # ------------------------------------------------ every shell must face outwards
 def orient(p):
     t = T3(p); n = vnormals(p.V, t); Q = B.sc.near(p.V)[0]; m = (nz(p.V - Q) * n).sum(1).mean(); c = p.V - p.V.mean(0); vol = np.einsum('ij,ij->', c[t[:, 0]], np.cross(c[t[:, 1]], c[t[:, 2]])); tube = p.paint in ('rope', 'tassel') or p.name.startswith(('cuirass_rim', 'anklet2', 'bells', 'braid', 'tuft', 'tassels'))
     if (vol if tube else m) < 0: p.F = p.F[:, ::-1]; print('turned', p.name, round(m, 2))
-[orient(p) for p in cos + hair + out if p.name not in ('hair_cards', 'hair_cap', 'braid_cards') and 'hi' not in p.meta]
+[orient(p) for p in cos + hair + out if p.name not in ('hair_cards', 'hair_cap', 'hair_scalp', 'braid_cards') and 'hi' not in p.meta]
 # ------------------------------------------------ what hides what
 def vis(V, N, T, sc, dist=.09, rings=2, spp=32): # vertices that can see past the given layer, grown outwards
     r_ = np.random.default_rng(1); esc = np.zeros(len(V)); h = np.where(np.abs(N[:, 2:]) < .9, [[0, 0, 1.]], [[1., 0, 0]]); tx = nz(np.cross(h, N)); ty_ = np.cross(N, tx)
@@ -91,7 +90,7 @@ def cull(p, ok): # drop faces with no visible corner
 by = {p.name: p for p in cos}; sh = sc_of([by['cuirass'], by['lamellae'], by['cuirass_rim']]); ch = by['choli']; t = T3(ch); i = cos.index(ch); d_cu = Scene(by['cuirass'].V, T3(by['cuirass'])).near(ch.V)[3]; d_rim = cKDTree(by['cuirass_rim'].V).query(ch.V)[0]; zr = by['cuirass_rim'].V; near_rim = zr[cKDTree(zr).query(ch.V)[1]]; hit = Scene(by['cuirass'].V, T3(by['cuirass'])).ray(ch.V - vnormals(ch.V, t) * .012, vnormals(ch.V, t), 0, .06)[1] >= 0; ok = ~(hit & (d_rim > .013) & (ch.meta['t'] < .14)); cos[i] = cull(ch, ok); print('choli', len(t), '->', len(T3(cos[i])))
 cover = sc_of([ch, by['cuirass'], by['sash'], pl, pr, by['bracer_L'], by['bracer_R'], by['wrist_wrap'], by['armlet_L'], by['armlet_R']]); ok = vis(B.v, B.n, B.T, cover, dist=.35, rings=2)
 tor = BW[:, [i for i, n in enumerate(rig.names[:nB]) if any(q in n for q in ('hips', 'spine', 'thigh', 'shin'))]].sum(1) > .6; cb = ch.V[ch.meta['hem']] if 'hem' in ch.meta else ch.V; dq = Scene(ch.V, T3(ch)).near(B.v)[3]; dh = cKDTree(cb).query(B.v)[0]; ok &= ~(tor & (B.v[:, 2] > .43) & (B.v[:, 2] < 1.16)); ok &= ~((dq < .012) & (dh > .016)); ok &= ~(tor & (B.v[:, 2] > 1.1) & (B.v[:, 2] < 1.30))
-hm = Scene(hair[1].V, T3(hair[1])); okh = vis(B.v, B.n, B.T, hm, dist=.02, rings=2); ok &= okh | (B.headw < .5) | (B.v[:, 2] < 1.5)
+cap = next(p for p in hair if p.name == 'hair_cap'); hm = Scene(cap.V, T3(cap)); okh = vis(B.v, B.n, B.T, hm, dist=.02, rings=2); ok &= okh | (B.headw < .5) | (B.v[:, 2] < 1.5)
 fq = B.f[B.qb]; kf = ok[fq].any(1); f = fq[kf]; u0 = B.uv[B.qb][kf] * [1, -1] + [0, 1]; V, F, U, src = unweld(B.v, f, u0); body = Part('body', 'skin', V, F, U, 'skin', W=grow(BW[src])); body.meta.update(src=src, n=B.n[src]); print('body', B.qb.sum(), '->', len(F), 'quads')
 # charts of the body
 T = T3(body); nc, lab = sp.csgraph.connected_components(sp.coo_matrix((np.ones(len(T) * 2), (T[:, [0, 1]].ravel(), T[:, [1, 2]].ravel())), (len(V),) * 2)); body.chart = lab; e1 = V[T[:, 1]] - V[T[:, 0]]; e2 = V[T[:, 2]] - V[T[:, 0]]; u1 = U[T[:, 1]] - U[T[:, 0]]; u2 = U[T[:, 2]] - U[T[:, 0]]; a3 = np.linalg.norm(np.cross(e1, e2), axis=1); a2 = np.abs(u1[:, 0] * u2[:, 1] - u1[:, 1] * u2[:, 0]); body.meta['uv0'] = U.copy()
@@ -131,6 +130,6 @@ def simplify(items): # items: (part, fraction, error, lock or None)
         if 'morph' in p.meta: p.meta['morph'] = {m: x[u] for m, x in p.meta['morph'].items()}
 if __name__ == '__main__':
     P = {p.name: p for p in parts}; lk = body.V[:, 2] * 0 + ((body.chart == body.chart[np.argmax(body.V[:, 2])]) & (body.V[:, 2] < 1.64) & (body.V[:, 1] < -.05))
-    simplify([(body, .70, .004, lk), (P['choli'], .36, .012, None), (P['teeth'], .20, .03, None), (P['tongue'], .5, .03, None), (P['sash'], .5, .02, None), (P['wrist_wrap'], .6, .01, None), (P['hair_cards'], .74, .02, None), (P['belt_studs'], .62, .05, None), (P['boss_f'], .8, .01, None), (P['boss_b'], .7, .02, None), (P['buckle_lotus'], .6, .02, None), (P['armlet_lotus_L'], .5, .03, None), (P['armlet_lotus_R'], .5, .03, None), (P['cowl'], .9, .02, None)])
-    for p in parts: p.W = top4(p.W); p.tris = len(T3(p))
-    mats = {}; [mats.__setitem__(p.mat, mats.get(p.mat, 0) + p.tris) for p in parts]; print(mats, 'total', sum(mats.values())); pickle.dump(dict(parts=parts, rig=rig), open(S + '/asm.pkl', 'wb')); print('joints', len(rig.names), 'hipScale', rig.hipScale)
+    simplify([(body, .70, .004, lk), (P['choli'], .36, .012, None), (P['teeth'], .20, .03, None), (P['tongue'], .5, .03, None), (P['sash'], .5, .02, None), (P['wrist_wrap'], .6, .01, None), (P['belt_studs'], .62, .05, None), (P['boss_f'], .8, .01, None), (P['boss_b'], .7, .02, None), (P['buckle_lotus'], .6, .02, None), (P['armlet_lotus_L'], .5, .03, None), (P['armlet_lotus_R'], .5, .03, None), (P['cowl'], .9, .02, None)])
+    for p in parts + far: p.W = top4(p.W); p.tris = len(T3(p))
+    mats = {}; [mats.__setitem__(p.mat, mats.get(p.mat, 0) + p.tris) for p in parts]; print(mats, 'total', sum(mats.values())); pickle.dump(dict(parts=parts, rig=rig, far=far), open(S + '/asm.pkl', 'wb')); print('joints', len(rig.names), 'hipScale', rig.hipScale)

@@ -54,11 +54,11 @@ def prim(g, mat_i, d, lod=0):
     if Mo: p['targets'] = [dict(POSITION=g.acc(to(Mo[m]).astype('f4'), 'VEC3', 5126, 34962, True)) for m in MORPHS]
     return p
 MESH = {'skin': 'Arani_Body', 'eye': 'Arani_Eyes', 'lash': 'Arani_Lashes', 'mouth': 'Arani_Mouth', 'hair': 'Arani_Hair', 'braid': 'Arani_Braid', 'cloth': 'Arani_Cloth', 'scarf': 'Arani_Scarf', 'leather': 'Arani_Gear'}
-LOD1 = {'skin': .22, 'eye': .18, 'lash': .5, 'mouth': .0, 'hair': .30, 'braid': .22, 'cloth': .21, 'scarf': .28, 'leather': .17}
+LOD1 = {'skin': .22, 'eye': .18, 'lash': .5, 'mouth': .0, 'hair': 1, 'braid': 1, 'cloth': .21, 'scarf': .28, 'leather': .17}
 def lod1(d, k, mat): # fewer triangles over the same vertices
     V, N, U, W, C, F, Mo, Tg = d; n = len(V); job = [dict(name=mat + '_LOD1', nv=n, ni=int(F.size), target=int(F.size * k), err=.25, lock=False, w=[.25, .25, .25, .25, .25, 0], flags=['Prune'])]; json.dump(job, open(S + '/l1.json', 'w')); open(S + '/l1.bin', 'wb').write(V.astype('f4').tobytes() + np.c_[N, U, U[:, :1] * 0].astype('f4').tobytes() + b'\0' * (n + (-n % 4)) + F.astype('u4').tobytes()); subprocess.run(['node', HERE + '/simp.mjs', S + '/l1.json', S + '/l1.bin', S + '/l1.out'], check=True); f = np.fromfile(S + '/l1.out', 'u4').reshape(-1, 3).astype('i8'); u, inv = np.unique(f, return_inverse=True); return [V[u], N[u], U[u], W[u], C[u], inv.reshape(f.shape), {m: x[u] for m, x in Mo.items()} if Mo else None, Tg[u]]
 if __name__ == '__main__':
-    fast = 'fast' in sys.argv; D = pickle.load(open(S + '/final.pkl', 'rb')); parts, rig = D['parts'], D['rig']; g = Glb(); G = g.g; X = lambda n: g.tex(ktx(n, fast), n); mats = {}
+    fast = 'fast' in sys.argv; D = pickle.load(open(S + '/final.pkl', 'rb')); parts, rig, far = D['parts'], D['rig'], D['far']; g = Glb(); G = g.g; X = lambda n: g.tex(ktx(n, fast), n); mats = {}
     def material(name, atlas, cut=None, two=False, metal=1., rough=1., nrm=True, orm=True, share=None, **k):
         m = dict(name='arani_' + name, pbrMetallicRoughness=dict(baseColorTexture=share and share['col'] or X(atlas + '_col'), metallicFactor=metal, roughnessFactor=rough), **k); n = share and share.get('nrm') or (X(atlas + '_nrm') if nrm else None); o = share and share.get('orm') or (X(atlas + '_orm') if orm else None)
         if n: m['normalTexture'] = n
@@ -72,7 +72,7 @@ if __name__ == '__main__':
         d = merge_mat(parts, rig, m)
         for lod in (0, 1):
             if lod and LOD1[m] == 0: continue
-            e = lod1(d, LOD1[m], m) if lod else d; me = dict(name=nm + ('_LOD1' if lod else ''), primitives=[prim(g, mats[m], e)])
+            e = d if not lod else merge_mat(far + [p for p in parts if p.name == 'tuft'], rig, m) if m in ('hair', 'braid') else lod1(d, LOD1[m], m); me = dict(name=nm + ('_LOD1' if lod else ''), primitives=[prim(g, mats[m], e)])
             if e[6]: me.update(weights=[0.] * len(MORPHS), extras=dict(targetNames=MORPHS))
             G['meshes'].append(me); G['nodes'].append(dict(name=me['name'], mesh=len(G['meshes']) - 1, skin=sk)); tot[lod] += len(e[5]); (L1 if lod else ch).append(len(G['nodes']) - 1)
     ex = dict(hipScale=round(float(rig.hipScale), 6), height=1.68, lod1=[G['nodes'][i]['name'] for i in L1]); G['nodes'].append(dict(name='Arani', children=ch, extras=ex)); root = len(G['nodes']) - 1; G['extras'] = dict(hipScale=ex['hipScale'], lod1Nodes=L1); G['scenes'] = [dict(name='hero_arani', nodes=[root], extras=dict(G['extras']))]; G['nodes'][root]['extras']['lod1Nodes'] = L1

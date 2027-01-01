@@ -143,8 +143,8 @@ if __name__ == '__main__':
     if 'scarf' in do: run('scarf', 2048, paint_scarf)
     if 'small' in do: small()
     vertex_ao()
-    for p in parts:
+    for p in parts + D['far']:
         if p.mat in ('hair', 'braid'): p.atlas = p.UV
         if not hasattr(p, 'atlas'):
             q = PREV.get(p.name); assert q is not None and len(q.V) == len(p.V), p.name + ' needs its atlas painted again'; p.atlas = q.atlas; p.col = q.col if p.mat == 'mouth' else p.col
-    pickle.dump(dict(parts=parts, rig=rig), open(S + '/final.pkl', 'wb')); print('done', round(time.time() - t0))
+    pickle.dump(dict(parts=parts, rig=rig, far=D['far']), open(S + '/final.pkl', 'wb')); print('done', round(time.time() - t0))

@@ -7,7 +7,7 @@
 import * as THREE from 'three';
 import { MAX_CAPS, MAX_GROUPS } from './trace.glsl.js';
 
-const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _s = new THREE.Vector3(), _bx = new THREE.Box3();
+const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _s = new THREE.Vector3(), _bx = new THREE.Box3(), _inv = new THREE.Matrix4();
 const norm = (n) => n.toLowerCase().replace(/^def-?/, '').replace(/[^a-z0-9]/g, '');
 // [from, to, radius for a 1.7 m body], most important first; near characters use all of them
 const BODY = [['hips', 'spine003|neck|spine002', 0.165], ['head', 'head+', 0.115], ['thighl', 'footl', 0.075], ['thighr', 'footr', 0.075], ['upperarml', 'handl', 0.05], ['upperarmr', 'handr', 0.05]];
@@ -19,7 +19,7 @@ export class Dynamics {
   rig(sk, mesh) {
     let r = this.rigs.get(sk); if (r) return r; const by = {}; for (const b of sk.bones) by[norm(b.name)] ??= b; const pick = (n) => { for (const k of n.split('|')) if (by[k]) return by[k]; return null; };
     const make = (T) => { const o = []; for (const [f, t, rad] of T) { const A = pick(f), B = t.endsWith('+') ? A : pick(t); if (A && B) o.push({ a: A, b: B, r: rad, up: t.endsWith('+') ? 0.09 : 0 }); } return o; };
-    if (by.hips && (by.thighl || by.head)) { const hips = by.hips; let tall = 0; for (const b of sk.bones) tall = Math.max(tall, _a.setFromMatrixPosition(b.matrixWorld).y); const k = Math.max(0.5, Math.min(6, (tall - Math.min(...sk.bones.map((b) => _a.setFromMatrixPosition(b.matrixWorld).y)) + 0.12) / 1.7)); r = { near: make(BODY_NEAR), far: make(BODY), one: [{ a: hips, b: by.head || hips, r: 0.2, up: 0, down: 0.75 }], k }; }
+    if (by.hips && (by.thighl || by.head)) { const hips = by.hips; _bx.makeEmpty(); for (const m of sk.boneInverses) _bx.expandByPoint(_a.setFromMatrixPosition(_inv.copy(m).invert())); _bx.getSize(_s); mesh.updateWorldMatrix(true, false); const k = Math.max(0.5, Math.min(6, (Math.max(_s.x, _s.y, _s.z) * mesh.matrixWorld.getMaxScaleOnAxis() + 0.12) / 1.7)); /* measured in the bind pose: a bone nobody has moved yet still sits at the world's origin, and made a giant of whoever was first seen far below or above it */ r = { near: make(BODY_NEAR), far: make(BODY), one: [{ a: hips, b: by.head || hips, r: 0.2, up: 0, down: 0.75 }], k }; }
     else { // serpents, ropes, unknown creatures: the longest parent chain
       let best = [], depth = (b) => { const c = [b]; let q = b; while (q.parent && q.parent.isBone) { q = q.parent; c.push(q); } return c; }; for (const b of sk.bones) if (!b.children.some((c) => c.isBone)) { const c = depth(b); if (c.length > best.length) best = c; } best.reverse(); if (!best.length) best = sk.bones.slice(0, 1);
       mesh.geometry.boundingBox || mesh.geometry.computeBoundingBox(); const s = mesh.geometry.boundingBox.getSize(_s), d = [s.x, s.y, s.z].sort((a, b) => a - b), rad = mesh.userData.rtRadius || Math.max(0.03, d[0] * 0.5); const seg = (n) => { const o = []; n = Math.min(n, Math.max(1, best.length - 1)); for (let i = 0; i < n; i++) o.push({ a: best[Math.round(i / n * (best.length - 1))], b: best[Math.round((i + 1) / n * (best.length - 1))], r: rad, up: 0 }); return o; };
@@ -28,7 +28,7 @@ export class Dynamics {
     this.rigs.set(sk, r); return r;
   }
   collect() { // find characters now and then, not every frame
-    const L = this.list; L.length = 0; const seen = new Set(); const go = (o) => { if (!o.visible || o.userData.rtCapsules === false) return; if (Array.isArray(o.userData.rtCapsules)) L.push({ o, caps: o.userData.rtCapsules, w: o.userData.rtPriority || 1, d: 0 }); else if (o.isSkinnedMesh && o.skeleton && !seen.has(o.skeleton)) { seen.add(o.skeleton); L.push({ o, sk: o.skeleton, root: o.skeleton.bones[0], w: o.userData.rtPriority || 1, d: 0, col: this.colorOf(o) }); } for (const c of o.children) go(c); }; go(this.G.scene);
+    const L = this.list; L.length = 0; const seen = new Set(); const go = (o) => { if (!o.visible || o.userData.rtCapsules === false) return; if (Array.isArray(o.userData.rtCapsules)) L.push({ o, caps: o.userData.rtCapsules, w: o.userData.rtPriority || 1, d: 0 }); else if (o.isSkinnedMesh && o.skeleton && !seen.has(o.skeleton.bones[0])) { seen.add(o.skeleton.bones[0]); /* body, hair and clothes are one person, with a skeleton object each */ L.push({ o, sk: o.skeleton, root: o.skeleton.bones[0], w: o.userData.rtPriority || 1, d: 0, col: this.colorOf(o) }); } for (const c of o.children) go(c); }; go(this.G.scene);
     for (const o of this.movers) if (o.parent && o.visible) L.push({ o, mover: true, w: 0.7, d: 0, col: this.colorOf(o) }); else if (!o.parent) this.movers.delete(o);
   }
   put(x, y, z, u, v, w, r, col) { const i = this.n; if (i >= MAX_CAPS) return false; this.cap.set([x, y, z, r, u, v, w, col[3]], i * 8); this.col[i * 4] = col[0]; this.col[i * 4 + 1] = col[1]; this.col[i * 4 + 2] = col[2]; this.col[i * 4 + 3] = col[4] || 0; this.n++; return true; }

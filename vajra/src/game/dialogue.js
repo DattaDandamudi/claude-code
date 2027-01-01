@@ -5,10 +5,10 @@
 //        (vritra.* shushna.* yantra.* tvashtr.* indra.*) rank above remarks: they cut one off and wait up to 5 s for a story line to finish.
 //   skip()  the line on screen, now      clear(why)  everything, queue included      speaking  current  queue  history [{key, speaker, text, chapter, t, bark}]  (the last 200, newest last)
 //   text(key)  lineDur(key)  speaker(key)     hasVoice(key)
-// Priorities: 3 story, 2 demon, 1 remark. Higher cuts lower with a short fade, except that a demon whose voice is sounding is heard out, and so is a remark with less than two seconds to go: the story line waits for the end. Equal waits (story) or is dropped (remark).
+// Priorities: 3 story, 2 demon, 1 remark. Higher cuts lower with a short fade, except that a demon whose voice is sounding is heard out, and so is a remark with less than two and a half seconds to go: the story line waits for the end. Equal waits (story) or is dropped (remark).
 // Clock: real time that stops while the game is paused. Slow motion does not stretch a voice, so it must not stretch its subtitle either.
 // assets/audio/vo/vo.json gives the length and speaker of every recording; lines that are not in it are text only and nothing is fetched for them.
-// A remark waits a fifth of a second before it sounds, and is dropped without a trace if something more important comes in that time.
+// A remark waits not quite half a second before it sounds, and is dropped without a trace if something more important comes in that time.
 // A recording that arrives late moves the end of its line by as much; one that arrives after its line is over is not played.
 // EMITS dialogue:line {speaker, name, key, vo, dur, text, bark, pos}   dialogue:voice {key, late}   dialogue:end {key, skipped}   dialogue:idle
 // HEARS game:state (pause holds the voice too), cine:start (remarks stop), settings:changed (language)
@@ -61,8 +61,8 @@ export default class Dialogue {
     if (!busy || (this.cur && this.cur.pri < pri && !this.queue.length && !this._heardOut(this.cur))) { if (this.cur) this._end('cut'); this.gapT = 0; this.queue.unshift(q); this._next(); this.stats.barks++; return true; }
     if (q.wait > 0 && !this.queue.some((x) => x.key === key)) { this.queue.push(q); return true; } this.stats.dropped++; return false;
   }
-  /** Nobody is cut off in the middle of a word when he is nearly done: a demon is heard out, a remark too once it has less than two seconds to go. */
-  _heardOut(q) { return q.voiced && !(q.lead > 0) && (q.pri === 2 || (q.pri === 1 && q.dur - q.t < 2)); }
+  /** Nobody is cut off in the middle of a word when he is nearly done: a demon is heard out, a remark too unless it is a long one that has hardly begun. */
+  _heardOut(q) { return q.voiced && !(q.lead > 0) && (q.pri === 2 || (q.pri === 1 && q.dur - q.t < 2.5)); }
   _pick(list) { const fresh = list.filter((k) => !this.last.has(k)), pool = fresh.length ? fresh : [...list].sort((a, b) => (this.last.get(a) ?? 0) - (this.last.get(b) ?? 0)).slice(0, Math.max(1, list.length >> 1)); return pool[Math.floor((this.G.rng?.() ?? Math.random()) * pool.length)] ?? list[0]; }
   skip() { if (!this.cur) return false; this.stats.skipped++; this._end('skip'); this.gapT = 0.05; return true; }
   clear(why = 'clear') { const q = this.queue.splice(0), r = why === 'skip' ? { skipped: true } : { cut: true }; if (this.cur) this._end(why === 'skip' ? 'skip' : 'cut'); for (const x of q) x.done(r); this.gapT = 0; }
@@ -72,9 +72,9 @@ export default class Dialogue {
     const i = this.queue.reduce((b, q, n) => (b < 0 || q.pri > this.queue[b].pri ? n : b), -1); if (i < 0) return; const q = this.queue.splice(i, 1)[0], G = this.G, m = this.meta(q.key), text = this.text(q.key), speaker = this.speaker(q.key);
     if (text === null && !m && !this.noText.has(q.key)) { this.noText.add(q.key); console.info(`[dialogue] no text or voice yet for "${q.key}"`); }
     q.t = 0; q.dur = this.lineDur(q.key); q.voiced = false; q.open = false; q.text = text; q.speaker = speaker; this.cur = q; this.last.set(q.key, this.now); this.stats.lines++; this.history.push({ key: q.key, speaker, text, chapter: G.chapter || 0, t: +(G.time?.t ?? 0).toFixed(1), bark: q.bark }); if (this.history.length > 200) this.history.shift();
-    q.lead = q.pri === 1 && m && G.audio?.vo ? 0.22 : 0; q.say = () => { q.say = null;
+    q.lead = q.pri === 1 && m && G.audio?.vo ? 0.45 : 0; q.say = () => { q.say = null;
     if (m && G.audio?.vo) { q.open = true; const t0 = this.now; const alive = () => this.cur === q, onstart = () => { q.voiced = true; const late = q.t; if (late > 0.08) { q.dur += late; G.events.emit('dialogue:voice', { key: q.key, late }); } };
-      Promise.resolve(G.audio.vo(q.key, { pos: q.pos, alive, onstart })).then((r) => { q.open = false; q.voiced = !!r?.played; if (!q.voiced && this.now - t0 < 0.5) q.dur = Math.max(q.dur, this._read(text)); else if (q.voiced && q.t > q.dur * 0.6) q.dur = Math.min(q.dur, q.t); }, () => { q.open = false; }); } else q.dur = Math.max(q.dur, m ? this._read(text) : 0);
+      Promise.resolve(G.audio.vo(q.key, { pos: q.pos, alive, onstart })).then((r) => { q.open = false; q.voiced = !!r?.played; if (!q.voiced && this.now - t0 < 0.5) q.dur = Math.max(q.dur, this._read(text)); else if (q.voiced) q.dur = Math.min(q.dur, Math.max(q.t, 0.8)); /* said is said, also where the picture crawls and this clock with it */ }, () => { q.open = false; }); } else q.dur = Math.max(q.dur, m ? this._read(text) : 0);
     G.events.emit('dialogue:line', { speaker, name: `speaker.${speaker}`, key: q.key, vo: m ? q.key : null, dur: q.dur + TAIL, text, bark: q.bark, pos: q.pos }); }; if (!(q.lead > 0)) q.say(); // a remark takes a breath first: if a story line comes in the same moment, nobody hears half a syllable
   }
   _read(s) { return s ? clamp(0.95 + s.length / (CPS[this.lang] || 14), 1.5, 14) * 0.8 : 0; }

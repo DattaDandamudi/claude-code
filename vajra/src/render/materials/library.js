@@ -186,9 +186,9 @@ export default class MaterialLibrary {
   preload(names) { return Promise.all((names || this.names).filter((n) => this.defs[n]).map((n) => this.load(this.set(n, this.defs[n])))); }
   ready(names) { return names ? this.preload([].concat(names)) : Promise.all([...this.sets.values()].map((s) => s.promise)); }
   /** Give the video memory of one material back. It keeps working in its average colour until preload(name). */
-  evict(name) {
+  evict(name, dead = false) { // dead: the graphics context is gone and took the textures with it, deleting them again would only raise an error in the new one
     const s = this.sets.get(name); if (!s) return; s.gen++; const old = MAPS.map((k) => s.tex[k]).filter(Boolean); s.tex = { col: null, nrm: null, arm: null }; s.promise = null; s.state = 'idle'; s.bytes = 0; for (const u of s.users) this.assign(s, u);
-    for (const t of old) { if ([...this.sets.values()].some((q) => MAPS.some((k) => q.tex[k] === t))) continue; for (const v of t.__views?.values() || [t]) v.dispose(); this.files.delete(t.name); this.stale.add(t.name); }
+    for (const t of old) { if ([...this.sets.values()].some((q) => MAPS.some((k) => q.tex[k] === t))) continue; if (!dead) for (const v of t.__views?.values() || [t]) v.dispose(); this.files.delete(t.name); this.stale.add(t.name); }
   }
   /** Names of the library materials anything under `root` wears, seen or not. */
   worn(root, out = new Set()) { root.traverse((o) => { const m = o.material; if (Array.isArray(m)) { for (const q of m) if (q.userData.library) out.add(q.userData.library); } else if (m?.userData?.library) out.add(m.userData.library); }); return out; }
@@ -197,7 +197,7 @@ export default class MaterialLibrary {
   wake(root) { for (const n of this.worn(root)) if (this.gone.has(n)) this.back(n); }
   back(n) { if (this.gone.delete(n)) { const s = this.sets.get(n); if (s && !s.promise) this.load(s); } }
   /** Fetch every live texture again, past G.assets, whose copy has been given up by now (graphics context lost). Comes from the HTTP cache. */
-  reload() { const live = [...this.sets.values()].filter((s) => s.promise).map((s) => s.name); for (const n of live) this.evict(n); return this.preload(live); }
+  reload() { const live = [...this.sets.values()].filter((s) => s.promise).map((s) => s.name); for (const n of live) this.evict(n, true); return this.preload(live); }
 
   debugState() {
     let mb = 0, ready = 0, loading = 0; for (const s of this.sets.values()) { mb += s.bytes; if (s.state === 'ready') ready++; else if (s.state === 'loading') loading++; }

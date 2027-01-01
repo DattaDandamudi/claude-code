@@ -6,7 +6,7 @@ import { MOODS } from '../../moods.js';
 /** Per depth: the mood of world/moods.js, the keys that differ, and how the air is bent. Mist lies at the foot of the walls, thin over the water, or there is no mirror. */
 const SKY = {
   rim: ['ch2_bluehour', { fogDensity: 0.0031, ambientIntensity: 0.95 }, { mist: 0.006, lamp: 0.5 }],
-  well: ['ch2_depths', { fogDensity: 0.0032, ambientIntensity: 1.45, ambientTint: [0.80, 0.98, 1.26], wetness: 0.18, moonIntensity: 0.34 }, { mist: 0.003, lamp: 0.4, dust: 0.0006 }],
+  well: ['ch2_depths', { fogDensity: 0.0032, ambientIntensity: 1.45, ambientTint: [0.80, 0.98, 1.26], wetness: 0.18, moonIntensity: 0.34 }, { mist: 0.003, lamp: 0.33, dust: 0.0006 }],
   high: ['ch2_bluehour', { fogDensity: 0.0031, wetness: 0.3, moonIntensity: 0.3 }, { mist: 0.005, lamp: 0.5 }],
 };
 export class Sky {
@@ -28,7 +28,7 @@ export function air(G, ctx) {
   ctx.mist = []; // mist along the feet of the walls, a skin over the water, a cold breath out of the arcade
   for (const [x, z, w, d] of [[-14.2, CZ, 5, 30], [14.2, CZ, 5, 30], [0, CZ + 14.2, 30, 5], [0, -200.4, 30, 5]]) ctx.mist.push([F.addBox({ pos: [x, FLOOR + 0.55, z], size: [w, 1.6, d], density: 0.035, color: c, falloff: 0.9, noise: 2.0, scale: 2.6 }), 0.035]);
   ctx.mist.push([F.addBox({ pos: [0, FLOOR - 0.25, CZ], size: [14.4, 0.8, 14.4], density: 0.05, color: c, falloff: 0.8, noise: 2.3, scale: 2.4 }), 0.05]);
-  F.addBox({ pos: [0, GAL.y + 1.8, -205], size: [23, 3.5, 7], density: 0.009, color: [1, 0.93, 0.84], falloff: 0.3, noise: 1.4, scale: 3, rise: 0.04 });
+  F.addBox({ pos: [0, GAL.y + 1.8, -205], size: [23, 3.5, 7], density: 0.0045, color: [1, 0.93, 0.84], falloff: 0.3, noise: 1.4, scale: 3, rise: 0.04 });
   for (const [x, y, z] of [[GAL.rest[0] + 0.25, GAL.rest[1] + 0.15, GAL.rest[2]], [-6.7, 0.8, -153.2]]) F.addPlume?.({ pos: [x, y, z], height: 2.6, radius: 0.09, density: 1, color: [0.9, 0.93, 1], rise: 0.35 }); void ctx;
 }
 export function live(G, ctx) {

@@ -41,7 +41,7 @@ export async function lampPlan(G, ctx) {
   const put = (g, h, p, o) => { const q = p.clone().applyMatrix4(h.matrix); return L.add(g, q.x, q.y, q.z, o); }, DIA = [[0, [0]], [1, [-5, 5]], [2, [-10, 10]], [3, [-5, 5]], [4, [0]]];
   // the niche before every flight: the grid everything else is read against
   for (const m of ctx.modules) { const S = sock[m.h.id.split('/')[1].replace('_wet', '')]; if (m.kind === 'F') put('niche', m.h, S[0], { s: 2.6, size: 0.1, I: 1.5 }); else if (m.kind === 'P') put('niche', m.h, S[0], {}); }
-  for (const p of sock.pavilion) if (!(p.y > 11.5 && p.y < 15.9)) put('pavilion', ctx.pavilion, p, {}); for (const p of sock.pavilion_back) if (p.y > 15.9) put('pavilion', ctx.pavilionBack, p, {}); for (const h of ctx.chhatris) put('pavilion', h, sock.chhatri[0], { s: 4, size: 0.2, I: 3.4, r: 10 });
+  for (const p of sock.pavilion) if (!(p.y > 11.5 && p.y < 15.9)) put('pavilion', ctx.pavilion, p, {}); for (const p of sock.pavilion_back) if (p.y > 15.9) put('pavilion', ctx.pavilionBack, p, {}); for (const h of ctx.chhatris) put('pavilion', h, sock.chhatri[0], { s: 3.1, size: 0.16, I: 3.4, r: 10 });
   // the great diamond of each open wall: flights 0 / +-5 / +-10 / +-5 / 0 from the rim to the last ledge
   for (const s of ['W', 'E', 'S']) for (const [t, us] of DIA) for (const u of us) flightLamps(L, 'dia' + s, t, s, u, { top: !(s === 'S' && t === 0) });
   // the way: first flight, then a lamp wherever the road turns

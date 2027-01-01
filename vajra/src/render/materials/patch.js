@@ -246,7 +246,7 @@ float sThin, sPore; // how much light comes through from behind, and how much of
 vec3 eyF; float eyI; // where the eye looks, and how much of this pixel is iris seen through the cornea
 #endif
 #ifdef VJ_HAIR
-vec3 sT, sTint; float sStr, sOcc; // strand direction towards the root, its colour, its own chance 0..1, light left between its neighbours
+vec3 sT, sTint; float sStr, sOcc, sSkull; // strand direction towards the root, its colour, its own chance 0..1, light left between its neighbours, and how much of this pixel is the scalp in the parting
 float vjHg(float b, float x) { return exp(-0.5 * x * x / (b * b)) / (2.5066283 * b); }
 #endif
 vec3 vjSpec(vec3 L, float a, float nl) { vec3 H = normalize(sV + L); float nh = saturate(dot(sN, H)), vh = saturate(dot(sV, H)); return F_schlick(sF0, vh) * (D_ggx(a, nh) * V_smith(a, sNV, nl)); }
@@ -268,14 +268,14 @@ void vjLight(vec3 L, vec3 E, vec3 sh, inout vec3 od, inout vec3 os) {
   #elif defined(VJ_HAIR)
     // one fibre, three paths of light (Marschner's model in Karis' closed form): off the surface (white, towards the root), through (only when lit from behind), and back out after a turn inside (tinted, towards the tip), then what the rest of the head of hair scatters
     float sl = clamp(dot(sT, L), -0.999, 0.999), sv = clamp(dot(sT, sV), -0.999, 0.999), ctd = cos(0.5 * abs(asin(sv) - asin(sl)));
-    vec3 lp = L - sl * sT, vp = sV - sv * sT; float cp = dot(lp, vp) * inversesqrt(dot(lp, lp) * dot(vp, vp) + 1e-4), chp = sqrt(saturate(0.5 + 0.5 * cp)), vl = dot(sV, L), sft = 0.045 + (sStr - 0.5) * 0.11, r2 = sRough * sRough + 0.015, x = sl + sv;
+    vec3 lp = L - sl * sT, vp = sV - sv * sT; float cp = dot(lp, vp) * inversesqrt(dot(lp, lp) * dot(vp, vp) + 1e-4), chp = sqrt(saturate(0.5 + 0.5 * cp)), vl = dot(sV, L), sft = 0.045 + (sStr - 0.5) * 0.2, r2 = sRough * sRough + 0.015, x = sl + sv;
     float fr = 1.0 - sqrt(saturate(0.5 + 0.5 * vl)); fr = 0.046 + 0.954 * sq(sq(fr)) * fr;
-    vec3 R = vec3(vjHg(r2 * 1.1 * max(chp, 0.25), x + 2.0 * sft) * 0.25 * chp * fr * 2.0);
+    vec3 R = vec3((vjHg(r2 * 1.1 * max(chp, 0.25), x + 2.0 * sft) * 0.8 + vjHg(0.34, x + 2.0 * sft) * 0.2) * chp * fr * 0.38 * smoothstep(-0.15, 0.45, ng)); // a narrow streak of oil with a faint wide skirt, gone before the light only grazes the head
     float a1 = 1.0 / (1.19 / ctd + 0.36 * ctd), h1 = chp * (1.0 + a1 * (0.6 - 0.8 * cp)), f1 = 1.0 - ctd * sqrt(saturate(1.0 - h1 * h1)); f1 = 0.046 + 0.954 * sq(sq(f1)) * f1;
     R += vjHg(r2 * 0.6 + 0.02, x - sft) * sq(1.0 - f1) * pow(sTint, vec3(0.5 * sqrt(saturate(1.0 - sq(h1 * a1))) / ctd)) * exp(-3.65 * cp - 3.98) * uMX.w;
     float f2 = 1.0 - ctd * 0.5; f2 = 0.046 + 0.954 * sq(sq(f2)) * f2; R += vjHg(r2 * 2.0, x - 4.0 * sft) * sq(1.0 - f2) * f2 * pow(sTint, vec3(0.8 / ctd)) * exp(17.0 * cp - 16.78);
-    os += R * E * sh * (min(1.0, uMX.w * 2.0) * sOcc * (0.45 + 1.1 * sStr) * saturate(ng * 1.45 + 0.62)); // lamps cast no shadow: one behind her head must not shine through it
-    od += sqrt(sTint) * uMX.rgb * E * (sOcc * 0.31830989 * saturate((nlr + 0.6) / 2.56)) * sh;
+    os += R * E * sh * (min(1.0, uMX.w * 2.0) * sOcc * (0.2 + 1.9 * sStr * sStr) * saturate(ng * 1.45 + 0.62) * (1.0 - sSkull)); // lamps cast no shadow: one behind her head must not shine through it
+    od += mix(sqrt(sTint) * uMX.rgb * (sOcc * saturate((nlr + 0.6) / 2.56)), sTint * (sOcc * saturate((ng + 0.15) / 1.15)), sSkull) * E * 0.31830989 * sh;
   #elif defined(VJ_FOLIAGE)
     float bk = saturate(-ng), hz = pow(saturate(dot(sV, -normalize(L + sNg * 0.25))), 5.0);
     od += sDif * RECIPROCAL_PI_VJ * E * sh * (saturate((nlr + 0.35) / 1.82)); od += sDif * uMX.rgb * uMX.w * RECIPROCAL_PI_VJ * E * sh * (bk * 0.65 + hz * 1.6);
@@ -441,11 +441,18 @@ void main() {
   { float s = uSnow * uMW.y * open; if (s > 0.001) { float k = smoothstep(0.42, 0.58, N.y * 0.55 + Ng.y * 0.3 + (nHi.r - 0.5) * 0.9 + cavity * 0.35 + ao * 0.1 - (1.0 - s) * 0.95); alb = mix(alb, vec3(0.80, 0.84, 0.90), k); rough = mix(rough, 0.62, k); metal *= 1.0 - k; N = normalize(mix(N, Ng, 0.65 * k)); } }
 
   // ---- shading set-up: specular anti-aliasing from normal variance
-  { vec3 dx = dFdx(N), dy = dFdy(N); float v = 0.25 * (dot(dx, dx) + dot(dy, dy)); rough = clamp(rough, 0.045, 1.0); float a2 = saturate(rough * rough + min(2.0 * v, 0.16)); rough = sqrt(a2); }
+  { vec3 dx = dFdx(N), dy = dFdy(N); float v = 0.25 * (dot(dx, dx) + dot(dy, dy)); rough = clamp(rough, 0.045, 1.0);
+    #ifdef VJ_HAIR
+    rough = max(rough, 0.25); v *= 0.12; // her highlight runs across the strands: how round they are does not widen it, and rain never makes a mirror of it
+    #endif
+    float a2 = saturate(rough * rough + min(2.0 * v, 0.16)); rough = sqrt(a2); }
   sN = N; sNg = Ng; sV = V; sNV = clamp(dot(N, V), 0.0, 1.0); if (sNV < 0.02) sNV = 0.02; sRough = rough; sA = rough * rough; alb = clamp(alb, 0.0, 0.95);
   sDif = alb * (1.0 - metal); sF0 = mix(f0d, alb, metal);
   #ifdef VJ_HAIR
-  { float s1 = texture2D(tNoise, vec2(vUvA.x * 9.0, vUvA.y * 0.16)).r, s2 = texture2D(tNoise, vec2(vUvA.x * 31.0 + 0.3, vUvA.y * 0.35)).g; sStr = saturate(0.5 + (s1 - 0.5) * 1.5 + (s2 - 0.5) * 1.1); sOcc = mix(0.25, 1.0, smoothstep(0.35, 1.0, ao)); sTint = max(alb, vec3(0.004));
+  #if defined(USE_COLOR) || defined(USE_COLOR_ALPHA)
+  ao *= min(vColor.r, 1.0); // painted per lock: dark between the roots and in the lower layers
+  #endif
+  { float s1 = texture2D(tNoise, vec2(vUvA.x, vUvA.y * 0.04)).a, s2 = texture2D(tNoise, vec2(vUvA.x * 2.7 + 0.3, vUvA.y * 0.09)).a; sStr = saturate(0.5 + (s1 - 0.5) * 1.5 + (s2 - 0.5)); /* wisps of half a millimetre and finer */ sOcc = mix(0.15, 1.0, smoothstep(0.3, 1.0, ao)); sTint = max(alb, vec3(0.004)); sSkull = smoothstep(0.035, 0.10, luma(diffuseColor.rgb)) * step(0.3, uMX.w);
     vec3 q = V - sT * dot(V, sT); N = normalize(mix(N, q / max(length(q), 1e-3), 0.35)); } // the side of the strand that faces us
   #endif
   vec3 od = vec3(0.0), os = vec3(0.0); float dither = ign(gl_FragCoord.xy);
@@ -458,6 +465,9 @@ void main() {
     if (doSun) { vec3 sn = ng < 0.0 ? -Ng : Ng;
       #ifdef VJ_SKIN
       if (sThin < 0.05) sn = Ng;
+      #endif
+      #ifdef VJ_HAIR
+      P += Ng * (0.012 * sSkull); // the parting is a groove finer than the shadow map: take the light that falls on the hair beside it
       #endif
       vjLight(uSunDir, uSunColor, vec3(sunShadow(P, sn, dither)), od, os); } }
   // ---- local lights (chosen by the pipeline, no shader rebuild when they change)
@@ -477,7 +487,7 @@ void main() {
   #endif
   vec3 aoc = max(vec3(ao), ((ao * (2.0404 * sDif - 0.3324) + (-4.7951 * sDif + 0.6417)) * ao + (2.7552 * sDif + 0.6903)) * ao);
   #ifdef VJ_HAIR
-  vec3 amb; { float f = 1.0 - sNV; f = 0.046 + 0.954 * sq(sq(f)) * f * 0.5; vec3 hi = envDiffuse(normalize(reflect(-V, N) + sT * (0.3 - 0.9 * sStr))); amb = 0.31830989 * sOcc * (sqrt(sTint) * uMX.rgb * 0.8 * E + hi * f * (0.35 + 1.3 * sStr) * (1.15 - rough * 0.6) * min(1.0, uMX.w * 2.0)); }
+  vec3 amb; { float f = 1.0 - sNV; f = 0.046 + 0.954 * sq(sq(f)) * f * 0.5; vec3 hi = envDiffuse(normalize(reflect(-V, N) + sT * (0.3 - 0.9 * sStr))); amb = 0.31830989 * sOcc * (sqrt(sTint) * uMX.rgb * 0.8 * E + hi * f * (0.1 + 0.7 * sStr * sStr) * (1.15 - rough * 0.6) * min(1.0, uMX.w * 2.0)); amb = mix(amb, sTint * envDiffuse(Ng) * (0.31830989 * ao), sSkull); }
   #else
   vec3 amb = sDif * 0.31830989 * E * aoc;
   #endif
