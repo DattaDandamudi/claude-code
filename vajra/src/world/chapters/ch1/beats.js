@@ -19,7 +19,7 @@ export const beats = [
     setup(S) { stage()?.set({}); S.G.vajra?.setForm?.('none'); },
     async run(S) {
       const G = S.G, st = stage(); evening(S); S.music('explore'); use(G, 'ch1.fire', false); use(G, 'ch1.diya', false); use(G, 'ch1.rest', false);
-      if (!S.resumed) { await cine(S, 'prologue'); G.cam?.look?.(PI, 0.04); } const from = G.player?.pos?.clone?.() || { x: 0, z: 34 }, walked = () => { const p = G.player?.pos; return !p || Math.hypot(p.x - from.x, p.z - from.z) > 4; };
+      if (!S.resumed || S.fresh) { await cine(S, 'prologue'); G.cam?.look?.(PI, 0.04); } const from = G.player?.pos?.clone?.() || { x: 0, z: 34 }, walked = () => { const p = G.player?.pos; return !p || Math.hypot(p.x - from.x, p.z - from.z) > 4; };
       S.objective('obj.ch1.fire', { at: [FIRE.x, 1, FIRE.z] });
       S.spawnTask(async () => { await S.wait(1.2); await S.tutorial('tut.move', walked, { action: 'move', max: 14 }); });
       const talk = S.spawnTask(async () => { await S.wait(2); await S.say('ch1.dad.01'); await S.say('ch1.ara.01'); await S.say('ch1.dad.02'); await S.until(walked, { hint: 'move', max: 40 }); await S.wait(1.5); const y0 = G.cam?.yaw ?? 0, p0 = G.cam?.pitch ?? 0; if (p0 < 0.12) { await S.say('ch1.dad.03'); await S.tutorial('tut.look', () => Math.abs((G.cam?.yaw ?? 9) - y0) > 0.5 || (G.cam?.pitch ?? 9) > p0 + 0.12, { action: 'look', max: 10 }); } });
@@ -75,7 +75,7 @@ export const beats = [
     async run(S) {
       const G = S.G, st = stage(), I = G.world?.triggers?.uses?.get('ch1.fire'); if (S.resumed !== 'ch1_agneya') {
         evening(S); S.objective('obj.ch1.agni', { at: [FIRE.x, 1, FIRE.z] }); if (I) I.key = 'act.fire'; use(G, 'ch1.fire', true); await S.interact('ch1.fire'); use(G, 'ch1.fire', false); ritual(S, 14); S.music('silence'); S.control(false);
-        G.player?.faceTo?.(Math.atan2(FIRE.x - (G.player?.pos?.x ?? 0), FIRE.z - (G.player?.pos?.z ?? 1))); S.spawnTask(async () => { await S.wait(1.4); st.fire(1, 2.2); await S.wait(1.2); G.player?.action?.('Cast_Agni', {}); G.fx?.burst?.('mantra_agni', { pos: st.fireAt.clone().setY(1.6), scale: 1.2 }); S.sfx('agni_cast', { pos: st.fireAt }); G.events?.emit?.('camera:shake', { amp: 0.14, dur: 0.8 }); });
+        G.player?.faceTo?.(Math.atan2(FIRE.x - (G.player?.pos?.x ?? 0), FIRE.z - (G.player?.pos?.z ?? 1))); S.spawnTask(async () => { await S.wait(1.4); st.fire(1, 2.2); await S.wait(1.2); G.player?.action?.('Cast_Agni', {}); G.fx?.burst?.('mantra_agni', { pos: st.fireAt.clone().setY(1.6), scale: 1.2 }); S.sfx('astra_agni', { pos: st.fireAt }); G.events?.emit?.('shake', { amp: 0.14, freq: 11, dur: 0.8 }); });
         await S.say('ch1.dad.13'); S.control(true); S.unlock('agni'); G.player?.heal?.(999); G.player?.addTejas?.(100); S.music('explore'); S.checkpoint('ch1_agneya', { pos: [1.6, 0, -4], yaw: PI });
       } else ritual(S, 0);
       const lamp = [GATE.lamp[0], GATE.lamp[1], GATE.lamp[2]], stand = at(G, GATE.x + 0.9, GATE.z + 4.2), near = () => dist(G, lamp[0], lamp[2]) < 7; S.objective('obj.ch1.leave', { at: lamp });
@@ -93,7 +93,7 @@ export const beats = [
       if (S.resumed !== 'ch1_bend') {
         S.spawnTask(async () => { await S.reach('ch1.river'); await S.say('ch1.ara.04'); await S.wait(1.8); await S.say('ch1.dad.15'); await S.say('ch1.ara.05'); });
         await S.reach('ch1.bend'); S.objective(null); S.music('silence'); const peak = [5, 150, -780];
-        await cine(S, 'riverbed_reveal', async () => { regard(G, peak, 0.13); await S.wait(1.6); st.wakeCoil(1, 11); S.sfx('coil_slide', { gain: 0.6 }); G.events?.emit?.('camera:shake', { amp: 0.1, dur: 3 }); await S.wait(1.4); await S.say('ch1.ara.06'); await S.say('ch1.dad.16'); await S.wait(0.8); await S.say('ch1.ara.07'); await S.say('ch1.dad.17'); G.player?.lookAt?.(null); }); st.wakeCoil(0.4, 5); S.checkpoint('ch1_bend', { pos: at(G, R[0] + 1, R[2] - 3), yaw: PI - 0.3 });
+        await cine(S, 'riverbed_reveal', async () => { regard(G, peak, 0.13); await S.wait(1.6); st.wakeCoil(1, 11); S.sfx('rock_fall', { gain: 0.5, rate: 0.55 }); G.events?.emit?.('shake', { amp: 0.1, freq: 7, dur: 3 }); await S.wait(1.4); await S.say('ch1.ara.06'); await S.say('ch1.dad.16'); await S.wait(0.8); await S.say('ch1.ara.07'); await S.say('ch1.dad.17'); G.player?.lookAt?.(null); }); st.wakeCoil(0.4, 5); S.checkpoint('ch1_bend', { pos: at(G, R[0] + 1, R[2] - 3), yaw: PI - 0.3 });
       }
       S.objective('obj.ch1.river', { at: at(G, A1.x, A1.z, 1) }); await S.until(() => dist(G, A1.x, A1.z) < A1.r - 2.5, { at: at(G, A1.x, A1.z), hint: go(at(G, A1.x - 3, A1.z + 7.5)) });
       await S.encounter({ id: 'ch1.boat', arena: { ...A1, y: Y(G, A1.x, A1.z) }, seal: true, waves: [

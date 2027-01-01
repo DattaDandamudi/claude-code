@@ -41,7 +41,16 @@ function safe(s, m, a) {
     if (n <= 3) { console.error(`[${k}]`, e); errors.push(`${k}: ${e.stack}`); }
   }
 }
-export function setChapter(id) { if (id === G.chapter) return; const prev = G.chapter; G.chapter = id; for (const s of G.systems) if (s.onChapter) try { s.onChapter(id, prev); } catch (e) { console.error(e); errors.push(`onChapter ${s.__id}: ${e.stack}`); } G.events.emit('chapter:enter', { id, prev }); }
+const CHAPTERS = [1, 2, 3, 4]; let tidyT = 0;
+/** What lies two chapters away is not coming back soon: its files, models and textures go, once the new place stands and the doors have closed behind her. */
+function tidy(id) {
+  clearTimeout(tidyT); tidyT = setTimeout(async () => {
+    try { await G.world?.ready?.(id); } catch { /* reported by the world */ } if (G.chapter !== id || !G.assets?.release) return; const near = (n) => Math.abs(n - id) < 2, ch = (n) => 'ch' + n;
+    try { const files = G.assets.release(CHAPTERS.filter((n) => !near(n)).map(ch), CHAPTERS.filter(near).map(ch)), bytes = G.mat?.sweep?.(G.scene, files) || 0; if (bytes) console.info(`[main] chapter ${id}: ${(bytes / 1e6).toFixed(0)} MB of textures given back`); } catch (e) { console.error('[main] tidy', e); errors.push('tidy: ' + e.stack); }
+  }, 4000);
+}
+/** The one place where the chapter changes. Emits chapter:leave {id, next, near}, then every onChapter(id, prev), then chapter:enter {id, prev}. */
+export function setChapter(id) { if (id === G.chapter) return; const prev = G.chapter; if (prev) G.events.emit('chapter:leave', { id: prev, next: id, near: Math.abs(id - prev) === 1 }); G.chapter = id; for (const s of G.systems) if (s.onChapter) try { s.onChapter(id, prev); } catch (e) { console.error(e); errors.push(`onChapter ${s.__id}: ${e.stack}`); } G.events.emit('chapter:enter', { id, prev }); tidy(id); }
 G.setChapter = setChapter;
 
 let acc = 0;
@@ -69,8 +78,13 @@ G.canvas.addEventListener('webglcontextrestored', () => { lost = false; G.events
 
 const ready = boot().then(() => {
   if (!G.harness) { last = performance.now(); requestAnimationFrame(frame); }
-  else if (params.get('chapter')) setChapter(+params.get('chapter'));
+  else if (params.get('chapter') && !params.has('beat') && params.get('story') !== '1' && params.get('menu') !== '1') return stand(+params.get('chapter'));
 });
+/** ?harness=1&chapter=N: the chapter is there, and she stands in it, before anybody looks. */
+async function stand(ch) {
+  setChapter(ch); try { await G.world?.ready?.(ch); } catch (e) { console.error(e); } const s = G.world?.spawnPoint?.(ch), P = G.player; if (!s || !P?.teleport) return;
+  const g = G.physics?.ground?.(s.pos.x, s.pos.z, s.pos.y + 1.5); if (g && Math.abs(g.y - s.pos.y) < 3) s.pos.y = g.y; P.teleport(s.pos, s.yaw); G.cam?.look?.(s.yaw, -0.13); G.cam?.cut?.();
+}
 window.__H = {
   G, ready, errors,
   step(n = 1, dt = 1 / 60) { for (let i = 0; i < n; i++) { G.time.frame++; if (G.input?.poll) safe(G.input, 'poll'); simulate(dt); } },

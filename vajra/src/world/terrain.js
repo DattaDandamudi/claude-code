@@ -47,7 +47,7 @@ export default class Terrain {
 
   // ---- loading -----------------------------------------------------------------------------------------------------------------------------------------
   async load() {
-    const t0 = performance.now(), get = async (n) => { const r = await fetch(`assets/textures/${n}`); if (!r.ok) throw new Error(`${n}: HTTP ${r.status}`); return r; };
+    const t0 = performance.now(), get = async (n) => { const k = n.replace('.bin', ''), b = k !== n && this.G.assets?.has?.(k) ? await this.G.assets.binary(k) : null; if (b) return new Response(b); const r = await fetch(`assets/textures/${n}`); if (!r.ok) throw new Error(`${n}: HTTP ${r.status}`); return r; };
     const [cb, fb, meta] = await Promise.all([get('terrain_core.bin').then((r) => r.arrayBuffer()), get('terrain_far.bin').then((r) => r.arrayBuffer()), get('terrain_meta.json').then((r) => r.json()).catch(() => ({}))]);
     this.core = await decodeGrid(cb); this.far = await decodeGrid(fb); this.river = meta.river || []; this.tributary = meta.tributary || []; const t1 = performance.now();
     this._band(); const t2 = performance.now(); this._pyramid(); this._textures(); this._ms = { decode: t1 - t0, band: t2 - t1, maps: performance.now() - t2 }; this.ready = true;

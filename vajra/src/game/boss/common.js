@@ -19,6 +19,7 @@
 //   boss:intro {id} boss:outro {id, stage}      cam:frame {id, subject, distance, height, fov, weight, ttl} (see game/camera.js; {off:true} ends it)   arena:seal {id, on, arena}
 import * as THREE from 'three';
 import { FRAME_GLSL, ENV } from '../../render/glsl/common.js';
+import Levels from '../character/lod.js';
 
 const { Vector3: V3, Quaternion: Q4, Matrix4: M4 } = THREE;
 export const STEP = 1 / 60, RAD = Math.PI / 180;
@@ -486,6 +487,6 @@ export class BossActor {
     for (let i = 0; i < this.tests.length; i++) { const t = this.tests[i], A = t.A; if (A.done || this.time > t.end) { this.tests.splice(i--, 1); continue; } if (A.every && this.time < A.next) continue; const P = this.G.player; if (!P?.pos) continue; const r = t.test(P.pos, P.radius || 0.32, P.height || 1.68, A); if (r) { this.active(); this.hit(A, r === true ? null : r); if (!this.tests.length) break; } }
     for (const d of this.parts.values()) if (d.alive) this._place(d); this._keep(h); this.think?.(h); this._since -= h;
   }
-  update(dt) { this._since = clamp(this._since + dt, 0, STEP); if (this.rig && this.model) this.rig.solve(clamp01(this._since / STEP)); this.fx.update(dt); this.look?.(dt); }
+  update(dt) { this._since = clamp(this._since + dt, 0, STEP); if (this.rig && this.model) this.rig.solve(clamp01(this._since / STEP)); this.fx.update(dt); this.look?.(dt); if (this.levels === undefined && this.model) this.levels = this.placeholder ? null : Levels.named(this.model, this.height || 3); this.levels?.update(this.G, this.pos); }
   debugState() { const r = (v) => +v.toFixed(2), A = this.atk; return { state: this.state, phase: this.phase, hp: Math.ceil(this.hp), maxHp: this.maxHp, poise: Math.round(this.poise), pos: [r(this.pos.x), r(this.pos.y), r(this.pos.z)], yaw: r(this.yaw), radius: this.radius, act: this.brain.name, attack: A && !A.done ? { name: A.name, hitIn: r(A.hitAt - this.time), parry: A.parry, unblockable: !!A.unblockable } : null, open: [...this.parts.values()].filter((d) => d.alive).map((d) => ({ name: d.name, pos: [r(d.pos.x), r(d.pos.y + d.height / 2), r(d.pos.z)] })), placeholder: this.placeholder, stats: { ...this.stats, time: r(this.stats.time), maxIdle: r(this.stats.maxIdle), dealt: Math.round(this.stats.dealt) } }; }
 }

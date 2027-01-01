@@ -44,7 +44,7 @@ export class Sky {
 /** The horns behind everything. He lies round them; most of the time one only believes it. Sheet lightning behind them says it out loud. */
 export class Horns {
   constructor(G) { this.G = G; this.t = 7; this.on = false; }
-  enter() { const G = this.G; this.on = true; if (!this.coil || this.coil.dead) { if (G.coil && !G.coil.dead) { this.coil = G.coil; this.own = false; } else try { this.coil = createDistantCoil(G, { radius: 7.5, speed: 1.1 }); this.own = true; } catch (e) { console.warn('[ch4] horns', e.message); } } this.show(!this.hidden); if (this.coil) this.coil.speed = 1.3; }
+  enter() { const G = this.G; this.on = true; if (!this.coil || this.coil.dead) { if (G.coil) { this.coil = G.coil; this.own = false; } else try { this.coil = createDistantCoil(G, { radius: 7.5, speed: 1.1 }); this.own = true; } catch (e) { console.warn('[ch4] horns', e.message); } } this.show(!this.hidden); if (this.coil) this.coil.speed = 1.3; }
   show(b) { this.hidden = !b; if (this.coil) this.coil.visible = b && this.on; }
   leave() { this.on = false; if (!this.coil) return; if (this.own) { this.coil.dispose(); this.coil = null; } else this.coil.visible = this.G.chapter <= 3; }
   strike(k = 1) { const x = (this.G.rng?.() ?? 0.5) * 260 - 130; try { this.G.weather?.strike?.(V(this.G, x, 250, -860), { intensity: 1.1 * k, far: true, sheet: true }); } catch { /* no weather */ } this.coil?.stir?.(0.5 * k, 5); }

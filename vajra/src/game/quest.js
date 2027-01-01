@@ -1,7 +1,7 @@
 // G.quest: runs the story. Chapter files export `beats` (contract: story/README.md); this plays them in order, brings the player back after a death, hands over between chapters and saves.
 //
 //   begin(chapter=1)   a new run from the first beat of a chapter, with the equipment she has there        resume()   from the save        restart()   from the last checkpoint, after a death
-//   goto(beatId)       debug start; a beat without checkpoint is reached by fast-forwarding from the nearest one before it      stop(why)   leave the story (title screen)
+//   goto(beatId | checkpointId)       debug start; a beat without checkpoint is reached by fast-forwarding from the nearest one before it      stop(why)   leave the story (title screen)
 //       all four return a promise that resolves when the player can be shown the world (setup done, run() started). `false` when something newer replaced it.
 //   skip()             fast-forward the current beat: lines, cutscenes and waits end at once, fights count as won, triggers and interactables are fired so their handlers run
 //   skipFight()        win the running encounter or boss properly (his end is still played). canSkipFight: on Katha always, otherwise after three deaths at the same checkpoint
@@ -31,11 +31,11 @@ export default class Quest {
   static id = 'quest';
   constructor(G) {
     this.G = G; this.Abort = Abort; this.gen = 0; this.active = false; this.chapter = 0; this.scope = null; this.cur = null; this.cp = null; this.lists = new Map(); this.objective = null; this.target = null; this.deaths = 0; this.steps = 0; this.dirty = false; this.errors = []; this.log = []; this.finished = false; this.load = { form: 'none', astras: [] };
-    this.entered = new Map(); this.usedT = new Map(); this.uses = new Map(); this.usedI = new Map(); this.snap = null; this.skipFights = G.params?.get?.('skipfights') === '1'; this.importer = (ch) => import(`../world/chapters/ch${ch}.js`); this._tt = 0; this._warned = new Set(); this._groups = {}; this._cuts = 0;
+    this.entered = new Map(); this.usedT = new Map(); this.uses = new Map(); this.usedI = new Map(); this.snap = null; this.skipFights = G.params?.get?.('skipfights') === '1'; this.importer = (ch) => import(`../world/chapters/ch${ch}.js`); this._tt = 0; this._warned = new Set(); this._cuts = 0;
   }
   init() {
     quietAborts(); const ev = this.G.events, inc = (k) => (e) => { if (e?.id !== undefined) this[k].set(e.id, (this[k].get(e.id) || 0) + 1); }; // looked up late: a restart replaces the maps
-    ev.on('trigger:enter', inc('entered')); ev.on('interact:use', inc('uses')); ev.on('assets:group', (e) => { this._groups[e.id] = (this._groups[e.id] || 0) + 1; });
+    ev.on('trigger:enter', inc('entered')); ev.on('interact:use', inc('uses'));
     ev.on('player:die', () => { if (!this.active) return; this.deaths++; this.gen++; this._kill('death'); if (!this.G.state?.handlesDeath) this._auto = 2; if (this.deaths >= 3) ev.emit('assist:offer', { deaths: this.deaths, kind: 'difficulty' }); });
   }
 
@@ -47,6 +47,8 @@ export default class Quest {
     const seen = new Set(); L = L.filter((b, i) => { b.id ||= `ch${ch}_beat${i}`; if (seen.has(b.id)) { console.error(`[quest] two beats are called "${b.id}"`); return false; } seen.add(b.id); return true; }); this.lists.set(ch, L); return L;
   }
   async find(id) { for (let ch = 1; ch <= 4; ch++) { const L = await this.beats(ch), i = L.findIndex((b) => b.id === id); if (i >= 0) return { ch, i, beat: L[i] }; } return null; }
+  /** The beat a checkpoint belongs to: its own, or one that is set while it runs (then `inner`). */
+  async findCheckpoint(id) { for (let ch = 1; ch <= 4; ch++) { const L = await this.beats(ch); for (let i = 0; i < L.length; i++) { const b = L[i], own = this._cpId(b) === id; if (own || (typeof b.run === 'function' && new RegExp(`checkpoint\\(\\s*['"\`]${String(id).replace(/\W/g, '')}['"\`]`).test(Function.prototype.toString.call(b.run)))) return { ch, i, beat: b, inner: !own }; } } return null; }
   async list() { const out = []; for (let ch = 1; ch <= 4; ch++) for (const b of await this.beats(ch)) out.push({ id: b.id, chapter: ch, checkpoint: this._cpId(b) }); return out; }
   _cpId(b) { const c = b.checkpoint; return !c ? null : typeof c === 'string' ? c : c === true ? b.id : c.id || b.id; }
 
@@ -57,7 +59,8 @@ export default class Quest {
     if (!r) return this.begin(Math.min(4, Math.max(1, d?.chapter || 1))); this.cp = c?.beat === r.beat.id ? { ...c } : null; return this._jump(r, { fresh: true, why: 'load', cp: this.cp });
   }
   async restart() { const c = this.cp, r = c && (await this.find(c.beat)); if (!r) return this.begin(this.chapter || 1); return this._jump(r, { why: 'restart', cp: c }); }
-  async goto(id) { const r = typeof id === 'object' ? id : await this.find(id); if (!r) { console.error(`[quest] no beat "${id}". There are: ${(await this.list()).map((b) => b.id).join(' ')}`); return false; } this.cp = null; this.deaths = 0; return this._jump(r, { fresh: true, why: 'goto' }); }
+  async goto(id) { const r = typeof id === 'object' ? id : (await this.find(id)) || (await this.findCheckpoint(id)); if (!r) { console.error(`[quest] no beat "${id}". There are: ${(await this.list()).map((b) => b.id).join(' ')}`); return false; } this.cp = null; this.deaths = 0; if (!r.inner) return this._jump(r, { fresh: true, why: 'goto' });
+    const hit = new Promise((res) => { this._until = { id, i: r.i, res }; }); if (!(await this._jump(r, { fresh: true, why: 'goto' }))) { this._until = null; return false; } return (await hit) ? this.restart() : false; } // runs the beat through to the mark, then starts from it exactly as a saved game does
   stop(why = 'quit') { this.gen++; this._kill(why); this.active = false; this.objective = null; this._target(null); const G = this.G; G.events.emit('game:quit', { why }); this._quiet(); }
   /** Silence whatever the old run left going. */
   _quiet() { const G = this.G, t = (f) => { try { f(); } catch (e) { this.fail('reset', e); } }; t(() => G.boss?.abort?.('restart')); t(() => G.enemies?.clear?.()); t(() => G.dialogue?.clear?.('restart')); t(() => (G.cine?.stop || G.cine?.abort)?.call(G.cine, 'restart')); t(() => G.vajra?.reset?.()); t(() => G.combat?.cancelAttack?.()); t(() => G.combat?.lock?.(null)); t(() => G.astra?.endRudra?.()); if (G.time) { G.time._slow = 0; G.time._hit = 0; } }
@@ -74,11 +77,11 @@ export default class Quest {
     if (P) { const v = new G.THREE.Vector3(...at.pos), yaw = at.yaw ?? Math.PI; P.cancel?.(0); P.control = true; P.revive ? P.revive(v, yaw) : P.teleport?.(v, yaw); P.setControl?.(true); const h = saved ? cp.hero : null; if (P.tejas !== undefined) { P.tejas = Math.max(50, h?.tejas || 0); P.ojas = h?.ojas || 0; P._emitStats?.(); } G.cam?.look?.(yaw, -0.13); G.cam?.cut?.(); }
     const mood = (saved && cp.inner && cp.mood) || beat.mood || (saved && cp.mood) || null; if (mood) G.world?.mood?.(mood, 0); else if (G.world?.mood) { const M = (await import('../world/moods.js').catch(() => null))?.CHAPTER_MOOD; if (gen !== this.gen) return false; if (M?.[r.ch]) G.world.mood(M[r.ch], 0); }
     if (G.world?.regrow && (G.world.regrown || beat.regrow)) G.world.regrow(beat.regrow || 0); this.objective = null; if (saved && cp.objective) this.objective = { key: cp.objective, at: null, vars: cp.objVars || null }; G.events.emit('quest:update', { id: beat.id, step: 0, textKey: this.objective?.key ?? null, vars: this.objective?.vars ?? null, resumed: true });
-    return new Promise((live) => { this._chain(gen, r.ch, base, { resumed: (saved && cp.id) || this._cpId(beat) || beat.id, to: r.i, live }).catch((e) => this.fail('chain', e)).finally(() => live(gen === this.gen)); });
+    return new Promise((live) => { this._chain(gen, r.ch, base, { resumed: (saved && cp.id) || this._cpId(beat) || beat.id, fresh: why === 'new', to: r.i, live }).catch((e) => this.fail('chain', e)).finally(() => live(gen === this.gen)); });
   }
   /** Worlds keep what was done to them. For another save or another chapter they are taken down and built again. */
   _pristine() { const G = this.G, W = G.world; this.dirty = false; for (const m of [this.entered, this.usedT, this.uses, this.usedI]) m.clear(); this.snap = null; if (!W?.chapters?.keys || !W.drop) return; for (const ch of [...W.chapters.keys()]) try { W.drop(ch); } catch (e) { this.fail('drop', e); } G.chapter = 0; }
-  _setChapter(ch) { const G = this.G, P = G.player, p = P?.pos?.clone?.(), yaw = P?.yaw, prev = G.chapter; G.setChapter?.(ch); if (G.chapter !== ch) G.chapter = ch; if (p && prev && Math.abs(prev - ch) === 1 && P.pos.distanceTo(p) > 0.5) P.teleport(p, yaw); for (const k of ['ch' + (ch - 2), 'ch' + (ch + 2)]) for (let n = this._groups[k] || 0; n > 0; n--) { this._groups[k] = 0; try { G.assets?.unload?.(k); } catch (e) { this.fail('unload', e); } } }
+  _setChapter(ch) { const G = this.G, P = G.player, p = P?.pos?.clone?.(), yaw = P?.yaw, prev = G.chapter; G.setChapter?.(ch); if (G.chapter !== ch) G.chapter = ch; if (p && prev && Math.abs(prev - ch) === 1 && P.pos.distanceTo(p) > 0.5) P.teleport(p, yaw); }
   async _ready(ch, gen) {
     const W = this.G.world; if (!W?.ready) return; let done = false, told = false; const p = Promise.resolve(W.ready(ch)).then(() => { done = true; }, (e) => { done = true; this.fail(`world ch${ch}`, e); }); await Promise.race([p, new Promise((r) => { const ch2 = new MessageChannel(); let n = 0; ch2.port1.onmessage = () => { if (done || ++n > 4) { ch2.port1.close(); r(); } else ch2.port2.postMessage(0); }; ch2.port2.postMessage(0); })]);
     if (!done) { told = true; this.loading = ch; this.G.events.emit('chapter:loading', { chapter: ch, on: true }); await p; } if (told) { this.loading = 0; if (gen === this.gen) this.G.events.emit('chapter:loading', { chapter: ch, on: false }); }
@@ -95,21 +98,22 @@ export default class Quest {
   _spawn(ch) { const s = this.G.world?.spawnPoint?.(ch) || this.G.layout?.SPAWNS?.[ch] || { pos: [0, 0, 0], yaw: Math.PI }; return { pos: vec(s.pos), yaw: s.yaw }; }
 
   // ---------------------------------------------------------------------------------------------- the run
-  async _chain(gen, ch, i, { resumed = null, to = i, live = null } = {}) {
+  async _chain(gen, ch, i, { resumed = null, fresh = false, to = i, live = null } = {}) {
     let first = true;
     while (gen === this.gen) {
       const L = await this.beats(ch); if (gen !== this.gen) return;
       if (i >= L.length) { if (ch >= 4) { this._finish(); live?.(true); return; } ch++; i = 0; to = -1; await this._handover(ch, gen); continue; }
-      const fast = i < to, r = await this._beat(gen, ch, i, L[i], { resumed: first ? resumed : null, setup: first, fast, live: i >= to ? live : null }); first = false; if (gen !== this.gen || r === 'gone') return;
+      const fast = i < to || (i === to && !!this._until), r = await this._beat(gen, ch, i, L[i], { resumed: first ? resumed : null, fresh: first && fresh, setup: first, fast, live: i >= to ? live : null }); first = false; if (gen !== this.gen || r === 'gone') return;
       if (r === 'cut') { if (++this._cuts > 5) { this.fail(L[i].id, new Error('cut short again and again: going on')); this._cuts = 0; i++; continue; } this.restart(); return; }
       if (r.next) { const n = await this.find(r.next); if (gen !== this.gen) return; if (n) { if (n.ch !== ch) { await this._handover(n.ch, gen); if (gen !== this.gen) return; } ch = n.ch; i = n.i; to = -1; continue; } this.fail(L[i].id, new Error(`S.next("${r.next}"): no such beat`)); } i++;
     }
   }
-  async _beat(gen, ch, i, beat, { resumed, setup, fast, live }) {
-    const G = this.G, sc = (this.scope = new Scope(this, beat, { resumed, fast })); this.cur = { ch, i, beat }; this.chapter = ch; this.dirty = true; let ended; const over = new Promise((r) => { ended = r; }); sc.tidy.push((why) => ended(why)); this.log.push({ id: beat.id, t: +(G.time?.t ?? 0).toFixed(1) }); if (this.log.length > 200) this.log.shift();
+  async _beat(gen, ch, i, beat, { resumed, fresh, setup, fast, live }) {
+    const G = this.G, sc = (this.scope = new Scope(this, beat, { resumed, fresh, fast })); this.cur = { ch, i, beat }; this.chapter = ch; this.dirty = true; let ended; const over = new Promise((r) => { ended = r; }); sc.tidy.push((why) => ended(why)); this.log.push({ id: beat.id, t: +(G.time?.t ?? 0).toFixed(1) }); if (this.log.length > 200) this.log.shift();
     G.events.emit('quest:beat', { id: beat.id, chapter: ch, index: i, count: this.lists.get(ch)?.length, resumed, fast }); let res = 'done', err = null;
     if (beat.checkpoint && !fast) this._checkpoint(beat, { keep: resumed && this.cp?.beat === beat.id ? this.cp : null });
     try { if (setup && beat.setup) await beat.setup(sc.S); if (sc.dead) throw new Abort(sc.why); live?.(true); await Promise.race([(async () => beat.run?.(sc.S))().catch((e) => { err = e; }), over]); if (err) throw err; } catch (e) { if (gen !== this.gen) return 'gone'; if (!isAbort(e)) this.fail(beat.id, e); else if (!sc.dead) res = 'cut'; }
+    if (gen === this.gen && this._until?.i === i) { const u = this._until; this._until = null; u.res(false); } // the beat ended and never set that mark
     if (gen !== this.gen || (sc.dead && sc.why !== 'next' && sc.why !== 'slow')) { sc.end('gone'); return 'gone'; } live?.(true); const next = sc.nextId; sc.end(res === 'cut' ? 'cut' : 'done'); if (this.scope === sc) this.scope = null; if (res === 'cut') return 'cut'; this._cuts = 0;
     if (G.player?.alive !== false && !G.cine?.playing) G.player?.setControl?.(true); G.events.emit('quest:done', { id: beat.id }); return { next };
   }
@@ -122,7 +126,7 @@ export default class Quest {
     const G = this.G, P = G.player, id = this._cpId(beat), w = this._where(beat), pos = w?.pos || vec(P?.safe?.[0] || P?.pos) || [0, 0, 0];
     if (keep) { this.cp = { ...keep }; this._snapshot(); } else { this.cp = this._state({ beat: beat.id, id, pos, yaw: w?.yaw ?? P?.yaw ?? Math.PI, inner: false, chapter: this.chapter }); this.deaths = 0; this._snapshot(); } this._store('checkpoint');
   }
-  checkpointAt(id, { pos, yaw } = {}, sc) { if (sc.fast) return; const P = this.G.player, p = vec(pos) || vec(P?.onGround === false ? P.safe?.[0] : P?.pos) || [0, 0, 0]; this.cp = this._state({ beat: sc.beat.id, id, pos: p, yaw: yaw ?? P?.yaw ?? Math.PI, inner: true, chapter: this.chapter }); this.deaths = 0; this._snapshot(); this._store('checkpoint'); }
+  checkpointAt(id, { pos, yaw } = {}, sc) { const mark = this._until?.id === id ? this._until : null; if (sc.fast && !mark) return; if (mark) { this._until = null; mark.res(true); } const P = this.G.player, p = vec(pos) || vec(P?.onGround === false ? P.safe?.[0] : P?.pos) || [0, 0, 0]; this.cp = this._state({ beat: sc.beat.id, id, pos: p, yaw: yaw ?? P?.yaw ?? Math.PI, inner: true, chapter: this.chapter }); this.deaths = 0; this._snapshot(); this._store('checkpoint'); }
   _state(o) { const G = this.G, P = G.player; return { ...o, form: this.load.form, astras: [...this.load.astras], selected: G.astra?.selected || null, mood: G.world?.moods?.current?.name || (typeof G.world?.moods?.current === 'string' ? G.world.moods.current : null), objective: this.objective?.key ?? null, objVars: this.objective?.vars ?? null, hero: { hp: null, tejas: Math.round(P?.tejas || 0), ojas: Math.round(P?.ojas || 0) }, flags: { ...this.flags() } }; }
   _store(reason) {
     const G = this.G, c = this.cp; if (!c) return; try { const d = G.save?.read?.(); if (d?.quest) d.quest.cp = JSON.parse(JSON.stringify(c)); G.save?.write?.({ chapter: c.chapter, checkpoint: { id: c.id, pos: c.pos, chapter: c.chapter }, quest: { id: c.beat }, reforged: c.form === 'vajra', astras: c.astras, hero: c.hero }, reason); } catch (e) { this.fail('save', e); }
@@ -147,7 +151,7 @@ export default class Quest {
     const W = this.G.world?.triggers, P = () => this.G.player?.pos;
     if (typeof id === 'object') { const c = vec(id.pos || id), r = id.r || o.r || 3, h = id.h || 5; return sc.wait('reach', { id: id.id || 'point', target: () => c, max: o.max, fast: () => { sc.S.teleport(c); }, test: () => { const p = P(); return !!p && Math.hypot(p.x - c[0], p.z - c[2]) < r && Math.abs(p.y - c[1]) < h; } }); }
     const seen = () => { if ((this.entered.get(id) || 0) > (this.usedT.get(id) || 0)) { this.usedT.set(id, this.entered.get(id)); return true; } const T = W?.list?.get(id), p = P(); return !!T && !!p && (T.inside || (T.once && T.fired && W.inside(T, p))); };
-    return sc.wait('reach', { id, max: o.max, target: () => this.placeOf(id), fast: () => { const T = W?.list?.get(id), c = T && this.placeOf(id); if (c) { const g = T.type === 'sphere' ? this.G.physics?.ground?.(c[0], c[2], c[1] + 1) : null; sc.S.teleport([c[0], g ? g.y : c[1], c[2]]); } if (T && !T.fired) { T.inside = true; this.G.world.fire(id); } seen(); },
+    return sc.wait('reach', { id, max: o.max, target: () => this.placeOf(id), fast: () => { const T = W?.list?.get(id), c = T && this.placeOf(id); if (c) { const F = this.G.physics, g = F?.ground?.(c[0], c[2], c[1] + (T.type === 'cylinder' ? 2.5 : 1)) || F?.ground?.(c[0], c[2], c[1] + 5); /* many places start a metre under the ground */ sc.S.teleport([c[0], g ? g.y : c[1], c[2]]); } if (T && !T.fired) { T.inside = true; this.G.world.fire(id); } seen(); },
       test: (h, w) => { const T = W?.list?.get(id); if (!T) return seen() || this._missing(w, 'trigger'); if (!T.on) T.enable(true); return seen(); } });
   }
   waitInteract(sc, id, o) {

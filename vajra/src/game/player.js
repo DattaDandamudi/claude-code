@@ -15,7 +15,7 @@
 //   expression(name, k, sec) 'smile'|'frown'|'effort'|'pain'|'calm'   lookAt(pos | Object3D | null)   speak(level 0..1) jaw
 // EMITS player:spawn player:step {foot,surface,pos,speed,wet} player:jump player:land {speed,heavy} player:dodge {dir,perfect} player:roll player:attack player:hurt {dmg,hp,dir,heavy} player:die player:heal player:parry {source}
 //   player:guard {on} player:block {dmg} player:state {state,prev} player:rescue {from,to} player:lock {target} player:sprint {on} stats {...} shake
-// HEARS cine:start cine:end game:state settings:changed cam:cut. Everything runs on game time.
+// HEARS cine:start cine:end game:state settings:changed. Everything runs on game time.
 import * as THREE from 'three';
 import { Animator } from './anim.js';
 import Body from './character/body.js';
@@ -74,7 +74,7 @@ export default class Player {
   start() {
     const G = this.G; if (G.combat) this.drivers.attack = false; G.combat?.register?.(this); const s = G.world?.spawnPoint?.(G.chapter || 1) || G.layout?.SPAWNS?.[1]; if (s) this.teleport(s.pos.isVector3 ? s.pos : _a.fromArray(s.pos), s.yaw); G.events.emit('player:spawn', { pos: this.pos }); this._emitStats();
   }
-  onChapter(id, prev) { if (prev && Math.abs(id - prev) === 1 && !this.G.harness) return; const s = this.G.world?.spawnPoint?.(id); if (s) this.teleport(s.pos, s.yaw); }
+  onChapter(id, prev) { if (prev && Math.abs(id - prev) === 1 && (!this.G.harness || this.G.quest?.active)) return; const s = this.G.world?.spawnPoint?.(id); if (s) this.teleport(s.pos, s.yaw); }
 
   // ------------------------------------------------------------------------------------------------ public verbs
   setControl(on) { this.control = !!on; if (!on) { this.wish.set(0, 0, 0); this.wishLen = 0; this.setGuard(false); this.setAim(false); if (this.sprinting) this._sprint(false); } }

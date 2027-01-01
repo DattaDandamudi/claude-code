@@ -19,7 +19,7 @@ export const beats = [
       if (S.resumed !== 'ch3_terrace') {
         if (S.resumed !== 'ch3_stair') {
         S.G.cam?.look?.(PI, 0.17); // the chapter opens on the tower and the moon, not on the stairs
-        S.objective('obj.ch3.avenue', { at: [0, ty, -240] }); if (!S.resumed) await cine(S, 'gopuram_reveal'); S.objective('obj.ch3.avenue', { at: [0, ty, -240] });
+        S.objective('obj.ch3.avenue', { at: [0, ty, -240] }); if (!S.resumed || S.fresh) await cine(S, 'gopuram_reveal'); S.objective('obj.ch3.avenue', { at: [0, ty, -240] });
         const talk = S.spawnTask(async () => { await S.reach('ch3.pair3'); await stroke(S); await S.say('ch3.dad.01'); await S.say('ch3.ara.01'); await stroke(S); await S.say('ch3.dad.02'); });
         await S.reach('ch3.terrace'); await S.first(talk, S.wait(9)); S.checkpoint('ch3_stair', { pos: [0, ty, -241.5], yaw: PI }); // the joke lands before the first husk stands up
         }
@@ -91,7 +91,7 @@ export const beats = [
       const played = await cine(S, 'reforge', async () => { // three blows; his terms between them
         for (let i = 1; i <= 3; i++) { await S.wait(i === 1 ? 1.5 : 2.2); lay(); st.blow(i); if (i === 1) { await S.wait(1.2); await S.say('ch3.tva.07'); } if (i === 3) { S.give('vajra'); await S.wait(2.4); await S.say('ch3.tva.08'); } }
       });
-      if (played) st.blown(); S.give('vajra'); lay(); st.forged = true;
+      if (played) st.blown(); S.give('vajra'); lay(); st.forged = true; S.music('forge', { fade: 3 });
       S.objective('obj.ch3.take', { at: 'ch3.take' }); await S.first(S.interact('ch3.take'), S.until(() => G.vajra?.state === 'hand' && !S.fast, { hint: 'use:ch3.take' })); if (G.vajra?.state === 'stuck') G.vajra.recall?.(); G.world.triggers?.uses?.get('ch3.take')?.enable?.(false); S.objective(null); S.sfx('vajra_reforged', { pos: V(G, an) }); S.unlock('vayu'); G.player?.heal?.(999); S.spawnTask(() => S.say('ch3.tva.09')); st.hammer(true);
     },
   },
@@ -101,7 +101,7 @@ export const beats = [
     setup(S) { const st = stage(); st?.set({ bells: true, gate: true, porch: true }); if (st) st.forged = true; },
     async run(S) {
       const G = S.G, st = stage(), A = REAR.arena, y = A.y; st.forged = true; G.enemies?.prepare?.({ husk: 8, brute: 1, spitter: 2 }); st.setGate('porch', true, S.fast || S.resumed ? 0 : 3);
-      if (S.resumed !== 'ch3_quiet') {
+      if (S.resumed !== 'ch3_quiet') { S.music('forge', { fade: 3 }); // his hammers go with her to the porch; the fight takes over there
         S.objective('obj.ch3.leave', { at: [-15.6, MANDAPA.y, -350.4] }); await S.first(S.reach('ch3.porch'), S.reach('ch3.rear')); S.objective('obj.ch3.leave', { at: [A.x, y, -356] }); await S.reach('ch3.rear'); S.unlock('rudra'); G.player?.addTejas?.(100); let wind = false, storm = false; S.on('astra:cast', (e) => { if (e?.id === 'vayu') wind = true; }); S.on('rudra:start', () => { storm = true; });
         S.spawnTask(async () => { await S.wait(2.5); await S.tutorial('tut.vayu', () => wind, { action: 'astra:vayu', max: 25 }); });
         S.spawnTask(async () => { await S.until(() => (G.player?.ojas ?? 0) >= (G.player?.maxOjas ?? 100) - 0.5, { max: 180, hint: 'wait' }); await S.tutorial('tut.rudra', () => storm, { action: 'rudra', max: 20 }); });

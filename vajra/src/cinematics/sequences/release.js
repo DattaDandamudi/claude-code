@@ -5,7 +5,7 @@ export default {
   id: 'release', dur: 47, out: 2,
   setup(C) { const W = C.G.water; C.v.R = C.boss('vritra')?.R7 || W?.rivs?.[0] || null; if (!C.v.R) W?.rivers?.({ chapter: C.G.chapter === 4 ? 4 : C.G.chapter })?.then?.((R) => { C.v.R = R; if (!(R.t >= 0)) R.release?.(22); }); },
   *run(C) {
-    const G = C.G, H = C.hero, b = C.boss('vritra') || G.boss?.active, V3 = C.THREE.Vector3, head = (o) => H.head(o), P = G.player.pos, pt = (x, y, z) => (o) => (b?._pt ? b._pt(x, y, z, o) : o.set(C0[0] + x - 6, Y + 4 + y, C0[1] - 14 + z)); C.music('silence', { fade: 2 }); const roar = C.loop('water_fall', { gain: 0.35, fade: 3 });
+    const G = C.G, H = C.hero, b = C.boss('vritra') || G.boss?.active, V3 = C.THREE.Vector3, head = (o) => H.head(o), P = G.player.pos, pt = (x, y, z) => (o) => (b?._pt ? b._pt(x, y, z, o) : o.set(C0[0] + x - 6, Y + 4 + y, C0[1] - 14 + z)); C.music('silence', { fade: 2 }); const roar = C.loop('amb_falls', { gain: 0.35, fade: 3 });
     // where she stands: a few steps before his stone face, whatever the fight has left
     const hp = pt(0, 0, 5)(new V3()), mk = new V3(P.x - hp.x, 0, P.z - hp.z); if (mk.length() < 0.1) mk.set(0, 0, 1); mk.normalize().multiplyScalar(5.2).add(hp); if (Math.hypot(mk.x - C0[0], mk.z - C0[1]) > 29) { const k = 29 / Math.hypot(mk.x - C0[0], mk.z - C0[1]); mk.set(C0[0] + (mk.x - C0[0]) * k, 0, C0[1] + (mk.z - C0[1]) * k); } H.mark([mk.x, Y, mk.z], Math.atan2(hp.x - mk.x, hp.z - mk.z)); H.look(pt(0, 1, 4)); H.face('calm');
     // the stone has a closed eye. His own coils lie on one side of it: look from the other

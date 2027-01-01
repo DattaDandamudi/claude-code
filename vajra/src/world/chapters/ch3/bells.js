@@ -30,7 +30,7 @@ export class Stage {
     const c = Math.abs(Math.cos(rotY)) > 0.5, hx = c ? w / 2 : 0.15, hz = c ? 0.15 : w / 2; K.solid([x - hx, x + hx, y, y + h, z - hz, z + hz], { surface: 'metal', id: 'ch3.gate.' + id }); this.gates[id] = { id, leaves, k: 0, to: 0, sec: 1, pos: [x, y + 1.5, z] };
   }
   /** Open or shut a gate. sec 0: at once, without a sound. */
-  setGate(id, open, sec = 3) { const g = this.gates[id]; if (!g) return; g.to = open ? 1 : 0; g.sec = sec; this.G.physics?.setEnabled?.('ch3.gate.' + id, !open); if (!(sec > 0)) { g.k = g.to; this._leaf(g); } else { this._play('gate_stone', g.pos, 0.9); this.G.events?.emit('camera:shake', { amp: 0.15, dur: sec * 0.7 }); this.G.fx?.burst?.('dust_land', { pos: new V3(...g.pos).setY(g.pos[1] - 1.4), scale: 1.2 }); } }
+  setGate(id, open, sec = 3) { const g = this.gates[id]; if (!g) return; g.to = open ? 1 : 0; g.sec = sec; this.G.physics?.setEnabled?.('ch3.gate.' + id, !open); if (!(sec > 0)) { g.k = g.to; this._leaf(g); } else { this._play('gate_stone', g.pos, 0.9); this.G.events?.emit('shake', { amp: 0.15, dur: sec * 0.7 }); this.G.fx?.burst?.('dust_land', { pos: new V3(...g.pos).setY(g.pos[1] - 1.4), scale: 1.2 }); } }
   _leaf(g) { const a = ease(g.k) * 1.5; g.leaves[0].rotation.y = a; g.leaves[1].rotation.y = -a; }
 
   // ---------------------------------------------------------------- the bells as the vajra sees them
@@ -49,10 +49,10 @@ export class Stage {
   }
   /** From the front the stop catches it and it only clanks. From behind it swings free and takes the pin with it. */
   struck(B, hit) {
-    const from = hit?.kind === 'recall' || (hit?.dir?.z ?? 0) > 0.2; if (from && !B.rung) { this.ring(B.w); return {}; } const f = from ? 1 : -1; B.v += f * (B.rung ? 0.9 : 0.35); B.cv -= f * 3; this._play(B.rung ? 'bell_large' : 'bell_touch', B.pos, B.rung ? 0.7 : 0.8); if (!B.rung) { this._play('vajra_bounce', B.pos, 0.5); this.G.events?.emit('ch3:clank', { bell: B.w }); } return {};
+    const from = hit?.kind === 'recall' || (hit?.dir?.z ?? 0) > 0.2; if (from && !B.rung) { this.ring(B.w); return {}; } const f = from ? 1 : -1; B.v += f * (B.rung ? 0.9 : 0.35); B.cv -= f * 3; this._play(B.rung ? 'bell_large' : 'bell_touch', B.pos, B.rung ? 0.7 : 0.8); if (!B.rung) { this._play('hit_bronze', B.pos, 0.6); this.G.events?.emit('ch3:clank', { bell: B.w }); } return {};
   }
   ring(w) {
-    const B = this.bells[w]; if (!B || B.rung) return; B.rung = true; B.v += 2.5; B.cv -= 5; this._play('bell_large', B.pos, 1.25); this._play('gate_stone', [B.s * 23.4, HALL.y + 1, -335], 0.6); this.G.fx?.burst?.('bell_ring_wave', { pos: B.pos.clone().setY(B.pos.y + 1), scale: 1.6 }); this.G.events?.emit('camera:shake', { amp: 0.22, dur: 0.7 });
+    const B = this.bells[w]; if (!B || B.rung) return; B.rung = true; B.v += 2.5; B.cv -= 5; this._play('bell_large', B.pos, 1.25); this._play('gate_stone', [B.s * 23.4, HALL.y + 1, -335], 0.6); this.G.fx?.burst?.('bell_ring_wave', { pos: B.pos.clone().setY(B.pos.y + 1), scale: 1.6 }); this.G.events?.emit('shake', { amp: 0.22, dur: 0.7 });
     this.tween(1.6, (k) => { B.lift = k; this._sluice(B); }, 0.35); this.flow(w, 13); this.G.events?.emit('ch3:bell', { bell: w, n: this.rungCount() });
   }
   rungCount() { return this.bells.filter((b) => b?.rung).length; }
@@ -60,14 +60,16 @@ export class Stage {
   /** Slag from hall w runs down its channel to the foot of the forge front. Resolves when it arrives. */
   flow(w, sec) { const b = this.ctx.court[w]; b?.fill?.(1, sec); for (const L of this.ctx.courtLights?.[w] || []) this.after(sec * L.at, () => L.h.light(1.6)); }
   // ---------------------------------------------------------------- the hammer
+  /** While the forge music plays, its sledge and his are one: he strikes on its talis. */
+  _score() { const A = this.G.audio, p = A?.music?.cur; return p?.c.id === 'forge' && A.ctx ? { t0: p.t0, now: A.ctx.currentTime, bar: p.c.bar } : null; }
   hammer(on) { if (on && !this.hammerOn) this.beat = 1; this.hammerOn = on; }
   _stroke() {
-    this.strokes++; this.pulse = 1; const G = this.G, P = G.player?.pos || G.camera?.position, src = _p.set(FORGE.anvil[0], FORGE.y + 1, FORGE.anvil[1]); if (P) { const d = src.distanceTo(P), k = Math.min(1, 26 / Math.max(1, d)); _o.copy(src).sub(P).multiplyScalar(k).add(P); G.audio?.play?.('forge_hammer', { pos: _o.clone(), gain: clamp(1.15 - d * 0.0052, 0.3, 1), rate: 0.97 + (this.strokes * 37 % 11) * 0.005 }); if (d < 45) G.fx?.burst?.('bronze_sparks', { pos: src.clone().setY(FORGE.y + 0.9), scale: 0.9 }); }
+    this.strokes++; this.pulse = 1; const G = this.G, P = G.player?.pos || G.camera?.position, src = _p.set(FORGE.anvil[0], FORGE.y + 1, FORGE.anvil[1]); if (P) { const d = src.distanceTo(P), k = Math.min(1, 26 / Math.max(1, d)); _o.copy(src).sub(P).multiplyScalar(k).add(P); G.audio?.play?.('forge_hammer', { pos: _o.clone(), gain: clamp(1.15 - d * 0.0052, 0.3, 1) * (this._score() ? 0.45 : 1), rate: 0.97 + (this.strokes * 37 % 11) * 0.005 }); if (d < 45) G.fx?.burst?.('bronze_sparks', { pos: src.clone().setY(FORGE.y + 0.9), scale: 0.9 }); }
     G.events?.emit('ch3:stroke', { n: this.strokes });
   }
   /** One of the three blows that make the vajra. The third rings every bell in the temple. */
   blow(i) {
-    const G = this.G, p = new V3(FORGE.anvil[0], FORGE.y + 1.05, FORGE.anvil[1]); this.pulse = 2.2; G.audio?.play?.('forge_hammer', { pos: p, gain: 1.5, rate: 0.9 - i * 0.03 }); G.fx?.burst?.('forge_strike', { pos: p, scale: 1 + i * 0.35 }); G.events?.emit('camera:shake', { amp: 0.25 + i * 0.12, dur: 0.6 }); this.tween(2.5, (k) => { this.ctx.blown = (1 - k) * 0.8 * i; }); if (i >= 3) { G.fx?.burst?.('reforge_storm', { pos: p, scale: 1 }); this.blown(); }
+    const G = this.G, p = new V3(FORGE.anvil[0], FORGE.y + 1.05, FORGE.anvil[1]); this.pulse = 2.2; G.audio?.play?.('forge_hammer', { pos: p, gain: 1.5, rate: 0.9 - i * 0.03 }); G.fx?.burst?.('forge_strike', { pos: p, scale: 1 + i * 0.35 }); G.events?.emit('shake', { amp: 0.25 + i * 0.12, dur: 0.6 }); this.tween(2.5, (k) => { this.ctx.blown = (1 - k) * 0.8 * i; }); if (i >= 3) { G.fx?.burst?.('reforge_storm', { pos: p, scale: 1 }); this.blown(); }
   }
   /** Every bell in the temple. */
   blown() { this.forged = true; for (const B of this.bells) if (B) { B.v += 1.6; B.cv -= 4; this._play('bell_large', B.pos, 0.9); } for (let i = 0; i < 9; i++) this.after(0.12 + i * 0.21, () => { const P = this.G.player?.pos; if (P) this._play('bell_small', new V3(P.x + Math.cos(i * 2.4) * 7, P.y + 4, P.z + Math.sin(i * 2.4) * 7), 0.5); }); }
@@ -79,7 +81,7 @@ export class Stage {
     this.tweens.length = 0; for (const B of this.bells) { if (!B) continue; const on = Array.isArray(bells) ? !!bells[B.w] : !!bells; B.rung = on; B.v = B.cv = B.a = B.ca = 0; B.lift = on ? 1 : 0; this._sluice(B); this._pose(B); const b = this.ctx.court[B.w]; b?.fill?.(on ? 1 : this.ctx.sluiceAt, 0); for (const L of this.ctx.courtLights?.[B.w] || []) on ? L.h.light(0.01) : L.h.douse(0.01); } this.power = this.rungCount() / 2; this.forged = false; this.setGate('mandapa', gate, 0); this.setGate('porch', porch, 0); this.hammer(hammer); this.ctx.blown = 0;
   }
   update(dt) {
-    this.t += dt; if (this.hammerOn && (this.beat -= dt) <= 0) { this.beat += HAMMER; this._stroke(); } this.pulse *= Math.exp(-dt * 3.2);
+    this.t += dt; if (this.hammerOn && (this.beat -= dt) <= 0) { const m = this._score(); this.beat += m ? m.bar / 4 - ((m.now - m.t0) % (m.bar / 4)) + 0.02 : HAMMER; this._stroke(); } this.pulse *= Math.exp(-dt * 3.2);
     for (let i = this.tweens.length - 1; i >= 0; i--) { const w = this.tweens[i]; w.t += dt; if (w.t < 0) continue; const k = w.sec > 0 ? Math.min(1, w.t / w.sec) : 1; w.fn(k); if (k >= 1) this.tweens.splice(i, 1); }
     for (const B of this.bells) { if (!B || Math.abs(B.a) + Math.abs(B.v) + Math.abs(B.ca) + Math.abs(B.cv) < 1e-3) continue; const h = Math.min(dt, 1 / 30); B.v += (-4.6 * Math.sin(B.a) - B.v * 0.16) * h; if (!B.rung && B.a < -0.05) { B.a = -0.05; B.v = Math.abs(B.v) * 0.3; } B.a += B.v * h; B.cv += (-16 * Math.sin(B.ca) - B.cv * 0.5 - B.v * 2.2) * h; B.ca += B.cv * h; if (Math.abs(B.ca) > 0.5) { B.ca = Math.sign(B.ca) * 0.5; if (B.rung && Math.abs(B.v) > 0.5 && this.t - (B.lt || 0) > 1) { B.lt = this.t; this._play('bell_large', B.pos, clamp(Math.abs(B.v) * 0.4, 0.1, 0.7)); } B.cv *= -0.35; } this._pose(B); }
     for (const g of Object.values(this.gates)) if (g.k !== g.to) { const s = dt / Math.max(0.01, g.sec); g.k = g.to > g.k ? Math.min(g.to, g.k + s) : Math.max(g.to, g.k - s); this._leaf(g); }

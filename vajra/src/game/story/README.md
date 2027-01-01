@@ -62,6 +62,7 @@ Also there:
 | call | does |
 |---|---|
 | `S.G`, `S.Abort`, `S.beat`, `S.resumed` | `resumed` is `null` in normal flow, else the id of the checkpoint the game came back to. |
+| `S.fresh` | the chapter was begun here, from *New game* or the chapter list. `resumed` is then the beat's own checkpoint, as it is after a death, so an opening scene asks `if (!S.resumed \|\| S.fresh)`. |
 | `S.on(event, fn)` | like `G.events.on`, removed when the beat ends. |
 | `S.cleanup(fn)` | called once when the beat ends in any way (done, death, skip). For handles you opened: lights, loops, effects. |
 | `S.spawnTask(async () => {...})` | a second thread that dies with the beat. Errors are logged, `Abort` is not. |

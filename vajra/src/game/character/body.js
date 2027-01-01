@@ -7,6 +7,7 @@ import Springs from './springs.js';
 import FootIK from './ik.js';
 import Face from './face.js';
 import CharacterMaterials from './materials.js';
+import Levels from './lod.js';
 const _v = new THREE.Vector3(), clamp = (x, a, b) => (x < a ? a : x > b ? b : x), wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 const ikOpts = { weight: 1, speed: 0 }, grime = { surface: '', speed: 0, exertion: 0, inWater: false };
 
@@ -19,7 +20,7 @@ export default class Body {
   _use(m, clips) {
     const G = this.G, P = this.p; this.model?.removeFromParent(); this.model = m; P.root.add(m); P.root.updateMatrixWorld(true); this.animator = new Animator(G, m, { clips: clips?.size ? clips : m.animations?.length > 5 ? m.animations : clips, events: this.events }); if (!clips?.size && !(m.animations?.length > 5)) hangArms(this.animator);
     const find = (n) => this.animator.bone(n) || m.getObjectByName(n), S = this.sockets; for (const [k, n, b] of [['handR', 'socket_hand_R', 'DEF-handR'], ['handL', 'socket_hand_L', 'DEF-handL'], ['back', 'socket_back', 'DEF-spine003'], ['hip', 'socket_hip', 'DEF-hips']]) { let o = find(n); if (!o) { o = new THREE.Object3D(); o.name = n; const q = find(b); (q || m).add(o); if (/hand/.test(n)) { o.position.set(0, 0.08, 0.01); o.rotation.x = Math.PI / 2; } } S[k] = o; }
-    m.traverse((o) => { if (o.isSkinnedMesh) { o.frustumCulled = false; o.castShadow = o.receiveShadow = true; } }); this.grime = new CharacterMaterials(G, m); this.springs = new Springs(G, P.root, this.animator); this.ik = new FootIK(G, P.root, this.animator); this.face = new Face(G, m); this.meshes = []; m.traverse((o) => { if (o.isMesh) this.meshes.push(o); });
+    m.traverse((o) => { if (o.isSkinnedMesh) { o.frustumCulled = false; o.castShadow = o.receiveShadow = true; } }); this.grime = new CharacterMaterials(G, m); this.springs = new Springs(G, P.root, this.animator); this.ik = new FootIK(G, P.root, this.animator); this.face = new Face(G, m); this.meshes = []; m.traverse((o) => { if (o.isMesh) this.meshes.push(o); }); this.levels = m.lod1?.length ? new Levels(m.lod1, 1.7) : null;
   }
   reset() { this.springs?.reset(); this.ik?.reset(); this.pv.copy(this.p.vel); this.acc.set(0, 0, 0); }
   footPos(f, out) { const b = this.animator.bone('DEF-toe' + f) || this.animator.bone('DEF-foot' + f); if (!b) return out.copy(this.p.view.pos); out.setFromMatrixPosition(b.matrixWorld); return out; }
@@ -44,13 +45,13 @@ export default class Body {
   }
   lateUpdate(dt) {
     const P = this.p, an = this.animator; if (Math.abs(this.dip) > 1e-4 && P.onGround) { const h = an.bone('DEF-hips'); if (h) { _v.set(0, this.dip, 0); h.parent.getWorldQuaternion(_q).invert(); h.position.add(_v.applyQuaternion(_q)); } }
-    P.root.updateMatrixWorld(true); const full = P.state === 'roll' || P.state === 'dodge' || P.state === 'knockdown' || P.state === 'jump' || P.state === 'fall' || !P.onGround; ikOpts.weight = full ? 0 : P.state === 'dead' ? 0 : P.puppet ? 0.7 : 1; ikOpts.speed = P.speed; if (dt > 0 || this.ik.w > 0) this.ik.update(dt, ikOpts); this.springs.update(dt);
+    P.root.updateMatrixWorld(true); const full = P.state === 'roll' || P.state === 'dodge' || P.state === 'knockdown' || P.state === 'jump' || P.state === 'fall' || !P.onGround; ikOpts.weight = full ? 0 : P.state === 'dead' ? 0 : P.puppet ? 0.7 : 1; ikOpts.speed = P.speed; if (dt > 0 || this.ik.w > 0) this.ik.update(dt, ikOpts); this.springs.update(dt); this.levels?.update(this.G);
   }
   attach(o, socket = 'handR') { this.sockets[socket]?.add(o); return o; }
   setVisible(k) { this.shown = !!k; if (this.model) this.model.visible = this.shown && !this.near; }
   /** The camera is inside her head room (a wall behind her back): do not draw her over the whole screen. */
   setNear(k) { this.near = k; if (this.model) this.model.visible = this.shown !== false && !k; }
-  debugState() { return { model: this.standIn ? 'stand-in' : 'hero_arani', springs: this.springs?.debugState(), ik: this.ik?.debugState(), look: [+this.lk.yaw.toFixed(2), +this.lk.pitch.toFixed(2)], dust: +(this.grime?.dust || 0).toFixed(2), wet: +(this.grime?.wet || 0).toFixed(2), kinds: [...new Set(this.grime?.list.map((e) => e.kind))] }; }
+  debugState() { return { model: this.standIn ? 'stand-in' : 'hero_arani', springs: this.springs?.debugState(), ik: this.ik?.debugState(), look: [+this.lk.yaw.toFixed(2), +this.lk.pitch.toFixed(2)], dust: +(this.grime?.dust || 0).toFixed(2), wet: +(this.grime?.wet || 0).toFixed(2), level: this.levels?.level, kinds: [...new Set(this.grime?.list.map((e) => e.kind))] }; }
 }
 const _q = new THREE.Quaternion();
 function spring(o, x, v, goal, k, dt) { const n = dt > 0.02 ? Math.ceil(dt / 0.02) : 1, h = dt / n; for (let i = 0; i < n; i++) { o[v] += (k * (goal - o[x]) - 2 * Math.sqrt(k) * o[v]) * h; o[x] += o[v] * h; } }

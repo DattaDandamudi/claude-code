@@ -20,7 +20,7 @@ export default {
       yield lead; yield* C.say(key, hush);
     }
     // the fire goes out. Dusk; dry leaves; she is asleep with her face to the last of the sun
-    yield C.black(1, 0.7); B = null; C.still(null); fire.stop(1.2); C.loop('amb_dusk', { gain: 0.5, fade: 2 }); C.mood('ch1_dusk', 0); H.mark([0, 0, 34], PI); const up = H.clip('GetUp', { fade: 0, speed: 0.001 }); yield 0.35; H.face('dead', 0.9);
+    yield C.black(1, 0.7); B = null; C.still(null); fire.stop(1.2); C.loop('amb_insects', { gain: 0.5, fade: 2 }); C.mood('ch1_dusk', 0); H.mark([0, 0, 34], PI); const up = H.clip('GetUp', { fade: 0, speed: 0.001 }); yield 0.35; H.face('dead', 0.9);
     C.shot({ pos: [[0.95, 0.42, 34.9], [0.85, 0.46, 34.55]], look: H.frame(0.06), fov: [32, 30], sec: 6, stop: 2, focus: (o) => H.head(o), hand: 0.35, lag: 0.3 }); C.black(0, 1.6); yield 0.9; const L = C.line('pro.dad.07'); yield Math.max(1.4, C.len('pro.dad.07') * 0.52); H.face('calm'); yield 0.4; H.clip('GetUp', { fade: 0.3, speed: 0.62, hold: false }); void up; yield 1.5;
     C.shot({ pos: [[1.7, 0.8, 37.2], [0.8, 1.45, 37.4]], look: [[-0.2, 0.9, 32], [-0.4, 1.4, 24]], fov: [42, 48], sec: 4.5, stop: 5.6, focus: (o) => H.head(o), hand: 0.5, ease: 'inout' }); yield L; yield 1.7; H.rest(0.6); H.look([-2, 1.4, 10]); yield 1;
   },

@@ -98,7 +98,7 @@ function sweepTri(ox, oy, oz, dx, dy, dz, r, T, o, max) {
 export default class Physics {
   static id = 'physics';
   constructor(G) {
-    this.G = G; this.entries = []; this.on = new Uint8Array(1024); this.pending = []; this.islands = []; this.movers = []; this.building = new Map(); this.ready = Promise.resolve(); this.buildMs = 0;
+    this.G = G; this.entries = []; this.free = []; /* slots of chapters that are gone */ this.on = new Uint8Array(1024); this.pending = []; this.islands = []; this.movers = []; this.building = new Map(); this.ready = Promise.resolve(); this.buildMs = 0;
     this.cap = 512; this.cT = new Float64Array(this.cap * 9); this.cN = new Float64Array(this.cap * 3); this.cI = new Uint32Array(this.cap); this.cn = 0; // candidate triangles near the body being moved
     this.stats = { moves: 0, casts: 0, maxCandidates: 0 }; this._terrain = null; const B = G?.layout?.ZONES?.baori; this._pit = B ? { x: B.x, z: B.z, h: B.half } : null;
   }
@@ -108,13 +108,13 @@ export default class Physics {
     if (!geometry?.attributes?.position) { console.warn('[physics] addStatic without geometry', id); return { remove() {}, enable() {} }; }
     const M = matrix ? (matrix.elements || matrix) : m1.identity().elements, e = { geometry, m: Float64Array.from(M), surface: surface || geometry.userData?.surface || 'stone', id, chapter: chapter || this.G?.layout?.chapterAt?.(M[14]) || 1 };
     const i = this._entry(e); this.pending.push(i);
-    return { index: i, remove: () => { this.on[i] = 0; }, enable: (b) => { this.on[i] = b ? 1 : 0; } };
+    return { index: i, remove: () => { if (this.entries[i] === e) this.on[i] = 0; }, enable: (b) => { if (this.entries[i] === e) this.on[i] = b ? 1 : 0; } }; // a slot may belong to somebody else by then
   }
-  _entry(e) { const i = this.entries.push(e) - 1; if (i >= this.on.length) { const n = new Uint8Array(this.on.length * 2); n.set(this.on); this.on = n; } this.on[i] = 1; return i; }
+  _entry(e) { let i = this.building.size ? undefined : this.free.pop(); /* not while a worker still bakes old numbers in */ if (i === undefined) i = this.entries.push(e) - 1; else this.entries[i] = e; if (i >= this.on.length) { const n = new Uint8Array(this.on.length * 2); n.set(this.on); this.on = n; } this.on[i] = 1; return i; }
   _each(id, fn) { let n = 0; for (let i = 0; i < this.entries.length; i++) if (this.entries[i] && this.entries[i].id === id) { fn(i); n++; } return n; }
   removeStatic(id) { if (id && typeof id === 'object' && id.remove) { id.remove(); return 1; } for (let i = this.movers.length - 1; i >= 0; i--) if (this.movers[i].id === id) this.movers.splice(i, 1); return this._each(id, (i) => { this.on[i] = 0; }); }
   setEnabled(id, b) { return this._each(id, (i) => { this.on[i] = b ? 1 : 0; }); }
-  removeChapter(ch) { this.islands = this.islands.filter((s) => s.chapter !== ch); for (let i = 0; i < this.entries.length; i++) if (this.entries[i]?.chapter === ch && !this.entries[i].mover) { this.on[i] = 0; this.entries[i] = null; } this.pending = this.pending.filter((i) => this.entries[i]); }
+  removeChapter(ch) { this.islands = this.islands.filter((s) => s.chapter !== ch); for (let i = 0; i < this.entries.length; i++) if (this.entries[i]?.chapter === ch && !this.entries[i].mover) { this.on[i] = 0; this.entries[i] = null; this.free.push(i); } this.pending = this.pending.filter((i) => this.entries[i]); }
 
   build({ sync } = {}) {
     if (!this.pending.length) return this.ready;
@@ -359,7 +359,7 @@ export default class Physics {
 
   get triangles() { let n = 0; for (const s of this.islands) n += s.count; return n; }
   get bytes() { let n = 0; for (const s of this.islands) n += s.bytes; return n; }
-  debugState() { return { islands: this.islands.length, tris: this.triangles, statics: this.entries.length, kb: Math.round(this.bytes / 1024), buildMs: Math.round(this.buildMs), building: this.building.size, maxCandidates: this.stats.maxCandidates }; }
+  debugState() { return { islands: this.islands.length, tris: this.triangles, statics: this.entries.length - this.free.length, slots: this.entries.length, movers: this.movers.length, kb: Math.round(this.bytes / 1024), buildMs: Math.round(this.buildMs), building: this.building.size, maxCandidates: this.stats.maxCandidates }; }
 }
 
 function args(o, x, y, z, max, r) { A[0] = o.x; A[1] = o.y; A[2] = o.z; A[3] = x; A[4] = y; A[5] = z; A[6] = max; A[7] = r; }

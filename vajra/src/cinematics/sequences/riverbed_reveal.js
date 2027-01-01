@@ -8,7 +8,7 @@ export default {
     const H = C.hero, st = ctx.stage, [x, , z] = REVEAL.pos, y = C.ground(x, z, -2), head = (o) => H.head(o); H.mark([x - 0.1, y, z + 3.1], YAW); H.look([x + 0.1, y, z - 1.5]); C.music('silence', { fade: 2 });
     // in front of her, walking backwards; her eyes on the cracked mud
     C.shot({ pos: [[x + 0.55, y + 1.42, z - 0.9], [x + 0.62, y + 1.36, z - 2.15]], look: H.frame(), lag: 0.25, fov: 33, sec: 3.2, ease: 'soft', focus: head, stop: 2.2, hand: 0.7, see: [head] }); H.walk([x, y, z], { speed: 1.3, yaw: YAW });
-    yield 1.5; st?.wakeCoil?.(1, 11); C.sfx('coil_slide', { gain: 0.7 }); C.loop('amb_coil', { gain: 0.35, fade: 3 }); C.shake(0.16, 3.2, 7); yield 0.5; C.fx('dust_land', { pos: [x - 2.5, y, z - 1], scale: 1.2 }); H.look(PEAK); H.face('awe', 1); yield 1.1;
+    yield 1.5; st?.wakeCoil?.(1, 11); C.sfx('rock_fall', { gain: 0.6, rate: 0.55 }); C.loop('amb_coil', { gain: 0.35, fade: 3 }); C.shake(0.16, 3.2, 7); yield 0.5; C.fx('dust_land', { pos: [x - 2.5, y, z - 1], scale: 1.2 }); H.look(PEAK); H.face('awe', 1); yield 1.1;
     // what she sees
     C.shot({ pos: [H.from(0.85, 1.05, -2.7), H.from(0.62, 1.32, -2.2)], look: [[2, 70, -780], [4, 122, -780]], fov: [33, 31], sec: 6.5, focus: 90, stop: 5.6, hand: 0.5, see: [head] }); yield 1; yield* C.say('ch1.ara.06', 0.3);
     // and through a long lens: one length of it, sliding behind the stone

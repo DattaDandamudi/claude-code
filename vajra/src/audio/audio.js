@@ -10,7 +10,7 @@
 import { Graph, db } from './graph.js';
 import { Banks } from './bank.js';
 import { impulse } from './space.js';
-import { Voices } from './voices.js';
+import { Voices } from './voices.js'; import { VoBank } from './vobank.js';
 import { Music } from './music.js';
 import { Beds } from './beds.js';
 import { Captions } from './captions.js';
@@ -19,7 +19,7 @@ const GEST = ['pointerdown', 'pointerup', 'mousedown', 'touchend', 'keydown', 'g
 export default class Audio_ {
   static id = 'audio';
   constructor(G) {
-    this.G = G; this.ctx = null; this.graph = null; this.banks = new Banks(); this.voices = new Voices(this); this.music = new Music(this); this.beds = new Beds(this); this.captions = new Captions(this); this.me = { x: 0, y: 0, z: 0 }; this.frame = 0; this.loops = new Set(); this.kept = {}; this.direct = new Map(); this.autos = new Map(); this.boss = ''; this.inside = false; this.fighting = false; this._k = 0; this._heat = 0; this.worldOn = false; this.state_ = ''; this.hidden = false; this.lines = new Map(); this.voNow = null; this.flat = false; this.errors = 0;
+    this.G = G; this.ctx = null; this.graph = null; this.banks = new Banks(); this.recs = new VoBank(); this.voices = new Voices(this); this.music = new Music(this); this.beds = new Beds(this); this.captions = new Captions(this); this.me = { x: 0, y: 0, z: 0 }; this.frame = 0; this.loops = new Set(); this.kept = {}; this.direct = new Map(); this.autos = new Map(); this.boss = ''; this.inside = false; this.fighting = false; this._k = 0; this._heat = 0; this.worldOn = false; this.state_ = ''; this.hidden = false; this.lines = new Map(); this.voNow = null; this.flat = false; this.errors = 0;
   }
   async init() {
     const G = this.G; try { await this.banks.open(); } catch (e) { console.warn('[audio]', e.message); } wire(this); this.music.open(); this.banks.load('core');
@@ -59,7 +59,7 @@ export default class Audio_ {
     if (this.lines.get(key) && this.now() - this.lines.get(key).t < 0.25) return this.lines.get(key).p; const p = this._vo(key, o); this.lines.set(key, { t: this.now(), p }); return p; }
   line(key) { const t = this.now(); setTimeout(() => { const l = this.lines.get(key); if (!l || l.t < t - 0.25) this.vo(key); }, 60); } // dialogue code normally calls vo() itself; this is the safety net
   async _vo(key, o) {
-    const no = { played: false, dur: 0 }; if (!this.ctx || !key) return no; const lang = this.G.settings?.voiceLanguage || 'en', get = async (l) => { const r = await fetch(`assets/audio/vo/${l}/${key}.mp3`); if (!r.ok) throw 0; const a = await r.arrayBuffer(); return new Promise((ok, bad) => { const q = this.ctx.decodeAudioData(a, ok, bad); q?.then?.(ok, bad); }); };
+    const no = { played: false, dur: 0 }; if (!this.ctx || !key) return no; const lang = this.G.settings?.voiceLanguage || 'en', get = async (l) => { const a = await this.recs.get(l, key); this.recs.warm(l, this.G.chapter || 1); return new Promise((ok, bad) => { const q = this.ctx.decodeAudioData(a, ok, bad); q?.then?.(ok, bad); }); };
     this.voMiss ||= new Set(); let b = null; for (const l of lang === 'en' ? ['en'] : [lang, 'en']) { if (this.voMiss.has(l + key)) continue; try { b = await get(l); break; } catch { this.voMiss.add(l + key); } } if (!b) return no; this.voStop(0.12);
     const ctx = this.ctx, s = ctx.createBufferSource(), g = ctx.createGain(); s.buffer = b; g.gain.value = o.gain ?? 1; let end = g; if (o.pos && !this.flat && ctx.createStereoPanner) { const e = this.voices.ears, m = this.G.camera?.matrixWorld?.elements, x = o.pos.x - e.x, y = o.pos.y - e.y, z = o.pos.z - e.z, l = Math.hypot(x, y, z) || 1, pan = m ? (m[0] * x + m[1] * y + m[2] * z) / l * 0.45 * Math.min(1, l / 2) : 0; if (Number.isFinite(pan)) { end = ctx.createStereoPanner(); end.pan.value = pan; g.connect(end); } } s.connect(g); end.connect(this.graph.bus.voice); // leans towards the speaker, never fades with distance
     if ((o.wet ?? 0.18) > 0) { const w = ctx.createGain(); w.gain.value = o.wet ?? 0.18; g.connect(w).connect(this.graph.rev.input); } const me = this.voNow = { s, g, key }; this.graph.duck('vo', { music: -9, amb: -6, sfx: -3, hold: b.duration, attack: 0.15, release: 0.9 });
@@ -76,8 +76,8 @@ export default class Audio_ {
   heat(k) { this._heat = Math.min(1, this._heat + k); }
   idle(boss) { this.keep('idle', null, 1.2); this.keep('idle2', null, 1.2); if (!boss) return; const P = this.G.boss?.active?.pos || this.G.boss?.active?.origin || null; if (this.has(`${boss}_idle`)) this.keep('idle', `${boss}_idle`, { pos: P, fade: 1 }); if (boss === 'vritra') { this.keep('idle', 'vritra_breath', { pos: P, fade: 2 }); this.keep('idle2', 'vritra_scales', { pos: P, fade: 2, gain: 0.55 }); } }
   need(boss) { if (this.banks.man?.banks[boss]) this.banks.load(boss); }
-  chapter(n) { const B = this.banks.man?.banks || {}; for (const b in B) { const on = B[b].on; if (!on) continue; if (on.includes(n)) this.banks.load(b); else if (!on.includes(n - 1)) this.banks.drop(b); } if (n === 4 || n === 1) this.banks.load('storm'); this._rooms = { 1: ['open'], 2: ['rim', 'well'], 3: ['rim', 'hall', 'forge'], 4: ['open', 'summit', 'coil'] }[n] || []; this.worldOn = true; this.fighting = false; setTimeout(() => this.music.warm(['st_checkpoint', 'st_perfect_recall', 'st_death', 'st_discovery', 'st_card' + n, 'st_victory']), 1500); this.music.state(this.state_ === 'title' ? 'title' : 'explore', { intensity: 0 }); }
-  gameState(s) { const was = this.state_; this.state_ = s; if (s === 'title' || s === 'menu') { this.worldOn = true; this.music.state('title'); } else if (/^credit/.test(s || '')) { this.music.state('credits'); } else if (s === 'play' && was === 'title') this.music.state('explore', { intensity: 0 }); }
+  chapter(n) { const B = this.banks.man?.banks || {}; for (const b in B) { const on = B[b].on; if (!on) continue; if (on.includes(n)) this.banks.load(b); else if (!on.includes(n - 1)) this.banks.drop(b); } if (n === 4 || n === 1) this.banks.load('storm'); setTimeout(() => this.recs.warm(this.G.settings?.voiceLanguage || 'en', this.G.chapter || n), 2500); this._rooms = { 1: ['open'], 2: ['rim', 'well'], 3: ['rim', 'hall', 'forge'], 4: ['open', 'summit', 'coil'] }[n] || []; this.worldOn = true; this.fighting = false; setTimeout(() => this.music.warm(['st_checkpoint', 'st_perfect_recall', 'st_death', 'st_discovery', 'st_card' + n, 'st_victory']), 1500); this.music.state(/^(?:title|menu)$/.test(this.state_) ? 'title' : /^credit/.test(this.state_ || '') ? 'credits' : 'explore', { intensity: 0 }); }
+  gameState(s) { const was = this.state_; this.state_ = s; if (s === 'title' || s === 'menu') { this.worldOn = true; this.music.state('title'); } else if (/^credit/.test(s || '')) { this.music.state('credits'); } else if (/^play/.test(s || '') && /^(?:title|credits)$/.test(this.music.want?.name || '')) this.music.state('explore', { intensity: 0 }); }
   onChapter(id) { this.beds.mood = { 1: 'ch1_dusk', 2: 'ch2_bluehour', 3: 'ch3_night', 4: 'ch4_climb' }[id] || this.beds.mood; this.chapter(id); }
   update(dt) {
     const G = this.G, real = Math.min(0.1, this.offline ? dt : G.realDt || dt || 0.016); this.frame++; if (!this.ctx || !this.graph) return; const g = this.graph, now = this.ctx.currentTime;

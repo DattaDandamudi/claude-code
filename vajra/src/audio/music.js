@@ -11,7 +11,7 @@ export class Music {
       this.ok = Object.keys(this.cues).length > 0; if (this.want) { const w = this.want; this.want = null; this.state(w.name, w.o); } return this.ok; } catch { return false; }
   }
   find(name) {
-    if (!name || name === 'silence' || name === 'none') return null; const ch = this.A.G.chapter || 1, c = this.cues, boss = this.A.G.boss?.active?.id || this.A.boss || ''; if (c[name]) return c[name];
+    if (!name || name === 'silence' || name === 'none') return null; const ch = this.A.G.chapter || 1, c = this.cues, boss = this.A.G.boss?.active?.id || this.A.boss || ''; if (c[name]) return c[name]; if (name === 'boss' && boss) for (let p = this.A.phase || 1; p > 0; p--) if (c[`${boss}_p${p}`]) return c[`${boss}_p${p}`]; // the phase's own music, or that of the phase before
     const alt = { explore: ['ambient', 'calm'], combat: ['battle', 'fight'], boss: [`boss_${boss}`, `${boss}_p${this.A.phase || 1}`, `${boss}_p1`, boss, 'combat'], title: ['menu', 'theme'], credits: ['release', 'title'], release: ['ending', 'credits'], tension: ['explore'], victory: ['release', 'explore'] }[name] || [];
     for (const n of [name, ...alt]) for (const k of [`ch${ch}_${n}`, n, `${n}_ch${ch}`, boss && `${boss}_${n}`]) if (k && c[k]) return c[k]; for (const k in c) if (k.startsWith(`ch${ch}_`) && k.includes(name)) return c[k]; const kinds = { combat: ['combat', 'boss'], boss: ['boss', 'combat'], explore: ['explore'] }[name]; if (kinds) for (const kd of kinds) for (const k in c) if (c[k].kind === kd && c[k].chapter === ch) return c[k]; return null;
   }

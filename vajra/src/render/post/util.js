@@ -1,5 +1,4 @@
 // Small helpers shared by the post passes. Nothing here is needed outside render/passes and render/post.
-import { PRESETS } from '../quality.js';
 import * as THREE from 'three';
 
 export const clamp = (x, a, b) => (x < a ? a : x > b ? b : x), lerp = (a, b, k) => a + (b - a) * k, smooth = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
@@ -27,5 +26,5 @@ export function warm(p, materials, target) {
 }
 /** A setting that may be missing. */
 export const setting = (G, k, d) => { let v; try { v = G.settings?.get?.(k); } catch { /* no settings */ } return v === undefined || v === null ? d : typeof v === 'boolean' ? +v : v; };
-/** Does the quality tier allow an effect? A settings default (dof: true, motionBlur: .5) replaces a preset's 0 in resolveQuality, so a tier that switched something off has to be asked itself. */
-export const tier = (q, key) => PRESETS[q.name]?.[key] !== 0;
+/** Does the quality allow an effect? resolveQuality keeps what a preset leaves out at 0 unless the player switched it on. */
+export const tier = (q, key) => q[key] !== 0;

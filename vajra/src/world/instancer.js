@@ -98,11 +98,11 @@ export default class Instancer {
     let gltf = null; const A = this.G.assets;
     try { if (A?.model && (A.has?.(id) ?? true)) { gltf = await A.model(id); if (gltf?.placeholder) gltf = null; } gltf ||= await this._fallbackLoad(id); // not in the manifest yet: ask the server
     } catch (e) { console.warn(`[instancer] kit ${id} not available, using stand-ins: ${e?.message || e}`); }
-    const root = gltf?.scene || gltf, pieces = new Map(); if (root?.isObject3D) this._indexKit(root, pieces); return { id, pieces, missing: !pieces.size };
+    const root = gltf?.scene || gltf, pieces = new Map(); if (root?.isObject3D) this._indexKit(root, pieces); return { id: id.replace(/__.*/, ''), pieces, missing: !pieces.size }; // kit_temple__b is a part of kit_temple
   }
   async _fallbackLoad(id) {
     const [{ GLTFLoader }, { MeshoptDecoder }] = await Promise.all([import('three/addons/loaders/GLTFLoader.js'), import('three/addons/libs/meshopt_decoder.module.js')]);
-    const r = await fetch(`assets/models/${id}.glb`); if (!r.ok) throw new Error(`HTTP ${r.status}`); const l = new GLTFLoader(); l.setMeshoptDecoder(MeshoptDecoder); const k = typeof this.G.mat?.loader === 'function' ? await this.G.mat.loader() : null; if (k) l.setKTX2Loader(k); return l.parseAsync(await r.arrayBuffer(), 'assets/models/');
+    const r = await fetch(`assets/models/${id}.glb`); if (!r.ok) throw new Error(`HTTP ${r.status}`); const l = new GLTFLoader(); l.setMeshoptDecoder(MeshoptDecoder); const k = typeof this.G.mat?.loader === 'function' ? await this.G.mat.loader() : null; if (k) l.setKTX2Loader(k); return l.parseAsync(await (await import('../core/assets.js')).unzip(await r.arrayBuffer()), 'assets/models/');
   }
   _indexKit(root, pieces) {
     root.updateMatrixWorld(true); const get = (n) => { let p = pieces.get(n); if (!p) pieces.set(n, (p = { name: n, lods: [], col: [], sockets: [], inv: null })); return p; };
@@ -136,7 +136,7 @@ export default class Instancer {
     this._bounds(p, new THREE.Box3(new THREE.Vector3(-w / 2, 0, -d / 2), new THREE.Vector3(w / 2, h, d / 2))); this.placeholders.add(`${kit.id}/${name}`); kit.pieces.set(name, p); return p;
   }
   _material(name) { const M = this.G.mat; let m = null; try { if (M?.has?.(name) ?? true) m = M?.get?.(name); } catch { /* library not ready */ } if (!m) { m = this._mats.get(name); if (!m) { const a = ALBEDO[name] || [.4, .35, .3]; m = new THREE.MeshStandardMaterial({ color: new THREE.Color(...a), roughness: .85 }); m.name = name; this._mats.set(name, m); } } return m; }
-  async _piece(id) { const i = id.indexOf('/'), kit = await this.kit(id.slice(0, i)), name = id.slice(i + 1); return kit.pieces.get(name) || (kit.missing || (console.warn(`[instancer] no piece ${id}`), true) ? this._standIn(kit, name) : null); }
+  async _piece(id) { const i = id.indexOf('/'), name = id.slice(i + 1), base = id.slice(0, i), kit = await this.kit(this.G.assets?.home?.(base, name) || base); return kit.pieces.get(name) || (kit.missing || (console.warn(`[instancer] no piece ${id}`), true) ? this._standIn(kit, name) : null); }
   async piece(id) { const p = await this._piece(id); return { size: p.size, center: p.center, radius: p.radius, sockets: p.sockets, triangles: p.lods.map((l) => l.tris), standIn: !!p.standIn }; }
 
   // ---- placement ---------------------------------------------------------------------------------------------------------------------------------------
@@ -165,7 +165,7 @@ export default class Instancer {
   async commit(chapter) {
     const list = this.pending.filter((h) => h.chapter === chapter && !h.removed); this.pending = this.pending.filter((h) => h.chapter !== chapter); if (!list.length) return this.chapters.get(chapter) || null;
     const names = [...new Set(list.map((h) => h.id))], pieces = new Map(await Promise.all(names.map(async (n) => [n, await this._piece(n)]))); for (const h of list) h.piece = pieces.get(h.id);
-    const stat = list.filter((h) => !h.opts.dynamic); for (const h of list) if (h.opts.dynamic) { h.object = await this.spawn(h.id); this._applyMatrix(h); (this.world?.chapterGroup?.(chapter) || this.group).add(h.object); if (!h.visible) h.object.visible = false; }
+    const stat = list.filter((h) => !h.opts.dynamic); for (const h of list) if (h.opts.dynamic) { h.object = await this.spawn(h.id); this._applyMatrix(h); if (this.world?.add) this.world.add(h.object, chapter); else this.group.add(h.object); /* not put up when the chapter was left while it loaded */ if (!h.visible) h.object.visible = false; }
     const old = this.chapters.get(chapter), C = this._bake(chapter, old ? old.list.filter((h) => !h.removed).concat(stat) : stat); if (old) this._free(old); this.chapters.set(chapter, C); this._collide(list, chapter); this._proxies(C, chapter);
     for (const h of list) if (h.opts.lamps) for (const s of h.sockets('lamp')) { const l = this.world?.light?.({ type: 'diya', chapter, ...(typeof h.opts.lamps === 'object' ? h.opts.lamps : {}), pos: s.pos }); if (l) h.lights.push(l); }
     this.frame = -1; return C;

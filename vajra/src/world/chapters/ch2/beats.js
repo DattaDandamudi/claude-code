@@ -37,7 +37,7 @@ export const beats = [
     setup() { stage()?.set({}); },
     async run(S) {
       const G = S.G; G.enemies?.prepare?.({ husk: 5, spitter: 2, brute: 1 }); S.music('explore');
-      if (!S.resumed) {
+      if (S.resumed !== 'ch2_look') { // until she has stood at the edge, the look over it is still to come
         S.objective('obj.ch2.look', { at: [0, 0, -152] }); await S.reach('ch2.gate');
         await cine(S, 'baori_reveal', async () => { S.objective(null); const g = glide(S, [[[0, 1.5, -149.5], [0, 1.2, -170], 42], [[0, 2.6, -156.2], [0, -9, -196], 50], [[-3.5, 1.2, -159.5], [2, -13, -194], 56]], 12); g.catch(() => {}); await S.wait(4.5); await S.say('ch2.ara.01'); await S.wait(0.8); await S.say('ch2.dad.01'); await g; });
         S.checkpoint('ch2_look', { pos: [0, 0.05, -154.4], yaw: PI });

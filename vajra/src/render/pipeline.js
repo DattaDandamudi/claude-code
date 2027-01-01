@@ -55,7 +55,7 @@ export default class Pipeline {
       swap: () => this.swap(), swapOut: () => this.swapOut(), copyScene: () => this.copyScene(), depthTo: (rt, on) => this.depthTo(rt, on), viewMatrix: this.m.view, projMatrix: this.m.proj, projMatrixJittered: this.m.projJ, invProj: this.m.invProj, invView: this.m.invView, viewProj: this.m.vp, invViewProj: this.m.ivp, prevViewProj: this.m.pvp, prevInvViewProj: this.m.pivp, prevViewMatrix: this.m.pview, cameraPos: this.camPos,
       sun: this.env.sun, shadow: { map: null, blockers: null, heroMap: null, matrices: [], splits: [], glsl: SHADOW }, env: { tex: null, glsl: ENV, sh: this.env.sh, state: this.env.state }, blueNoise: bn, noiseTex: null, wetness: 0, exposureEstimate: 1, hdrPrev: null };
     addEventListener('resize', () => { this.needSize = true; }); G.events.on('gl:restored', () => { this.rebuild = true; });
-    G.events.on('settings:changed', () => { this.needQuality = true; }); G.events.on('cine:start', () => this.requestCut()); G.events.on('cine:end', () => this.requestCut()); G.events.on('chapter:enter', () => this.requestCut());
+    G.events.on('settings:changed', () => { this.needQuality = true; }); // cuts: whoever jumps the camera says so, and a jump of more than 4 m in one frame is taken for one (beginFrame). Walking from one chapter into the next is not a cut, nor is a cutscene that glides in
   }
   // ---------------------------------------------------------------- set-up
   async init() {
@@ -230,7 +230,7 @@ export default class Pipeline {
   capture(type = 'image/png', quality) { this.render(1 / 60); return this.canvas.toDataURL(type, quality); }
   estimateVRAM() {
     let b = this.vram.shadow; for (const { rt, mips } of this.rts.values()) { for (const t of rt.textures) b += rt.width * rt.height * (BYTES[t.type] || 1) * (CH[t.format] || 4) * (mips ? 1.33 : 1); if (rt.depthTexture) b += rt.width * rt.height * 4; } b += this.env.size ** 2 * 6 * 8 * 2.66; const targets = b;
-    const seen = new Set(); let tb = 0, gb = 0; const tex = (t) => { if (!t?.isTexture || seen.has(t) || t.isRenderTargetTexture) return; seen.add(t); if (t.isCompressedTexture && t.mipmaps?.length) { for (const m of t.mipmaps) tb += m.data?.byteLength || (m.width * m.height); } else { const i = t.image; if (i?.width) tb += i.width * i.height * 4 * (t.generateMipmaps ? 1.33 : 1); } };
+    const seen = new Set(); let tb = 0, gb = 0; const tex = (t) => { if (!t?.isTexture || seen.has(t) || t.isRenderTargetTexture) return; seen.add(t); if (t.userData.bytes) tb += t.userData.bytes; else if (t.isCompressedTexture && t.mipmaps?.length) { for (const m of t.mipmaps) tb += m.data?.byteLength || (m.width * m.height); } else { const i = t.image; if (i?.width) tb += i.width * i.height * 4 * (t.generateMipmaps ? 1.33 : 1); } };
     this.G.scene.traverse((o) => { const ms = o.material ? (Array.isArray(o.material) ? o.material : [o.material]) : null; if (!ms) return; for (const m of ms) { for (const k in m) if (m[k]?.isTexture) tex(m[k]); } const g = o.geometry; if (g && !seen.has(g)) { seen.add(g); for (const k in g.attributes) gb += g.attributes[k].array?.byteLength || 0; if (g.index) gb += g.index.array.byteLength; } if (o.isInstancedMesh) gb += o.instanceMatrix.array.byteLength; });
     const MB = (x) => Math.round(x / 1048576); return { targetsMB: MB(targets), texturesMB: MB(tb), geometryMB: MB(gb), totalMB: MB(targets + tb + gb) };
   }

@@ -13,7 +13,7 @@
 //   use          'mesh' | 'batched' | 'skinned' ...: any word gives a separate instance (three re-hashes programs when kinds of mesh share a material)
 //   unique       true: a fresh uncached material that is yours to animate and dispose
 // Also: names, has(name), info(name) -> parameters, average(name) -> {color:[r,g,b] linear, rough, metal} for ray tracing and particles, surface(name) -> footstep tag,
-//   ready(names?) -> Promise once those textures are on the GPU, preload(names), textures(name) -> Promise<{col,nrm,arm}>, evict(name), reload(), debugState().
+//   ready(names?) -> Promise once those textures are on the GPU, preload(names), textures(name) -> Promise<{col,nrm,arm}>, evict(name), sweep(root, files), reload(), debugState().
 // The maps are stored bottom row first: texture v up = image up = normal map green, so any UVs or world axes light correctly with a positive normalScale.
 // The trim sheet is the exception (top row first, sampled by glTF UVs as they are); this file negates its normalScale.y.
 import * as THREE from 'three';
@@ -55,7 +55,7 @@ export default class MaterialLibrary {
   static id = 'mat';
   constructor(G) {
     this.G = G; this.defs = {}; this.sets = new Map(); this.cache = new Map(); this.early = []; this.queue = []; this._patch = null; this._loader = null; this.failed = new Set(); this.files = new Map(); this.stale = new Set(); this.loaded = false; this.fallback = false;
-    this.maxSize = 2048; this.anisotropy = 8;
+    this.maxSize = 2048; this.anisotropy = 8; this.gone = new Set(); this.tick = 0; // gone: evicted by sweep()
   }
 
   async init() {
@@ -89,7 +89,7 @@ export default class MaterialLibrary {
 
   get(name, opts = {}) {
     if (opts.unique) return this.build(name, opts);
-    const k = name + '|' + keyOf(opts); let m = this.cache.get(k); if (!m) this.cache.set(k, m = this.build(name, opts)); return m;
+    const k = name + '|' + keyOf(opts); let m = this.cache.get(k); if (!m) this.cache.set(k, m = this.build(name, opts)); if (this.gone.size) this.back(name); return m;
   }
   patch(material, opts = {}) {
     if (!this.loaded) { this.early.push(() => this.patch(material, opts)); return material; }
@@ -177,7 +177,7 @@ export default class MaterialLibrary {
       done();
     }
   }
-  update() { if (this.queue.length) this.drain(UPLOAD_BYTES); }
+  update() { if (this.queue.length) this.drain(UPLOAD_BYTES); if (this.gone.size && ++this.tick % 120 === 0) this.wake(this.G.scene); }
 
   textures(name) { const d = this.defs[name]; if (!d) return Promise.reject(new Error('unknown material ' + name)); return this.load(this.set(name, d)).then((s) => ({ col: s.current('col'), nrm: s.current('nrm'), arm: s.current('arm') })); }
   preload(names) { return Promise.all((names || this.names).filter((n) => this.defs[n]).map((n) => this.load(this.set(n, this.defs[n])))); }
@@ -187,6 +187,12 @@ export default class MaterialLibrary {
     const s = this.sets.get(name); if (!s) return; s.gen++; const old = MAPS.map((k) => s.tex[k]).filter(Boolean); s.tex = { col: null, nrm: null, arm: null }; s.promise = null; s.state = 'idle'; s.bytes = 0; for (const u of s.users) this.assign(s, u);
     for (const t of old) { if ([...this.sets.values()].some((q) => MAPS.some((k) => q.tex[k] === t))) continue; for (const v of t.__views?.values() || [t]) v.dispose(); this.files.delete(t.name); this.stale.add(t.name); }
   }
+  /** Names of the library materials anything under `root` wears, seen or not. */
+  worn(root, out = new Set()) { root.traverse((o) => { const m = o.material; if (Array.isArray(m)) { for (const q of m) if (q.userData.library) out.add(q.userData.library); } else if (m?.userData?.library) out.add(m.userData.library); }); return out; }
+  /** A chapter is left behind: evict the materials all of whose files are among `files` and that nothing in the world wears. They come back by themselves when asked for, or worn, again. Returns bytes. */
+  sweep(root, files) { const F = new Set(files), live = this.worn(root); let n = 0; for (const s of this.sets.values()) if (s.state === 'ready' && !live.has(s.name) && MAPS.every((k) => !s.files[k] || F.has(s.files[k])) && MAPS.some((k) => s.files[k])) { n += s.bytes; this.evict(s.name); this.gone.add(s.name); } return n; }
+  wake(root) { for (const n of this.worn(root)) if (this.gone.has(n)) this.back(n); }
+  back(n) { if (this.gone.delete(n)) { const s = this.sets.get(n); if (s && !s.promise) this.load(s); } }
   /** Fetch every live texture again, past G.assets, whose copy has been given up by now (graphics context lost). Comes from the HTTP cache. */
   reload() { const live = [...this.sets.values()].filter((s) => s.promise).map((s) => s.name); for (const n of live) this.evict(n); return this.preload(live); }
 

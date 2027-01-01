@@ -8,8 +8,8 @@ const vec = (p) => (!p ? null : Array.isArray(p) ? [+p[0], +p[1], +p[2]] : [+p.x
 export function parseHint(h) { if (!h) return null; if (typeof h === 'object') return h; const [act, rest] = String(h).split(/:(.*)/s); if (!rest) return { act }; const n = rest.split(',').map(Number); return n.length === 3 && n.every(Number.isFinite) ? { act, pos: n } : { act, id: rest }; }
 
 export class Scope {
-  constructor(quest, beat, { resumed = null, fast = false } = {}) {
-    this.q = quest; this.G = quest.G; this.beat = beat; this.resumed = resumed; this.fast = fast; this.fastT = 0; this.dead = false; this.why = null; this.t = 0; this.step_ = 0; this.nextId = undefined; this.waits = new Set(); this.offs = []; this.tidy = []; this.goal = null; this.S = this._api();
+  constructor(quest, beat, { resumed = null, fresh = false, fast = false } = {}) {
+    this.q = quest; this.G = quest.G; this.beat = beat; this.resumed = resumed; this.fresh = fresh; this.fast = fast; this.fastT = 0; this.dead = false; this.why = null; this.t = 0; this.step_ = 0; this.nextId = undefined; this.waits = new Set(); this.offs = []; this.tidy = []; this.goal = null; this.S = this._api();
   }
 
   // ---- waiting
@@ -49,7 +49,7 @@ export class Scope {
     const me = this, q = this.q, G = this.G, live = (fn) => (...a) => { if (me.dead) return undefined; try { return fn(...a); } catch (e) { q.fail('S call', e); return undefined; } };
     const at = (x) => (typeof x === 'string' ? q.placeOf(x) : x?.pos ? vec(x.pos) : vec(x)), name = (k) => (Array.isArray(k) ? k[0] : k);
     const S = {
-      G, Abort, beat: this.beat, get resumed() { return me.resumed; }, get done() { return me.dead; }, get fast() { return me.fast; },
+      G, Abort, beat: this.beat, get resumed() { return me.resumed; }, get fresh() { return me.fresh; }, get done() { return me.dead; }, get fast() { return me.fast; },
       // the world
       mood: live((n, sec = 0) => G.world?.mood?.(n, me.fast ? 0 : sec)),
       objective: live((key, o = {}) => { me.goal = o.at ? () => at(o.at) : null; q.setObjective(key, me, o); }),

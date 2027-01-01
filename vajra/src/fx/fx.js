@@ -96,7 +96,7 @@ export default class Fx {
     for (const n of ['player:dodge', 'player:roll']) on(n, (e) => { const p = G.player?.pos; if (!p) return; this.burst('dust_slide', at(p, e?.dir, 1.25)); });
     on('player:heal', () => { const P = G.player; if (P?.root) this.attach('heal_light', P.root, { life: 1.1 }); }); on('diya:lit', (e) => { const p = e.pos || e.handle?.pos; if (p) this.burst('diya_lit', at(p, null, 1)); });
     on('vajra:reforged', (e) => { const p = e.pos || G.vajra?.pos; if (p && G.time.t > 1) this.burst('rudra_arc', at(p, null, 1.1)); }); on('lightning', (e) => { if (!e?.fx) this.seenFlash = G.time.t; });
-    on('mood:change', (e) => this.ambient.set(e.name, e.seconds || 0)); on('settings:change', () => { this.options(); this.tier(); }); on('quality:change', () => this.tier()); on('player:teleport', () => this.clear(false)); on('chapter:leave', () => this.clear(false));
+    on('mood:change', (e) => this.ambient.set(e.name, e.seconds || 0)); on('settings:changed', () => { this.options(); this.tier(); }); on('render:quality', () => this.tier()); on('player:teleport', () => this.clear(false)); on('chapter:leave', (e) => { if (!e.near) this.clear(false); });
   }
   /** The fires nearest to the camera get real flames instead of the lamp sprites. */
   upgrade(dt) {

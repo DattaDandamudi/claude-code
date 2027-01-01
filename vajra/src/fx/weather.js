@@ -63,7 +63,7 @@ export default class Weather {
   init() {
     const on = (e, f) => this.G.events.on(e, (p) => { try { f(p || {}); } catch (x) { this.oops(e, x); } });
     on('mood:change', (e) => this._mood(e)); on('world:rain', (e) => { if (!e.weather) { this.wish = null; this.heard = this.G.time.t; this._want(clamp(e.k ?? 0), 0, false); } });
-    on('lightning', (e) => this._lit(e)); on('settings:changed', () => this._opts()); on('settings:change', () => this._opts()); on('chapter:leave', () => this._calmDown()); on('player:teleport', () => { this.wind.snap(); for (const d of this.devils) d.life = Math.min(d.life, d.t + 0.5); }); on('world:built', () => { this._treeT = 0; });
+    on('lightning', (e) => this._lit(e)); on('settings:changed', () => this._opts()); on('chapter:leave', (e) => this._calmDown(e.near)); on('player:teleport', () => { this.wind.snap(); for (const d of this.devils) d.life = Math.min(d.life, d.t + 0.5); }); on('world:built', () => { this._treeT = 0; });
     this._opts();
   }
   start() { bindFog(this.G); try { this.rain.build(); } catch (e) { this.oops('rain', e); } }
@@ -101,7 +101,8 @@ export default class Weather {
     const e = this.G.camera.matrixWorld.elements, d = -(e[8] * x + e[10] * z); if (d > 0.35) { const s = -(e[8] * -z + e[10] * x) > 0 ? 1 : -1; const nx = lerp(x, z * s, 0.75), nz = lerp(z, -x * s, 0.75), m = Math.hypot(nx, nz) || 1; x = nx / m; z = nz / m; } // it should not come from behind unseen
     f.x = x; f.z = z; f.at = c.x * x + c.z * z - 118; f.on = true; f.hit = false; this.kAhead = Math.max(0.05, this.k); this._go('front');
   }
-  _calmDown() { this._mistOff(0); for (const d of this.devils) d.field?.stop?.(); this.devils.length = 0; this.trees.length = 0; this._tree = null; this._treeT = 0; this._asked = false; }
+  /** near: she walks over into the next chapter and sees it happen. */
+  _calmDown(near) { this._mistOff(near ? 12 : 0); if (near) for (const d of this.devils) d.life = Math.min(d.life, d.t + 3); else { for (const d of this.devils) d.field?.stop?.(); this.devils.length = 0; } this.trees.length = 0; this._tree = null; this._treeT = 0; this._asked = false; }
   _play(id, gain = 1, rate = 1, pos) { try { this.G.audio?.play?.(id, { gain, rate, pos }); } catch { /* silent */ } }
 
   // ---------------------------------------------------------------- lightning

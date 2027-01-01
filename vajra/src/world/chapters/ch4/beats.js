@@ -16,7 +16,7 @@ export const beats = [
     async run(S) {
       const G = S.G, R = S.resumed, past = (...ids) => ids.includes(R); G.enemies?.prepare?.({ husk: 4, brute: 1, spitter: 1 }); S.music('explore'); climb();
       if (!past('ch4_terrace', 'ch4_held', 'ch4_ledge')) {
-        if (!R) S.G.cam?.look?.(PI, 0.1); S.objective('obj.ch4.stair', { at: [at(1, 30)[0], 27.1, at(1, 30)[1]] }); S.spawnTask(async () => { await S.reach('ch4.slope'); ctx.horns?.strike(1.2); });
+        S.G.cam?.look?.(PI, 0.1); S.objective('obj.ch4.stair', { at: [at(1, 30)[0], 27.1, at(1, 30)[1]] }); S.spawnTask(async () => { await S.reach('ch4.slope'); ctx.horns?.strike(1.2); });
         await S.reach('ch4.first'); S.checkpoint('ch4_terrace', CP.terrace);
       }
       if (!past('ch4_held', 'ch4_ledge')) {
@@ -48,6 +48,7 @@ export const beats = [
       S.on('vritra:wound', (e) => { n = e?.opened ?? n + 1; if (e?.need) { S.objective('obj.ch4.rivers.n', { at: [ARENA.x, ARENA.y, ARENA.z], n, total: e.need }); } else goal(); });
       S.on('boss:phase', (e) => { if (e?.id && e.id !== 'vritra') return; phase = e?.phase ?? e?.n ?? phase; if (phase === 2) S.spawnTask(async () => { await S.wait(1); await S.say('ch4.ara.04'); }); if (phase >= 3) S.objective(null); else goal(); });
       S.on('vritra:sandhya', (e) => { if (e?.stage === 'ready') S.objective('obj.ch4.throw'); else if (e?.stage === 'struck') S.objective(null); });
+      S.on('vritra:thunder', (e) => { if (e?.n === 2) S.spawnTask(async () => { await S.wait(1.6); await S.say('indra.kind'); }); }); // he answers from inside
       let told = false; S.on('vritra:hold', (e) => { if (!told && (e?.k ?? 0) > 0.45) { told = true; S.say('ch4.ara.05').catch(() => {}); } });
       if (!S.resumed) await cine(S, 'summit_reveal', async () => { S.control(false); await S.wait(0.6); await S.say('ch4.dad.01'); S.control(true); }); goal();
       await S.boss('vritra', { arena: ARENA }); S.objective(null);

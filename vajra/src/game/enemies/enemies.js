@@ -32,7 +32,7 @@ export default class Enemies {
     for (const k in NOISE) ev.on(k, (d) => { const p = d?.point || (d?.pos?.isVector3 ? d.pos : null) || this.G.player?.pos; if (p && this.list.length) for (const e of this.list) e.hear(p, NOISE[k]); });
     if (this.G.params?.get?.('enemytest')) { const { default: Dev } = await import('./dev.js'); this.dev = new Dev(this.G, this); }
   }
-  start() { this.remains.build(this.G.scene); this.dev?.build(); if (!this.G.harness && typeof window !== 'undefined') this.prepare({ husk: 3, brute: 1, spitter: 1 }); } // the first body of each kind also compiles its shaders, while the title screen is up
+  start() { this.remains.build(this.G.scene); this.dev?.build(); if (!this.G.harness && typeof window !== 'undefined') this.prepare({ husk: 3 }).then(() => this.G.assets?.settled?.()).then(() => this.prepare({ brute: 1, spitter: 1 })); } // the first body of each kind also compiles its shaders, while the title screen is up
   /** Everyone gone when the chapter changes. */
   onChapter() { this.clear(); this.navs.length = 0; }
 

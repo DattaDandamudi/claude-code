@@ -59,7 +59,8 @@ export default class World {
   fire(id) { return this.triggers.fire(id); }
   water(o) { const w = { ...o, chapter: o.chapter ?? this.building ?? undefined, handle: null, remove: () => { const i = this.waters.indexOf(w); if (i >= 0) this.waters.splice(i, 1); w.handle?.remove?.(); } }; this.waters.push(w); const sys = this.G.water || this.G.render?.get?.('water'); try { w.handle = (sys?.add || sys?.addSurface)?.call(sys, w) || null; } catch (e) { console.error('[world] water', e); } this.G.events.emit('world:water', w); return w; }
   chapterGroup(ch = this.building ?? this.G.chapter) { let c = this.chapters.get(ch); if (!c) c = this._slot(ch); return c.group; }
-  add(o, ch) { this.chapterGroup(ch).add(o); return o; }
+  /** Something that arrives after its chapter was left behind (a model that loaded slowly) is not put up. */
+  add(o, ch) { const n = ch ?? this.building ?? this.G.chapter; if (!this.chapters.has(n) && this.G.chapter && Math.abs(n - this.G.chapter) > 1) return o; this.chapterGroup(n).add(o); return o; }
   spawnPoint(id) { const s = L.SPAWNS[id ?? this.G.chapter]; if (!s) return null; return { pos: new THREE.Vector3(s.pos[0], this.terrain.holeAt(s.pos[0], s.pos[2]) || L.chapterAt(s.pos[2]) === 3 ? s.pos[1] : this.terrain.heightAt(s.pos[0], s.pos[2]), s.pos[2]), yaw: s.yaw }; }
   mood(name, seconds = 0, extra) { return this.moods.apply(name, seconds, extra); }
   static MOODS = MOODS;
