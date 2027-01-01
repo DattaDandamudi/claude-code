@@ -25,7 +25,7 @@ export default {
   },
   enter(G) { ctx.stage?.enter(); ctx.sky?.enter(); ctx.live = [...embers(G, ctx), ...sounds(G)]; },
   leave(G) { ctx.stage?.leave(); ctx.sky?.leave(); for (const h of ctx.live || []) { try { h.stop?.(0.6); } catch { /* already gone */ } } ctx.live = []; },
-  dispose() { ctx.cells?.dispose(); },
+  dispose(G) { ctx.cells?.dispose(); if (G?.ch3 === ctx.stage) G.ch3 = null; for (const k of Object.keys(ctx)) delete ctx[k]; },
   update(G, dt) { ctx.stage?.update(dt); ctx.sky?.update(dt); ctx.rails?.update(); },
 };
 /** The lamp towers: each holds ninety-seven lamps, and somebody still climbs up to fill some of them. Real flames, in clusters, more of them towards the top where the wind has not reached the oil. */

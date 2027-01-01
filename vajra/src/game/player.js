@@ -112,7 +112,7 @@ export default class Player {
   // ------------------------------------------------------------------------------------------------ being hit
   takeHit(hit = {}) {
     const G = this.G, r = { killed: false, blocked: false, parried: false, evaded: false }; if (!this.alive) return r; const src = hit.source, dir = _a.set(0, 0, 0); if (hit.dir) dir.set(hit.dir.x, 0, hit.dir.z); if (dir.lengthSq() < 1e-6 && src?.pos) dir.set(this.pos.x - src.pos.x, 0, this.pos.z - src.pos.z); if (dir.lengthSq() < 1e-6) dir.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)); dir.normalize();
-    if (this._iframe()) { r.evaded = true; if (!this.dash.saved) { this.dash.saved = true; G.events.emit('player:dodge', { dir: this.dash.dir, perfect: true, source: src }); } return r; } if (this.invulnerable) { r.evaded = true; return r; }
+    if (this._iframe()) { r.evaded = true; if (!this.dash.saved && !hit.tick) { /* hot ground and a stream of fire hurt all the time: there is no moment to be quick in */ this.dash.saved = true; G.events.emit('player:dodge', { dir: this.dash.dir, perfect: true, source: src }); } return r; } if (this.invulnerable) { r.evaded = true; return r; }
     const from = Math.atan2(-dir.x, -dir.z), off = Math.abs(wrap(from - this.yaw)), front = off < (this.guardT <= this.cfg.parry ? TUNE.parryArc : TUNE.guardArc); let dmg = (hit.dmg || 0) * this.cfg.taken;
     if (this.guarding && front && !hit.unblockable) {
       if (this.guardT <= this.cfg.parry && !hit.unparryable) { r.parried = true; this.guardUsed = true; this.action('Parry', { force: true, kind: 'parry', faceDir: from, cancel: 0.22 }); G.events.emit('player:parry', { source: src, pos: hit.point || this.pos }); return r; }

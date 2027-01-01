@@ -30,6 +30,7 @@ import { LAYER, resolveQuality, DynamicRes } from './quality.js';
 import { patch, isPatched, shared, initAttribDefaults, adoptSkeleton, depthMaterialFor, toStandard } from './materials/patch.js';
 import { PASSES } from './passes/index.js';
 import Env from './env.js';
+import { multiDraw } from './multidraw.js';
 export { LAYER };
 
 const STAGES = ['pre', 'shadow', 'opaque', 'water', 'lighting', 'atmosphere', 'transparent', 'taa', 'post'];
@@ -44,9 +45,10 @@ export default class Pipeline {
     this.G = G; this.canvas = G.canvas;
     const r = this.renderer = new THREE.WebGLRenderer({ canvas: G.canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
     r.toneMapping = THREE.NoToneMapping; r.outputColorSpace = THREE.SRGBColorSpace; r.autoClear = false; r.info.autoReset = false; r.setClearColor(BLACK, 0); r.sortObjects = true; r.debug.checkShaderErrors = G.harness || G.params.has('gldebug');
-    const gl = this.gl = r.getContext(); if (!gl.getExtension('EXT_color_buffer_float')) console.warn('[render] EXT_color_buffer_float missing: half-float targets only'); gl.getExtension('OES_texture_float_linear');
+    const gl = this.gl = r.getContext(); if (!gl.getExtension('EXT_color_buffer_float')) console.error('[render] EXT_color_buffer_float missing: nothing can be drawn without 32-bit float targets'); gl.getExtension('OES_texture_float_linear');
     // three leaves its pack buffer bound while an asynchronous read waits, and until then every direct read (photo mode's focus) fails with INVALID_OPERATION. It binds it again itself when the data is there.
     const later = r.readRenderTargetPixelsAsync; r.readRenderTargetPixelsAsync = (...a) => { const p = later.apply(r, a); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); return p; };
+    this.runs = multiDraw(r); // the browser has no multi-draw: batches sort their lists into runs
     this.stats = { calls: 0, triangles: 0, shadowCalls: 0, shadowTriangles: 0, cpuMs: 0 }; this.vram = { shadow: 0 }; this.rts = new Map(); this.passes = []; this.stage = {}; for (const s of STAGES) this.stage[s] = []; this.provides = { sky: false, fog: false };
     this.ubo = new FrameUBO(); this.ubo.init(gl); initAttribDefaults(gl); this.fsq = new FullScreen(r); this.env = new Env(this); this.drs = new DynamicRes(r);
     this.lights = []; this.scores = new Float32Array(256); this.heroLight = null; this.heroIndex = 0; this.off = new Set((G.params.get('off') || '').split(',').filter(Boolean)); this.view = G.params.get('view') || null; this.warned = new Set();
@@ -223,7 +225,7 @@ export default class Pipeline {
   }
   glCheck(where) { const e = this.gl.getError(); if (e) { const s = `GL error 0x${e.toString(16)} in ${where}`; if (!this.warned.has(s)) { this.warned.add(s); console.error('[render] ' + s); window.__H?.errors.push(s); } } }
   fixedUpdate(h) { this.env.tick(h); this.test?.tick?.(h); }
-  restore() { this.rebuild = false; this.fsq.restored(); this.ubo.init(this.gl); initAttribDefaults(this.gl); this.drs.init(); this.clearLit(); this.tex.draw(); this.env.rebuild(); this.get('shadow')?.invalidate(); this.cut = true; const t = this.get('taa'); if (t) t.fresh = true; for (const p of this.passes) this.safe(p, 'restored'); this.G.events.emit('render:restored', {}); }
+  restore() { this.rebuild = false; multiDraw(this.renderer); this.fsq.restored(); this.ubo.init(this.gl); initAttribDefaults(this.gl); this.drs.init(); this.clearLit(); this.tex.draw(); this.env.rebuild(); this.get('shadow')?.invalidate(); this.cut = true; const t = this.get('taa'); if (t) t.fresh = true; for (const p of this.passes) this.safe(p, 'restored'); this.G.events.emit('render:restored', {}); }
 
   // ---------------------------------------------------------------- debug
   /** Show a buffer: see debug/views.js for names. null returns to the game image. */

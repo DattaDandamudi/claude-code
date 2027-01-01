@@ -4,7 +4,7 @@ export default {
   'codex.indra.title': 'Indra', 'codex.indra.deva': 'इन्द्र', 'codex.indra.iast': 'indra', 'codex.indra.say': 'IN-druh',
   'codex.indra.texts': 'Lord of thunder and rain. About a quarter of the hymns of the Rig Veda are for him, more than for any other god. His greatest deed is told in one of them: he drinks soma, takes up the vajra, strikes the serpent, and the waters run. He is called Vritrahan, the striker of Vritra. The Mahabharata adds what came after. The killing weighs on him, and for a time he leaves heaven and hides in the waters.',
   'codex.indra.where': 'Rig Veda 1.32. Mahabharata, Udyoga Parva, the story of Indra told by Shalya.',
-  'codex.indra.ours': 'In the Mahabharata, Vritra swallows Indra for a moment. Here it lasts twelve years. You never see him. He is thunder, and one sentence, and the sentence is ours.',
+  'codex.indra.ours': 'In the Mahabharata, Vritra swallows Indra for a moment. Here it lasts twelve years. You see him only in stone. In the story he is thunder, and one sentence, and the sentence is ours.',
   'codex.indra.verse': 'इन्द्रस्य नु वीर्याणि प्र वोचम्', 'codex.indra.verse.iast': 'indrasya nu vīryāṇi pra vocam', 'codex.indra.verse.tr': 'Now I will tell the brave deeds of Indra.', 'codex.indra.verse.src': 'Rig Veda 1.32.1',
 
   'codex.tvashtr.title': 'Tvashtr', 'codex.tvashtr.deva': 'त्वष्टृ', 'codex.tvashtr.iast': 'tvaṣṭṛ', 'codex.tvashtr.say': 'TVUSH-tri',
@@ -78,7 +78,7 @@ export default {
   'codex.sarasvati.ours': 'That she stopped in a single day, twelve years ago, and that a girl in the next room noticed.',
 
   'codex.saptasindhu.title': 'The Seven Rivers', 'codex.saptasindhu.deva': 'सप्तसिन्धु', 'codex.saptasindhu.iast': 'saptasindhu', 'codex.saptasindhu.say': 'SUP-tuh SIN-dhoo',
-  'codex.saptasindhu.texts': 'You let loose the seven rivers to flow, the hymn says to Indra. The poets lived among them. Which seven they meant is not certain. The five rivers of Punjab with the Indus and the Sarasvati is the usual answer. One hymn names twenty-one streams and praises the Sindhu above them all.',
+  'codex.saptasindhu.texts': 'You let loose the seven rivers to flow, the hymn says to Indra. The poets lived among them. Which seven they meant is not certain. The five rivers of Punjab with the Indus and the Sarasvati is the usual answer. One hymn counts the streams as three times seven, names some nineteen of them, and praises the Sindhu above them all.',
   'codex.saptasindhu.where': 'Rig Veda 1.32.12 and 10.75.',
   'codex.saptasindhu.ours': 'That all seven rise from one mountain, and leave it by seven mouths of stone.',
   'codex.saptasindhu.verse': 'वाश्रा इव धेनवः स्यन्दमाना अञ्जः समुद्रमव जग्मुरापः', 'codex.saptasindhu.verse.iast': 'vāśrā iva dhenavaḥ syandamānā añjaḥ samudram ava jagmur āpaḥ', 'codex.saptasindhu.verse.tr': 'Like cows lowing for their calves, flowing, the waters went straight down to the sea.', 'codex.saptasindhu.verse.src': 'Rig Veda 1.32.2',
@@ -86,7 +86,7 @@ export default {
   'codex.trikakud.title': 'Trikakud', 'codex.trikakud.deva': 'त्रिककुद्', 'codex.trikakud.iast': 'trikakud', 'codex.trikakud.say': 'tri-kuh-KOOD',
   'codex.trikakud.texts': 'The mountain with three horns. The Atharva Veda praises the dark eye-ointment that comes from it. The Shatapatha Brahmana explains why it is good for the eyes: when Indra struck Vritra, the eye of Vritra became this mountain.',
   'codex.trikakud.where': 'Atharva Veda 4.9. Shatapatha Brahmana 3.1.3.12.',
-  'codex.trikakud.ours': 'Turning the story round. In the Brahmana the serpent becomes the mountain. Here he first lies down around it, and then, at the end, does as the Brahmana says.',
+  'codex.trikakud.ours': 'Turning the story round. In the Brahmana only his eye becomes the mountain. Here he first lies down around it, and then, at the end, all of him does.',
 
   'codex.vajra.title': 'Vajra', 'codex.vajra.deva': 'वज्र', 'codex.vajra.iast': 'vajra', 'codex.vajra.say': 'VUJ-ruh',
   'codex.vajra.texts': 'The thunderbolt. Tvashtr made it, and it roars when it is thrown. Poets give it a hundred joints and a thousand points, and say it is of metal. The epics say it is of bone. The word also means diamond, the thing that cannot be cut. Buddhists took it up as the sign of what cannot be shaken, and priests from Kathmandu to Kyoto still hold one in the hand.',

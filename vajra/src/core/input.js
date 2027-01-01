@@ -8,7 +8,8 @@
 //   glyph(a) -> {device, code, label}   bindings(a) rebind(a, code, slot=0) resetBindings() conflicts(a, code) capture() -> Promise<code|null>   for the remapping screen
 //   press(a) release(a)       virtual buttons, for the UI     script({move:[x,y], look:[x,y] (radians/s), press:['light'], hold:['guard']})   stays until the next script(); null ends it
 //   script([{...,t:0.5},...]) plays steps in sequence, t seconds each; .scripting is true meanwhile
-//   lock() unlock()  pointer lock; locked, lookMode 'lock'|'free'   touch: {active, stick, buttons:[{action,x,y,r,down,shown}]} in CSS px, for the UI to draw (it must not take pointer events)
+//   swap(a, code, slot)  rebind, and whoever loses the code gets the one this frees; null, and nothing done, if that is the pause button
+//   lock() unlock()  pointer lock; locked, lookMode 'lock'|'free'. It is kept through a death and a cutscene, and asked for again if Esc let go of it there   touch: {active, stick, buttons:[{action,x,y,r,down,shown}]} in CSS px, for the UI to draw (it must not take pointer events)
 //   context 'game'|'ui'|'cine'|'photo' follows game:state. Game actions are silent outside 'game', ui_* actions are silent inside it.
 // Actions: light heavy aim recall guard dodge roll (dodge twice) throw (light while aiming) jump sprint interact astra astra1 astra2 astra3 lockOn rudra pause photo journal hud skip
 //          ui_up ui_down ui_left ui_right ui_ok ui_back ui_prev ui_next
@@ -28,6 +29,8 @@ export const REMAPPABLE = ['moveF', 'moveB', 'moveL', 'moveR', 'light', 'heavy',
 const TOGGLES = { sprint: 'controls.sprintMode', guard: 'controls.guardMode', aim: 'controls.aimMode' }, ANYWHERE = new Set(['pause', 'skip', 'photo', 'hud']);
 // Touch buttons: offsets from the bottom right corner (x, y) and radius, in units of a thumb (64 px at 100 %). `look`: dragging from the button also turns the camera.
 const TOUCH = [['light', 1.35, 1.35, 0.72, 1], ['dodge', 2.85, 0.95, 0.5, 0], ['heavy', 1.0, 2.85, 0.48, 1], ['guard', 2.55, 2.2, 0.5, 1], ['aim', 3.75, 2.15, 0.44, 1], ['recall', 2.2, 3.35, 0.42, 0], ['astra', 3.5, 3.3, 0.42, 1], ['rudra', 1.0, 4.1, 0.4, 0], ['jump', 4.1, 0.95, 0.44, 0], ['lockOn', 2.85, 4.35, 0.38, 0], ['interact', 4.7, 1.87, 0.46, 0], ['pause', 0.6, -0.6, 0.34, 0]];
+// Held upright the glass is narrow: everything is stacked over the right thumb, so that the left half belongs to the stick.
+const TALL = { light: [1.2, 1.35], dodge: [2.5, 0.85], guard: [2.45, 1.95], heavy: [1, 2.7], interact: [2.6, 3.05], aim: [1.85, 3.7], recall: [0.85, 3.75], jump: [2.65, 4.1], astra: [0.85, 4.75], lockOn: [1.8, 4.75], rudra: [2.7, 5] };
 const NAMES = { Space: 'Space', Escape: 'Esc', Enter: 'Enter', Tab: 'Tab', ShiftLeft: 'Shift', ShiftRight: 'R Shift', ControlLeft: 'Ctrl', AltLeft: 'Alt', Backspace: 'Backspace', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Mouse0: 'LMB', Mouse1: 'MMB', Mouse2: 'RMB', Mouse3: 'M4', Mouse4: 'M5', WheelUp: 'Wheel ↑', WheelDown: 'Wheel ↓' };
 const PADNAMES = { xbox: ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'View', 'Menu', 'LS', 'RS', 'D↑', 'D↓', 'D←', 'D→'], ps: ['✕', '○', '□', '△', 'L1', 'R1', 'L2', 'R2', 'Create', 'Options', 'L3', 'R3', 'D↑', 'D↓', 'D←', 'D→'], switch: ['B', 'A', 'Y', 'X', 'L', 'R', 'ZL', 'ZR', '−', '+', 'LS', 'RS', 'D↑', 'D↓', 'D←', 'D→'] };
 const BLOCKED = new Set(['Tab', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Backspace', 'Slash', 'Quote', 'AltLeft']);
@@ -40,13 +43,14 @@ export default class Input {
     this.act = {}; for (const n of [...Object.keys(KEYS), 'roll', 'throw']) this.act[n] = { name: n, raw: false, on: false, value: 0, fp: false, fr: false, sp: false, sr: false, qp: false, qr: false, t0: -1e9, tPress: -1e9, used: true, heldFor: 0, lastHold: 0, tog: false, keys: KEYS[n] || [], pad: PAD[n] || [], virt: false, tap: false };
     this.list = Object.values(this.act); this.keys = new Set(); this.hits = new Set(); this.phase = 'frame'; this.now = 0; this._move = { x: 0, y: 0 }; this._look = { x: 0, y: 0 }; this._zero = { x: 0, y: 0 }; this._mx = this._my = 0; this._cursor = { x: 0.5, y: 0.5, inside: false }; this._script = null; this._steps = null; this._idle = 0; this._want = false; this._padSeen = 0;
     this.touch = { active: false, stick: { on: false, id: -1, ox: 0, oy: 0, x: 0, y: 0, r: 58 }, buttons: TOUCH.map(([action, ox, oy, r, look]) => ({ action, ox, oy, ur: r, look: !!look, x: 0, y: 0, r: 0, id: -1, down: false, shown: action !== 'interact' && action !== 'rudra' })), look: { id: -1, x: 0, y: 0 } }; this._tx = this._ty = 0;
-    this._cap = null; this._offs = []; this._bind(); this._cfg();
+    this.touch.home = 'offsets'; this._cap = null; this._offs = []; this._bind(); this._cfg();
   }
   _s(k, d) { const v = this.G.settings?.get(k); return v === undefined ? d : v; }
   _cfg() { // settings are read on change, not per frame
     const s = (k, d) => this._s('controls.' + k, d); this.c = { sens: s('sensitivity', 1), pad: s('padSensitivity', 1), touch: s('touchSensitivity', 1), aim: s('aimSensitivity', 0.65), ix: s('invertX', false) ? -1 : 1, iy: s('invertY', false) ? -1 : 1, dead: s('deadZone', 0.14), curve: { linear: 1, smooth: 1.7, sharp: 2.6 }[s('responseCurve', 'smooth')] || 1.7, swap: s('swapSticks', false), vib: s('vibration', 1), tap: this._s('accessibility.holdToTap', false) };
     for (const a in TOGGLES) { this.act[a].toggles = this._s(TOGGLES[a], 'hold') === 'toggle'; if (!this.act[a].toggles) this.act[a].tog = false; }
     const km = s('keyMap', {}) || {}, pm = s('padMap', {}) || {}; for (const a of Object.keys(KEYS)) { this.act[a].keys = Array.isArray(km[a]) ? km[a].filter(Boolean) : KEYS[a]; this.act[a].pad = Array.isArray(pm[a]) ? pm[a].filter(Number.isInteger) : PAD[a] || []; }
+    this._ctrl = REMAPPABLE.some((a) => this.act[a].keys.some((k) => /^Control/.test(k))); // then Ctrl is a key like any other and not the start of a shortcut
     this._layout();
   }
 
@@ -92,7 +96,7 @@ export default class Input {
     // a sprint toggle ends when the player stops
     if (A.sprint.toggles && A.sprint.tog) { this._idle = ml < 0.15 ? this._idle + dt : 0; if (this._idle > 0.25) A.sprint.tog = false; }
     for (const a of this.list) if (a.name !== 'roll' && a.name !== 'throw') {
-      const raw = a.next > 0, edge = raw && !a.raw; a.raw = raw; a.value = a.next; let on = raw; if (a.toggles) { if (edge) a.tog = !a.tog; on = a.tog; if (on && !raw) a.value = 1; }
+      const raw = a.next > 0, edge = raw && !a.raw; a.raw = raw; a.value = a.next; let on = raw; if (a.toggles) { if (edge) a.tog = !a.tog; on = a.tog; if (on && !raw) a.value = 1; } else if (a === A.aim) on = this._latch(a, raw, edge);
       this._edge(a, on);
     }
     const dg = A.dodge, roll = dg.fp && this.now - (this._lastDodge ?? -1e9) < 0.32; if (dg.fp) this._lastDodge = roll ? -1e9 : this.now; this._edge(A.roll, roll); this._edge(A.throw, A.aim.on && A.light.fp);
@@ -103,6 +107,10 @@ export default class Input {
   /** One pad button for two things: with a prompt on the screen it is a hand, and it stays one until the thumb comes up, so that nobody leaps off the lamp she has just lit. */
   _shared(pad) {
     const J = this.act.jump, b = J.pad.find((c) => this.act.interact.pad.includes(c)); if (b === undefined) return; const g = pad.buttons[b], on = !!g && (typeof g === 'object' ? g.pressed || g.value > 0.5 : g > 0.5); if (!on) this._hand = false; else if (this._prompt && !J.raw) this._hand = true; if (this._hand && !J.virt && !J.keys.some((k) => this.keys.has(k))) J.next = 0;
+  }
+  /** On glass one thumb has to aim and throw: a tap on Aim keeps it raised until the throw or the next tap. A long press is the plain hold. */
+  _latch(a, raw, edge) {
+    if (this.device !== 'touch') { a.tog = false; return raw; } if (edge) { a.ends = a.tog; a.tog = false; a.since = this.now; } else if (!raw && a.was && !a.ends && this.now - a.since < 0.3 && this.G.vajra?.canAim?.() !== false) a.tog = true; a.was = raw; if (a.tog && !raw) a.value = 1; return raw || a.tog;
   }
   _edge(a, on) {
     a.fp = on && !a.on; a.fr = !on && a.on; if (a.fp) { a.t0 = a.tPress = this.now; a.used = false; a.qp = true; } if (a.fr) { a.lastHold = this.now - a.t0; a.qr = true; } a.on = on;
@@ -140,12 +148,13 @@ export default class Input {
 
   _bind() {
     if (typeof window === 'undefined' || !window.addEventListener) return; const on = (t, type, fn, o) => { t?.addEventListener?.(type, fn, o); this._offs.push(() => t?.removeEventListener?.(type, fn, o)); }, cv = this.G.canvas, typing = (e) => /^(INPUT|TEXTAREA|SELECT)$/.test(e.target?.tagName || '') && !/^(range|checkbox|radio|button)$/.test(e.target.type || ''), game = () => this.context === 'game' || this.context === 'photo';
-    on(window, 'keydown', (e) => { if (this._cap) { e.preventDefault(); this._captured(e.code === 'Escape' ? null : e.code); return; } if (typing(e)) return; if (game() && BLOCKED.has(e.code)) e.preventDefault(); if (e.repeat) return; if ((e.ctrlKey || e.metaKey) && !/^(Control|Meta)/.test(e.code)) return; this._device('kbm'); this.keys.add(e.code); this.hits.add(e.code); });
+    on(window, 'keydown', (e) => { if (this._cap) { e.preventDefault(); this._captured(e.code === 'Escape' ? null : e.code); return; } if (typing(e)) return; if (game() && BLOCKED.has(e.code)) e.preventDefault(); if (e.repeat) return; if ((e.metaKey || (e.ctrlKey && !(this._ctrl && game()))) && !/^(Control|Meta)/.test(e.code)) return; if (e.ctrlKey && game()) e.preventDefault(); /* Ctrl is a game key here: no bookmark, no find */ this._device('kbm'); this.keys.add(e.code); this.hits.add(e.code); });
     on(window, 'keyup', (e) => { this.keys.delete(e.code); if (/^Meta/.test(e.code)) this.keys.clear(); }); // macOS sends no keyup for keys held together with Cmd
     on(window, 'blur', () => { this.releaseAll(); this.G.events?.emit('input:blur', {}); });
+    on(window, 'beforeunload', (e) => { if (this._ctrl && game() && (this.keys.has('ControlLeft') || this.keys.has('ControlRight'))) { e.preventDefault(); e.returnValue = ''; } }); // Ctrl+W cannot be taken from the browser: with Ctrl as a game key it asks before it closes
     if (typeof document !== 'undefined') {
       on(document, 'visibilitychange', () => { if (document.hidden) { this.releaseAll(); this.G.events?.emit('input:blur', {}); } });
-      on(document, 'pointerlockchange', () => { const was = this.locked; this.locked = !!cv && document.pointerLockElement === cv; if (this.locked) this.lookMode = 'lock'; else if (was && this._want && game()) { this.hits.add('Escape'); this._want = false; } this.G.events?.emit('input:lock', { locked: this.locked }); }); // the browser swallows Esc while locked: leaving the lock is the pause key
+      on(document, 'pointerlockchange', () => { const was = this.locked; this.locked = !!cv && document.pointerLockElement === cv; if (this.locked) this.lookMode = 'lock'; else if (was && this._want && this.context !== 'ui') { this.hits.add('Escape'); this._want = false; } else if (was && this._want && this._dead) this.hits.add('Escape'); this.G.events?.emit('input:lock', { locked: this.locked }); }); // the browser swallows Esc while locked: leaving the lock is the pause key
       on(document, 'pointerlockerror', () => { if (!this.locked) { this.lookMode = 'free'; this._cursorStyle(); } });
     }
     const own = (e) => { const t = e.target; return t === cv || t === this.G.uiRoot || (t?.closest && !t.closest('button,a,input,select,textarea,label,[role=button],[data-ui],[tabindex]')); }; // the game gets what no control wanted
@@ -169,17 +178,24 @@ export default class Input {
   init() {
     const ev = this.G.events; navigator?.keyboard?.getLayoutMap?.().then((m) => { this._keymap = m; this.G.events?.emit('input:bindings', {}); }).catch(() => {}); this._cfg();
     ev?.on('settings:changed', ({ key }) => { if (/^controls\.|holdToTap/.test(key)) this._cfg(); });
-    ev?.on('game:state', ({ state }) => this.setContext(state === 'playing' ? 'game' : state === 'cinematic' ? 'cine' : state === 'photo' ? 'photo' : 'ui'));
+    ev?.on('game:state', ({ state }) => this.setContext(state === 'playing' ? 'game' : state === 'cinematic' ? 'cine' : state === 'photo' ? 'photo' : 'ui', state === 'dead'));
+    ev?.on('vajra:throw', () => { const a = this.act.aim; if (!a.toggles) a.tog = false; });
     ev?.on('interact:prompt', (p) => { this._prompt = !!p?.key || !!p?.action; this._show('interact', this._prompt); }); ev?.on('stats', (s) => { if (s.maxOjas) this._show('rudra', s.ojas >= s.maxOjas); });
     ev?.on('player:parry', () => this.rumble(0.35, 90, 0.9)); ev?.on('player:dodge', (p) => { if (p?.perfect) this.rumble(0.15, 70, 0.5); }); ev?.on('vajra:catch', (p) => this.rumble(p?.perfect ? 0.9 : 0.5, 110)); ev?.on('player:land', (p) => { if (p?.speed > 7) this.rumble(Math.min(0.8, p.speed / 22), 130); });
     ev?.on('combat:hit', (p) => { if (p?.tick) return; if (p?.source === 'player' || p?.source?.team === 'player') this.rumble(p.crit ? 0.7 : 0.35, p.killed ? 140 : 70); }); ev?.on('boss:roar', () => this.rumble(0.6, 700, 0.9));
   }
-  setContext(c) { if (this.context === c) return; this.context = c; for (const a of this.list) { a.fp = a.fr = a.qp = a.qr = a.sp = a.sr = false; a.used = true; } if (c === 'ui') { for (const a of this.list) a.tog = false; this.unlock(); this._touchReset(); } this._cursorStyle(); this._touchShow(); }
+  /** `dead`: she is on the ground for a second. Nothing is shown that needs a pointer, so the mouse stays hers. */
+  setContext(c, dead = false) {
+    const from = this.context, was = this._dead; this._dead = dead; if (from === c) { if (c === 'ui' && was && !dead) this.unlock(); return; } this.context = c; for (const a of this.list) { a.fp = a.fr = a.qp = a.qr = a.sp = a.sr = false; a.used = true; } if (c !== 'game') this.act.aim.tog = false; if (c === 'ui') { for (const a of this.list) a.tog = false; if (!dead) this.unlock(); this._touchReset(); }
+    if (c === 'game' && (from === 'cine' || was) && !this.locked && this.lookMode === 'lock' && this.device === 'kbm') this.lock(); // let go of in a scene: take it again, or look freely if the browser wants a click first
+    this._cursorStyle(); this._touchShow();
+  }
 
   // ---- touch ----------------------------------------------------------------------------------------------------------------------------------------------
   _layout() {
     const w = globalThis.innerWidth || 1280, h = globalThis.innerHeight || 720, L = this._s('controls.touchLayout', {}) || {}, u = Math.min(64, Math.min(w, h) / 5.6) * (L.scale || 1), flip = !!L.leftHanded; this.touch.unit = u; this.touch.stick.r = u * 0.95; this.touch.flip = flip; this.touch.opacity = L.opacity ?? 0.7;
-    for (const b of this.touch.buttons) { const o = L.offsets?.[b.action] || [0, 0], x = (b.ox + o[0]) * u, y = (b.oy + o[1]) * u; b.r = b.ur * u; b.x = flip ? x : w - x; b.y = b.oy < 0 ? -y : h - y; } this._touchShow();
+    const tall = h > w, T = (this.touch.home = tall ? 'offsetsTall' : 'offsets'); // each way of holding the phone keeps its own places
+    for (const b of this.touch.buttons) { const o = L[T]?.[b.action] || [0, 0], at = (tall && TALL[b.action]) || [b.ox, b.oy], x = (at[0] + o[0]) * u, y = (at[1] + o[1]) * u; b.r = b.ur * u; b.x = flip ? x : w - x; b.y = b.oy < 0 ? -y : h - y; } this._touchShow();
   }
   _touchShow() { const t = this.touch, v = this.device === 'touch' && this.context === 'game' && this._s('controls.touchAuto', true) !== false; t.active = v; this.G.events?.emit('input:touch', { visible: v, buttons: t.buttons, stick: t.stick, opacity: t.opacity }); }
   _show(action, on) { const b = this.touch.buttons.find((q) => q.action === action); if (b && b.shown !== on) { b.shown = on; if (this.touch.active) this._touchShow(); } }
@@ -206,6 +222,11 @@ export default class Input {
   rebind(n, code, slot = 0) {
     const pad = typeof code === 'number' || (typeof code === 'string' && /^Pad\d+$/.test(code)); if (typeof code === 'string' && pad) code = +code.slice(3); if (!this.act[n]) return; const key = pad ? 'controls.padMap' : 'controls.keyMap', map = { ...this._s(key, {}) }, cur = (pad ? this.act[n].pad : this.act[n].keys).slice(); cur[slot] = code;
     for (const o of this.conflicts(n, code)) map[o] = (pad ? this.act[o].pad : this.act[o].keys).filter((c) => c !== code); map[n] = cur.filter((c) => c !== null && c !== undefined); this.G.settings?.set(key, map); this._cfg(); this.G.events?.emit('input:bindings', {}); // a key can only do one thing: it is taken from whatever had it
+  }
+  /** rebind, and everyone who had that code gets the one this frees. Jump and Interact share a pad button: when one of them takes somebody else's, both move, or the other would end up with nothing. */
+  swap(n, code, slot = 0) {
+    const pad = typeof code === 'number', of = (a) => (pad ? this.act[a].pad : this.act[a].keys), old = of(n)[slot], lost = this.conflicts(n, code); if (lost.includes('pause')) return null; /* nobody takes the way to the menu */ const mate = pad && lost.length ? { jump: 'interact', interact: 'jump' }[n] : null, at = mate && old !== undefined ? of(mate).indexOf(old) : -1;
+    this.rebind(n, code, slot); if (at >= 0) this.rebind(mate, code, at); if (old !== undefined && old !== null && old !== code) for (const a of lost) this.rebind(a, old, of(a).length); return lost;
   }
   resetBindings() { this.G.settings?.set('controls.keyMap', {}); this.G.settings?.set('controls.padMap', {}); this._cfg(); this.G.events?.emit('input:bindings', {}); }
   /** Wait for the next key, mouse button or pad button. Resolves to a code ('KeyF', 'Mouse2', 5) or null after Esc or 8 s. */

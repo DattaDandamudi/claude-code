@@ -4,6 +4,7 @@
 //   parts(key, vars) -> [string | {action, label}]     the same, cut at the button names, so the UI can draw real key caps between the words
 //   has(key)   setLang('en'|'hi') -> Promise   lang   onLang(fn) -> off     keys(prefix) -> [key]    num(n) pct(0..1) time(sec)   small formatters
 //   attach(G)  once, by the UI: follows settings 'general.language', takes glyphs from G.input, sets <html lang>. Safe to call before or after init.
+// Variants: 'key.touch' stands in for 'key' while the glass is the device in hand, 'key.tap' while 'tap instead of hold' is on. A language that lacks the variant keeps its own plain words.
 //   setGlyph(fn)   fn(action) -> label | null     option(def, value)   the label of an enum option of settings.js
 // Aliases: 'set.graphics.bloom', 'set.bloom' and 'settings.graphics.bloom' are one string. 'bloom' alone is not a key.
 // English is in the bundle from the start; Hindi is loaded when asked for.
@@ -14,10 +15,10 @@ const TOKEN = /\{(\w+)\}/g, listeners = new Set(), missing = new Set(), short = 
 for (const k of Object.keys(en)) { const m = /^settings\.(?:general|graphics|audio|controls|gameplay|accessibility)\.(\w+(?:\.help)?)$/.exec(k); if (m && !short.has(m[1])) short.set(m[1], k); }
 
 export let lang = 'en';
-let glyph = null, asked = 'en';
+let glyph = null, asked = 'en', device = () => '', tap = () => false;
 
 function canon(key) { if (!key.startsWith('set.')) return key; const r = key.slice(4); return short.get(r) || 'settings.' + r; }
-function raw(key) { const k = canon(String(key)), d = DICT[lang]; return d?.[k] ?? en[k]; }
+function raw(key) { const k = canon(String(key)), d = DICT[lang]; return (tap() ? d?.[k + '.tap'] : undefined) ?? (device() === 'touch' ? d?.[k + '.touch'] : undefined) ?? d?.[k] ?? en[k]; }
 
 export const has = (key) => raw(key) !== undefined;
 export const keys = (prefix = '') => Object.keys(en).filter((k) => k.startsWith(prefix));
@@ -50,7 +51,7 @@ export const option = (def, v) => { const k = `settings.opt.${def?.name}.${v}`; 
 
 /** Once. Returns the promise of the first language change, so a splash screen may wait for it. */
 export function attach(G) {
-  const S = G.settings, I = G.input; if (I?.glyph) setGlyph((a) => I.glyph(a)?.label);
+  const S = G.settings, I = G.input; if (I?.glyph) setGlyph((a) => I.glyph(a)?.label); if (I) device = () => I.device; if (S?.get) tap = () => !!S.get('accessibility.holdToTap');
   G.events?.on?.('settings:changed', (e) => { if (e.key === 'general.language') setLang(e.value); });
   return setLang(S?.get?.('general.language') || 'en');
 }

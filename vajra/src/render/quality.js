@@ -61,9 +61,11 @@ function guess(G) {
   return 'medium';
 }
 
-/** Holds a frame time by stepping the render scale along a short ladder. GPU timer queries when the browser has them, else rAF intervals (which can only see "too slow"). */
+/** Holds a frame time by stepping the render scale along a short ladder. GPU timer queries when the browser has them (Chrome and Edge on a desktop), else the intervals between frames.
+ *  Those never fall below the display's own, so "fast enough" then means: as fast as the screen asks, for a while. That says nothing about what is to spare, so each step up is a try: if it is too slow, the next one waits twice as long. */
+const SEEN = 128, WAIT = 15000, sorted = new Float32Array(SEEN);
 export class DynamicRes {
-  constructor(renderer) { this.renderer = renderer; this.scale = 1; this.ms = 0; this.gpu = false; this.q = []; this.free = []; this.cool = 2000; this.slow = 0; this.good = 0; this.bad = 0; this.init(); }
+  constructor(renderer) { this.raf = new Float32Array(SEEN); this.n = 0; this.beat = 0; /* the display's interval, ms */ this.clock = 0; this.tried = -1e9; this.hold = 0; this.wait = WAIT; this.renderer = renderer; this.scale = 1; this.ms = 0; this.gpu = false; this.q = []; this.free = []; this.cool = 2000; this.slow = 0; this.good = 0; this.bad = 0; this.init(); }
   init() { const gl = this.renderer.getContext(); this.gl = gl; this.ext = gl.getExtension('EXT_disjoint_timer_query_webgl2'); this.q.length = 0; this.free.length = 0; this.active = null; }
   begin(on) { if (!on || !this.ext || this.active || this.q.length > 5) return; const q = this.free.pop() || this.gl.createQuery(); if (!q) return; this.gl.beginQuery(this.ext.TIME_ELAPSED_EXT, q); this.active = q; }
   end() { if (!this.active) return; this.gl.endQuery(this.ext.TIME_ELAPSED_EXT); this.q.push(this.active); this.active = null; }
@@ -71,13 +73,14 @@ export class DynamicRes {
   tick(rafMs, cfg) {
     const gl = this.gl; let ms = 0;
     if (this.q.length && this.ext) { const q = this.q[0]; if (gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)) { this.q.shift(); if (!gl.getParameter(this.ext.GPU_DISJOINT_EXT)) { ms = gl.getQueryParameter(q, gl.QUERY_RESULT) / 1e6; this.gpu = true; } this.free.push(q); } }
-    this.slow = rafMs >= 200 && rafMs < 3000 ? this.slow + 1 : 0; // one long frame is a hitch, three in a row is a slow machine
-    if (!this.gpu && rafMs > 0 && (rafMs < 200 || this.slow > 2)) ms = Math.min(rafMs, 200);
+    this.slow = rafMs >= 100 && rafMs < 3000 ? this.slow + 1 : 0; this.clock += Math.min(rafMs || 16, 400); // one long frame is a hitch, three in a row is a slow machine
+    if (!this.gpu && rafMs > 0 && (rafMs < 100 || this.slow > 2)) { ms = Math.min(rafMs, 200); this.raf[this.n++ % SEEN] = ms; if (this.n >= SEEN && this.n % 32 === 0) { sorted.set(this.raf); sorted.sort(); this.beat = sorted[SEEN >> 2]; } }
     if (ms > 0) this.ms = this.ms ? this.ms + (ms - this.ms) * 0.08 : ms;
     if (!cfg.dynamicRes) { if (this.scale !== 1) { this.scale = 1; return true; } return false; }
     this.cool -= Math.min(rafMs || 16, 400); if (this.cool > 0 || !this.ms) return false;
-    const budget = cfg.targetMs * (this.gpu ? 0.94 : 1.12), lo = cfg.minScale / cfg.renderScale; this.bad = this.ms > budget ? this.bad + (this.ms > budget * 3 ? 7 : 1) : 0; this.good = this.ms < budget * (this.gpu ? 0.74 : 0.86) ? this.good + 1 : 0;
-    let s = this.scale; if (this.bad > 20) s = Math.max(lo, s * (this.ms > budget * 1.35 ? 0.8 : 0.9)); else if (this.good > 150) s = Math.min(1, s * 1.08);
-    if (Math.abs(s - this.scale) < 0.02) return false; this.scale = s; this.cool = 1200; this.good = this.bad = 0; this.ms = 0; return true;
+    const budget = cfg.targetMs * (this.gpu ? 0.94 : 1.12), lo = cfg.minScale / cfg.renderScale; this.bad = this.ms > budget ? this.bad + (this.ms > budget * 3 ? 7 : 1) : 0; this.good = this.ms < budget * (this.gpu ? 0.74 : 0.86) || (!this.gpu && this.ms <= budget && this.ms < this.beat * 1.08) ? this.good + 1 : 0;
+    let s = this.scale; if (this.bad > 20) s = Math.max(lo, s * (this.ms > budget * 1.35 ? 0.8 : 0.9)); else if (this.good > 150 && this.clock >= this.hold) s = Math.min(1, s * 1.08);
+    if (!this.gpu && this.wait > WAIT && this.clock - this.tried > 30000 && this.bad === 0) this.wait = WAIT; // the last try has held
+    if (Math.abs(s - this.scale) < 0.02) return false; if (!this.gpu) { if (s > this.scale) this.tried = this.clock; else if (this.clock - this.tried < 8000) { this.hold = this.clock + this.wait; this.wait = Math.min(this.wait * 2, 240000); } } this.scale = s; this.cool = 1200; this.good = this.bad = 0; this.ms = 0; return true;
   }
 }

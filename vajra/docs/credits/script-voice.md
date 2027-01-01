@@ -1,6 +1,6 @@
 # Credits: script, text and voices (script-voice)
 
-**Every voice in this game is synthetic.** No actor was recorded and no real person's voice was cloned or imitated on purpose. All lines were spoken by the open Kokoro-82M model on the machine that built the game, then shaped into characters with signal processing we wrote (`pipeline/vo/fx.py`). The credits screen says so too (`credits.voices.note`).
+**Every spoken line in this game is synthetic.** No actor was recorded for it and no real person's voice was cloned or imitated on purpose. Breaths and cries of effort (falls, blows, pain) are freely licensed recordings of people, each named with its author in [sfx-audio.md](sfx-audio.md). All lines were spoken by the open Kokoro-82M model on the machine that built the game, then shaped into characters with signal processing we wrote (`pipeline/vo/fx.py`). The credits screen says so too (`credits.voices.note`).
 
 ## Shipped with the game
 | What | Name | Author | Source | Licence |

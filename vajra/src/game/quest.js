@@ -7,6 +7,7 @@
 //   skipFight()        win the running encounter or boss properly (his end is still played). canSkipFight: on Katha always, otherwise after three deaths at the same checkpoint
 //   Abort              the error every awaited S call rejects with when the beat is cut short      active  chapter  beat  objective {key, at}  target {pos, kind, id}|null  deaths (at this checkpoint)
 //   list() -> [{id, chapter, checkpoint}]   beats(ch) -> Promise<[beat]>   debugState()
+//   passFight()        skipFight(), or if that fight has not begun yet (she died and stands before it): the one she fell in, or else the next, is passed over when it comes. Once
 //   skipFights = true  (or ?skipfights=1) every encounter and boss is won at once, for tests
 // EMITS quest:beat {id, chapter, index, count, resumed}   quest:update {id, step, textKey, at, vars}   quest:done {id}   quest:target {pos, kind, id}   quest:finished   checkpoint {id, pos, beat}   chapter:loading {chapter, on}
 //       tutorial:show {key, action}   tutorial:done {key}   fade {k, sec}   assist:offer {deaths, kind}
@@ -37,7 +38,7 @@ export default class Quest {
   init() {
     quietAborts(); this.pocket = new Pocket(this.G); const ev = this.G.events, inc = (k) => (e) => { if (e?.id !== undefined) this[k].set(e.id, (this[k].get(e.id) || 0) + 1); }; // looked up late: a restart replaces the maps
     ev.on('trigger:enter', inc('entered')); ev.on('interact:use', inc('uses'));
-    ev.on('player:die', () => { if (!this.active) return; this.deaths++; this.gen++; this._kill('death'); if (!this.G.state?.handlesDeath) this._auto = 2; if (this.deaths >= 3) ev.emit('assist:offer', { deaths: this.deaths, kind: 'difficulty' }); });
+    ev.on('player:die', () => { if (!this.active) return; const f = this._fight(); this.fellIn = f ? f.id ?? null : null; this.deaths++; this.gen++; this._kill('death'); if (!this.G.state?.handlesDeath) this._auto = 2; if (this.deaths >= 3) ev.emit('assist:offer', { deaths: this.deaths, kind: 'difficulty' }); });
     // how far she has got with a demon belongs to the checkpoint: the game says so on the screen, so it has to be true after the window was closed too
     ev.on('boss:phase', (e) => { const c = this.cp; if (!this.active || !c || !e?.id || !(e.phase > 1) || (c.boss?.id === e.id && c.boss.phase >= e.phase)) return; c.boss = { id: e.id, phase: e.phase }; try { const d = this.G.save?.read?.(); if (d?.quest?.cp) { d.quest.cp.boss = { ...c.boss }; this.G.save.write?.({}, 'boss'); } } catch (x) { this.fail('save', x); } });
   }
@@ -56,9 +57,9 @@ export default class Quest {
   _cpId(b) { const c = b.checkpoint; return !c ? null : typeof c === 'string' ? c : c === true ? b.id : c.id || b.id; }
 
   // ---------------------------------------------------------------------------------------------- coming in
-  async begin(ch = 1) { const L = await this.beats(ch); this.cp = null; this.deaths = 0; if (this.G.boss?.reached) this.G.boss.reached = {}; return this._jump({ ch, i: 0, beat: L[0] }, { fresh: true, why: 'new' }); }
+  async begin(ch = 1) { const L = await this.beats(ch); const F = this.flags(); for (const k in F) if (+(/^ch(\d)\./.exec(k)?.[1] || 0) >= ch) delete F[k]; /* what was lit, seen and heard there has not happened yet */ this.pass = null; this.cp = null; this.deaths = 0; if (this.G.boss?.reached) this.G.boss.reached = {}; return this._jump({ ch, i: 0, beat: L[0] }, { fresh: true, why: 'new' }); }
   async resume() {
-    const d = this.G.save?.read?.(), c = d?.quest?.cp, r = (c?.beat && (await this.find(c.beat))) || (d?.quest?.id && (await this.find(d.quest.id))); this.deaths = 0;
+    this.pass = null; const d = this.G.save?.read?.(), c = d?.quest?.cp, r = (c?.beat && (await this.find(c.beat))) || (d?.quest?.id && (await this.find(d.quest.id))); this.deaths = 0;
     if (!r) return this.begin(Math.min(4, Math.max(1, d?.chapter || 1))); this.cp = c?.beat === r.beat.id ? { ...c } : null; return this._jump(r, { fresh: true, why: 'load', cp: this.cp });
   }
   async restart() { const c = this.cp, r = c && (await this.find(c.beat)); if (!r) return this.begin(this.chapter || 1); return this._jump(r, { why: 'restart', cp: c }); }
@@ -128,7 +129,7 @@ export default class Quest {
   // ---------------------------------------------------------------------------------------------- checkpoints and the save
   _checkpoint(beat, { keep = null } = {}) {
     const G = this.G, P = G.player, id = this._cpId(beat), w = this._where(beat), pos = w?.pos || vec(P?.safe?.[0] || P?.pos) || [0, 0, 0];
-    if (keep) { this.cp = { ...keep }; this._snapshot(); } else { this.cp = this._state({ beat: beat.id, id, pos, yaw: w?.yaw ?? P?.yaw ?? Math.PI, inner: false, chapter: this.chapter }); this.deaths = 0; this._snapshot(); } this._store('checkpoint');
+    if (keep) { this.cp = { ...keep }; this._snapshot(); } else { this.pass = null; this.fellIn = null;  this.cp = this._state({ beat: beat.id, id, pos, yaw: w?.yaw ?? P?.yaw ?? Math.PI, inner: false, chapter: this.chapter }); this.deaths = 0; this._snapshot(); } this._store('checkpoint');
   }
   checkpointAt(id, { pos, yaw } = {}, sc) { const mark = this._until?.id === id ? this._until : null; if (sc.fast && !mark) return; if (mark) { this._until = null; mark.res(true); } const P = this.G.player, p = vec(pos) || vec(P?.onGround === false ? P.safe?.[0] : P?.pos) || [0, 0, 0]; this.cp = this._state({ beat: sc.beat.id, id, pos: p, yaw: yaw ?? P?.yaw ?? Math.PI, inner: true, chapter: this.chapter }); this.deaths = 0; this._snapshot(); this._store('checkpoint'); }
   _state(o) { const G = this.G, P = G.player; return { ...o, form: this.load.form, astras: [...this.load.astras], selected: G.astra?.selected || null, mood: G.world?.moods?.current?.name || (typeof G.world?.moods?.current === 'string' ? G.world.moods.current : null), objective: this.objective?.key ?? null, objVars: this.objective?.vars ?? null, hero: { hp: null, tejas: Math.round(P?.tejas || 0), ojas: Math.round(P?.ojas || 0) }, flags: { ...this.flags() } }; }
@@ -169,12 +170,14 @@ export default class Quest {
     const off = this.G.settings?.get?.('gameplay.tutorials') === false; if (off || sc.fast) return sc.wait('tutorial', { id: key, test: () => true }); const ev = this.G.events; ev.emit('tutorial:show', { key, action: o.action || null, hold: !!o.hold });
     return sc.wait('tutorial', { id: key, hint: o.action || o.hint, max: o.max, test: (h, w) => (done ? !!done() : w.t > 6), fast: () => true, onOver: (ok) => { ev.emit('tutorial:done', { key, ok }); const d = this.G.save?.read?.(); if (ok && d?.tutorials && !d.tutorials.includes(key)) d.tutorials.push(key); } });
   }
+  /** Has she asked to be let past this one? Asked once, good once. */
+  _passes(id) { const p = this.pass; if (this.skipFights) return true; if (!p || (p.id !== null && p.id !== id)) return false; this.pass = null; return true; }
   runEncounter(sc, spec) {
-    const A = spec?.arena, s0 = spec?.waves?.[0]?.spawns?.[0]?.pos || spec?.spawns?.[0]?.pos, c = A ? [A.x, A.y ?? vec(s0)?.[1] ?? 0, A.z] : vec(s0); if (this.skipFights || !this.G.enemies?.encounter) return sc.wait('encounter', { id: spec?.id, target: () => c, test: (h, w) => (w.t > 0.4 ? { value: { id: spec?.id, skipped: true } } : false) });
+    const A = spec?.arena, s0 = spec?.waves?.[0]?.spawns?.[0]?.pos || spec?.spawns?.[0]?.pos, c = A ? [A.x, A.y ?? vec(s0)?.[1] ?? 0, A.z] : vec(s0); if (!this.G.enemies?.encounter || this._passes(spec?.id)) return sc.wait('encounter', { id: spec?.id, target: () => c, test: (h, w) => (w.t > 0.4 ? { value: { id: spec?.id, skipped: true } } : false) });
     return sc.foreign('encounter', { id: spec.id, target: () => c, arena: A, fast: (w) => { w.skipped = true; this.G.enemies?.clear?.({ fade: true }); return { id: spec.id, skipped: true }; } }, () => this.G.enemies.encounter(spec));
   }
   runBoss(sc, id, opts = {}) {
-    if (this.skipFights || !this.G.boss?.fight) return sc.wait('boss', { id, test: (h, w) => (w.t > 0.4 ? { value: { id, skipped: true } } : false) });
+    if (!this.G.boss?.fight || this._passes(id)) return sc.wait('boss', { id, test: (h, w) => (w.t > 0.4 ? { value: { id, skipped: true } } : false) });
     return sc.foreign('boss', { id, target: () => this.G.boss.active?.pos || null, fast: (w) => { w.skipped = true; this.G.boss.abort?.('skip'); return { id, skipped: true }; } }, () => this.G.boss.fight(id, opts));
   }
   runCine(sc, id, o) {
@@ -185,7 +188,8 @@ export default class Quest {
   /** Win the fight she is in, the kind way. */
   get canSkipFight() { const w = this._fight(); return !!w && (this.G.settings?.get?.('gameplay.difficulty') === 'katha' || this.deaths >= 3); }
   _fight() { if (this.scope) for (const w of this.scope.waits) if (w.kind === 'encounter' || w.kind === 'boss') return w; return null; }
-  skipFight() { const w = this._fight(), G = this.G; if (!w) return false; w.skipped = true; if (w.kind === 'boss') { if (G.boss?.active && G.boss.finish) G.boss.finish(w.id); else w.resolve({ id: w.id, skipped: true }); } else { G.enemies?.clear?.({ fade: true }); w.resolve({ id: w.id, skipped: true }); } return true; }
+  skipFight() { const w = this._fight(), G = this.G; if (!w) return false; w.skipped = true; if (w.kind === 'boss') { if (G.boss?.active && G.boss.finish) G.boss.finish(w.id); else { w.resolve({ id: w.id, skipped: true }); G.boss?.abort?.('skip'); /* still loading: or he would walk into the next scene */ } } else { G.enemies?.clear?.({ fade: true }); w.resolve({ id: w.id, skipped: true }); } return true; }
+  passFight() { if (this._fight()) return this.skipFight(); if (!this.active) return false; this.pass = { id: this.fellIn ?? null }; return true; }
   skip() { const s = this.scope; if (!s) return false; s.fast = true; s.fastT = 0; return s.beat.id; }
   fail(what, e) { const m = `${this.cur?.beat.id || '-'}: ${what}: ${e?.message || e}`; if (this.errors.length < 60) this.errors.push(m); console.error(`[quest] ${m}`, e?.stack || ''); }
 

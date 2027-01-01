@@ -11,6 +11,8 @@
 //   json(id)  binary(id) -> ArrayBuffer   audio(id) -> AudioBuffer (a promise until decoded)   url(id) for streaming
 //   load(group | id | [..], {priority=1, quiet}) -> Promise    prefetch(x) same, idle priority, not counted in the progress bar     groups: core ch1..ch4 sfx music vo-en vo-hi lazy
 //   unload(group | ids)     drops one reference; at zero the GPU and CPU copies go    release(groups, keep)  all that only these groups need (main.js, when a chapter is two away)    has(id)  progress {loaded,total,k,label}   settled() -> Promise when nothing is loading
+// A download that breaks off is tried five times over about thirteen seconds. If it still fails, the stand-in stays for now, and the file is asked for again by whoever wants it next, by load(), when the chapter changes, when the
+// browser says it is online, and now and then in between; every stand-in handed out meanwhile turns into the real thing when it arrives. What the server says it does not have (4xx) is not asked for twice.
 // Materials called M_<name> become G.mat.get('<name>'); others go through G.mat.patch once.
 // Emits: assets:progress {loaded,total,k,label,done} (bytes)   assets:loaded {kind,id}   assets:missing {kind,id}   assets:group {id}
 // URL flags: ?lazy=1 skips the blocking preload (nothing is loaded until asked for).
@@ -89,6 +91,7 @@ export default class Assets {
     const small = Promise.all([...this.entries.values()].filter((e) => e.kind === 'json').map((e) => e.promise));
     let first = null; if (!lazy && (!G.harness || want)) { const ch = want || Math.min(4, Math.max(1, G.save?.read?.().chapter || 1)); first = this.load(['core', 'ch' + ch]); } // one bar for the lot
     this._hold = false; await Promise.all([small, first]);
+    if (typeof window !== 'undefined') window.addEventListener?.('online', () => this.retry()); G.events?.on('chapter:enter', () => this.retry());
     G.events?.on('gl:restored', () => this._again()); G.events?.on('settings:changed', ({ key, value }) => { if (key === 'graphics.textureMax') this.ktx.maxSize = this.maxTex = Math.min(value, G.settings.gpu?.maxTexture || 4096); // applies to what loads from now on
       if (key === 'graphics.anisotropy') for (const e of this.entries.values()) if (e.kind === 'texture' && e.value) { e.value.anisotropy = value; if (e.done) e.value.needsUpdate = true; } });
   }
@@ -117,12 +120,21 @@ export default class Assets {
   _pri(kind, id) { if (/^snow_/.test(id)) return 1; const f = this.files[this._path(kind, id)], g = f?.groups, c = 'ch' + (this.G.chapter || 1); return !g || g.includes('core') || (g.includes(c) && !f.late?.includes(c)) ? 1 : 2; }
   /** The one record per file. Creating it starts the load. */
   _entry(kind, id, pri = 1, bar = true) {
-    const path = this._path(kind, id), key = kind + ':' + (path || id); let e = this.entries.get(key); if (e) { if (pri < e.pri) { e.pri = pri; this._pump(); } return e; }
+    const path = this._path(kind, id), key = kind + ':' + (path || id); let e = this.entries.get(key); if (e) { if (pri < e.pri) { e.pri = pri; this._pump(); } if (e.failed && e.again && performance.now() >= e.again) this._begin(e); return e; }
     const f = path ? this.files[path] : null; e = { kind, key, id: String(id).replace(/^.*\//, '').replace(/\.\w+$/, ''), path: path || (/\.\w+$/.test(id) ? id : (kind === 'texture' && /^(env|textures)\//.test(id) ? '' : DIR[kind][0]) + id + DIR[kind][1]), listed: !!f, bytes: f ? this._need(f) : 0, got: 0, refs: 0, pri, value: null, done: false, failed: false };
-    if (!f && Object.keys(this.files).length && kind === 'audio') e.skip = true; this.entries.set(key, e); if (bar && f) this._bar.add(e); this.open.add(e);
-    e.promise = this._run(e).then((v) => { e.value = v; e.done = true; this.G.events?.emit('assets:loaded', { kind, id: e.id }); }, (err) => { e.failed = true; if (!this.missing.has(key)) { this.missing.add(key); console.warn(`[assets] ${kind} "${id}" ${err?.status === 404 || e.skip ? 'does not exist yet' : 'failed: ' + (err?.message || err)}; using a stand-in`); this.G.events?.emit('assets:missing', { kind, id: e.id }); } }).then(() => { e.got = e.bytes; this.open.delete(e); this._tick(e); return e; });
-    return e;
+    if (!f && Object.keys(this.files).length && kind === 'audio') e.skip = true; this.entries.set(key, e); if (bar && f) this._bar.add(e); this._begin(e); return e;
   }
+  /** Fetch and decode it, for the first time or once more. */
+  _begin(e) {
+    const { kind, key, id } = e; e.failed = false; e.got = 0; this.open.add(e);
+    e.promise = this._run(e).then((v) => { e.value = v; e.done = true; e.again = 0; this.missing.delete(key); this.G.events?.emit('assets:loaded', { kind, id: e.id }); for (const f of e.late?.splice(0) || []) try { f(); } catch (x) { console.error('[assets] late', key, x); } }, (err) => {
+      e.failed = true; const gone = e.skip || (err?.status >= 400 && err.status < 500 && ![408, 416, 425, 429].includes(err.status)); e.again = e.listed && !gone ? performance.now() + Math.min(60000, 1000 * (2 ** (e.rounds = (e.rounds || 0) + 1) - 2)) : 0; if (e.again) this._soon(); if (!this.missing.has(key)) { this.missing.add(key); console.warn(`[assets] ${kind} "${id}" ${err?.status === 404 || e.skip ? 'does not exist yet' : 'failed: ' + (err?.message || err)}; using a stand-in`); this.G.events?.emit('assets:missing', { kind, id: e.id }); } }).then(() => { e.got = e.bytes; this.open.delete(e); this._tick(e); return e; });
+  }
+  /** Everything that broke off is asked for again. */
+  retry() { let n = 0; for (const e of this.entries.values()) if (e.failed && e.again) { this._begin(e); n++; } return n; }
+  _soon() { if (this.G.harness || this._retryT) return; this._retryT = setTimeout(() => { this._retryT = 0; this.retry(); }, 20000); this._retryT.unref?.(); }
+  /** Run fn when this file is here: now, soon, or after a later attempt. -> promise of the attempt under way */
+  _when(e, fn) { const go = () => { if (e.done) fn(); else if (e.again) (e.late ||= []).push(fn); }; if (e.failed) { go(); return null; } return e.promise.then(go); }
   /** The light level of a skinned model lies beside the scene (extras.lod1Nodes), so that a plain loader does not draw it twice. */
   async _light(g) { let ids = null; g.scene.traverse((o) => { ids ||= o.userData?.lod1Nodes; }); if (!ids) return; g.lod1 = []; try { for (const o of await Promise.all(ids.map((i) => g.parser.getDependency('node', i)))) o.traverse((c) => { if (c.isSkinnedMesh) g.lod1.push(c); }); } catch (e) { g.lod1 = null; console.warn('[assets] light level:', e.message); } }
   _need(f) { if (!f.mips) return f.bytes; let n = 0; while (n < f.mips.length - 1 && Math.max(f.w, f.h) >> n > (this.maxTex || 4096)) n++; return n ? f.mips[n] : f.bytes; }
@@ -154,7 +166,7 @@ export default class Assets {
       const rd = r.body.getReader(), limit = e.kind === 'texture' && e.bytes && e.listed ? e.bytes : Infinity; let parts = [], n = 0, out = e.bytes ? new Uint8Array(e.bytes) : null; // the size is known, so chunks go straight into place
       for (;;) { const { done, value } = await rd.read(); if (done) break; if (out && n + value.length > out.length) { if (n + value.length >= limit) { out.set(value.subarray(0, limit - n), n); n = limit; rd.cancel().catch(() => {}); break; } parts = [out.slice(0, n)]; out = null; } if (out) out.set(value, n); else parts.push(value); n += value.length; e.got = Math.min(n, e.bytes || n); this._tick(e); if (n >= limit && limit < (this.files[e.path]?.bytes ?? 0)) { rd.cancel().catch(() => {}); break; } }
       if (out) { if (n < out.length) { if (this.files[e.path] && n < out.length * 0.98) throw new Error(`short read ${n}/${out.length}`); return out.slice(0, n).buffer; } return out.buffer; } const all = new Uint8Array(n); let o = 0; for (const p of parts) { all.set(p, o); o += p.length; } return all.buffer;
-    } catch (x) { if ((x.status >= 400 && x.status < 500 && x.status !== 416) || tries >= 2) throw x; e.got = 0; await new Promise((r) => setTimeout(r, 400 * 3 ** tries)); return this._get(e, tries + 1); }
+    } catch (x) { if ((x.status >= 400 && x.status < 500 && x.status !== 416) || tries >= (e.listed ? 4 : 2)) throw x; e.got = 0; await new Promise((r) => setTimeout(r, Math.min(8000, 400 * 3 ** tries))); return this._get(e, tries + 1); }
   }
   /** Bytes of everything in the current batch; a file counts as complete once it is decoded, so 100 % means ready. */
   _tick(e) {
@@ -167,7 +179,7 @@ export default class Assets {
   // ---- groups --------------------------------------------------------------------------------------------------------------------------------------------------
   _members(x) { const out = []; for (const n of [].concat(x)) { const paths = Object.keys(this.files).filter((p) => this.files[p].groups?.includes(n)); if (paths.length) out.push(...paths); else { const p = ['model', 'texture', 'audio', 'json', 'binary'].map((k) => this._path(k, n)).find(Boolean); if (p) out.push(p); else if (!/^(core|ch\d|lazy|sfx|music|vo-\w+|font)$/.test(n)) this._entry(/_(col|nrm|arm)$/.test(n) ? 'texture' : 'model', n); } } return [...new Set(out)].filter((p) => this.files[p].kind !== 'font'); }
   async load(x, { priority = 1, quiet = false } = {}) {
-    await this._setup(); const es = this._members(x).filter((p) => (!this._taken.has(p) || this.entries.has('texture:' + p)) && !(priority <= 1 && this.files[p].late?.some((n) => x === n || x.includes?.(n)))).map((p) => this._entry(this.files[p].kind, p, priority, !quiet)); for (const e of es) e.refs++; for (const n of [].concat(x)) this._groups.set(n, es);
+    await this._setup(); const es = this._members(x).filter((p) => (!this._taken.has(p) || this.entries.has('texture:' + p)) && !(priority <= 1 && this.files[p].late?.some((n) => x === n || x.includes?.(n)))).map((p) => this._entry(this.files[p].kind, p, priority, !quiet)); for (const e of es) { e.refs++; if (e.failed && e.again) this._begin(e); } for (const n of [].concat(x)) this._groups.set(n, es);
     await Promise.all(es.map((e) => e.promise)); if (!quiet && !this._bar.size) this.G.events?.emit('assets:progress', { ...this.progress, k: 1, done: true }); for (const n of [].concat(x)) this.G.events?.emit('assets:group', { id: n }); return es.length;
   }
   prefetch(x) { return this.load(x, { priority: 2, quiet: true }); }
@@ -185,7 +197,7 @@ export default class Assets {
     await this._setup(); const path = url.startsWith(BASE) ? url.slice(BASE.length) : url.replace(/^(\.?\/)?assets\//, ''), key = 'texture:' + path, e = this.entries.get(key);
     if (e && !e.handle && !e.failed) { await e.promise; if (e.done && !e.handle && this.entries.get(key) === e) { this.entries.delete(key); this._taken.add(path); return e.value; } } this._taken.add(path);
     const f = this.files[path], q = { kind: 'texture', key, id: path.replace(/^.*\//, '').replace(/\.\w+$/, ''), path, listed: !!f, bytes: f ? this._need(f) : 0, got: 0, pri: 1 }; if (f) this._bar.add(q); this.open.add(q); let end; q.promise = new Promise((r) => (end = r));
-    try { return await this._decodeTexture(q, await this._bytes(q)); } finally { this.open.delete(q); this._tick(q); end(); }
+    try { return await this._decodeTexture(q, await this._bytes(q)); } catch (x) { this._taken.delete(path); throw x; } finally { this.open.delete(q); this._tick(q); end(); }
   }
   async settled() { await this._setup(); while (this.open.size) await Promise.all([...this.open].map((e) => e.promise)); }
   onChapter(id) { if (this.G.harness) return; clearTimeout(this._pre); this._pre = setTimeout(() => idle(() => { this.prefetch('ch' + id).then(() => id < 4 && this.prefetch('ch' + (id + 1))); }), 3000); }
@@ -222,20 +234,20 @@ export default class Assets {
   _swap(g) { if (g.swapped || !this.G.mat) return; let all = true; g.scene.traverse((o) => { if (!o.isMesh) return; const f = (m) => { const r = this._material(m); if (r === m && /^M_/.test(m?.name || '')) all = false; return r; }; o.material = Array.isArray(o.material) ? o.material.map(f) : f(o.material); }); g.swapped = all; } // the library starts after us: keep trying until it answers for every name
   model(id) {
     const e = this._entry('model', id, this._pri('model', id)); if (e.done) { this._swap(e.value); return this._dress(cloneSkinned(e.value.scene), e.value); }
-    const stand = this._dress(this._standIn(e.id), null); stand.placeholder = true; if (e.failed) return stand;
-    return awaitable(stand, e.promise.then(() => { if (!e.done) return; this._swap(e.value); const c = cloneSkinned(e.value.scene); for (const o of [...stand.children]) if (o.userData.standIn) stand.remove(o); for (const o of [...c.children]) stand.add(o); if (c.matrixAutoUpdate) { stand.scale.multiply(c.scale); } Object.assign(stand.userData, c.userData); stand.placeholder = false; this._dress(stand, e.value); }));
+    const stand = this._dress(this._standIn(e.id), null); stand.placeholder = true;
+    const p = this._when(e, () => { this._swap(e.value); const c = cloneSkinned(e.value.scene); for (const o of [...stand.children]) if (o.userData.standIn) stand.remove(o); for (const o of [...c.children]) stand.add(o); if (c.matrixAutoUpdate) { stand.scale.multiply(c.scale); } Object.assign(stand.userData, c.userData); stand.placeholder = false; this._dress(stand, e.value); }); return p ? awaitable(stand, p) : stand;
   }
   _dress(o, g) { o.scene = o; o.animations = g ? g.animations : []; const nodes = (o.nodes = {}); o.traverse((c) => { if (c.name) nodes[c.name] ??= c; if (c.userData?.name) nodes[c.userData.name] ??= c; }); o.clip = (n) => g?.clipMap.get(n) || null; if (g) o.placeholder = false;
     if (g?.lod1 && !o.lod1) { o.lod1 = []; for (const s of g.lod1) { const host = nodes[s.name.replace(/_LOD1$/, '')]; if (!host?.isSkinnedMesh) continue; const m = new THREE.SkinnedMesh(s.geometry, host.material); m.name = s.name; m.bind(host.skeleton, host.bindMatrix); m.visible = false; m.frustumCulled = false; host.parent.add(m); o.lod1.push([host, m]); } } return o; }
-  clips(id) { const e = this._entry('model', id); if (e.done) return e.value.clipMap; const m = new Map(); return e.failed ? m : awaitable(m, e.promise.then(() => { if (e.done) for (const [k, v] of e.value.clipMap) m.set(k, v); })); }
+  clips(id) { const e = this._entry('model', id); if (e.done) return e.value.clipMap; const m = new Map(), p = this._when(e, () => { for (const [k, v] of e.value.clipMap) m.set(k, v); }); return p ? awaitable(m, p) : m; }
   pieces(kitId) { const f = this.files[this._path('model', kitId)]; return Object.keys(f?.pieces || {}).concat([...this._homes.keys()].filter((k) => k.startsWith(kitId + '/')).map((k) => k.slice(kitId.length + 1)), f?.pieces ? [] : Object.keys(SIZES).filter((k) => k.startsWith(kitId + '/')).map((k) => k.slice(kitId.length + 1))); }
 
   /** One kit piece, ready for instancing. The object is shared and filled in place when the kit arrives. */
   kit(kitId, piece) {
     if (piece === undefined) { const i = kitId.indexOf('/'); if (i < 0) return this.model(kitId); piece = kitId.slice(i + 1); kitId = kitId.slice(0, i); } const key = kitId + '/' + piece; let p = this._kits.get(key);
-    if (p) { if (!p.swapped && !p.placeholder) this._pieceMaterials(p); return p; } const e = this._entry('model', this.home(kitId, piece)); p = { id: key, file: e.id, ...this._pieceStandIn(kitId, piece) }; this._kits.set(key, p);
+    if (p) { if (!p.swapped && !p.placeholder) this._pieceMaterials(p); if (p.placeholder && !p.then) this._entry('model', p.file); /* it may have broken off: ask again */ return p; } const e = this._entry('model', this.home(kitId, piece)); p = { id: key, file: e.id, ...this._pieceStandIn(kitId, piece) }; this._kits.set(key, p);
     const fill = () => { if (!e.done) return; const r = this._extract(e.value.scene, piece); if (!r) { if (!this.missing.has(key)) { this.missing.add(key); console.warn(`[assets] ${kitId} has no piece "${piece}"; using a stand-in`); } return; } Object.assign(p, r, { placeholder: false, swapped: false }); this._pieceMaterials(p); };
-    if (e.done) fill(); else if (!e.failed) awaitable(p, e.promise.then(fill)); return p;
+    if (e.done) fill(); else { const q = this._when(e, fill); if (q) awaitable(p, q); } return p;
   }
   _pieceMaterials(p) { let all = !!this.G.mat; for (const l of p.lods) { for (const q of l.parts) { const m = this._material(q.source); if (m === q.source && /^M_/.test(m?.name || '')) all = false; q.material = m; } l.material = l.parts.length === 1 ? l.parts[0].material : l.parts.map((q) => q.material); } p.swapped = all; }
   _extract(scene, piece) {
@@ -271,7 +283,7 @@ export default class Assets {
     const t = (e.handle = new THREE.Texture()), n = e.id, nrm = /_(nrm|normal|nor)/.test(n), srgb = o.srgb ?? (/(_col|_basecolor|_albedo|_diff|_emis\w*|_color)$/i.test(n) ? true : /_(nrm|normal|arm|orm|rough|height|hgt|mask|ao|noise|data|metal)/i.test(n) ? false : null);
     t.name = n; t.wrapS = t.wrapT = o.wrap ?? THREE.RepeatWrapping; t.anisotropy = this.G.settings?.get('graphics.anisotropy') ?? 4; t.flipY = false; t.generateMipmaps = false; t.minFilter = t.magFilter = THREE.LinearFilter; if (srgb !== null) t.colorSpace = srgb ? THREE.SRGBColorSpace : THREE.NoColorSpace; e.srgb = srgb;
     t.image = { data: new Uint8Array(nrm ? [128, 128, 255, 255] : /_(arm|orm)/.test(n) ? [255, 205, 0, 255] : /_(height|hgt|ao|mask)/.test(n) ? [128, 128, 128, 255] : [128, 118, 104, 255]), width: 1, height: 1 }; t.isDataTexture = true; t.needsUpdate = true; t.placeholder = true;
-    if (e.done) { this._fill(t, e); return t; } if (e.failed) return t; return awaitable(t, e.promise.then(() => { if (e.done) this._fill(t, e); }));
+    if (e.done) { this._fill(t, e); return t; } const p = this._when(e, () => this._fill(t, e)); return p ? awaitable(t, p) : t;
   }
   /** Turn the stand-in object into the loaded texture, keeping whatever the caller already set on it. */
   _fill(t, e) {
@@ -287,7 +299,7 @@ export default class Assets {
   }
 
   // ---- data and sound ------------------------------------------------------------------------------------------------------------------------------------------------------
-  json(id) { const e = this._entry('json', id); if (e.done) return e.value; const o = {}; return e.failed ? o : awaitable(o, e.promise.then(() => { if (e.done && e.value && typeof e.value === 'object') { Object.assign(o, e.value); if (!Array.isArray(e.value)) e.value = o; } })); }
+  json(id) { const e = this._entry('json', id); if (e.done) return e.value; const o = {}, p = this._when(e, () => { if (e.value && typeof e.value === 'object') { Object.assign(o, e.value); if (!Array.isArray(e.value)) e.value = o; } }); return p ? awaitable(o, p) : o; }
   binary(id) { const e = this._entry('binary', id); return e.done ? e.value : e.promise.then(() => e.value); }
   audio(id) { const e = this._entry('audio', id, 1, false); return e.done ? e.value : e.promise.then(() => e.value || (this._silence ||= this._offline().createBuffer(1, 2400, 48000))); }
   _offline() { return (this._oac ||= new (globalThis.OfflineAudioContext || globalThis.webkitOfflineAudioContext)(1, 1, 48000)); } // decodes without a user gesture

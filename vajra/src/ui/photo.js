@@ -173,7 +173,7 @@ export default class Photo {
 
   // ---------------------------------------------------------------- keys
   _key(e) {
-    if (!this.on || e.repeat || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA)$/.test(e.target?.tagName || '')) return; const S = this.G.ui?.shell; if (e.code === 'KeyP') { if (this.session || this.out) return; e.preventDefault(); e.stopImmediatePropagation(); this.exit(); } else if (e.code === 'KeyH' && !this.session && !this.out && S) { e.preventDefault(); e.stopImmediatePropagation(); S.hide(!S.hidden); } else if (e.code === 'Space' && this.session) { e.preventDefault(); this.toggle(); }
+    if (!this.on || e.repeat || e.ctrlKey || e.metaKey || e.altKey || /^(INPUT|TEXTAREA)$/.test(e.target?.tagName || '')) return; const S = this.G.ui?.shell; const is = (a) => this.G.input?.bindings?.(a)?.keys?.includes(e.code); if (is('photo')) { if (this.session || this.out) return; e.preventDefault(); e.stopImmediatePropagation(); this.exit(); } else if (is('hud') && !this.session && !this.out && S) { e.preventDefault(); e.stopImmediatePropagation(); S.hide(!S.hidden); } else if (e.code === 'Space' && this.session) { e.preventDefault(); this.toggle(); }
   }
 
   // ---------------------------------------------------------------- making the picture

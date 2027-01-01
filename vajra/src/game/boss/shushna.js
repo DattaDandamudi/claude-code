@@ -10,6 +10,7 @@
 // Cues (boss:cue): roar inhale breath vent sweep slam pounce land clods grasp drink burn whirl reform spikes erupt summon stagger pierced crack fall splash
 // opts: {lamps:[{pos:[x,y,z], handle}]}   without it the four lamp pillars of the floor are used, with whatever fires stand on them.
 import * as THREE from 'three';
+import { outlineAll } from '../outline.js';
 import { BossActor, Arena, Selector, Rig, Parts, POSE, pose, ease, clamp, clamp01, lerp, wrap, makeSkeleton, limb, box, segNear, inSector, onLine, glare, warnOnce, STEP, RAD, EMBER, GOLD, SALT, VERMILION } from './common.js';
 
 const V3 = THREE.Vector3, _a = new V3(), _b = new V3(), _c = new V3(), _d = new V3(), _to = { x: 0, y: 0, z: 0 };
@@ -104,7 +105,7 @@ export default class Shushna extends BossActor {
     if (!b) { b = buildBody(G); this.placeholder = true; this.rig = new Rig(b.root, this._rigOpts()); } this.body = b; this.model = b.root; this.model.name = 'boss-shushna'; b.jawQ = b.jaw?.quaternion.clone(); b.rL = b.ribL?.quaternion.clone(); b.rR = b.ribR?.quaternion.clone(); G.scene?.add(this.model);
     if (!this.placeholder) try { const { default: Springs } = await import('../character/springs.js'), up = {}; this.model.traverse((o) => { if (o.name) up[o.name] ??= o; }); this.cloak = new Springs(G, this.model, { hipScale: up.boss_shushna?.userData?.hipScale || this.model.userData?.hipScale || 1.86, bone: (n) => up[n] || null }, { only: /^cloak_/, params: () => ({ stiff: [0.03, 0.004], drag: 1.3, damp: 0.968, grav: 1, radius: 0.02, bend: 0.8, flutter: 0.45, hit: 15 }) }); } catch (e) { warnOnce('cloak', e); }
     this.rig.look = this.target; this.rig.set(IDLE); this.stand(this.pos, this.yaw, IDLE); this.glow = this.fx.light({ pos: [this.pos.x, this.pos.y + 2.2, this.pos.z], color: [1, 0.33, 0.08], intensity: 0, radius: 13, flicker: 0.6, priority: 3 }); this.kiln = this.fx.mark({ type: 'glow', tint: [3.4, 0.8, 0.14], a: 0.9, b: 0.02, charge: 0.01, keep: true, alpha: 0, follow: (q) => { if (this.ghost) { const u = this.time * 2.3 % 1; q.x = this.pos.x; q.y = this.pos.y + 1.55; q.z = this.pos.z; q.a = 1.15; q.alpha = 0.4 + 0.5 * Math.exp(-u * 5) + 0.3 * Math.exp(-Math.abs(u - 0.28) * 16); return; } /* his heart still beats in the dust: that is what to strike */ this._chest(_a, -0.02); /* inside the cage: the front ribs stand dark against it */ q.x = _a.x; q.y = _a.y; q.z = _a.z; q.alpha = (0.08 + 0.24 * this.heat + 0.3 * this.ribs) * this.solidity; q.a = 0.75 + 0.35 * this.ribs + 0.2 * this.heat; } });
-    await G.render?.warm?.(this.model); return this;
+    outlineAll(this.model); await G.render?.warm?.(this.model); return this;
   }
   _rigOpts() { return { stepTime: [0.5, 0.24], stepLift: 0.13, speed: 4.6, onStep: (s, f, v) => { this.G.events.emit('boss:step', { id: this.id, foot: s, pos: { x: f.x, y: this.pos.y, z: f.z }, speed: v }); this.fx.burst('dust_step', { pos: _d.set(f.x, this.pos.y, f.z).clone(), scale: 1.6 }); if (v > 3) this.shake(0.06, 0.14, 20); } }; }
   get lockPos() { return this._chest(this._lockV ||= new V3(), 0.3); } // the petals stay on his breast, also when he kneels

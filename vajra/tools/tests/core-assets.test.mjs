@@ -44,3 +44,16 @@ test('basis transcoder glue starts and answers with eval disabled', () => {
   const at = (p) => JSON.stringify(new URL(p, import.meta.url).pathname), code = `const fs=require('fs'),vm=require('vm');const B=require(${at('../../src/core/workers/basis_transcoder.js')});const M={wasmBinary:fs.readFileSync(${at('../../vendor/three/addons/libs/basis/basis_transcoder.wasm')})};B(M).then(m=>{m=m||M;m.initializeBasis();const f=new m.KTX2File(new Uint8Array(200));console.log('garbage',f.getWidth(),+f.startTranscoding());f.close();f.delete()}).catch(e=>console.log('ERR',e.message))`;
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'vajra-')), f = path.join(d, 'x.cjs'); try { fs.writeFileSync(f, code.replace(/require\(("[^"]+basis_transcoder\.js")\)/, "(()=>{const m={exports:{}};fs.writeFileSync(__dirname+'/b.cjs',fs.readFileSync($1));return require('./b.cjs')})()")); assert.match(execFileSync('node', ['--disallow-code-generation-from-strings', f]).toString(), /garbage 0 0/); } finally { fs.rmSync(d, { recursive: true }); }
 });
+test('a broken download: tried again, and every stand-in handed out meanwhile becomes the real thing', async () => {
+  const real = globalThis.fetch, st = globalThis.setTimeout; globalThis.setTimeout = (f, ms, ...a) => st(f, (ms || 0) / 400, ...a); let down = true, tries = { glb: 0, gone: 0 };
+  const files = { 'models/enemy_husk.glb': { kind: 'model', bytes: 4, groups: ['ch1'] }, 'models/old.glb': { kind: 'model', bytes: 4, groups: ['ch1'] } };
+  globalThis.fetch = async (u) => { if (/manifest/.test(u)) return { ok: true, json: async () => ({ files }) }; if (/old/.test(u)) { tries.gone++; return new Response('', { status: 404 }); } if (/husk/.test(u)) { tries.glb++; if (down) throw new TypeError('Failed to fetch'); return new Response('glTF'); } return new Response('', { status: 404 }); };
+  try {
+    const ev = new Events(), came = []; ev.on('assets:loaded', (e) => came.push(e.id)); const A = new Assets({ events: ev, params: new URLSearchParams(), harness: true }); await quiet(async () => {
+      await A.init(); A.gltf.parseAsync = async () => { const scene = new THREE.Group(), m = new THREE.Mesh(new THREE.BoxGeometry(), new THREE.MeshStandardMaterial()); m.name = 'husk_body'; scene.add(m); return { scene, animations: [new THREE.AnimationClip('Husk_Idle', 1, [])] }; };
+      const a = A.model('enemy_husk'), c = A.clips('enemy_husk'); await a; assert.equal(a.placeholder, true); assert.ok(tries.glb >= 3); const b = A.model('enemy_husk'); await b; assert.equal(b.placeholder, true); // still no network: a second round, and a stand-in again
+      await A.load('old'); const gone = tries.gone; await A.load('old'); A.retry(); await A.settled(); assert.equal(tries.gone, gone, 'what the server does not have is asked for once');
+      down = false; await A.load(['ch1']); assert.deepEqual(came, ['enemy_husk']); for (const o of [a, b]) { assert.equal(o.placeholder, false); assert.ok(o.nodes.husk_body); assert.ok(!o.children.some((x) => x.userData.standIn)); } assert.ok(c.has('Husk_Idle')); assert.notEqual(a.children[0], b.children[0]); assert.equal((await A.model('enemy_husk')).placeholder, false); assert.ok(!A.missing.has('model:models/enemy_husk.glb'));
+    });
+  } finally { globalThis.fetch = real; globalThis.setTimeout = st; }
+});

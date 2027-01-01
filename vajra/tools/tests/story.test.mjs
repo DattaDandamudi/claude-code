@@ -68,3 +68,19 @@ test('the stand-in story walks from the ashram to the credits', async () => {
   const A = await sim(), { G, P } = A, seen = []; G.events.on('quest:beat', (e) => seen.push(e.id)); const info = console.info; console.info = () => {}; await G.quest.begin(1);
   const done = await A.until(() => { const t = G.quest.target; if (G.boss.job) G.boss.win(); else if (G.enemies.enc) G.enemies.win(); else if (t) P.pos.set(...t.pos); return G.quest.finished; }, 90); console.info = info; assert.ok(done > 0, JSON.stringify(G.quest.debugState())); assert.equal(G.state.current, 'credits'); assert.equal(G.save.read().completed, true); assert.deepEqual(seen.map((s) => s.slice(0, 3)).filter((s, i, a) => a.indexOf(s) === i), ['ch1', 'ch2', 'ch3', 'ch4']); assert.equal(G.vajra.form, 'vajra'); assert.equal(G.world.regrown, 1);
 });
+
+test('asked to pass over the fight she fell in, it is passed over once and only that one', async () => {
+  const notes = [], ch = { 1: { beats: [{ id: 'f1', checkpoint: 'f', pos: [0, 0, 1], async run(S) { await S.wait(0.3); await S.encounter({ id: 'one', arena: { x: 0, z: 0, r: 5 } }); notes.push('one'); await S.encounter({ id: 'two', arena: { x: 0, z: 0, r: 5 } }); notes.push('two'); await S.boss('shushna'); notes.push('boss'); await S.wait(99); } }] } }, A = await sim({ chapters: ch }), { G, P } = A, Q = G.quest;
+  await Q.begin(1); await A.run(0.6); assert.equal(G.enemies.enc.s.id, 'one'); P.die(); await A.until(() => G.state.current === 'playing', 4); assert.equal(Q._fight(), null, 'she stands before it'); assert.equal(Q.passFight(), true); await A.run(1.5); assert.deepEqual(notes, ['one']); assert.equal(G.enemies.enc.s.id, 'two', 'the next one is fought');
+  P.die(); await A.until(() => G.state.current === 'playing', 4); Q.passFight(); await A.run(0.5); assert.equal(G.enemies.enc.s.id, 'one', 'it was the second she asked for'); G.enemies.win(); await A.run(1); assert.deepEqual(notes, ['one', 'one', 'two']); assert.equal(G.boss.job.id, 'shushna'); assert.equal(Q.passFight(), true, 'in the middle of one: that one, now'); await A.run(0.3); assert.equal(notes.at(-1), 'boss'); assert.equal(Q.pass, null);
+});
+
+test('a demon who is still being loaded when he is skipped does not walk into the next scene', async () => {
+  const notes = [], ch = { 1: { beats: [{ id: 'g1', checkpoint: 'g', pos: [0, 0, 1], async run(S) { await S.boss('shushna'); notes.push('over'); await S.wait(99); } }] } }, A = await sim({ chapters: ch }), { G } = A, B = G.boss; let why = null; B.fight = (id) => { B.active = null; return new Promise((res, rej) => { B.job = { id, res, rej }; }); }; B.abort = (w) => { why = w; B.job?.rej(Object.assign(new Error(w), { name: 'Abort' })); B.job = null; }; B.finish = () => assert.fail('nobody is there to finish');
+  await G.quest.begin(1); await A.run(0.2); assert.equal(G.quest.skipFight(), true); await A.run(0.3); assert.deepEqual(notes, ['over']); assert.equal(why, 'skip'); assert.equal(G.quest.cur.beat.id, 'g1'); assert.deepEqual(notes, ['over']); assert.equal(G.quest.errors.length, 0);
+});
+
+test('a chapter begun again has nothing of itself behind it, and everything before it', async () => {
+  const beat = (id, at) => ({ id, checkpoint: id, pos: [0, 0, 1], async run(S) { await S.wait(99); } }), A = await sim({ chapters: { 1: { beats: [beat('h1')] }, 2: { beats: [beat('h2')] }, 3: { beats: [beat('h3')] } } }), { G } = A, Q = G.quest; await Q.begin(1); for (const k of ['ch1.bells', 'ch2.lamps', 'ch3.gate']) Q.setFlag(k, 1); G.boss.reached = { shushna: 2 };
+  await Q.begin(2); assert.deepEqual([Q.flags()['ch1.bells'], Q.flags()['ch2.lamps'], Q.flags()['ch3.gate']], [1, undefined, undefined]); assert.deepEqual(G.boss.reached, {});
+});

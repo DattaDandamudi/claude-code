@@ -7,7 +7,7 @@ import { SYSTEMS } from './systems.js';
 const params = new URLSearchParams(location.search);
 const G = window.__G = {
   THREE, params, harness: params.get('harness') === '1', events: new Events(), rng: makeRng(1008), layout, chapter: 0,
-  time: { t: 0, dt: 0, real: 0, frame: 0, scale: 1, fixed: 1 / 60, _hit: 0, _slow: 0, _slowScale: 1,
+  time: { t: 0, dt: 0, real: 0, frame: 0, scale: 1, pace: 1, fixed: 1 / 60, _hit: 0, _slow: 0, _slowScale: 1,
     hitstop(s) { this._hit = Math.max(this._hit, s); }, slow(k, s) { this._slowScale = k; this._slow = s; } },
   scene: new THREE.Scene(), camera: new THREE.PerspectiveCamera(50, 16 / 9, 0.08, 4000),
   canvas: document.getElementById('view'), uiRoot: document.getElementById('ui'), systems: [], paused: false,
@@ -58,8 +58,8 @@ let acc = 0;
 function simulate(real) {
   const T = G.time; T.real += real;
   let k = 1;
-  if (T._hit > 0) { T._hit -= real; k = 0.02; } else if (T._slow > 0) { T._slow -= real; k = T._slowScale; }
-  T.scale = k; const dt = G.paused ? 0 : real * k; T.dt = dt; T.t += dt; acc += dt;
+  if (T._hit > 0) { if (!G.paused) T._hit -= real; k = 0.02; } else if (T._slow > 0) { if (!G.paused) T._slow -= real; k = T._slowScale; } // a pause does not eat the slow motion it was opened in
+  k *= T.pace; T.scale = k; const dt = G.paused ? 0 : real * k; T.dt = dt; T.t += dt; acc += dt;
   let n = 0; while (acc >= T.fixed - 1e-9 && n++ < 6) { acc -= T.fixed; for (const s of G.systems) safe(s, 'fixedUpdate', T.fixed); }
   if (n >= 6) acc = 0;
   G.realDt = real;

@@ -102,6 +102,8 @@ export function glyphSvg(kind, which) {
   if (kind === 'dpad') { const arm = { 12: 'M26 26V12Q26 9 29 9H35Q38 9 38 12V26L32 32Z', 13: 'M26 38V52Q26 55 29 55H35Q38 55 38 52V38L32 32Z', 14: 'M26 26H12Q9 26 9 29V35Q9 38 12 38H26L32 32Z', 15: 'M38 26H52Q55 26 55 29V35Q55 38 52 38H38L32 32Z' }; return `<svg class="gs" viewBox="4 4 56 56" aria-hidden="true">${[12, 13, 14, 15].map((k) => `<path class="${k === which ? 'on' : 'o'}" d="${arm[k]}"/>`).join('')}</svg>`; }
   if (kind === 'shape') return `<svg class="gs" viewBox="8 8 48 48" aria-hidden="true"><circle class="o" cx="32" cy="32" r="21"/><path class="o b" d="${shape[which]}"/></svg>`;
   if (kind === 'stick') return `<svg class="gs" viewBox="6 6 52 52" aria-hidden="true"><circle class="o" cx="32" cy="32" r="23"/><circle class="on" cx="32" cy="32" r="12"/>${which === 'press' ? '<path class="o" d="M25 11.5l7 5.5 7-5.5"/>' : ''}</svg>`;
+  if (kind === 'run') return '<svg class="gs" viewBox="6 2 52 56" aria-hidden="true"><circle class="o" cx="32" cy="37" r="18"/><path class="o" d="M32 41V31"/><circle class="on" cx="32" cy="17" r="11.5"/></svg>'; // the knob, pushed over the edge of its ring
+  if (kind === 'drag') return '<svg class="gs" viewBox="2 12 60 40" aria-hidden="true"><circle class="on" cx="32" cy="32" r="10.5"/><path class="o" d="M14 23L6 32L14 41M50 23L58 32L50 41"/></svg>'; // a fingertip, and where it goes
   return '';
 }
 

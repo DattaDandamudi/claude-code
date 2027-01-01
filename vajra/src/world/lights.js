@@ -31,6 +31,7 @@ function fireCurve(seed) {
 const CURVES = [fireCurve(11), fireCurve(47), fireCurve(1008)];
 const flick = (L, t, rate = 1) => { const u = (t * RATE * rate + L.phase) % CURVE, i = u | 0, f = u - i, c = L.curve; return c[i] * (1 - f) + c[(i + 1) % CURVE] * f; };
 
+const len = (x, y, z) => Math.sqrt(x * x + y * y + z * z); // Math.hypot boxes each of its arguments: with a hundred lamps, fifty kilobytes a frame
 export default class Lights {
   constructor(G) {
     this.G = G; this.list = []; this.group = new THREE.Group(); this.group.name = 'lights'; this.serial = 0; this.cells = new Map(); this.cand = []; this.stats = { logical: 0, real: 0, glows: 0 }; this.hidden = new Set();
@@ -56,10 +57,10 @@ export default class Lights {
     for (const c of this.cells.values()) { c.I = 0; c.w = 0; c.pos.set(0, 0, 0); }
     for (const L of this.list) {
       if (L.obj) L.pos.setFromMatrixPosition(L.obj.matrixWorld); const to = L.on ? 1 : 0; if (L.k !== to) { const s = L.rate * dt; L.k = to > L.k ? Math.min(1, L.k + s) : Math.max(0, L.k - s); } L.f = L.flicker > 0 ? 1 + (flick(L, t, L.type === 'slag' ? 0.25 : 1) - 1) * L.flicker : 1; L.score = 0; L.want = false; /* who is skipped below must let go of its slot */ if (L.k <= 0 || L.hide || this.hidden.has(L.chapter)) continue;
-      const p = L.pos, d = Math.hypot(p.x - cx, p.y - cy, p.z - cz), c = L.cell; let near = 1; if (c) { near = 1 - Math.min(1, Math.max(0, (d - NEAR) / (FAR - NEAR))); const far = (1 - near) * L.intensity * L.k; if (far > 0) { c.I += far; c.pos.x += p.x * far; c.pos.y += p.y * far; c.pos.z += p.z * far; c.color = L.color; } }
-      L.near = near; if (near <= 0 || L.intensity <= 0) continue; const q = Math.max(0, Math.hypot(p.x - lx, p.y - ly, p.z - lz) - L.radius * 0.3); if (d > L.radius + 70) continue; L.score = L.intensity * L.k * near * L.priority / (3 + q * q); if (L.real) L.score *= 1.25; C.push(L);
+      const p = L.pos, d = len(p.x - cx, p.y - cy, p.z - cz), c = L.cell; let near = 1; if (c) { near = 1 - Math.min(1, Math.max(0, (d - NEAR) / (FAR - NEAR))); const far = (1 - near) * L.intensity * L.k; if (far > 0) { c.I += far; c.pos.x += p.x * far; c.pos.y += p.y * far; c.pos.z += p.z * far; c.color = L.color; } }
+      L.near = near; if (near <= 0 || L.intensity <= 0) continue; const q = Math.max(0, len(p.x - lx, p.y - ly, p.z - lz) - L.radius * 0.3); if (d > L.radius + 70) continue; L.score = L.intensity * L.k * near * L.priority / (3 + q * q); if (L.real) L.score *= 1.25; C.push(L);
     }
-    for (const c of this.cells.values()) { c.score = 0; c.want = false; if (c.I <= 0 || c.chapter === this.lone) continue; /* lone: a chapter whose far lamps each light their own wall (chapters/ch2/lamplight.js); a sum hanging in the air between them would shine through it */ c.pos.multiplyScalar(1 / c.I); const q = Math.max(0, Math.hypot(c.pos.x - lx, c.pos.y - ly, c.pos.z - lz) - 5), d = Math.hypot(c.pos.x - cx, c.pos.y - cy, c.pos.z - cz); if (d > 90) continue; c.score = c.I / (3 + q * q) * (c.real ? 1.25 : 1); C.push(c); }
+    for (const c of this.cells.values()) { c.score = 0; c.want = false; if (c.I <= 0 || c.chapter === this.lone) continue; /* lone: a chapter whose far lamps each light their own wall (chapters/ch2/lamplight.js); a sum hanging in the air between them would shine through it */ c.pos.multiplyScalar(1 / c.I); const q = Math.max(0, len(c.pos.x - lx, c.pos.y - ly, c.pos.z - lz) - 5), d = len(c.pos.x - cx, c.pos.y - cy, c.pos.z - cz); if (d > 90) continue; c.score = c.I / (3 + q * q) * (c.real ? 1.25 : 1); C.push(c); }
     C.sort((a, b) => b.score - a.score); const n = Math.min(POOL, (G.render?.q?.points ?? 12) + 1); this._assign(this.real, C, n, dt, false); this._assign(this.spots, C, SPOTS, dt, true); this._glows(cx, cy, cz, fx, fy, fz); this.stats.logical = this.list.length;
   }
   /** Give the n best candidates a real light. A light that lost its place fades out before the slot is handed on. */
@@ -93,13 +94,13 @@ void main() {
 }`.replace('void main() {', 'float maxC(vec3 c) { return max(c.r, max(c.g, c.b)); }\nvoid main() {') });
     const mesh = (this.mesh = new THREE.Mesh(g, m)); mesh.name = 'lamp-flames'; mesh.frustumCulled = false; mesh.layers.set(1); mesh.renderOrder = 40; mesh.raycast = () => {}; mesh.matrixAutoUpdate = false; this.group.add(mesh);
   }
-  _glows(cx, cy, cz, fx, fy, fz) {
-    const P = this.a0.array, K = this.a1.array, M = this.a2.array, D = this.glow.data; let n = 0, q = 0; const fog = Math.min(1, (this.G.render?.env?.state?.fogDensity ?? .004) * 90);
+  _glows(cx, cy, cz, fx, fy, fz) { // no arrays made in here: it runs for every lamp, every frame
+    const put = (A, i, a, b, c, d) => { A[i] = a; A[i + 1] = b; A[i + 2] = c; A[i + 3] = d; }, P = this.a0.array, K = this.a1.array, M = this.a2.array, D = this.glow.data; let n = 0, q = 0; const fog = Math.min(1, (this.G.render?.env?.state?.fogDensity ?? .004) * 90);
     for (const L of this.list) {
       if (L.k <= 0 || L.hide || this.hidden.has(L.chapter) || n >= MAXG - 1) continue; const p = L.pos, x = p.x - cx, y = p.y - cy, z = p.z - cz, d = Math.sqrt(x * x + y * y + z * z); if (d > 260 || x * fx + y * fy + z * fz < -L.radius) continue; const c = L.color, b = L.k * (0.35 + 0.65 * L.f);
       if (L.flame && L.size > 0 && d < 900 * L.size + 30) { const h = L.size * (0.72 + 0.28 * L.f) * Math.sqrt(L.k) * Math.max(1, d / (L.size * 750)); const far = Math.max(1, d / (L.size * 750)) ** 1.5, tongues = L.size > 0.35 && d < 90 ? 5 : 1; // a fire is several tongues, a lamp is one
-        for (let i = 0; i < tongues && n < MAXG - 2; i++) { const a = i * 2.4 + L.phase, w = i ? L.size * 0.17 : 0, hh = i ? h * (0.45 + 0.4 * (((i * 37) % 10) / 10)) : h; P.set([p.x + Math.cos(a) * w, p.y, p.z + Math.sin(a) * w, hh], n * 4); K.set([c[0], c[1], c[2], b * (L.type === 'diya' ? 16 : 12) / far], n * 4); M[n * 2] = 1; M[n * 2 + 1] = ((L.phase + i * 31) % 97) / 97; n++; } }
-      if (L.glow > 0) { const r = L.type === 'diya' ? 0.42 : Math.max(1.2, L.size * 2.6, L.source * 5), e = L.glow * b * Math.sqrt(L.intensity) * (0.35 + 0.65 * fog) * 0.42; P.set([p.x, p.y + L.lift, p.z, r], n * 4); K.set([c[0], c[1], c[2], e], n * 4); M[n * 2] = 0; n++; D[q * 8] = p.x; D[q * 8 + 1] = p.y + L.lift; D[q * 8 + 2] = p.z; D[q * 8 + 3] = L.radius; const I = L.intensity * L.k * L.f; D[q * 8 + 4] = c[0] * I; D[q * 8 + 5] = c[1] * I; D[q * 8 + 6] = c[2] * I; D[q * 8 + 7] = L.f; q++; }
+        for (let i = 0; i < tongues && n < MAXG - 2; i++) { const a = i * 2.4 + L.phase, w = i ? L.size * 0.17 : 0, hh = i ? h * (0.45 + 0.4 * (((i * 37) % 10) / 10)) : h; put(P, n * 4, p.x + Math.cos(a) * w, p.y, p.z + Math.sin(a) * w, hh); put(K, n * 4, c[0], c[1], c[2], b * (L.type === 'diya' ? 16 : 12) / far); M[n * 2] = 1; M[n * 2 + 1] = ((L.phase + i * 31) % 97) / 97; n++; } }
+      if (L.glow > 0) { const r = L.type === 'diya' ? 0.42 : Math.max(1.2, L.size * 2.6, L.source * 5), e = L.glow * b * Math.sqrt(L.intensity) * (0.35 + 0.65 * fog) * 0.42; put(P, n * 4, p.x, p.y + L.lift, p.z, r); put(K, n * 4, c[0], c[1], c[2], e); M[n * 2] = 0; n++; D[q * 8] = p.x; D[q * 8 + 1] = p.y + L.lift; D[q * 8 + 2] = p.z; D[q * 8 + 3] = L.radius; const I = L.intensity * L.k * L.f; D[q * 8 + 4] = c[0] * I; D[q * 8 + 5] = c[1] * I; D[q * 8 + 6] = c[2] * I; D[q * 8 + 7] = L.f; q++; }
     }
     this.glow.n = q; this.stats.glows = n; const g = this.mesh.geometry; g.instanceCount = n; this.mesh.visible = n > 0; for (const a of [this.a0, this.a1, this.a2]) { a.clearUpdateRanges(); a.addUpdateRange(0, n * a.itemSize); a.needsUpdate = true; } this.mesh.material.uniforms.uT.value = this.G.time.t % 600;
   }

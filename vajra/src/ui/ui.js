@@ -21,6 +21,7 @@ import Hud from './hud.js';
 import Touch from './touch.js';
 import { SCREENS, photoShell } from './menu.js';
 import { controls } from './settings-screen.js';
+import { eyes } from './eyes.js';
 
 let W = null; try { W = await import('./i18n/index.js'); } catch (e) { console.warn('[ui] words are missing:', e.message); }
 
@@ -46,13 +47,14 @@ export default class UI {
   }
   async init() {
     try { await W?.attach?.(this.G); } catch (e) { console.warn('[ui]', e); } W?.onLang?.(() => this._language()); this._language();
-    try { const C = await import('./i18n/codex.js'); this.codex = C; const S = this.G.save, known = S?.read?.().codex || []; this.codexNew = new Set(); C.watchCodex?.(this.G, (id) => { this.codexNew.add(id); const d = S?.read?.(); if (d && !d.codex?.includes(id)) { const codex = [...(d.codex || []), id]; if (d.started) S.write?.({ codex }, 'codex'); else d.codex = codex; } /* the title's own scenery must not make a save: 'Continue' would appear before the first journey */ if (this.state === 'playing') this.later(6, () => this.toast('toast.codex', { vars: { name: this.t(`codex.${id}.title`) }, icon: 'diya', quiet: true })); }, known); } catch (e) { console.warn('[ui] codex', e.message); }
+    try { const C = await import('./i18n/codex.js'); this.codex = C; const S = this.G.save, known = S?.read?.().codex || []; this.codexNew = new Set(); C.watchCodex?.(this.G, (id) => { this.codexNew.add(id); const d = S?.read?.(); if (d && !d.codex?.includes(id)) { const codex = [...(d.codex || []), id]; if (d.started) S.write?.({ codex }, 'codex'); else d.codex = codex; } /* the title's own scenery must not make a save: 'Continue' would appear before the first journey */ if (this.state === 'playing') { (this._cx ||= []).push(id); if (this._cx.length === 1) this.later(6, () => { const ids = this._cx.splice(0); if (this.hud.still) return; /* the last walk is for the rain */ this.toast('toast.codex', { vars: { name: ids.slice(0, 3).map((x) => this.t(`codex.${x}.title`)).join(', ') + (ids.length > 3 ? ` +${ids.length - 3}` : '') }, icon: 'diya', quiet: true }); }); } }, known); } catch (e) { console.warn('[ui] codex', e.message); }
     try { await Promise.race([document.fonts?.ready, new Promise((r) => setTimeout(r, 1500))]); } catch { /* system fonts then */ }
   }
   start() {
     import('./i18n/cues.js').then((m) => m.wireCues?.(this.G)).catch(() => {});
     const G = this.G, gpu = G.settings?.gpu, noState = !G.state; this.started = true;
-    if (gpu && gpu.webgl2 === false) { this._endBoot(true); this.fail('err.webgl'); return; }
+    if (gpu && (gpu.webgl2 === false || gpu.floatTargets === false)) { // without 32-bit float targets every pass fails: say so instead of a black picture
+      this._endBoot(true); this.dead = true; this.fail('err.webgl'); return; }
     if (noState) { if (!this.boot) { if (this.state === 'boot') this._state('playing', 'boot'); } else this.wantTitle = true; } else if (this.state === 'boot' && G.state.current && G.state.current !== 'boot') this._state(G.state.current, 'boot');
     if (gpu?.software && !G.harness) this.later(4, () => this.toast('err.software', { dur: 9 }));
   }
@@ -66,11 +68,25 @@ export default class UI {
   _fill(el) {
     const { k, vars } = el._rich, p = W?.has?.(k) ? W.parts(k, vars) : [this.t(k, vars)]; el.replaceChildren(...p.map((x) => (typeof x === 'string' ? x : this.glyph(x.action))));
   }
+  /** A text with buttons in it, for the ear: 'Hold {aim} to take aim' -> 'Hold Right mouse button to take aim'. */
+  words(k, vars) { return (W?.has?.(k) ? W.parts(k, vars) : [this.t(k, vars)]).map((x) => (typeof x === 'string' ? x : this.spoken(x.action))).join('').trim(); }
+  /** What a screen reader calls a key or a pad button. */
+  keyName(code) {
+    const I = this.G.input, g = (k) => this.t('glyph.' + k); if (code === undefined || code === null) return this.t('bind.none');
+    if (typeof code === 'number') { if (code >= 12 && code < 16) return g('dpad.' + ['up', 'down', 'left', 'right'][code - 12]); if (code === 10 || code === 11) return g(code === 10 ? 'press.left' : 'press.right'); if (code < 4 && I?.padType === 'ps') return g('shape.' + ['cross', 'circle', 'square', 'triangle'][code]); return I?.label?.(code) ?? String(code); }
+    const m = /^Mouse([012])$/.exec(code), a = /^Arrow(\w+)$/.exec(code); return m ? g('mouse.' + ['left', 'middle', 'right'][m[1]]) : a ? g('key.' + a[1].toLowerCase()) : I?.label?.(code) ?? code;
+  }
+  /** The button of an action on the device in hand, in words. Empty where the text says it all (a finger on the glass). */
+  spoken(a) {
+    const I = this.G.input, dev = I?.device || 'kbm'; if (dev === 'touch') return a === 'look' || a === 'sprint' ? '' : a === 'move' ? this.t('glyph.stick.touch') : this.t('glyph.touch', { name: this.t('action.' + a) });
+    if (dev === 'pad') { if (a === 'move' || a === 'look') return this.t(a === 'move' ? 'glyph.stick.left' : 'glyph.stick.right'); return this.keyName(I.bindings?.(a === 'throw' ? 'light' : a)?.pad?.[0]); }
+    if (a === 'look') return this.t('glyph.mouse'); if (GAME[a]) return GAME[a].map((k) => this.keyName(I?.bindings?.(k)?.keys?.[0])).join(' '); return this.keyName(I?.bindings?.(a === 'throw' ? 'light' : a)?.keys?.[0]);
+  }
   /** One button as it looks on the device in the player's hands. */
   glyph(a) {
-    const I = this.G.input, dev = I?.device || 'kbm', el = h('span', { class: 'gl', 'data-a': a }), name = this.t('action.' + a), add = (x, c) => { el.append(x); if (c) el.classList.add(c); return el; }; el.setAttribute('role', 'img'); el.setAttribute('aria-label', name);
+    const I = this.G.input, dev = I?.device || 'kbm', el = h('span', { class: 'gl', 'data-a': a }), name = this.spoken(a) || this.t('action.' + a), add = (x, c) => { el.append(x); if (c) el.classList.add(c); return el; }; el.setAttribute('role', 'img'); el.setAttribute('aria-label', name);
     const draw = (kind, which, c) => { const s = h('span', { class: 'gd ' + (c || '') }); s.innerHTML = glyphSvg(kind, which); return s; }, cap = (s, c = '') => h('span', { class: 'cap ' + (String(s).length > 1 ? 'wide ' : '') + c }, s);
-    if (dev === 'touch') { if (a === 'move' || a === 'look' || a === 'sprint') return add(draw('stick'), ''); const s = h('span', { class: 'cap tch' }); s.innerHTML = svg(a === 'astra' ? this.hud.sel || 'agni' : TOUCH_ICON[a] || 'hand'); return add(s); }
+    if (dev === 'touch') { if (a === 'move' || a === 'look' || a === 'sprint') return add(draw(a === 'move' ? 'stick' : a === 'look' ? 'drag' : 'run'), ''); const s = h('span', { class: 'cap tch' }); s.innerHTML = svg(a === 'astra' ? this.hud.sel || 'agni' : TOUCH_ICON[a] || 'hand'); return add(s); }
     if (dev === 'pad') {
       if (a === 'move' || a === 'look') { add(draw('stick')); el.append(h('i', {}, a === 'move' ? 'L' : 'R')); return el; } const b = a === 'throw' ? I.bindings('light')?.pad?.[0] : I.bindings?.(a)?.pad?.[0]; if (b === undefined) return add(cap('–')); const l = I.label(b);
       if (b >= 12) return add(draw('dpad', b)); if (b === 10 || b === 11) { add(draw('stick', 'press')); el.append(h('i', {}, b === 10 ? 'L' : 'R')); return el; } if (b < 4 && I.padType === 'ps') return add(draw('shape', l)); return add(cap(l, b < 4 ? 'rnd' : ''));
@@ -96,7 +112,7 @@ export default class UI {
   }
   _s(k, d) { const v = this.G.settings?.get?.(k); return v === undefined ? d : v; }
   _look() {
-    const r = this.root, s = (k, d) => this._s('accessibility.' + k, d); r.dataset.contrast = s('highContrast', false) ? '1' : '0'; r.dataset.still = s('reducedMotion', false) ? '1' : '0'; r.style.setProperty('--sub', s('subtitleSize', 1)); r.style.setProperty('--subbg', s('subtitleBackground', 0.45)); r.style.setProperty('--h', (this.unit * s('hudScale', 1)).toFixed(3) + 'px'); this.hud?.look?.();
+    const r = this.root, s = (k, d) => this._s('accessibility.' + k, d); r.dataset.contrast = s('highContrast', false) ? '1' : '0'; r.dataset.still = s('reducedMotion', false) ? '1' : '0'; r.style.setProperty('--sub', s('subtitleSize', 1)); r.style.setProperty('--subbg', s('subtitleBackground', 0.45)); r.style.setProperty('--h', (this.unit * s('hudScale', 1)).toFixed(3) + 'px'); eyes(r, s('colorVision', 'none'), s('colorVisionStrength', 1), !!s('highContrast', false)); this.hud?.look?.();
   }
 
   // ---------------------------------------------------------------------------------------------- events
@@ -105,13 +121,13 @@ export default class UI {
     win(window, 'resize', () => this._size()); win(window, 'vajra:boot', (e) => this._bootStep(e.detail)); win(window, 'keydown', (e) => this._key(e), { capture: true }); win(window, 'mousedown', (e) => { if (this.cur && !e.target.closest?.('.f, button, input, textarea')) e.preventDefault(); }, { capture: true }); /* a click on nothing keeps the place */ win(window, 'pointerdown', (e) => { if (!this._gesture('pointer') && e.pointerType === 'touch') this.hud._finger(true); }, { capture: true }); win(window, 'pointerup', () => this.hud._finger(false), { capture: true }); win(window, 'pointercancel', () => this.hud._finger(false), { capture: true }); win(document, 'fullscreenchange', () => this.G.events.emit('ui:fullscreen', { on: !!document.fullscreenElement }));
     on('assets:progress', (p) => { this.bytes = p; this._bootDraw(); }); on('game:state', ({ state, prev }) => this._state(state, prev)); on('game:loading', (e) => this._loading(e)); on('settings:changed', ({ key }) => { if (key.startsWith('accessibility.')) this._look(); });
     on('input:device', (e) => { this.root.classList.toggle('hand', e.device === 'touch'); this._reglyph(); }); on('input:bindings', () => this._reglyph()); on('input:pad', (e) => { if (this.booted) this.toast(e.connected ? 'toast.pad.on' : 'toast.pad.off', { quiet: true }); });
-    on('gl:lost', () => this._lost(true)); on('gl:restored', () => this._lost(false)); on('assist:offer', (e) => { this.offer = e; }); on('save:recovered', () => this.toast('toast.save.recovered', { dur: 7 })); on('save:written', (e) => { if (e.persistent === false && !this.noSave && (!this.G.harness || this.G.params?.get('persist') === '1')) { this.noSave = true; this.toast('err.storage', { dur: 9 }); } });
+    on('save:loaded', () => this.stack.find((s) => s.id === 'title')?.refresh?.()); on('gl:lost', () => this._lost(true)); on('gl:restored', () => this._lost(false)); on('assist:offer', (e) => { this.offer = e; }); on('save:recovered', () => this.toast('toast.save.recovered', { dur: 7 })); on('save:written', (e) => { if (e.persistent === false && !this.noSave && (!this.G.harness || this.G.params?.get('persist') === '1')) { this.noSave = true; this.toast('err.storage', { dur: 9 }); } });
   }
   _state(state, prev) {
-    const was = this.state; this.state = state; this.root.dataset.state = state; const G = this.G; if (state !== 'paused') this.modalPause = null; if (state !== 'photo') this.shell?.close();
+    const was = this.state; this.state = state; this.root.dataset.state = state; const G = this.G; if (this.dead) return; /* the game goes on to its menu underneath: the message stays */ if (state !== 'paused') this.modalPause = null; if (state !== 'photo') this.shell?.close();
     if (this.boot && state !== 'menu' && state !== 'boot' && !this.bootHold) this._endBoot(true);
     if (state === 'menu') { if (this.boot) this.wantTitle = true; else { this.close(true); this.screen('title'); } }
-    else if (state === 'paused') { if (!this.modalPause) { this.sound('pause'); this.close(true); this.screen('pause', { why: G.state?.pausedBy }); this.say(this.t('a11y.paused')); } }
+    else if (state === 'paused') { if (this._gone) this.say(this.t('a11y.paused')); else if (!this.modalPause) { this.sound('pause'); this.close(true); this.screen('pause', { why: G.state?.pausedBy }); this.say(this.t('a11y.paused')); } }
     else if (state === 'photo') { this.close(true); this.say(this.t('a11y.photo')); this.later(0.05, () => { if (this.state === 'photo' && !this.shell && !G.photo) this.photoShell(); }); }
     else if (state === 'credits') { this.close(true); this.screen('credits', { end: true }); }
     else { if (was === 'paused') this.sound('resume'); this.close(true); }
@@ -123,7 +139,7 @@ export default class UI {
     this._waitT = setTimeout(() => { const ch = chapter || this.G.chapter || 1, key = why === 'checkpoint' ? 'load.restart' : why === 'stream' ? 'load.stream' : `load.ch${ch}`, tips = ['recall', 'perfect', 'parry', 'wet', 'tejas', 'diya', 'behind', 'skip', 'codex']; this.tip = ((this.tip ?? Math.floor(Math.random() * tips.length)) + 1) % tips.length; put(el, h('div', { class: 'wait-l', html: svg('diya') }), h('div', {}, h('p', { class: 'wait-k' }, this.t(key)), why === 'stream' || why === 'checkpoint' ? null : this.rich('tip.' + tips[this.tip], null, 'wait-t'))); el.classList.add('on'); }, why === 'checkpoint' ? 2200 : 650);
   }
   _lost(on) {
-    if (on) { this.screen('lost'); this.say(this.t('err.lost'), true); clearTimeout(this._lostT); this._lostT = setTimeout(() => { if (this.top === 'lost') { this.close(true); this.fail('err.lost.failed'); } }, 12000); } else { clearTimeout(this._lostT); this.close(true); this.toast('err.lost.restored'); if (this.state === 'paused') this.screen('pause'); else if (this.state === 'menu') this.screen('title'); }
+    if (on) { this._gone = true; this.screen('lost'); this.say(this.t('err.lost'), true); clearTimeout(this._lostT); this._lostT = setTimeout(() => { if (this._gone) { this.close(true); this.fail('err.lost.failed'); } }, 12000); } else { this._gone = false; clearTimeout(this._lostT); this.close(true); if (this.state !== 'paused') this.toast('err.lost.restored'); else this.say(this.t('err.lost.restored')); if (this.state === 'paused') this.screen('pause', { why: 'gl' }); else if (this.state === 'menu') this.screen('title'); }
   }
   /** The graphics cannot start, or are gone for good. */
   fail(key, detail) { this.close(true); this.screen('fail', { key, detail }); this.say(this.t(key), true); }
@@ -175,7 +191,7 @@ export default class UI {
   _key(e) {
     const I = this.G.input; if (I?._cap) return; if (this.booting === 'key') { if (/^(Shift|Control|Alt|Meta)/.test(e.key) || e.key === 'F5' || e.key === 'F12') return; I?._device?.('kbm'); this._gesture(); e.stopImmediatePropagation(); e.preventDefault(); return; }
     if (e.ctrlKey || e.metaKey || e.altKey) return; if (!this.stack.length) { this._shellKey(e); return; } const T = e.target, typing = /^(INPUT|TEXTAREA)$/.test(T?.tagName || ''), s = this.stack[this.stack.length - 1], take = () => { e.preventDefault(); e.stopImmediatePropagation(); I?._device?.('kbm'); };
-    if (typing && e.code !== 'Escape') { e.stopImmediatePropagation(); return; } if (/^F\d+$/.test(e.key)) return;
+    if (typing && e.code !== 'Escape' && e.code !== 'Tab') { e.stopImmediatePropagation(); return; } if (/^F\d+$/.test(e.key)) return;
     if (s.key?.(e)) { take(); return; }
     if (e.code === 'Tab') { e.stopImmediatePropagation(); I?._device?.('kbm'); this._tab(e, s); return; }
     if (e.code === 'Escape' || e.code === 'Backspace') { take(); if (!e.repeat) this.back(); return; }

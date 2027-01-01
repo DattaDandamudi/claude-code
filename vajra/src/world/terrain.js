@@ -131,7 +131,7 @@ export default class Terrain {
   viewFor(cam) {
     const G = this.G, f = G.time.frame; if (f !== this._frame) { this._frame = f; this._nv = 0; const e = G.camera.matrixWorld.elements; this._eye.set(e[12], e[13], e[14]); const q = +(G.settings?.get?.('graphics.drawDistance') ?? 1) || 1; this.u.uLodEye.value.set(e[12], e[13], e[14], this.base * (.55 + .45 * q)); }
     _m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse); const e = _m.elements; for (let k = 0; k < this._nv; k++) { const a = this._views[k].m; let ok = true; for (let i = 0; i < 16; i++) if (Math.abs(a[i] - e[i]) > 1e-7) { ok = false; break; } if (ok) return k; }
-    const k = Math.min(this._nv, VIEWS - 1); this._nv = k + 1; const v = (this._views[k] ||= { m: new Float32Array(16), p: new Float32Array(24), n: 0 }); v.m.set(e); frustumPlanes(e, v.p, cam.isOrthographicCamera); v.n = 0; for (let j = 0; j < 6; j++) for (let i = 0; i < 5; i++) this._select(LEVELS - 1, i, j, v, k * MAXN * 4); this.tNodes.needsUpdate = true; if (cam === G.camera) { this.stats.nodes = v.n; this.stats.tris = v.n * N * N * 2; } return k;
+    const k = Math.min(this._nv, VIEWS - 1); this._nv = k + 1; const v = (this._views[k] ||= { m: new Float64Array(16), p: new Float32Array(24), n: 0 }); v.m.set(e); frustumPlanes(e, v.p, cam.isOrthographicCamera); v.n = 0; for (let j = 0; j < 6; j++) for (let i = 0; i < 5; i++) this._select(LEVELS - 1, i, j, v, k * MAXN * 4); this.tNodes.needsUpdate = true; if (cam === G.camera) { this.stats.nodes = v.n; this.stats.tris = v.n * N * N * 2; } return k;
   }
   _select(l, i, j, v, o) {
     const L = this.lv[l], s = L.s, x = -640 + i * s, z = -1280 + j * s, q = (j * L.nx + i) * 2, y0 = L.mm[q], y1 = L.mm[q + 1], p = v.p; // positive-vertex test

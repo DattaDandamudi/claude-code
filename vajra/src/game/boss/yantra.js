@@ -10,6 +10,7 @@
 // END      at zero he grounds the halberd, turns to the north gate, kneels and shows the way. boss:outro {stage:'start'|'bow'|'way'}, then boss:end {spared:true}.
 // Cues (boss:cue): wake beat chop lodge free sweep stomp bash charge spin chakra chakra_back strap shield_fall overheat steam gear kneel way clang
 import * as THREE from 'three';
+import { outlineAll } from '../outline.js';
 import { BossActor, Arena, Selector, Rig, Parts, pose, ease, clamp, clamp01, lerp, wrap, makeSkeleton, limb, box, segNear, inSector, onLine, glare, STEP, RAD, EMBER, GOLD, VERMILION, TEAL } from './common.js';
 
 const V3 = THREE.Vector3, _a = new V3(), _b = new V3(), _c = new V3(), _d = new V3(), _q = new THREE.Quaternion(), _m = new THREE.Matrix4();
@@ -125,7 +126,7 @@ export default class Yantra extends BossActor {
     if (!b) { b = buildBody(G); this.placeholder = true; this.rig = new Rig(b.root, ro); } this.body = b; this.model = b.root; this.model.name = 'boss-yantra'; b.dl = b.doorL?.quaternion.clone(); b.dr = b.doorR?.quaternion.clone(); for (const k of ['weapon', 'shield']) { b[k].removeFromParent(); b[k].position.set(0, 0, 0); b[k].quaternion.identity(); this.model.add(b[k]); } this.rig.weapon = b.weapon; G.scene?.add(this.model);
     this.hotMat = new THREE.MeshStandardMaterial({ color: 0x100804, emissive: new THREE.Color(1, 0.35, 0.08), emissiveIntensity: 5 }); G.mat?.patch?.(this.hotMat, { dust: 0, wet: 0 }); this.disc = buildChakra(b.bz || b.meshes[0]?.material || this.hotMat, this.hotMat); this.disc.visible = false; G.scene?.add(this.disc);
     this.rig.look = this.target; this.rig.freq = 7; this.rig.set(STAND); this.stand(this.pos, this.yaw, STAND); this.glow = this.fx.light({ pos: [this.pos.x, this.pos.y + 3.4, this.pos.z], color: [1, 0.42, 0.12], intensity: 0, radius: 12, flicker: 0.35, priority: 2.5 }); this.halo = this.fx.mark({ type: 'glow', tint: [3.4, 1.0, 0.2], a: 0.9, b: 0.2, charge: 0.01, keep: true, alpha: 0, follow: (q) => { this._chest(_a, 0.75); q.x = _a.x; q.y = _a.y; q.z = _a.z; q.alpha = 0.95 * this.coreO; q.a = 0.8 + 0.5 * this.coreO; } });
-    this._offs.push(G.events.on('vajra:recall', () => { this._recall++; })); this.look(0); await G.render?.warm?.(this.model); return this;
+    this._offs.push(G.events.on('vajra:recall', () => { this._recall++; })); this.look(0); outlineAll(this.model); await G.render?.warm?.(this.model); return this;
   }
   _stepped(s, f, v) { this.G.events.emit('boss:step', { id: this.id, foot: s, pos: { x: f.x, y: this.pos.y, z: f.z }, speed: v }); this.fx.burst('dust_step', { pos: _d.set(f.x, this.pos.y, f.z).clone(), scale: 2 }); this.shake(0.1, 0.18, 17, _d.clone()); }
   get lockPos() { return this._chest(this._lockV ||= new V3(), 0.3); } // the petals stay on his breast, also when he kneels

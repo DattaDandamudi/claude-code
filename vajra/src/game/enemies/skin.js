@@ -3,6 +3,7 @@
 //   const s = new Skin(G, root, {ember, seed, proc})     s.u.{dissolve, ember, flare, hit, wet, light}     s.dispose()
 import * as THREE from 'three';
 import { patch, depthMaterialFor } from '../../render/materials/patch.js';
+import { outlined } from '../outline.js';
 
 const NOISE3 = /* glsl */`
 vec3 ashH(vec3 p) { p = fract(p * vec3(0.1031, 0.1030, 0.0973)); p += dot(p, p.yxz + 33.33); return fract((p.xxy + p.yxx) * p.zyx); }
@@ -58,7 +59,7 @@ export class Skin {
     this.root = root; this.mats = []; this.A = { value: new THREE.Vector4(0, ember, 0, seed) }; this.B = { value: new THREE.Vector4(0, 0, 0, 0) }; this.meshes = []; this.lods = []; const done = new Map(), wet = { snow: 0, dust: 0.2, macro: 0, detail: 0.3, detailScale: 6 };
     root.traverse((o) => {
       if (!o.isMesh || !o.material || Array.isArray(o.material)) return; o.geometry = prepareGeometry(o.geometry, o.isSkinnedMesh); const g = o.geometry; if (!g.boundingBox) g.computeBoundingBox(); const b = g.boundingBox, h = length ? Math.max(b.max.y - b.min.y, b.max.z - b.min.z, b.max.x - b.min.x) : b.max.y - b.min.y, S = { value: new THREE.Vector4((b.max.x + b.min.x) / 2, b.min.y, (b.max.z + b.min.z) / 2, o.isSkinnedMesh ? (length || height) / Math.max(h, 1e-6) : 1) }, u = { A: this.A, B: this.B, S };
-      const key = o.material.uuid + (o.isSkinnedMesh ? 's' : 'm'); let m = done.get(key); if (!m) { m = o.material.clone(); patch(m, { ...o.material.userData.vj, ...wet }); ashen(m, u, proc && !m.emissiveMap && o.name !== 'weapon'); done.set(key, m); this.mats.push(m); } o.material = m; o.customDepthMaterial = ashDepth(o, m, u); this.mats.push(o.customDepthMaterial); o.castShadow = true; o.receiveShadow = true; o.frustumCulled = true;
+      const key = o.material.uuid + (o.isSkinnedMesh ? 's' : 'm'); let m = done.get(key); if (!m) { m = o.material.clone(); patch(m, { ...o.material.userData.vj, ...wet }); outlined(ashen(m, u, proc && !m.emissiveMap && o.name !== 'weapon')); done.set(key, m); this.mats.push(m); } o.material = m; o.customDepthMaterial = ashDepth(o, m, u); this.mats.push(o.customDepthMaterial); o.castShadow = true; o.receiveShadow = true; o.frustumCulled = true;
       if (o.isSkinnedMesh) { const q = new THREE.Vector3().setFromMatrixScale(o.matrixWorld), r = ((length || height) * 1.6) / (q.x || 1); o.boundingSphere = new THREE.Sphere(new THREE.Vector3(0, (height * 0.5) / (q.x || 1), 0), r); o.computeBoundingSphere = () => {}; } const l = /_LOD(\d)/i.exec(o.name) || /_LOD(\d)/i.exec(o.parent?.name || ''); if (l) (this.lods[+l[1]] ??= []).push(o); this.meshes.push(o);
     });
     this.lod = -1; this.setLod(0);

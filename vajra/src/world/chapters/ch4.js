@@ -24,7 +24,7 @@ export default {
   enter(G) { ctx.far?.show(true); ctx.horns?.enter(); ctx.dawn?.enter(); ctx.coil?.reset(!ctx.released); ctx.live = sounds(G); if (ctx.clock && !G.systems.includes(ctx.clock)) G.systems.push(ctx.clock); },
   leave(G) { ctx.far?.show(false); drop(G.systems, ctx.clock); ctx.horns?.leave(); ctx.sky?.leave(); ctx.dawn?.leave(); ctx.coil?.hush?.(); for (const h of ctx.live || []) { try { h.stop?.(0.8); } catch { /* already gone */ } } ctx.live = []; },
   update(G, dt) { if (dt > 0) for (let i = ctx.timers.length - 1; i >= 0; i--) if ((ctx.timers[i].t -= dt) <= 0) ctx.timers.splice(i, 1)[0].fn(); ctx.horns?.update(dt); ctx.sky?.update(dt); keepers(G); shades(G.camera); ctx.far?.update(); ctx.gusts?.update(dt); ctx.coil?.update(dt); ctx.dawn?.update(dt); },
-  dispose() { dispose(); },
+  dispose(G) { dispose(); if (G?.ch4 === ctx) G.ch4 = null; for (const k of Object.keys(ctx)) delete ctx[k]; },
 };
 /** The mountain's own loose stones and grass keep off what was built: no boulder under a landing, nothing growing on the floor of the ring. */
 function sweep(G) {

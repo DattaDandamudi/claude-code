@@ -53,7 +53,7 @@ const DEFS = {
     },
     actions: { sprintMode: E(['hold', 'toggle'], 'hold'), guardMode: E(['hold', 'toggle'], 'hold'), aimMode: E(['hold', 'toggle'], 'hold'), aimAssist: R(0, 1, 0.05, 0.4) },
     bindings: { keyMap: J({}), padMap: J({}) }, // overrides only: {action:['KeyF','Mouse2',null]}; defaults live in core/input.js
-    touch: { touchLayout: J({ scale: 1, opacity: 0.7, leftHanded: false, offsets: {} }), touchAuto: B(true) },
+    touch: { touchLayout: J({ scale: 1, opacity: 0.7, leftHanded: false, offsets: {}, offsetsTall: {} }), touchAuto: B(true) },
   },
   gameplay: {
     play: { difficulty: E(['katha', 'kshatriya', 'tapas'], 'kshatriya'), lockOn: E(['toggle', 'hold', 'auto'], 'toggle'), autoLock: B(true), hitStop: R(0, 1, 0.05, 1), cameraFollow: R(0, 1, 0.05, 0.6), tutorials: B(true) },

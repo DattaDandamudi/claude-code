@@ -6,8 +6,9 @@ const GOLD = [1, 0.56, 0.24]; // lamplight that has met plaster once
 export const GAL = { y: -12, z: -207.0, wall: -208.75, ceil: -8.34, rest: [7.4, -11.38, -206.1], serpent: [0, -12, -208.5] };
 export function pavilion(K, ctx) {
   const W = K.W, y = GAL.y, red = [1.18, 0.84, 0.66], L = ctx.lamps;
-  ctx.murals = { serpent: K.p('kit_statues/serpent_relief', 0, y + 0.02, GAL.wall + 0.28, 0, { scale: 0.865, tint: red }), indra: K.p('kit_statues/indra_relief', -7.5, y + 0.02, GAL.wall + 0.3, 0, { scale: 0.69, tint: red }) };
-  K.p('kit_statues/dvarapala_relief', 7.5, y + 0.02, GAL.wall + 0.28, 0, { scale: 0.86, tint: red });
+  // the two side panels stand clear of the pilasters behind them
+  ctx.murals = { serpent: K.p('kit_statues/serpent_relief', 0, y + 0.02, GAL.wall + 0.28, 0, { scale: 0.865, tint: red }), indra: K.p('kit_statues/indra_relief', -7.5, y + 0.02, GAL.wall + 0.46, 0, { scale: 0.69, tint: red }) };
+  K.p('kit_statues/dvarapala_relief', 7.5, y + 0.02, GAL.wall + 0.44, 0, { scale: 0.86, tint: red });
   // lamps nobody has filled since the queen: bowls along the foot of the wall, brass from the beams. Agneya wakes them
   for (let i = 0; i < 9; i++) L.add('mural', -2.7 + i * 0.675, y + 0.02, GAL.wall + 1.02 + 0.16 * Math.cos(i * 0.8 - 3.2), { I: 1.1, r: 7, s: 2.8, size: 0.11 }); for (let i = 0; i < 4; i++) { L.add('mural', -8.5 + i * 0.66, y + 0.02, GAL.wall + 1.0, { I: 0.9, r: 6, s: 2.6, size: 0.1 }); L.add('mural', 6.5 + i * 0.66, y + 0.02, GAL.wall + 1.0, { I: 0.8, r: 6, s: 2.6, size: 0.1 }); }
   L.group('mural').soft = 0.42; // two dozen small flames in one room: each keeps its pool, and together they do not drown the reliefs

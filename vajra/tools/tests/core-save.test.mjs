@@ -38,6 +38,14 @@ test('save: slots, new game, codes', () => {
   s.select(1); s.newGame(); assert.equal(s.has, false); assert.equal(s.read().completions, 1); assert.notEqual(checksum('a'), checksum('b')); assert.equal(blank().chapter, 1);
 });
 
+test('save: a refused write is held and the disk is tried again with the next one; the old record is never shown as the newest', () => {
+  const st = new Store(), G = world(), s = new Save(G, st), un = [console.warn, console.info]; console.warn = console.info = () => {}; s.write({ chapter: 2 }); st.fail = true; s.write({ chapter: 3 }); assert.equal(s.persistent, false); assert.equal(s.slots[0].chapter, 3, 'the title shows what she has played'); s.select(2); s.select(1); assert.equal(s.read().chapter, 3); st.fail = false; assert.equal(s.write({ flags: { a: 1 } }), true); assert.equal(s.persistent, true); [console.warn, console.info] = un;
+  const t = new Save(world(), st); assert.deepEqual([t.read().chapter, t.read().flags], [3, { a: 1 }]);
+});
+test('save: a code can be looked at before anything is replaced', () => {
+  const G = world(), s = new Save(G, new Store()); s.write({ chapter: 4 }); const code = s.exportCode(); s.write({ chapter: 2 }); assert.equal(s.readCode(`  ${code.slice(0, 30)}\n${code.slice(30)} `).chapter, 4); assert.equal(s.read().chapter, 2); assert.equal(s.readCode('rubbish'), null); assert.equal(s.readCode(null), null);
+});
+
 test('settings: schema is coherent', () => {
   const seen = new Set();
   for (const s of SCHEMA) { assert.ok(!seen.has(s.key), s.key); seen.add(s.key); assert.deepEqual(coerce(s, s.default), s.default, s.key); assert.match(s.apply, /^(live|reload)$/); }

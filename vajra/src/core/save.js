@@ -4,8 +4,8 @@
 //   G.save.write(patch)      deep-merges plain objects (arrays and scalars replace) and stores it; returns true when it reached the disk
 //   G.save.clear(slot?)      wipe a slot       .newGame(slot?)  wipe and start fresh      .select(n)  switch slot 1..3
 //   G.save.slots             [{id, empty, current, chapter, checkpoint, playtime, updated, difficulty, completed}]
-//   G.save.exportCode() / importCode(str)    a text code, for browsers that forbid storage (sandboxed frames)
-//   G.save.persistent        false when we are only keeping progress in memory
+//   G.save.exportCode() / importCode(str)    a text code, for browsers that forbid storage (sandboxed frames)      readCode(str) -> the save in it or null, changes nothing
+//   G.save.persistent        false when we are only keeping progress in memory: there is no storage, or it refused the last write. Every later write tries again
 // Each slot is two alternating records with a sequence number and checksum: a torn write can only lose the newest one.
 // Autosaves on: checkpoint, quest:update, quest:done, astra:unlock, vajra:reforged, diya:lit, boss:end, player:die (stats only).
 // Nothing is autosaved while the state is boot|menu|credits|photo, so a title-screen backdrop cannot overwrite progress.
@@ -63,12 +63,12 @@ export default class Save {
   static id = 'save';
   constructor(G, store) {
     this.G = G; const persist = !G.harness || G.params?.get('persist') === '1';
-    if (store) { this.store = store; this.persistent = true; } else [this.store, this.persistent] = openStore(persist);
+    if (store) { this.store = store; this.persistent = true; } else [this.store, this.persistent] = openStore(persist); this.real = this.persistent; this.held = new Map(); // slot -> the record the disk did not take
     let c = 1; try { c = +this.store.getItem(KEY + '.current') || 1; } catch { /* default */ }
     this.slot = Math.min(SLOTS, Math.max(1, c)); this.state = null; this._clock = 0; this.data = blank(); this._load();
   }
   _recs(slot) { const get = (n) => { try { return unpack(this.store.getItem(`${KEY}.${slot}.${n}`)); } catch { return null; } }; return [get('a'), get('b')]; }
-  _best(slot) { const [a, b] = this._recs(slot); return { rec: a && b ? (a.seq >= b.seq ? a : b) : a || b || null, damaged: a === false || b === false }; }
+  _best(slot) { const h = this.held.get(slot); if (h) return { rec: unpack(h), damaged: false }; const [a, b] = this._recs(slot); return { rec: a && b ? (a.seq >= b.seq ? a : b) : a || b || null, damaged: a === false || b === false }; }
   _load() {
     const { rec, damaged } = this._best(this.slot); this.seq = rec ? rec.seq : 0; this.data = rec ? migrate(rec.data) : blank();
     if (damaged && rec) this.G.events?.emit('save:recovered', { slot: this.slot });
@@ -89,13 +89,13 @@ export default class Save {
       try { this.store.setItem(key, str); } catch (e) { // quota: drop the record we were going to overwrite and retry once
         try { this.store.removeItem(key); this.store.setItem(key, str); } catch { throw e; }
       }
-      ok = this.store.getItem(key) === str; if (ok) this.seq = seq; // otherwise the previous record is still the newest valid one
-    } catch (e) {
-      if (this.persistent) { console.warn('[save] storage failed, keeping progress in memory:', e.message); this.persistent = false; const m = new MemoryStore(); this.store = m; try { m.setItem(`${KEY}.${this.slot}.a`, pack(1, this.data)); this.seq = 1; } catch { /* unserialisable */ } }
+      ok = this.store.getItem(key) === str; if (ok) { this.seq = seq; this.held.delete(this.slot); if (this.real && !this.persistent && !this.held.size) { this.persistent = true; console.info('[save] storage takes saves again'); } } // otherwise the previous record is still the newest valid one
+    } catch (e) { // full, or refused this once: hold it here and try the disk again with the next save
+      if (this.persistent) console.warn('[save] storage failed, keeping progress in memory for now:', e.message); this.persistent = false; try { this.held.set(this.slot, pack(this.seq + 1, this.data)); } catch { /* unserialisable */ }
     }
     this.G.events?.emit('save:written', { slot: this.slot, reason, persistent: this.persistent && ok }); return ok && this.persistent;
   }
-  clear(slot = this.slot) { for (const n of ['a', 'b']) try { this.store.removeItem(`${KEY}.${slot}.${n}`); } catch { /* ignore */ } if (slot === this.slot) { this.seq = 0; this.data = blank(); this._clock = 0; } }
+  clear(slot = this.slot) { this.held.delete(slot); for (const n of ['a', 'b']) try { this.store.removeItem(`${KEY}.${slot}.${n}`); } catch { /* ignore */ } if (slot === this.slot) { this.seq = 0; this.data = blank(); this._clock = 0; } }
   newGame(slot = this.slot) { this.select(slot); const keep = { completions: this.data.completions, codex: this.data.codex }; this.clear(slot); merge(this.data, keep); return this.data; }
   select(slot) { slot = Math.min(SLOTS, Math.max(1, slot | 0)); if (slot !== this.slot) { this.slot = slot; try { this.store.setItem(KEY + '.current', String(slot)); } catch { /* ignore */ } this._clock = 0; this._load(); } return this.data; }
   get slots() {
@@ -104,8 +104,9 @@ export default class Save {
     return out;
   }
   exportCode() { try { const b = new TextEncoder().encode(pack(this.seq, this.data)); let s = ''; for (const c of b) s += String.fromCharCode(c); return 'VAJRA1.' + btoa(s); } catch { return ''; } }
+  readCode(code) { try { const m = /VAJRA1\.([A-Za-z0-9+/=]+)/.exec(String(code).replace(/\s+/g, '')), r = m && unpack(new TextDecoder().decode(Uint8Array.from(atob(m[1]), (c) => c.charCodeAt(0)))); return r ? migrate(r.data) : null; } catch { return null; } }
   importCode(code) {
-    try { const m = /VAJRA1\.([A-Za-z0-9+/=]+)/.exec(String(code).replace(/\s+/g, '')); if (!m) return false; const r = unpack(new TextDecoder().decode(Uint8Array.from(atob(m[1]), (c) => c.charCodeAt(0)))); if (!r) return false; this.data = migrate(r.data); this.data.started = true; this._commit('import'); this.G.events?.emit('save:loaded', { slot: this.slot }); return true; } catch { return false; }
+    const d = this.readCode(code); if (!d) return false; if (this._due) { clearTimeout(this._due); this._due = 0; } this._clock = 0; this.data = d; d.started = true; this._commit('import'); this.G.events?.emit('save:loaded', { slot: this.slot }); return true;
   }
   init() {
     const ev = this.G.events, d = () => this.data, live = () => this.state === null || this.state === 'playing' || this.state === 'cinematic' || this.state === 'paused' || this.state === 'dead';

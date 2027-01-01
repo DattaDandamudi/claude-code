@@ -124,10 +124,10 @@ export function* gather(G, cam, { budget = 900000, hide = null, spans = null } =
   stats.meshes = S.n; stats.cut = cut; progress(0.15);
   if (W?.terrain?.heightAt) yield* ground(S, W.terrain, mats, c[0], c[2]); stats.ground = S.n - stats.meshes; progress(0.3);
   const I = W?.kits; if (I?.chapters) {
-    const { L, total, dropped, coarse } = choose(I, cam, Math.max(60000, budget - S.n), shade); stats.kits = total; stats.dropped = dropped; stats.coarse = coarse; let k = 0;
+    const { L, total, dropped, coarse } = choose(I, cam, Math.max(60000, budget - S.n), shade); stats.kits = total; stats.dropped = dropped; stats.coarse = coarse; let k = 0; const own = new Map();
     for (const q of L) { const t = q.h.opts?.tint, tint = Array.isArray(t) ? t : t !== undefined && t !== null ? new THREE.Color(t).toArray() : ONE;
       if (spans) spans.push([S.n, q.h.id, q.l, q.nl]);
-      for (const part of q.h.piece.lods[q.l].parts) { const b = part.baked; if (!b) continue; yield* addMesh(S, { ...b, ns: 4 }, q.h.matrix.elements, mats.get(I._mats?.get(part.material) || part.material), tint); } if ((++k & 31) === 0) { progress(0.3 + 0.7 * k / L.length); yield; } }
+      for (const part of q.h.piece.lods[q.l].parts) { let b = part.baked || own.get(part); if (!b) { b = I.source?.(part, q.h.piece); if (!b) continue; own.set(part, b); yield; } /* the instancer lets go of its copies after a chapter is built: bake again, for as long as this takes */ yield* addMesh(S, { ...b, ns: 4 }, q.h.matrix.elements, mats.get(I._mats?.get(part.material) || part.material), tint); } if ((++k & 31) === 0) { progress(0.3 + 0.7 * k / L.length); yield; } }
   }
   const lights = lamps(G, cam); stats.tris = S.n; stats.mats = mats.list.length; stats.layers = mats.layers.length; stats.lights = lights.n; progress(1);
   return { soup: S, mats, lights, stats };

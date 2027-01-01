@@ -37,8 +37,8 @@ export class Vista {
   constructor(G) { this.G = G; this.list = null; this.i = 0; this.t = 0; this.time = 0; this.p = [0, 0, 0]; this.l = [0, 0, 0]; this.off = [0, 0, 0]; this.ov = { pos: [0, 0, 0], target: [0, 0, 0], fov: 45, vista: true }; this.cutting = false; }
   get playing() { return !!this.list; }
   get shot() { return this.i; }
-  play(list, { loop = true, onEnd = null, fade = true, mood = null } = {}) { this.list = list; this.loop = loop; this.onEnd = onEnd; this.fade = fade; this.mood = mood; this.i = -1; this.still = !!this.G.settings?.get?.('accessibility.reducedMotion'); this._go(0); }
-  stop(blend = 0) { if (!this.list) return; this.list = null; if (this.G.camOverride === this.ov) { this.G.camOverride = null; this.G.cam?.release?.(blend); if (!blend) this.G.cam?.cut?.(); } }
+  play(list, { loop = true, onEnd = null, fade = true, mood = null } = {}) { this.run = (this.run || 0) + 1; this.cutting = this._out = false; this.list = list; this.loop = loop; this.onEnd = onEnd; this.fade = fade; this.mood = mood; this.i = -1; this.still = !!this.G.settings?.get?.('accessibility.reducedMotion'); this._go(0); }
+  stop(blend = 0) { if (!this.list) return; this.run++; this.cutting = this._out = false; this.list = null; if (this.G.camOverride === this.ov) { this.G.camOverride = null; this.G.cam?.release?.(blend); if (!blend) this.G.cam?.cut?.(); } }
   /** The ground that is really there, never through a floor or a roof edge. */
   _clear(p, gap = 0.9) { const T = this.G.world?.terrain; if (!T?.heightAt || T.holeAt?.(p[0], p[2])) return p; const y = T.heightAt(p[0], p[2]); if (Number.isFinite(y) && p[1] < y + gap) p[1] = y + gap; return p; }
   /** Chapters grow: when a hut or a tree has come to stand in the shot, step aside or up until the lens is free and she can be seen. Measured once per shot, at both ends. */
@@ -48,7 +48,7 @@ export class Vista {
     let best = bad(0, 0); if (!best) return 0; for (const [x, y] of [[0, 0.5], [0.8, 0], [-0.8, 0], [0, 1.2], [1.6, 0.3], [-1.6, 0.3], [2.6, 0.5], [-2.6, 0.5], [0, 2.2]]) { const n = bad(x, y); if (n < best) { best = n; o[0] = x; o[1] = y; if (!n) break; } } return best;
   }
   async _go(i) {
-    const s = this.list[i], G = this.G; this.i = i; this.t = 0; if (s.ch && G.chapter !== s.ch && G.setChapter) { this.cutting = true; G.setChapter(s.ch); try { await Promise.race([G.world?.ready?.(s.ch), new Promise((r) => setTimeout(r, 12000))]); } catch { /* show what there is */ } this.cutting = false; if (this.mood) G.world?.mood?.(this.mood, 0); if (!this.list) return; }
+    const s = this.list[i], G = this.G, run = this.run; this.i = i; this.t = 0; if (s.ch && G.chapter !== s.ch && G.setChapter) { this.cutting = true; G.setChapter(s.ch); try { await Promise.race([G.world?.ready?.(s.ch), new Promise((r) => setTimeout(r, 12000))]); } catch { /* show what there is */ } if (run !== this.run) return; /* stopped, or another list began, while the place was loading: this shot is nobody's any more */ this.cutting = false; if (this.mood) G.world?.mood?.(this.mood, 0); }
     const P = G.player; if (P?.root) { P.root.visible = !!s.hero; if (s.hero) { const q = [...s.hero.pos], T = G.world?.terrain; if (T?.heightAt && !T.holeAt?.(q[0], q[2])) q[1] = T.heightAt(q[0], q[2]); const g = G.physics?.ground?.(q[0], q[2], q[1] + 3.5); if (g && g.y > q[1] - 0.5) q[1] = g.y; /* on the steps, not under them */ P.teleport?.(new G.THREE.Vector3(...q), s.hero.yaw); } } if (s.mood) G.world?.mood?.(s.mood, 0); this._fit(s); G.render?.requestCut?.(); G.cam?.cut?.(); this._place(0); if (this.fade) G.events.emit('fade', { k: 0, sec: 1.4 });
   }
   _place(u) {

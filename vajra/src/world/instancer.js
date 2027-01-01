@@ -11,13 +11,20 @@
 // How it draws. All geometry of one material in one chapter lives in a single vertex buffer. Every view (main camera, each shadow cascade, the hero light) gets its own
 // compacted draw list from one CPU pass over the placements: frustum, distance and size culling, LOD by projected triangle density with hysteresis, and a short dithered
 // cross-fade. Shadow views drop to about a quarter of the triangles and skip anything smaller than a shadow texel. Nothing here allocates per frame.
-// The per-draw index texture carries the instance number in its low 20 bits and the cross-fade in the bits above, so the vertex format stays that of a plain mesh.
+// The per-draw index texture carries the instance number in its low 20 bits, the cross-fade in the ten above and the frame's place in the dither pattern in the last two, so the vertex format stays that of a plain mesh.
+// Where the browser has no WEBGL_multi_draw, equal ranges are put side by side and every run of them goes out as one instanced draw (render/multidraw.js).
 import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
 import { moreLods, LEVELS } from './lodgen.js';
 
+/** What a file got wrong, put right once as the piece is read. moved(): the vertices of every level that pick() names, in the piece's own metres, are shifted by `by`. */
+const moved = (p, pick, by) => { const M = new THREE.Matrix4(), I = new THREE.Matrix4(), v = new THREE.Vector3(); for (const l of p.lods) for (const q of l.parts) { const g = q.mesh.geometry, A = g.attributes.position, P = new Float32Array(A.count * 3); I.copy(M.multiplyMatrices(p.inv, q.mesh.matrixWorld)).invert(); let n = 0; for (let i = 0; i < A.count; i++) { v.fromBufferAttribute(A, i).applyMatrix4(M); if (pick(v)) { v.add(by); n++; } v.applyMatrix4(I).toArray(P, i * 3); } if (n) { g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.boundingBox = g.boundingSphere = null; } } };
+const MEND = {
+  /** The low table with the palm-leaf books. Nobody steps on books: the collider was no higher than a stair. And the one still wrapped in its cloth lay on the ground in front; it belongs on top of the others. */
+  manuscripts(p) { moved(p, (v) => v.z > 0.3 && v.y < 0.2, new THREE.Vector3(-0.67, 0.418, -0.505)); p.rtBake = p.col.map((o) => bake(o.geometry, _m.multiplyMatrices(p.inv, o.matrixWorld))); /* light still sees a low table */ const S = new THREE.Matrix4().makeScale(1, 1.55 / 0.32, 1); /* higher than she jumps */ for (const o of p.col) { o.matrixWorldAutoUpdate = false; o.matrixWorld.premultiply(p.inv).premultiply(S).premultiply(_m.copy(p.inv).invert()); } },
+};
 const MAX_VIEWS = 8, FADE_TIME = 0.28, IDBITS = 20, IDMASK = (1 << IDBITS) - 1;
-const _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _e = new THREE.Euler(), _c = new THREE.Color(), _n3 = new THREE.Matrix3();
+const _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _e = new THREE.Euler(), _c = new THREE.Color(), _n3 = new THREE.Matrix3(); let _at = new Uint32Array(256), _was = new Uint32Array(1024), _wasR = new Uint16Array(1024);
 
 /** Sizes from the contract (W, H, D). Stand-ins of this size appear until a kit file exists, so chapters can be laid out and walked before the art lands. */
 const SIZES = {
@@ -63,20 +70,25 @@ export function toGeometry(b) {
 
 /** All draws of one material in one chapter. Looks like a BatchedMesh to the renderer, but the draw lists are ours. */
 class KitBatch extends THREE.Mesh {
-  constructor(owner, chapter, material, maxInstances, maxDraws, geometry, sources) {
+  constructor(owner, chapter, material, maxInstances, maxDraws, geometry, ranges) {
     super(geometry, material); this.isBatchedMesh = true; this.owner = owner; this.chapter = chapter; this.name = `kit:${chapter}:${matName(material)}`;
-    this.frustumCulled = false; this.castShadow = true; this.receiveShadow = true; this.matrixAutoUpdate = false; this.sources = sources; this.maxDraws = maxDraws; this.userData.surface = matName(material);
+    this.frustumCulled = false; this.castShadow = true; this.receiveShadow = true; this.matrixAutoUpdate = false; this.ranges = ranges; /* [start, count] of every piece and level in here */ this.maxDraws = maxDraws; this.userData.surface = matName(material);
     let s = Math.max(4, Math.ceil(Math.sqrt(maxInstances * 4) / 4) * 4); this._matricesTexture = new THREE.DataTexture(new Float32Array(s * s * 4), s, s, THREE.RGBAFormat, THREE.FloatType); this._matricesTexture.needsUpdate = true;
-    s = Math.max(2, Math.ceil(Math.sqrt(maxInstances))); const c = new Float32Array(s * s * 4).fill(1); this._tints = c; this._colorsTexture = null; this.colorTexture = null; this._tinted = false; this._tintSize = s;
+    s = Math.max(2, Math.ceil(Math.sqrt(maxInstances))); const c = new Float32Array(s * s * 4).fill(1); this._tints = c; this._colorsTexture = this.colorTexture = new THREE.DataTexture(c, s, s, THREE.RGBAFormat, THREE.FloatType); this._colorsTexture.needsUpdate = true; // every batch has one, white where nobody asked for a tint: a depth material shared by batches with and without it was set up anew at every change, 45 times a frame
     this.views = Array.from({ length: MAX_VIEWS }, () => null); this._multiDrawInstances = null; this._multiDrawStarts = new Int32Array(1); this._multiDrawCounts = new Int32Array(1); this._multiDrawCount = 0; this._indirectTexture = this._view(0).tex; this.count = 0;
   }
   _view(k) {
     if (this.views[k]) return this.views[k]; const s = Math.max(2, Math.ceil(Math.sqrt(this.maxDraws))), ids = new Uint32Array(s * s), tex = new THREE.DataTexture(ids, s, s, THREE.RedIntegerFormat, THREE.UnsignedIntType); tex.needsUpdate = true;
-    return (this.views[k] = { starts: new Int32Array(this.maxDraws), counts: new Int32Array(this.maxDraws), ids, tex, n: 0, tris: 0 });
+    return (this.views[k] = { starts: new Int32Array(this.maxDraws), counts: new Int32Array(this.maxDraws), ids, tex, rid: this.owner.runs ? new Uint16Array(this.maxDraws) : null, n: 0, tris: 0 });
+  }
+  /** Draws of the same range side by side, for browsers that have to send them as instances. A counting sort that allocates nothing once its tables are large enough. */
+  group(v) {
+    const n = v.n, R = this.ranges, m = R.length >> 1, id = v.rid, ps = this.bytesPer; if (n < 2) return; if (_at.length < m) _at = new Uint32Array(m * 2); if (_was.length < n) _was = new Uint32Array(n * 2); if (_wasR.length < n) _wasR = new Uint16Array(n * 2); _at.fill(0, 0, m);
+    for (let i = 0; i < n; i++) { _at[id[i]]++; _was[i] = v.ids[i]; _wasR[i] = id[i]; } for (let r = 0, a = 0; r < m; r++) { const c = _at[r]; _at[r] = a; a += c; }
+    for (let i = 0; i < n; i++) { const r = _wasR[i], k = _at[r]++; v.ids[k] = _was[i]; id[k] = r; v.starts[k] = R[r * 2] * ps; v.counts[k] = R[r * 2 + 1]; }
   }
   setMatrix(i, m) { m.toArray(this._matricesTexture.image.data, i * 16); this._matricesTexture.needsUpdate = true; }
   setTint(i, c) {
-    if (!this._tinted) { this._tinted = true; this._colorsTexture = this.colorTexture = new THREE.DataTexture(this._tints, this._tintSize, this._tintSize, THREE.RGBAFormat, THREE.FloatType); }
     this._tints[i * 4] = c.r; this._tints[i * 4 + 1] = c.g; this._tints[i * 4 + 2] = c.b; this._colorsTexture.needsUpdate = true;
   }
   onBeforeRender(renderer, scene, camera) { if (this.material.onBeforeCompile !== this.material.__kitFade) wrapFade(this.material); const v = this._view(this.owner.viewFor(camera)); this._multiDrawStarts = v.starts; this._multiDrawCounts = v.counts; this._multiDrawCount = v.n; this._indirectTexture = v.tex; }
@@ -88,7 +100,7 @@ class KitBatch extends THREE.Mesh {
 export default class Instancer {
   constructor(G, world) {
     this.G = G; this.world = world; this.group = new THREE.Group(); this.group.name = 'kits'; this.kits = new Map(); this.pending = []; this.chapters = new Map(); this.nextId = 1; this.serial = 0;
-    this.views = Array.from({ length: MAX_VIEWS }, () => ({ m: new Float32Array(16).fill(NaN), frame: -1, planes: new Float32Array(24), cam: null })); this.nViews = 0; this.frame = -1; this.eye = new THREE.Vector3(1e9, 0, 0); this.fades = 0;
+    this.views = Array.from({ length: MAX_VIEWS }, () => ({ m: new Float64Array(16).fill(NaN) /* as precise as the camera's own numbers, or no camera would ever be recognised */, frame: -1, planes: new Float32Array(24), cam: null })); this.nViews = 0; this.frame = -1; this.eye = new THREE.Vector3(1e9, 0, 0); this.fades = 0;
     this.lodBias = 1; this.pxPerTri = 5; this.minPx = 1.6; this.stats = { draws: 0, tris: 0, visible: 0, views: 0 }; this._mats = new Map(); this.rtGroup = new THREE.Group(); this.rtGroup.name = 'rt-proxies'; this.placeholders = new Set();
   }
 
@@ -118,7 +130,7 @@ export default class Instancer {
       if (!p.lodNodes) { if (!p.colNode) pieces.delete(name); continue; }
       const inv = new THREE.Matrix4(); const r = p.root || p.lodNodes.find(Boolean); inv.copy(r.matrixWorld).invert(); if (!p.root) inv.identity(); p.inv = inv;
       p.lodNodes.forEach((n, i) => { const parts = []; n?.traverse((o) => { if (o.isMesh) parts.push({ mesh: o, material: o.material }); }); if (parts.length) p.lods[p.lods.length] = { parts, tris: parts.reduce((s, q) => s + (q.mesh.geometry.index ? q.mesh.geometry.index.count : q.mesh.geometry.attributes.position.count) / 3, 0), level: i }; });
-      p.colNode?.traverse((o) => { if (o.isMesh) p.col.push(o); });
+      p.colNode?.traverse((o) => { if (o.isMesh) p.col.push(o); }); try { MEND[name]?.(p); } catch (e) { console.warn('[instancer] mend', name, e.message); }
       for (const s of p.sockets) { s.matrix = new THREE.Matrix4().multiplyMatrices(inv, s.node.matrixWorld); delete s.node; }
       const box = new THREE.Box3(), b = new THREE.Box3(); for (const q of p.lods[0].parts) { q.mesh.geometry.computeBoundingBox(); b.copy(q.mesh.geometry.boundingBox).applyMatrix4(_m.multiplyMatrices(inv, q.mesh.matrixWorld)); box.union(b); } this._bounds(p, box);
     }
@@ -159,7 +171,7 @@ export default class Instancer {
   _bound(C, i, h) { const p = h.piece; _v.copy(p.center).applyMatrix4(h.matrix); const s = h.matrix.getMaxScaleOnAxis(); C.x[i] = _v.x; C.y[i] = _v.y; C.z[i] = _v.z; C.r[i] = p.radius * s; for (let l = 0; l < LEVELS; l++) C.sw[i * LEVELS + l] = p.lods[l] ? p.radius * s * (h.opts.detail || 1) / Math.sqrt(Math.max(12, p.lods[l].tris)) : 0; }
 
   async spawn(id, o = {}) {
-    const p = await this._piece(id), g = new THREE.Group(); g.name = id; for (const q of p.lods[0].parts) { const m = new THREE.Mesh(q.mesh.geometry, q.material); m.matrixAutoUpdate = false; m.matrix.multiplyMatrices(p.inv, q.mesh.matrixWorld); m.castShadow = m.receiveShadow = true; g.add(m); }
+    const p = await this._piece(id), g = new THREE.Group(); g.name = id; for (const q of ((o.lod && p.lods.filter((l) => !l.made)[o.lod]) || p.lods[0]).parts) { /* lod: a coarser one of the file's own levels */ const m = new THREE.Mesh(q.mesh.geometry, q.material); m.matrixAutoUpdate = false; m.matrix.multiplyMatrices(p.inv, q.mesh.matrixWorld); m.castShadow = m.receiveShadow = true; g.add(m); }
     if (o.pos) vec(o.pos, g.position); if (o.rotY) g.rotation.y = o.rotY; if (o.scale) typeof o.scale === 'number' ? g.scale.setScalar(o.scale) : vec(o.scale, g.scale); g.userData.sockets = p.sockets; g.userData.size = p.size; return g;
   }
 
@@ -168,32 +180,42 @@ export default class Instancer {
     const list = this.pending.filter((h) => h.chapter === chapter && !h.removed); this.pending = this.pending.filter((h) => h.chapter !== chapter); if (!list.length) return this.chapters.get(chapter) || null;
     const names = [...new Set(list.map((h) => h.id))], pieces = new Map(await Promise.all(names.map(async (n) => [n, await this._piece(n)]))); for (const h of list) h.piece = pieces.get(h.id); try { await moreLods(pieces.values(), (q, p) => (q.baked ||= bake(q.mesh.geometry, _m.multiplyMatrices(p.inv, q.mesh.matrixWorld)))); } catch (e) { console.warn('[instancer] far levels', e.message); }
     const stat = list.filter((h) => !h.opts.dynamic); for (const h of list) if (h.opts.dynamic) { h.object = await this.spawn(h.id); this._applyMatrix(h); if (this.world?.add) this.world.add(h.object, chapter); else this.group.add(h.object); /* not put up when the chapter was left while it loaded */ if (!h.visible) h.object.visible = false; }
-    const old = this.chapters.get(chapter), C = this._bake(chapter, old ? old.list.filter((h) => !h.removed).concat(stat) : stat); if (old) this._free(old); this.chapters.set(chapter, C); this._collide(list, chapter); this._proxies(C, chapter);
+    const old = this.chapters.get(chapter), C = this._bake(chapter, old ? old.list.filter((h) => !h.removed).concat(stat) : stat); if (old) this._free(old); this.chapters.set(chapter, C); this._collide(list, chapter); if (this.G.render?.q?.rt !== 0) this._proxies(C, chapter); // without ray tracing nobody looks at them, and they are fifty to eighty megabytes: proxies() below makes them when it is turned on
     for (const h of list) if (h.opts.lamps) for (const s of h.sockets('lamp')) { const l = this.world?.light?.({ type: 'diya', chapter, ...(typeof h.opts.lamps === 'object' ? h.opts.lamps : {}), pos: s.pos }); if (l) h.lights.push(l); }
     this.frame = -1; return C;
   }
+  /** The level a piece starts at. The finest is more than half of a chapter's vertices, here and again on the card; the low preset does without it where the next is close behind. */
+  _first(p) { const L = p.lods; return this.lean && L.length > 1 && L[0].tris > 200 && L[1].tris > L[0].tris * 0.3 ? 1 : 0; }
+  get wantsLean() { return (this.G.render?.q?.lodBias ?? 1) < 0.6; }
+  /** Once a frame, outside drawing: whoever turns the quality up or down in the middle of a journey gets the chapters built for it. */
+  refit() {
+    if (this.lean === this.wantsLean || this.world?.building) return; this.lean = this.wantsLean;
+    for (const [ch, old] of [...this.chapters]) { if (!old.list.some((h) => h.piece.lods.length > 1)) continue; const C = this._bake(ch, old.list.filter((h) => !h.removed)); C.group.visible = old.group.visible; C.unseen = old.unseen; C.rt = old.rt; old.rt = null; this._free(old); this.chapters.set(ch, C); }
+    this.frame = -1;
+  }
   _bake(chapter, list) {
-    const n = list.length, C = { chapter, list, n, x: new Float32Array(n), y: new Float32Array(n), z: new Float32Array(n), r: new Float32Array(n), sw: new Float32Array(n * LEVELS), lods: new Uint8Array(n), lod: new Uint8Array(n).fill(255), prev: new Uint8Array(n), fade: new Float32Array(n).fill(1), seen: new Int32Array(n).fill(-9), vis: new Uint8Array(n).fill(1), cast: new Uint8Array(n),
-      refStart: new Uint32Array(n), refCount: new Uint32Array(n), refBatch: null, refInst: null, refRange: null, batches: [], group: new THREE.Group(), rt: null };
+    this.lean ??= this.wantsLean; const n = list.length, C = { chapter, list, n, x: new Float32Array(n), y: new Float32Array(n), z: new Float32Array(n), r: new Float32Array(n), sw: new Float32Array(n * LEVELS), lods: new Uint8Array(n), first: new Uint8Array(n), lod: new Uint8Array(n).fill(255), prev: new Uint8Array(n), fade: new Float32Array(n).fill(1), seen: new Int32Array(n).fill(-9), vis: new Uint8Array(n).fill(1), cast: new Uint8Array(n),
+      refStart: new Uint32Array(n), refCount: new Uint32Array(n), refBatch: null, refInst: null, refRange: null, refRid: null, batches: [], group: new THREE.Group(), rt: null };
     const mats = new Map(), geos = new Map(); // material -> {verts, tris, ranges, instances}
-    for (const h of list) for (let l = 0; l < Math.min(LEVELS, h.piece.lods.length); l++) for (const q of h.piece.lods[l].parts) {
+    for (const h of list) for (let l = this._first(h.piece); l < Math.min(LEVELS, h.piece.lods.length); l++) for (const q of h.piece.lods[l].parts) {
       const M = this._batchMaterial(q.material); let b = mats.get(M); if (!b) mats.set(M, (b = { M, src: [], nv: 0, ni: 0, inst: 0, map: new Map() })); let e = b.map.get(q);
-      if (!e) { let g = geos.get(q); if (!g) geos.set(q, (g = q.baked ||= bake(q.mesh.geometry, _m.multiplyMatrices(h.piece.inv, q.mesh.matrixWorld)))); e = { start: b.ni, count: g.idx.length, g, base: b.nv }; b.map.set(q, e); b.src.push(e); b.nv += g.n; b.ni += g.idx.length; }
+      if (!e) { let g = geos.get(q); if (!g) geos.set(q, (g = q.baked ||= bake(q.mesh.geometry, _m.multiplyMatrices(h.piece.inv, q.mesh.matrixWorld)))); e = { start: b.ni, count: g.idx.length, g, base: b.nv, k: b.src.length }; b.map.set(q, e); b.src.push(e); b.nv += g.n; b.ni += g.idx.length; }
     }
-    const refB = [], refI = [], refR = []; let bi = 0; for (const b of mats.values()) b.index = bi++;
+    const refB = [], refI = [], refR = [], refK = [], runs = (this.runs = !!this.G.render?.runs); let bi = 0; for (const b of mats.values()) b.index = bi++;
     list.forEach((h, i) => { // one instance number per batch a placement touches, with a range for each LOD
-      h.slot = i; C.lods[i] = Math.min(LEVELS, h.piece.lods.length); C.vis[i] = h.visible === 'shadow' ? 2 : h.visible ? 1 : 0; C.cast[i] = h.opts.castShadow === false || h.piece.radius * h.matrix.getMaxScaleOnAxis() < .12 ? 0 : 1; this._bound(C, i, h); C.refStart[i] = refB.length; const mine = new Map();
-      for (let l = 0; l < C.lods[i]; l++) for (const q of h.piece.lods[l].parts) { const b = mats.get(this._batchMaterial(q.material)), e = b.map.get(q); let k = mine.get(b); if (!k) { k = []; mine.set(b, k); } let slot = k.find((s) => !s.r[l]); if (!slot) { slot = { r: [], id: b.inst++ }; k.push(slot); } slot.r[l] = e; }
-      for (const [b, slots] of mine) for (const s of slots) { refB.push(b.index); refI.push(s.id); for (let l = 0; l < LEVELS; l++) refR.push(s.r[l] ? s.r[l].start : 0, s.r[l] ? s.r[l].count : 0); }
+      h.slot = i; C.lods[i] = Math.min(LEVELS, h.piece.lods.length); C.first[i] = this._first(h.piece); C.vis[i] = h.visible === 'shadow' ? 2 : h.visible ? 1 : 0; C.cast[i] = h.opts.castShadow === false || h.piece.radius * h.matrix.getMaxScaleOnAxis() < .12 ? 0 : 1; this._bound(C, i, h); C.refStart[i] = refB.length; const mine = new Map();
+      for (let l = C.first[i]; l < C.lods[i]; l++) for (const q of h.piece.lods[l].parts) { const b = mats.get(this._batchMaterial(q.material)), e = b.map.get(q); let k = mine.get(b); if (!k) { k = []; mine.set(b, k); } let slot = k.find((s) => !s.r[l]); if (!slot) { slot = { r: [], id: b.inst++ }; k.push(slot); } slot.r[l] = e; }
+      for (const [b, slots] of mine) for (const s of slots) { refB.push(b.index); refI.push(s.id); for (let l = 0; l < LEVELS; l++) { refR.push(s.r[l] ? s.r[l].start : 0, s.r[l] ? s.r[l].count : 0); if (runs) refK.push(s.r[l] ? s.r[l].k : 0); } }
       C.refCount[i] = refB.length - C.refStart[i];
     });
-    C.refBatch = Uint16Array.from(refB); C.refInst = Uint32Array.from(refI); C.refRange = Uint32Array.from(refR);
+    C.refBatch = Uint16Array.from(refB); C.refInst = Uint32Array.from(refI); C.refRange = Uint32Array.from(refR); C.refRid = runs ? Uint16Array.from(refK) : null;
     for (const b of mats.values()) {
       const pos = new Float32Array(b.nv * 3), nor = new Int16Array(b.nv * 4), uv = new Float32Array(b.nv * 2), col = new Uint8Array(b.nv * 4), idx = b.nv > 65535 ? new Uint32Array(b.ni) : new Uint16Array(b.ni);
       for (const e of b.src) { pos.set(e.g.pos, e.base * 3); nor.set(e.g.nor, e.base * 4); uv.set(e.g.uv, e.base * 2); col.set(e.g.col, e.base * 4); const s = e.g.idx, o = e.start; for (let i = 0; i < s.length; i++) idx[o + i] = s[i] + e.base; }
-      const g = toGeometry({ pos, nor, uv, col, idx }); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), Infinity); g.boundingBox = new THREE.Box3(); const B = new KitBatch(this, chapter, b.M, b.inst, b.inst * 2 + 4, g, b.src); B.bytesPer = idx.BYTES_PER_ELEMENT; C.batches[b.index] = B; C.group.add(B);
+      const g = toGeometry({ pos, nor, uv, col, idx }); g.boundingSphere = new THREE.Sphere(new THREE.Vector3(), Infinity); g.boundingBox = new THREE.Box3(); const B = new KitBatch(this, chapter, b.M, b.inst, b.inst * 2 + 4, g, Uint32Array.from(b.src.flatMap((e) => [e.start, e.count]))); B.bytesPer = idx.BYTES_PER_ELEMENT; C.batches[b.index] = B; C.group.add(B);
     }
     list.forEach((h, i) => { for (let k = C.refStart[i]; k < C.refStart[i] + C.refCount[i]; k++) { const B = C.batches[C.refBatch[k]]; B.setMatrix(C.refInst[k], h.matrix); if (h.opts.tint !== undefined) { const t = h.opts.tint; Array.isArray(t) ? _c.setRGB(t[0], t[1], t[2]) : _c.set(t); B.setTint(C.refInst[k], _c); } } });
+    for (const p of new Set(list.map((h) => h.piece))) for (const l of p.lods) for (const q of l.parts) if (!q.made) q.baked = null; // the copy in the batch is enough: on a phone a second one of every piece is a hundred megabytes. Whoever needs it again bakes it again
     C.group.name = `kits:ch${chapter}`; this.group.add(C.group); return C;
   }
   _free(C) { C.group.removeFromParent(); for (const b of C.batches) b.dispose(); C.rt?.removeFromParent(); C.rt?.children.forEach((m) => m.geometry.dispose()); }
@@ -216,6 +238,10 @@ export default class Instancer {
   }
   _mainMat(p) { let best = '', t = -1; for (const q of p.lods[p.lods.length - 1].parts) { const n = q.mesh.geometry.index ? q.mesh.geometry.index.count : q.mesh.geometry.attributes.position.count; if (n > t) { t = n; best = matName(q.material); } } return best; }
 
+  /** What was baked for a part, baked again if the instancer has let go of it. The path tracer asks for it. */
+  source(q, p) { return q.baked || bake(q.mesh.geometry, _m.multiplyMatrices(p.inv, q.mesh.matrixWorld)); }
+  /** Asked for by the ray tracer before it looks round: the chapters that were built while it was off. */
+  proxies() { for (const [ch, C] of this.chapters) if (!C.rt) { this._proxies(C, ch); C.rt.visible = C.group.visible; } }
   /** Ray tracing sees one merged low-poly mesh per material and chapter, on no layer, so the raster passes skip it. */
   _proxies(C, chapter) {
     C.rt?.removeFromParent(); C.rt = new THREE.Group(); C.rt.name = `rt:ch${chapter}`; const by = new Map();
@@ -228,7 +254,7 @@ export default class Instancer {
     this.rtGroup.add(C.rt);
   }
   collectStatic(center, radius) {
-    const out = [], c = vec(center, new THREE.Vector3()); for (const C of this.chapters.values()) for (let i = 0; i < C.n; i++) { const h = C.list[i]; if (h.removed || !h.visible || Math.hypot(C.x[i] - c.x, C.y[i] - c.y, C.z[i] - c.z) > radius + C.r[i]) continue; for (const q of h.piece.lods[0].parts) out.push({ geometry: (q.geo ||= toGeometry(q.baked ||= bake(q.mesh.geometry, _m.multiplyMatrices(h.piece.inv, q.mesh.matrixWorld)))), matrix: h.matrix, material: q.material, materialName: matName(q.material), tint: h.opts.tint }); } return out;
+    const out = [], c = vec(center, new THREE.Vector3()); for (const C of this.chapters.values()) for (let i = 0; i < C.n; i++) { const h = C.list[i]; if (h.removed || !h.visible || Math.hypot(C.x[i] - c.x, C.y[i] - c.y, C.z[i] - c.z) > radius + C.r[i]) continue; for (const q of h.piece.lods[0].parts) out.push({ geometry: (q.geo ||= toGeometry(q.baked || bake(q.mesh.geometry, _m.multiplyMatrices(h.piece.inv, q.mesh.matrixWorld)))), matrix: h.matrix, material: q.material, materialName: matName(q.material), tint: h.opts.tint }); } return out;
   }
   setChapterVisible(ch, on) { const C = this.chapters.get(ch); if (C) { C.group.visible = on; if (C.rt) C.rt.visible = on; } }
 
@@ -248,21 +274,21 @@ export default class Instancer {
     const jump = main && ((ex - this.eye.x) ** 2 + (ey - this.eye.y) ** 2 + (ez - this.eye.z) ** 2 > 36); if (main) this.eye.set(ex, ey, ez); const fr = this.frame; let vis = 0;
     for (const C of this.chapters.values()) {
       const B = C.batches; for (let b = 0; b < B.length; b++) { const v = B[b]._view(k); v.n = 0; v.tris = 0; } if (!C.group.visible || C.unseen) continue; // unseen: a neighbour that no line of sight reaches, set by the chapter she is in
-      const { x, y, z, r, sw, lods, lod, prev, fade, seen, vis: on, cast, refStart, refCount, refBatch, refInst, refRange } = C;
+      const { x, y, z, r, sw, lods, first, lod, prev, fade, seen, vis: on, cast, refStart, refCount, refBatch, refInst, refRange, refRid } = C;
       for (let i = 0; i < C.n; i++) {
         if (!on[i] || (main && on[i] === 2)) continue; const R = r[i], X = x[i], Y = y[i], Z = z[i]; if (!main && (!cast[i] || R < texel * 1.2)) continue; let out = false; for (let p = 0; p < 24; p += 4) if (P[p] * X + P[p + 1] * Y + P[p + 2] * Z + P[p + 3] < -R) { out = true; break; } if (out || (R > 5 && boxOut(P, C.list[i], X, Y, Z))) continue;
         const d = Math.sqrt((X - ex) * (X - ex) + (Y - ey) * (Y - ey) + (Z - ez) * (Z - ez)), px = 2 * R * pf / Math.max(.1, d - R * .5); if (px < (main ? minPx : minPx * 2.5)) continue;
-        const nl = lods[i], de = Math.max(.05, d - R * .6); let want = 0; while (want < nl - 1 && de > sw[i * LEVELS + want] * K) want++;
+        const nl = lods[i], de = Math.max(.05, d - R * .6); let want = first[i]; while (want < nl - 1 && de > sw[i * LEVELS + want] * K) want++;
         let l = lod[i], pl = 255, fd = 1;
         if (main) {
           if (l === 255 || jump || fr - seen[i] > 30) { l = want; fade[i] = 1; } // first sight: no fade
           else if (want !== l && fade[i] >= 1) { const edge = sw[i * LEVELS + Math.min(want, l)] * K; if (want > l ? de > edge * 1.05 : de < edge * .95) { prev[i] = l; l = want; fade[i] = 0; } }
           if (fade[i] < 1) { fade[i] = Math.min(1, fade[i] + dt / FADE_TIME); if (fade[i] < 1) { pl = prev[i]; fd = fade[i]; } } lod[i] = l; seen[i] = fr; vis++;
         } else { const l0 = fr - seen[i] <= 30 && l !== 255 ? l : want, s0 = sw[i * LEVELS + l0] * 1.9; l = Math.min(nl - 1, l0 + 1); while (l < nl - 1 && (sw[i * LEVELS + l] < s0 || sw[i * LEVELS + l] < texel * 1.25)) l++; } // a far cascade cannot tell a level from the next while they differ by less than its texel
-        const fk = pl === 255 ? 0 : 1 + Math.min(509, (fd * 510) | 0); // 0 solid, 1..510 fading in, 512..1021 fading out with the opposite dither
-        for (let c = refStart[i], ce = c + refCount[i]; c < ce; c++) { const bt = B[refBatch[c]], v = bt._view(k), ps = bt.bytesPer; let q = (c * LEVELS + l) * 2; if (refRange[q + 1]) { v.starts[v.n] = refRange[q] * ps; v.counts[v.n] = refRange[q + 1]; v.ids[v.n++] = (refInst[c] | (fk << IDBITS)) >>> 0; v.tris += refRange[q + 1] / 3; } if (pl !== 255) { q = (c * LEVELS + pl) * 2; if (refRange[q + 1]) { v.starts[v.n] = refRange[q] * ps; v.counts[v.n] = refRange[q + 1]; v.ids[v.n++] = (refInst[c] | ((fk + 511) << IDBITS)) >>> 0; v.tris += refRange[q + 1] / 3; } } }
+        const fk = pl === 255 ? 0 : (1 + Math.min(509, (fd * 510) | 0)) | (fr & 3) << 10; // 0 solid, 1..510 fading in, 512..1021 fading out with the opposite dither; above that the frame, so that the grain moves and the temporal filter turns it into a real blend
+        for (let c = refStart[i], ce = c + refCount[i]; c < ce; c++) { const bt = B[refBatch[c]], v = bt._view(k), ps = bt.bytesPer; let q = (c * LEVELS + l) * 2; if (refRange[q + 1]) { v.starts[v.n] = refRange[q] * ps; v.counts[v.n] = refRange[q + 1]; if (refRid) v.rid[v.n] = refRid[q >> 1]; v.ids[v.n++] = (refInst[c] | (fk << IDBITS)) >>> 0; v.tris += refRange[q + 1] / 3; } if (pl !== 255) { q = (c * LEVELS + pl) * 2; if (refRange[q + 1]) { v.starts[v.n] = refRange[q] * ps; v.counts[v.n] = refRange[q + 1]; if (refRid) v.rid[v.n] = refRid[q >> 1]; v.ids[v.n++] = (refInst[c] | ((fk + 511) << IDBITS)) >>> 0; v.tris += refRange[q + 1] / 3; } } }
       }
-      for (let b = 0; b < B.length; b++) { const v = B[b].views[k]; if (v.n) { v.tex.needsUpdate = true; this.stats.draws++; this.stats.tris += v.tris; } }
+      for (let b = 0; b < B.length; b++) { const v = B[b].views[k]; if (v.n) { if (refRid) B[b].group(v); v.tex.needsUpdate = true; this.stats.draws++; this.stats.tris += v.tris; } }
     }
     if (main) this.stats.visible = vis; if (this.nViews < MAX_VIEWS) V.frame = fr;
   }
@@ -296,5 +322,5 @@ uint kitWord() { int s = textureSize(batchingIdTexture, 0).x; return texelFetch(
   if (sh.vertexShader.includes('#include <batching_pars_vertex>')) sh.vertexShader = sh.vertexShader.replace('#include <batching_pars_vertex>', chunk + decl);
   else sh.vertexShader = sh.vertexShader.replace('return float( texelFetch( batchingIdTexture, ivec2( x, y ), 0 ).r );', `return float( texelFetch( batchingIdTexture, ivec2( x, y ), 0 ).r & ${IDMASK}u );`).replace(/void\s+main\s*\(\s*(void)?\s*\)\s*\{/, (m) => decl + m);
   sh.vertexShader = sh.vertexShader.replace(/void\s+main\s*\(\s*(void)?\s*\)\s*\{/, (m) => `${m}\n#ifdef USE_BATCHING\n  vKitFade = float(kitWord() >> ${IDBITS}u);\n#endif\n`);
-  sh.fragmentShader = sh.fragmentShader.replace(/void\s+main\s*\(\s*(void)?\s*\)\s*\{/, (m) => `#ifdef USE_BATCHING\nflat varying float vKitFade;\n#endif\n${m}\n#ifdef USE_BATCHING\n  if (vKitFade > 0.5) { float kd = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))); if (vKitFade < 511.5 ? kd > (vKitFade - 1.0) / 510.0 : kd <= (vKitFade - 512.0) / 510.0) discard; }\n#endif\n`);
+  sh.fragmentShader = sh.fragmentShader.replace(/void\s+main\s*\(\s*(void)?\s*\)\s*\{/, (m) => `#ifdef USE_BATCHING\nflat varying float vKitFade;\n#endif\n${m}\n#ifdef USE_BATCHING\n  if (vKitFade > 0.5) { float kp = floor(vKitFade / 1024.0), kf = vKitFade - kp * 1024.0, kd = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * kp, vec2(0.06711056, 0.00583715)))); if (kf < 511.5 ? kd > (kf - 1.0) / 510.0 : kd <= (kf - 512.0) / 510.0) discard; }\n#endif\n`);
 }

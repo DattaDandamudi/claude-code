@@ -97,7 +97,7 @@ export default class World {
   // ---- frame ------------------------------------------------------------------------------------------------------------------------------------------------
   update(dt) {
     const G = this.G; if (this._rg) { const r = this._rg; r.t += dt; const u = Math.min(1, r.t / r.d); this._setRegrow(r.from + (r.to - r.from) * u); if (u >= 1) this._rg = null; }
-    this.moods.update(dt); this.triggers.update(dt); const c = this.chapters.get(G.chapter); if (c?.entered) c.mod?.update?.(G, dt);
+    this.kits.refit(); this.moods.update(dt); this.triggers.update(dt); const c = this.chapters.get(G.chapter); if (c?.entered) c.mod?.update?.(G, dt);
     if (this.autoChapter && !G.harness && G.chapter && G.player?.pos && !G.cine?.playing) { const z = G.player.pos.z, ch = L.chapterAt(z); if (ch !== G.chapter && Math.abs(ch - G.chapter) === 1) { const b = L.CHAPTER_BOUNDS[ch], d = Math.min(Math.abs(z - b.z0), Math.abs(z - b.z1)); this._edge = d > 3 ? this._edge + dt : 0; if (this._edge > 0.4) { this._edge = 0; G.setChapter(ch); } } else this._edge = 0; }
   }
   lateUpdate(dt) { this._dt += dt; }

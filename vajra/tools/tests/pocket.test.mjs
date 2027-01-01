@@ -21,3 +21,6 @@ test('nobody is moved for standing still, for leaning on one wall, for running i
   w = world(); await road(w); w.G.cine.active = true; await struggle(w); assert.equal(w.out.length, 0, 'scene'); w.G.cine.active = false; w.G.state.current = 'paused'; await struggle(w); assert.equal(w.out.length, 0, 'pause');
 });
 test('if the first step back was not far enough, the next goes further', async () => { const w = world(); await road(w); await struggle(w, 8); await struggle(w, 8); assert.equal(w.out.length, 2); const far = (e) => Math.hypot(e.from.x - e.to.x, e.from.z - e.to.z); assert.ok(far(w.out[1]) > 3.5, `${far(w.out[0])} then ${far(w.out[1])}`); });
+test('paused behind the closed veil, the light still comes back; on the way to the title it is left to the title', async () => {
+  for (const [st, open] of [['paused', true], ['photo', true], ['dead', false], ['menu', false]]) { const w = world(), seen = []; await road(w); let hold; w.G.state.veil.set = (k) => { seen.push(k); if (k === 1) { w.G.state.current = st; return new Promise((r) => { hold = r; }); } return Promise.resolve(); }; await struggle(w); assert.deepEqual(seen, [1], st); hold(); await new Promise((r) => setImmediate(r)); assert.deepEqual(seen, open ? [1, 0] : [1], st); assert.equal(w.out.length, open ? 1 : 0, st); }
+});

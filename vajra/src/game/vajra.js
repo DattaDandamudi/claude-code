@@ -11,8 +11,10 @@
 //          d.vajraStuck?.(on, hit) is called when it lodges in a target and when it leaves; d.takeHit(hit) gets hit.kind 'throw' | 'recall' | 'tear' | 'chain' | 'discharge'.
 // EMITS    vajra:throw {pos,dir,target}  vajra:stick {pos,normal,surface,target}  vajra:recall {pos,eta}  vajra:incoming {eta}  vajra:catch {perfect,pos}  vajra:early (perfect recall pressed too soon)
 //          vajra:form {form}  vajra:reforged  vajra:bounce {pos,normal,surface}  vajra:discharge {target}  shake
+// The carved gods and the seated rishi (combat.js, HOLY) take no weapon: it rings, turns in the air and falls at their feet, and leaves no mark.
 // Flight runs in fixedUpdate with swept tests, so nothing is skipped at any frame rate; the picture is drawn between the last two steps.
 import * as THREE from 'three';
+import { HOLY } from './combat.js';
 
 /** Metres, seconds, radians. */
 export const TUNE = {
@@ -132,11 +134,12 @@ export default class Vajra {
   /** It reaches stone, wood or earth. True when it stays there. */
   _wall(w, d) {
     const graze = -w.normal.dot(d), s = w.surface || 'stone'; if (s === 'water') { this._fx('burst', 'splash', { pos: w.point.clone(), normal: Y, scale: 1 }); this._play('water_splash', { pos: w.point }); }
+    if (HOLY.test(w.id || '')) { if (++this.skips > 6) { this.recall(true); return true; } this.pos.addScaledVector(w.normal, 0.03); this._bounce(w.normal, 'holy', this.tumble ? 0.3 : 0.2, w.point); return false; }
     if (!this.tumble && ((HARD.test(s) && graze > 0) || (graze < 0.17 && this.skips < 1))) { this.skips++; this.pos.addScaledVector(w.normal, 0.02); if (graze < 0.17) { this.vel.addScaledVector(w.normal, graze * this.vel.length() * 1.7).multiplyScalar(0.82); this._sparks(w.point, w.normal, s, 0.7); this.target = null; return false; } this._bounce(w.normal, s, 0.2, w.point); return false; } // skims off a floor once, rings off metal
     if (this.tumble && this.vel.length() > 5 && this.skips < 3 && w.normal.y < 0.6) { this.skips++; this.pos.addScaledVector(w.normal, 0.02); this._bounce(w.normal, s, 0.3, w.point); return false; }
     const deep = !(HARD.test(s)); this._stick(w.point, w.normal, this.tumble ? _f.set(d.x * 0.35, -1, d.z * 0.35).normalize() : d, s, null, null, deep); return true;
   }
-  _bounce(n, surface, keep, at) { const v = this.vel, S = this.spin, d = v.dot(n); v.addScaledVector(n, -2 * d).multiplyScalar(keep); v.y += 3; this.tumble = 1; this.g = 17; this.target = null; S.rate = 13; S.end = 0; this._sparks(at || this.pos, n, surface, 1); this.setTrail(false); this.G.events.emit('vajra:bounce', { pos: (at || this.pos).clone(), normal: n.clone(), surface }); if (HARD.test(surface)) this._play('vajra_ring', { pos: this.pos }); }
+  _bounce(n, surface, keep, at) { const v = this.vel, S = this.spin, d = v.dot(n); v.addScaledVector(n, -2 * d).multiplyScalar(keep); v.y += 3; this.tumble = 1; this.g = 17; this.target = null; S.rate = 13; S.end = 0; const holy = surface === 'holy'; if (!holy) this._sparks(at || this.pos, n, surface, 1); this.setTrail(false); this.G.events.emit('vajra:bounce', { pos: (at || this.pos).clone(), normal: n.clone(), surface }); if (HARD.test(surface) || holy) this._play('vajra_ring', { pos: this.pos }); }
   _sparks(p, n, surface, scale) { this._fx('burst', HARD.test(surface) ? 'hit_metal' : 'hit_stone', { pos: p.clone(), normal: n.clone(), dir: this.vel.clone().normalize(), scale, surface }); }
   /** Lodge it: prongs in along the blow, leaned towards the wall's own normal so it reads as driven in and not as clipping. */
   _stick(point, n, d, surface, target, hit, deep = true) {

@@ -9,6 +9,7 @@ a11y.menu
 a11y.paused
 a11y.photo
 a11y.prana
+a11y.prompt
 a11y.subtitle
 a11y.touch
 action.interact
@@ -72,8 +73,11 @@ common.reset
 common.select
 common.yes
 credits.ai
+credits.cmu
 credits.end
 credits.fonts
+credits.licences
+credits.licences.note
 credits.skip
 credits.sources
 credits.sources.note
@@ -105,9 +109,15 @@ game.stance
 game.subtitle
 game.title
 game.title.deva
+glyph.mouse
+glyph.stick.left
+glyph.stick.right
+glyph.stick.touch
+glyph.touch
 load.restart
 load.stream
 menu.back
+menu.chapter.confirm
 menu.chapter.locked
 menu.chapter.note
 menu.chapters
@@ -154,6 +164,7 @@ settings.save.clear.confirm
 settings.save.export
 settings.save.import
 settings.save.import.bad
+settings.save.import.confirm
 settings.save.import.hint   (ui.js has its own words)
 settings.section.general.saves   (ui.js has its own words)
 settings.title
@@ -186,7 +197,6 @@ verse.release.src
 verse.release.tr
 verse.src   (ui.js has its own words)
 verse.tr   (ui.js has its own words)
-
 # Families: * is filled in at run time
 accessibility.*
 action.*
@@ -214,6 +224,7 @@ diff.*.desc
 diff.*.deva
 diff.*.sub
 enemy.*
+glyph.*   (what a screen reader says for a button that is drawn: glyph.drag, glyph.key.up, glyph.shape.cross)
 load.ch*
 photo.*
 settings.group.*
@@ -225,4 +236,5 @@ tip.*
 tut.*
 settings.<group>.<name>  settings.<group>.<name>.help  settings.section.<group>.<section>  settings.opt.<name>.<value>  (from G.settings.schema)
 codex.<id>.<title|deva|iast|say|texts|where|ours|verse|verse.iast|verse.tr|verse.src>
+<any key>.tap and <any key>.touch are asked for first, when holdToTap is on or the last thing used was the glass (i18n/index.js)
 and any key that arrives in an event: subtitles, captions, objectives, prompts, tutorials, toasts

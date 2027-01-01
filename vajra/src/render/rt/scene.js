@@ -130,7 +130,7 @@ export default class RTScene {
   render(ctx) {
     if (this.G.world?.waters?.length || this.stats.water) this.waters();
     this.frame++; this.uploadedFrame = false;
-    if (--this.wait <= 0) { const { list, sig } = this.gather(); this.wait = this.G.harness ? 1 : 24; if (sig !== this.sig) { if (this.G.harness || sig === this.want) this.start(list, sig); else { this.want = sig; this.wait = 12; } } }
+    if (--this.wait <= 0) { this.G.world?.kits?.proxies?.(); const { list, sig } = this.gather(); this.wait = this.G.harness ? 1 : 24; if (sig !== this.sig) { if (this.G.harness || sig === this.want) this.start(list, sig); else { this.want = sig; this.wait = 12; } } }
     this.step(); if (this.up) this.upload(UPLOAD);
     const D = this.dyn, c = this.uniforms.uRtCfg.value; D.update(ctx.cameraPos, this.frame); c.x = this.live ? 1 : 0; c.y = D.n; this.uniforms.uRtSunSteps.value = ctx.q.rt >= 3 ? 64 : 40;
   }

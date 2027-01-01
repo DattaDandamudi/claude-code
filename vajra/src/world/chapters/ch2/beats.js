@@ -63,7 +63,7 @@ export const beats = [
       // never without breath for the fire: standing at a cold pillar fills it
       S.spawnTask(async () => { for (;;) { await S.wait(0.5); if (st.pillars.some((p) => !p.lit && near(G, p.pos, 7)) && (G.player?.tejas ?? 100) < 30) G.player?.addTejas?.(6); } });
       const woken = async (id, n) => {
-        const back = PLACES[id].back, A = AREA[id], by = (k) => { const q = G.player?.pos; return !q || (Math.hypot(q.x - A.x, q.z - A.z) < A.r + k && Math.abs(q.y - A.y) < 7); }, here = () => S.objective('obj.ch1.husks', { at: back.slice(0, 3) }); S.flag('ch2.lit', litIds()); await S.wait(1.3);
+        const back = PLACES[id].back, A = AREA[id], by = (k) => { const q = G.player?.pos; return !q || (Math.hypot(q.x - A.x, q.z - A.z) < A.r + k && Math.abs(q.y - A.y) < 7); }, here = () => S.objective('obj.ch2.guard', { at: back.slice(0, 3) }); S.flag('ch2.lit', litIds()); await S.wait(1.3);
         if (!by(-0.6)) { here(); await S.until(() => by(-0.6), { at: back.slice(0, 3), hint: `go:${back.slice(0, 3)}` }); } // lit from afar, with a burning bone: they wait for her there
         let on = true; S.spawnTask(async () => { while (on) { await lurk(S, () => !on || !by(1)); if (on) here(); await lurk(S, () => !on || by(1)); } });
         await S.encounter({ id: 'ch2_fire_' + n, arena: A, seal: true, waves: waves(id, n, G) }); on = false; S.music('explore'); G.player?.addTejas?.(30); S.flag('ch2.lit', litIds()); S.checkpoint('ch2_fire_' + n, { pos: back.slice(0, 3), yaw: back[3] });

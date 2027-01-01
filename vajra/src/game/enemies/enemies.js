@@ -10,7 +10,7 @@
 // Test arena: ?enemytest=1 (dev.js).
 import { Vector3 } from 'three';
 import { makeRng } from '../../core/rng.js';
-import { TIERS, MAX_ACTIVE, NAV_CELLS, NOISE, OFFSCREEN_WAIT } from './tuning.js';
+import { TYPES, TIERS, MAX_ACTIVE, NAV_CELLS, NOISE, OFFSCREEN_WAIT } from './tuning.js';
 import { NavGrid } from './nav.js';
 import { CLASS, wrap } from './agent.js';
 import { Body } from './body.js';
@@ -30,6 +30,7 @@ export default class Enemies {
   async init() {
     const ev = this.G.events; ev.on('settings:changed', () => { this._tier = null; }); ev.on('cine:start', () => { this.hold = true; this._drop(); }); ev.on('cine:end', () => { this.hold = false; }); ev.on('player:die', () => this._drop());
     for (const k in NOISE) ev.on(k, (d) => { const p = d?.point || (d?.pos?.isVector3 ? d.pos : null) || this.G.player?.pos; if (p && this.list.length) for (const e of this.list) e.hear(p, NOISE[k]); });
+    ev.on('assets:loaded', ({ kind, id }) => { if (kind === 'model') this._arrived(id); });
     if (this.G.params?.get?.('enemytest')) { const { default: Dev } = await import('./dev.js'); this.dev = new Dev(this.G, this); }
   }
   start() { this.remains.build(this.G.scene); this.dev?.build(); if (!this.G.harness && typeof window !== 'undefined') this.prepare({ husk: 3 }).then(() => this.G.assets?.settled?.()).then(() => this.prepare({ brute: 1, spitter: 1 })); } // the first body of each kind also compiles its shaders, while the title screen is up
@@ -42,6 +43,8 @@ export default class Enemies {
   _build() {
     const t = this.queue.shift(); if (!t) return null; this.made[t]++; const first = this.made[t] === 1; return (this.building = Body.build(this.G, t, this.rngLook()).then(async (b) => { if (first && this.G.render?.warm) { b.root.visible = true; if (b.drop) b.drop.visible = true; try { await this.G.render.warm(b.root); if (b.drop) await this.G.render.warm(b.drop); } catch (e) { console.warn('[enemies] warm', e); } b.root.visible = false; if (b.drop) b.drop.visible = false; } this.bodies[t].push(b); }).catch((e) => { this.made[t]--; console.error('[enemies] body', t, e); }).finally(() => { this.building = false; }));
   }
+  /** A model came after all, on a later attempt: the clay stand-ins made in the meantime go, those in a fight as soon as it is over. */
+  _arrived(id) { for (const t in this.bodies) { if (TYPES[t]?.model !== id) continue; (this.real ||= new Set()).add(t); const B = this.bodies[t]; for (let i = B.length - 1; i >= 0; i--) if (B[i].stand) { B.splice(i, 1)[0].dispose(); this.made[t]--; } } }
   _lend(e) { const B = this.bodies[e.type]; let b = B.length ? B.shift() : null; if (!b) { if (!this.building && !this.queue.includes(e.type)) { this.queue.push(e.type); this._build(); } else if (!this.queue.includes(e.type)) this.queue.push(e.type); return; } this.remains.recall(b); this.remains.build(this.G.scene); this.remains.root.add(b.root); e.dress(b); }
 
   // ---------------------------------------------------------------- coming and going
@@ -52,7 +55,7 @@ export default class Enemies {
   /** Outside an encounter the walking map is made round the place they stand, and kept. */
   mapAt(x, y, z) { for (const n of this.navs) if (n.covers(x, z, 8) && abs(n.y - y) < 6) { n.seed(x, y, z); return n; } const n = new NavGrid(this.G, { x, z, r: 18 }); n.y = y; n.seed(x, y, z); if (this.navs.length >= 6) this.navs.shift(); this.navs.push(n); return n; }
   join(e) { this.G.combat?.register(e); }
-  _free(e, i) { this.list.splice(i, 1); this.G.combat?.unregister(e); e.to('gone'); if (e.vis) { e.vis.root.visible = false; e.vis.motion.e = e; this.bodies[e.type].push(e.vis); e.vis = e.root = e.motion = e.skin = null; } this.pool[e.type].push(e); }
+  _free(e, i) { this.list.splice(i, 1); this.G.combat?.unregister(e); e.to('gone'); if (e.vis) { e.vis.root.visible = false; e.vis.motion.e = e; if (e.vis.stand && this.real?.has(e.type)) { e.vis.dispose(); this.made[e.type]--; } else this.bodies[e.type].push(e.vis); e.vis = e.root = e.motion = e.skin = null; } this.pool[e.type].push(e); }
   nearest(pos, r = 20) { let b = null, d = r; for (const e of this.list) { if (!e.alive || e.under) continue; const q = e.pos.distanceTo(pos); if (q < d) { d = q; b = e; } } return b; }
   /** Remove everyone. An encounter that is running is broken off and its promise rejected with an abort. */
   clear({ fade = false } = {}) {

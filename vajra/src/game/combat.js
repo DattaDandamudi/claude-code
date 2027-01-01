@@ -30,6 +30,7 @@
 //        combat:charge {k,full}  combat:parried {source,target,opens}  combat:counter {on}  player:attack {name,stage,target,heavy}  shake  flash
 // ?arena=1 builds a flat arena with six targets, a wall, a post, a bell and a lamp rope.   ?hitbox=1 draws what is being struck.
 import * as THREE from 'three';
+import { edge } from './outline.js';
 
 const deg = Math.PI / 180;
 /** Everything one would want to tune. Seconds, metres, m/s; player prana is 100, a husk has about 60 hp and 30 poise. */
@@ -98,6 +99,9 @@ function loadHurt(d) {
   if (L?.length) { const n = Math.min(L.length, MAXBOX); for (let i = 0; i < n; i++) { const q = L[i], o = i * 7, b = q.b || q.a || q.pos, a = q.a || q.pos; HV[o] = a.x; HV[o + 1] = a.y; HV[o + 2] = a.z; HV[o + 3] = b.x; HV[o + 4] = b.y; HV[o + 5] = b.z; HV[o + 6] = q.r ?? 0.4; HM[i] = q; } return n; }
   const p = d.pos, r = d.radius || 0.4, h = Math.max(d.height || 1.7, r * 2); HV[0] = HV[3] = p.x; HV[2] = HV[5] = p.z; HV[1] = p.y + r; HV[4] = p.y + h - r; HV[6] = r; HM[0] = null; return 1;
 }
+/** Images of the gods and of the rishi: nothing lodges in them, nothing chips them. Names of the pieces, as the collision world has them. */
+export const HOLY = /(indra_relief|dvarapala_relief|tvashtr_face|rishi_seated)/;
+const AWAKE = new Set(['alert', 'hunt', 'attack', 'hurt', 'stagger', 'stunned', 'down', 'getup', 'burrow']); // an enemy in one of these knows that she is there
 const MATTER = { bronze: 'hit_metal', metal: 'hit_metal', iron: 'hit_metal', stone: 'hit_stone', rock: 'hit_stone', serpent: 'hit_scale', scale: 'hit_scale', wood: 'hit_wood', cloth: 'dust', foliage: 'hit_wood', skin: 'dust' }; // what flies off: everything else is baked clay
 const CP = new THREE.Vector3(); // contact point of the last successful test
 /** Put the contact on the skin of hurt volume o, on the side facing x,y,z. */
@@ -186,7 +190,7 @@ export default class Combat {
   // ---- settings, cached until one changes -----------------------------------------------------------------------------------------------------------------------
   get cfg() {
     if (this._cfg) return this._cfg; const g = (k, d) => this.G.settings?.get?.(k) ?? d;
-    return (this._cfg = { deal: TUNE.difficulty[g('gameplay.difficulty', 'kshatriya')] ?? 1, stop: g('gameplay.hitStop', 1), shake: g('accessibility.cameraShake', 1), assist: g('controls.aimAssist', 0.4), lockMode: g('gameplay.lockOn', 'toggle'), autoLock: g('gameplay.autoLock', true), flash: g('accessibility.flashLimit', false) ? 0.3 : 1 });
+    return (this._cfg = { deal: TUNE.difficulty[g('gameplay.difficulty', 'kshatriya')] ?? 1, stop: g('gameplay.hitStop', 1), shake: g('accessibility.cameraShake', 1), assist: g('controls.aimAssist', 0.4), lockMode: g('gameplay.lockOn', 'toggle'), autoLock: g('gameplay.autoLock', true), flash: g('accessibility.flashLimit', false) ? 0.3 : 1, pace: g('accessibility.slowdown', 1) });
   }
 
   // ---- targets ----------------------------------------------------------------------------------------------------------------------------------------------------
@@ -494,7 +498,7 @@ export default class Combat {
     const V = this.G.vajra, s = this.G.player.sockets?.handR; if (!s) return false; s.updateWorldMatrix(true, false); a.setFromMatrixPosition(s.matrixWorld); const e = s.matrixWorld.elements; if (this._armed() && V.tip) { V.gripWorld?.(a, b); return true; } _f.subVectors(a, this.G.player.pos).setY(0); if (_f.lengthSq() < 1e-4) _f.set(e[8], 0, e[10]); b.copy(a).addScaledVector(_f.normalize(), 0.25); return true;
   }
   /** The edge scrapes a wall or pillar: sparks once per swing, no stop. */
-  _clink(A) { const ph = this.G.physics; if (!ph?.raycast || A.hits.count) return; _a.subVectors(this._pb, this._pa); const l = _a.length(); if (l < 0.1) return; const w = ph.raycast(this._pa, _a.multiplyScalar(1 / l), l); if (!w || w.normal.y > 0.7) return; A.clinked = true; try { this.G.fx?.burst?.('hit_stone', { pos: w.point, normal: w.normal, dir: _a, scale: 0.6, surface: w.surface }); this.G.audio?.play?.('hit_stone', { pos: w.point, gain: 0.5 }); } catch (e) { this._warn('clink', e); } this.G.input?.rumble?.(0.2, 50); this.G.events.emit('shake', { amp: 0.06, freq: 26, dur: 0.12 }); }
+  _clink(A) { const ph = this.G.physics; if (!ph?.raycast || A.hits.count) return; _a.subVectors(this._pb, this._pa); const l = _a.length(); if (l < 0.1) return; const w = ph.raycast(this._pa, _a.multiplyScalar(1 / l), l); if (!w || w.normal.y > 0.7) return; A.clinked = true; try { if (HOLY.test(w.id || '')) this.G.audio?.play?.('vajra_ring', { pos: w.point, gain: 0.35 }); else { this.G.fx?.burst?.('hit_stone', { pos: w.point, normal: w.normal, dir: _a, scale: 0.6, surface: w.surface }); this.G.audio?.play?.('hit_stone', { pos: w.point, gain: 0.5 }); } } catch (e) { this._warn('clink', e); } this.G.input?.rumble?.(0.2, 50); this.G.events.emit('shake', { amp: 0.06, freq: 26, dur: 0.12 }); }
 
   // ---- finishers ------------------------------------------------------------------------------------------------------------------------------------------------------------
   _victim() { const P = this.G.player, X = TUNE.execute; if (!this._armed() || this._airborne()) return null; let best = null, bd = X.reach; forward(P.yaw || 0, _a); for (const d of this.list) { if (d.team !== 'asura' || d._c.gone || !(d._c.stagger > 0.15) || d.executable === false || heft(d) > 1.5 || !this.alive(d)) continue; _b.subVectors(d.pos, P.pos); if (Math.abs(_b.y) > 0.8) continue; _b.y = 0; const l = _b.length(), g = l - (d.radius || 0.4); if (g > bd || (l > 0.6 && _b.dot(_a) / l < 0.1)) continue; bd = g; best = d; } return best; }
@@ -525,7 +529,11 @@ export default class Combat {
       }
     } finally { this._busy--; } this._sweep();
   }
-  update(dt) { this._locking(dt); this.arena?.update(dt); if (this.hitboxes) this._draw(dt); }
+  /** Somebody means her harm: an enemy that knows she is there, or a demon in the ring. */
+  get danger() { const B = this.G.boss; if (B?.fighting && B.active?.state === 'fight') return true; for (const d of this.list) if (d.team === 'asura' && AWAKE.has(d.state) && this.alive(d)) return true; return false; }
+  /** Fights at the pace the player chose (accessibility.slowdown). The world and everybody in it slow down together; menus, voices, the camera's turning and the buttons keep real time. Eased, so nothing jerks. */
+  _pace() { const T = this.G.time, k = this.cfg.pace, want = k < 1 && this.danger && !this.G.cine?.playing ? k : 1; if (T.pace === undefined || T.pace === want) { T.pace = want; return; } const s = (this.G.realDt || 1 / 60) * (want < T.pace ? 1.6 : 0.8); T.pace = T.pace < want ? Math.min(want, T.pace + s) : Math.max(want, T.pace - s); }
+  update(dt) { this._pace(); edge(this.G); this._locking(dt); this.arena?.update(dt); if (this.hitboxes) this._draw(dt); }
   lateUpdate() { if (!this.G.vajra) this.postAnimation(); }
   /** Called by vajra.lateUpdate once the weapon sits in the hand for this frame. Without a vajra module we run it ourselves. */
   postAnimation() { if (this.G.time.dt > 0) this._sweepBlade(); }

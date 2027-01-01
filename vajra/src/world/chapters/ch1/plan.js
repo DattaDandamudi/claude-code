@@ -4,11 +4,17 @@ export const ctx = { G: null, stage: null, live: [], rest: [], near: [], fish: [
 
 // ------------------------------------------------------------------ the ashram
 export const FIRE = { x: 0, z: 0 };
+/** Where he was burned: outside the swept floor, left of the way in. Never in the altar: the yajna fire takes ghee and grain, not the dead. mark: where she kneels; from there the seat, the pyre and the altar behind it lie as the cutscene needs them. yaw: the long side of the bed. */
+export const PYRE = { x: -3.6, z: 9.2, yaw: -0.42, top: 0.27 };
 /** The banyan is set back from the fire; its open side (+Z of the model) looks at the fire. */
 export const BAN = { x: -18, z: -7, yaw: 1.2 };
 /** From the banyan's own axes to the world. */
 export const inTree = (lx, lz) => { const c = Math.cos(BAN.yaw), s = Math.sin(BAN.yaw); return [BAN.x + lx * c + lz * s, BAN.z - lx * s + lz * c]; };
 export const SEAT = { at: inTree(0, 6.35), yaw: BAN.yaw };
+/** From the pyre's own axes to the world: -Z turned so that the seat lies as far to the left of it as it does of the altar. */
+PYRE.turn = Math.atan2(SEAT.at[0] - PYRE.x, SEAT.at[1] - PYRE.z) - Math.atan2(SEAT.at[0], SEAT.at[1]);
+export const byPyre = (lx, lz) => { const c = Math.cos(PYRE.turn), s = Math.sin(PYRE.turn); return [PYRE.x + lx * c + lz * s, PYRE.z - lx * s + lz * c]; };
+PYRE.mark = byPyre(0.34, 1.52);
 /** Bells on ropes from real limbs: limb = underside height, k = size. Near and low, then further, then among the roots. */
 export const BELLS = [
   { at: inTree(5.5, 13.5), limb: 7.55, k: 1.7 },

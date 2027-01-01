@@ -1,6 +1,6 @@
 // What happens in chapter 1. Lines and goals are keys from docs/SCRIPT.md. Every beat sets state instead of switching it, so it can run again after a death and can be started cold.
 // The cinematics belong to src/cinematics. Where one is missing the beat tells it in place, so the story is never silent.
-import { PI, FIRE, THROW, ARENA, GATE, START, REVEAL, NICHE, A1, A2, LAMPS, END, AIR, RIVER_AIR, ctx } from './plan.js';
+import { PI, FIRE, PYRE, THROW, ARENA, GATE, START, REVEAL, NICHE, A1, A2, LAMPS, END, AIR, RIVER_AIR, ctx } from './plan.js';
 
 const stage = () => ctx.stage, Y = (G, x, z) => G.world?.terrain?.heightAt?.(x, z) ?? 0, at = (G, x, z, up = 0) => [x, Y(G, x, z) + up, z], go = (p) => `go:${p.map((v) => (+v).toFixed(2))}`;
 const dist = (G, x, z) => { const p = G.player?.pos; return p ? Math.hypot(p.x - x, p.z - z) : 0; };
@@ -18,22 +18,22 @@ export const beats = [
     id: 'ch1_wake', checkpoint: { id: 'ch1_start', pos: START.pos, yaw: START.yaw }, pos: START.pos, yaw: START.yaw, mood: 'ch1_dusk', gives: { form: 'asthi' },
     setup(S) { stage()?.set({}); S.G.vajra?.setForm?.('none'); },
     async run(S) {
-      const G = S.G, st = stage(); st.road(0); evening(S); S.music('explore'); use(G, 'ch1.fire', false); use(G, 'ch1.diya', false); use(G, 'ch1.rest', false);
+      const G = S.G, st = stage(); st.road(0); evening(S); S.music('explore'); use(G, 'ch1.fire', false); use(G, 'ch1.pyre', false); use(G, 'ch1.diya', false); use(G, 'ch1.rest', false);
       if (S.resumed !== 'ch1_awake') { await cine(S, 'prologue'); G.cam?.look?.(PI + 0.055, 0.035); S.checkpoint('ch1_awake', { pos: START.pos, yaw: START.yaw }); } /* who leaves in the middle of it finds it again */ const from = G.player?.pos?.clone?.() || { x: 0, z: 34 }, walked = () => { const p = G.player?.pos; return !p || Math.hypot(p.x - from.x, p.z - from.z) > 4; };
       S.objective('obj.ch1.fire', { at: [FIRE.x, 1, FIRE.z] });
       S.spawnTask(async () => { await S.wait(1.2); await S.tutorial('tut.move', walked, { action: 'move', max: 14 }); });
       const talk = S.spawnTask(async () => { await S.wait(2); await S.say('ch1.dad.01'); await S.say('ch1.ara.01'); await S.say('ch1.dad.02'); await S.until(walked, { hint: 'move', max: 40 }); await S.wait(1.5); const y0 = G.cam?.yaw ?? 0, p0 = G.cam?.pitch ?? 0; if (p0 < 0.12) { await S.say('ch1.dad.03'); await S.tutorial('tut.look', () => Math.abs((G.cam?.yaw ?? 9) - y0) > 0.5 || (G.cam?.pitch ?? 9) > p0 + 0.12, { action: 'look', max: 10 }); } });
-      await S.until(() => dist(G, FIRE.x, FIRE.z) < 9, { at: [FIRE.x, 0, FIRE.z], hint: go([0.3, 0, 5]) }); S.objective('obj.ch1.bone', { at: [FIRE.x, 1, FIRE.z] }); const I = G.world?.triggers?.uses?.get('ch1.fire'); if (I) I.key = 'act.take'; use(G, 'ch1.fire', true);
-      await S.interact('ch1.fire'); use(G, 'ch1.fire', false); void talk; S.objective(null); S.music('silence');
+      await S.until(() => dist(G, FIRE.x, FIRE.z) < 9 || dist(G, PYRE.x, PYRE.z) < 5, { at: [FIRE.x, 0, FIRE.z], hint: go([0.3, 0, 5]) }); S.objective('obj.ch1.bone', { at: at(G, PYRE.x, PYRE.z, 0.9) }); use(G, 'ch1.pyre', true);
+      await S.interact('ch1.pyre'); use(G, 'ch1.pyre', false); void talk; S.objective(null); S.music('silence');
       const told = await cine(S, 'bone_wakes', async () => {
-        S.control(false); G.player?.faceTo?.(Math.atan2(FIRE.x - (G.player?.pos?.x ?? 0), FIRE.z - (G.player?.pos?.z ?? 1))); G.player?.action?.('Kneel_Take', {}); st.fire(0.5, 5); G.fx?.burst?.('ember_drift', { pos: st.fireAt });
-        await S.say('ch1.dad.04'); if (st.bone) st.bone.visible = false; S.give('asthi'); S.sfx('vajra_ring', { pos: st.fireAt }); await S.say('ch1.ara.02'); await S.say('ch1.dad.05'); S.control(true);
-      }); void told; if (st.bone) st.bone.visible = false; st.fire(0.35, 6); S.control(true); S.give('asthi'); S.music('explore');
+        S.control(false); G.player?.faceTo?.(Math.atan2(PYRE.x - (G.player?.pos?.x ?? 0), PYRE.z - (G.player?.pos?.z ?? 1))); G.player?.action?.('Kneel_Take', {}); st.ash(1, 2); G.fx?.burst?.('ember_drift', { pos: st.boneAt });
+        await S.say('ch1.dad.04'); if (st.bone) st.bone.visible = false; S.give('asthi'); S.sfx('vajra_ring', { pos: st.boneAt }); await S.say('ch1.ara.02'); await S.say('ch1.dad.05'); S.control(true);
+      }); void told; if (st.bone) st.bone.visible = false; st.ash(0.3, 9); S.control(true); S.give('asthi'); S.music('explore');
     },
   },
   // ------------------------------------------------------------------ three bells in the tree: throw him, trust him
   {
-    id: 'ch1_bells', checkpoint: { id: 'ch1_bone', pos: [0.6, 0, 3.6], yaw: PI }, pos: [0.6, 0, 3.6], yaw: PI, mood: 'ch1_dusk', gives: { form: 'asthi' },
+    id: 'ch1_bells', checkpoint: { id: 'ch1_bone', pos: [PYRE.mark[0] + 0.3, 0, PYRE.mark[1] + 0.5], yaw: PI + PYRE.turn }, pos: [PYRE.mark[0] + 0.3, 0, PYRE.mark[1] + 0.5], yaw: PI + PYRE.turn, mood: 'ch1_dusk', gives: { form: 'asthi' },
     setup(S) { stage()?.set({ bone: true }); use(S.G, 'ch1.fire', false); },
     async run(S) {
       const G = S.G, st = stage(), stand = at(G, THROW.x, THROW.z); st.road(0); evening(S); S.music('explore'); G.enemies?.prepare?.({ husk: 4 }); S.objective('obj.ch1.bells', { at: stand });

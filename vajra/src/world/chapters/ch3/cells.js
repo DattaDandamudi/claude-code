@@ -32,7 +32,8 @@ export class Cells {
   /** The question is asked when the renderer walks the scene, after every camera, cutscenes included, has settled for the frame: a cut never shows a room before it is furnished. */
   start() { const o = (this.probe = new THREE.Object3D()); o.name = 'ch3 cells'; o.updateMatrixWorld = () => this.update(); this.G.world.add(o, 3); this.key = ''; this.look(); }
   stop() { this.probe?.removeFromParent(); this.probe = null; this.release(); }
-  dispose() { this.stop(); for (const o of this.lod) { o.hi.dispose(); o.lo.dispose(); } }
+  /** Lets go of everything: what it still pointed at after the chapter was left used to keep two chapters of geometry in memory. */
+  dispose() { this.stop(); for (const o of this.lod) { o.hi.dispose(); o.lo.dispose(); } this.settle = this.four = this.own = null; this.lod.length = 0; this.h.clear(); this.on.clear(); this.iron.clear(); this.boxes = new WeakMap(); }
   /** The room the camera is in. */
   where(p) {
     const { x, y, z } = p; if (z > -264.5) return 'south'; if (y > 21 && !(z < -358 && z > -374 && Math.abs(x) < 6.7)) return 'air'; if (z > -338.3) return Math.abs(x) > 21.3 ? (Math.abs(x) < 35.6 && z < -283.4 ? 'hall' : 'air') : 'court';
