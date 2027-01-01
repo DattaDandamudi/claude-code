@@ -22,7 +22,7 @@ export default class Audio_ {
     this.G = G; this.ctx = null; this.graph = null; this.banks = new Banks(); this.recs = new VoBank(); this.voices = new Voices(this); this.music = new Music(this); this.beds = new Beds(this); this.captions = new Captions(this); this.me = { x: 0, y: 0, z: 0 }; this.frame = 0; this.loops = new Set(); this.kept = {}; this.direct = new Map(); this.autos = new Map(); this.boss = ''; this.inside = false; this.fighting = false; this._k = 0; this._heat = 0; this._go = 0; this.hot = 0; this.later = []; this._talk = new WeakMap(); this._foeT = 1; this._br = 0; this.worldOn = false; this.state_ = ''; this.hidden = false; this.lines = new Map(); this.voNow = null; this.flat = false; this.errors = 0;
   }
   async init() {
-    const G = this.G; try { await this.banks.open(); } catch (e) { console.warn('[audio]', e.message); } wire(this); this.music.open(); this.banks.load('core'); this.voices.tune();
+    const G = this.G; try { await this.banks.open(); } catch (e) { console.warn('[audio]', e.message); } wire(this); this.music.open(); this.banks.load('core');
     const S = G.settings; if (S?.on) { S.on('audio.*', () => this._settings()); S.on('accessibility.captions', (v) => { this.captions.on = !!v; }); }
     this._g = () => this.unlock(); for (const t of GEST) window.addEventListener(t, this._g, { passive: true, capture: true });
     document.addEventListener('visibilitychange', () => this._focus()); window.addEventListener('blur', () => this._focus()); window.addEventListener('focus', () => this._focus()); window.addEventListener('pagehide', () => this._focus(true));

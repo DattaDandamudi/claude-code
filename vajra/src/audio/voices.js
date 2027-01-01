@@ -3,19 +3,10 @@ import { db } from './graph.js';
 const C = 343, MAX = 46, MAXHRTF = 12, AIR = 130;
 const TRIM = { boss_vritra_thunder: 0.72, bell_large: 1.55, step_stone: 1.5, step_grass: 1.5, step_dust: 1.4, step_snow: 1.35, step_wood: 1.35, step_gravel: 1.3, step_water: 1.15, step_mud: 1.1 }; // over the bank's own level, found by measuring the mix
 const NEAR = 0.8; // every placed sound, against the bank's level
+const EAR = 0.75; // and through the HRTF panner: in Chromium the 173 sounds that use it come out 3 dB louder (median) than through the plain one
 let uid = 0;
 export class Voices {
-  constructor(A) { this.A = A; this.list = []; this.last = {}; this.bag = {}; this.recent = new Map(); this.counts = {}; this.missing = {}; this.stolen = 0; this.ray = 0; this.ears = { x: 0, y: 0, z: 0 }; this.time = 1; this.hrtf = 0; this.ear = 0.75; }
-  /** Every browser brings its own set of ears: the same sound through the HRTF panner comes out up to 7 dB louder in one than in another. Measure it once with a noise and make it as loud as the plain panner. */
-  async tune() {
-    try {
-      const C = window.OfflineAudioContext || window.webkitOfflineAudioContext, sr = 44100, n = 11025, at = [30, -60, 110, -150], run = async (model) => {
-        const c = new C(2, n * at.length, sr), b = c.createBuffer(1, n, sr), d = b.getChannelData(0); let s = 7, p = 0; for (let i = 0; i < n; i++) { s = (s * 1664525 + 1013904223) >>> 0; p += 0.2 * (s / 2147483648 - 1 - p); d[i] = p * Math.min(1, (n - i) / 2000); }
-        at.forEach((a, i) => { const q = c.createBufferSource(), o = c.createPanner(); q.buffer = b; o.panningModel = model; o.distanceModel = 'linear'; o.rolloffFactor = 0; const x = Math.sin(a * Math.PI / 180) * 4, z = -Math.cos(a * Math.PI / 180) * 4; if (o.positionX) { o.positionX.value = x; o.positionZ.value = z; } else o.setPosition(x, 0, z); q.connect(o).connect(c.destination); q.start(i * n / sr); });
-        const r = await (c.startRendering() || new Promise((ok) => { c.oncomplete = (e) => ok(e.renderedBuffer); })); let e = 0; for (const k of [0, 1]) { const x = r.getChannelData(k); for (let i = 0; i < x.length; i++) e += x[i] * x[i]; } return e; };
-      const a = await run('equalpower'), b = await run('HRTF'); if (a > 0 && b > 0) this.ear = Math.min(2, Math.max(0.3, Math.sqrt(a / b)));
-    } catch { /* keep the guess */ } return this.ear;
-  }
+  constructor(A) { this.A = A; this.list = []; this.last = {}; this.bag = {}; this.recent = new Map(); this.counts = {}; this.missing = {}; this.stolen = 0; this.ray = 0; this.ears = { x: 0, y: 0, z: 0 }; this.time = 1; this.hrtf = 0; this.ear = EAR; }
   get t() { return this.A.ctx.currentTime; }
   take(id, n) { if (n < 2) return 0; let b = this.bag[id]; if (!b || !b.length) { const last = b?.last ?? -1; b = []; for (let i = 0; i < n; i++) b.push(i); for (let i = n - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [b[i], b[j]] = [b[j], b[i]]; } if (b[n - 1] === last) [b[n - 1], b[0]] = [b[0], b[n - 1]]; this.bag[id] = b; } return b.last = b.pop(); } // a shuffled bag: every take once before any comes back, and never twice in a row
   atten(d, D) { const r = D.ref ?? 4, m = D.max ?? 40; if (d >= m) return 0; const g = r / (r + 0.95 * Math.max(0, d - r)), e = d / m; return g * (1 - e * e * e); }

@@ -26,9 +26,9 @@ void main() { vec2 p = position.xy; vUv = p * 0.5 + 0.5; vB = iB; vK = vec3(iA.w
   vec4 v = uView * vec4(w, 1.0); vView = v.xyz; gl_Position = uProj * v; }`;
 const QF = HEAD + UNI + /* glsl */`flat in vec4 vB; flat in vec3 vK;
 vec2 bend(vec2 uv) { vec2 p = uv * 2.0 - 1.0;
-  if (vK.x > 0.5) { float r = length(p), w = vK.z, d = (r - (1.0 - w)) / w; if (abs(d) > 1.0) return vec2(0.0); float s = (1.0 - d * d); s *= s * d; return p / max(r, 1e-3) * s * 0.2 * vB.z * sqrt(vB.x) * (1.0 - vB.w) * (1.0 - vB.w); } // squeezed ahead of the front, stretched behind it
+  if (vK.x > 0.5) { float r = length(p), w = vK.z, d = (r - (1.0 - w)) / w; if (abs(d) > 1.0) return vec2(0.0); float s = (1.0 - d * d); s *= s * d; return p / max(r, 1e-3) * s * 0.34 * vB.z * sqrt(vB.x) * (1.0 - vB.w) * (1.0 - vB.w); } // squeezed ahead of the front, stretched behind it
   float t = uTime, m = (1.0 - p.x * p.x); m *= m * smoothstep(0.0, 0.12, uv.y) * (1.0 - smoothstep(0.35, 1.0, uv.y)); vec2 q = vec2(p.x * vB.x, uv.y * vB.y) * 0.42 + vK.y; // metres, so big fires have as fine a shimmer as small ones
-  vec2 n = textureLod(tNoise, q * vec2(1.0, 0.55) - vec2(0.0, t * 0.34), 0.0).rg + textureLod(tNoise, q * vec2(2.3, 1.2) - vec2(0.13 * t, t * 0.71), 0.0).gr * 0.5 - 0.75; return n * vec2(0.12, 0.085) * m * vB.z * vB.w * smoothstep(0.8, 4.0, -vView.z); } // with the eye inside the hot air a metre is half the picture: walls turned to rubber
+  vec2 n = textureLod(tNoise, q * vec2(1.0, 0.55) - vec2(0.0, t * 0.34), 0.0).rg + textureLod(tNoise, q * vec2(2.3, 1.2) - vec2(0.13 * t, t * 0.71), 0.0).gr * 0.5 - 0.75; return n * vec2(0.12, 0.085) * m * vB.z * vB.w; }
 ` + TAIL;
 const _v = new THREE.Vector3();
 export default class HeatPass {
@@ -41,7 +41,7 @@ export default class HeatPass {
     const on = (t, f) => G.events.on(t, (e) => { if (this.events) f(e || {}); }), P = (q, h = 0) => { const o = q || G.player?.pos; if (!o) return null; return new THREE.Vector3(o.x ?? o[0], (o.y ?? o[1]) + h, o.z ?? o[2]); };
     on('astra:cast', (e) => { const at = P(e.pos); if (!at) return; if (e.id === 'agni' || e.id === 'agneya') { const d = e.dir || { x: 0, z: 0 }; for (let i = 1; i <= 3; i++) this.haze({ pos: [at.x + d.x * i * 1.7, at.y - 1.0, at.z + d.z * i * 1.7], radius: 0.7 + 0.45 * i, height: 2.4, strength: 1.5, life: 1.1 + 0.3 * i }); } else if (e.id === 'vayu' || e.id === 'vayavya') this.ring({ pos: at, radius: 6, life: 0.6, strength: 0.9, width: 0.34 }); });
     on('vajra:catch', (e) => { if (e.perfect) { const at = P(e.pos || G.vajra?.pos); if (at) this.ring({ pos: at, radius: 1.5, life: 0.28, strength: 0.6 }); } }); on('combat:parried', (e) => { const at = P(e.point, e.point ? 0 : 1.2); if (at) this.ring({ pos: at, radius: 2.0, life: 0.34, strength: 0.7 }); });
-    on('boss:roar', (e) => { const at = P(e.pos || G.boss?.current?.pos, 2); if (at) this.ring({ pos: at, radius: 16, life: 0.9, strength: 0.5, width: 0.3 }); }); on('rudra:start', () => { const at = P(null, 1.1); if (at) this.ring({ pos: at, radius: 7, life: 0.55, strength: 1.1 }); });
+    on('boss:roar', (e) => { const at = P(e.pos || G.boss?.current?.pos, 2); if (at) this.ring({ pos: at, radius: 16, life: 0.9, strength: 1.2, width: 0.3 }); }); on('rudra:start', () => { const at = P(null, 1.1); if (at) this.ring({ pos: at, radius: 7, life: 0.55, strength: 1.1 }); });
   }
   _put(o) { const h = { kind: 0, radius: 0.5, height: 1.6, strength: 1, life: 0, rise: 1, width: 0.22, t: 0, k: 0, out: 0, seed: (this.seed = ((this.seed || 0) + 0.3819) % 1), ...o, stop(f = 0.5) { this.out = f > 0 ? 1 / f : 1e6; }, at: new THREE.Vector3() }; const q = o.pos; h.obj = q?.isObject3D ? q : null; if (!h.obj && q) h.at.set(q.x ?? q[0], q.y ?? q[1], q.z ?? q[2]); h.move = (w) => { h.at.set(w.x ?? w[0], w.y ?? w[1], w.z ?? w[2]); }; if (this.src.length > 40) this.src.shift(); this.src.push(h); return h; }
   haze(o = {}) { return this._put({ ...o, kind: 0 }); }
