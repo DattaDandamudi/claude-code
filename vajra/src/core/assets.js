@@ -178,7 +178,7 @@ export default class Assets {
     g.scene.updateMatrixWorld(true); g.clipMap = new Map(g.animations.map((c) => [c.name, c])); g.swapped = false;
   }
   _material(m) {
-    const M = this.G.mat, n = /^M_(.+?)(?:\.\d+)?$/.exec(m?.name || ''); if (!M || !m?.userData?.fromFile) return m; try { if (n) return M.get?.(n[1]) || m; if (m.userData.patched) return m; const r = M.patch?.(m); if (r === undefined && !M.patch) return m; m.userData.patched = true; return r?.isMaterial ? r : m; } catch (x) { if (!this._mw) { this._mw = true; console.warn('[assets] material library:', x.message); } return m; }
+    const M = this.G.mat, n = /^M_(.+?)(?:\.\d+)?$/.exec(m?.name || ''); if (!M || !m?.userData?.fromFile) return m; try { if (n) return M.get?.(n[1]) || m; if (m.userData.patched) return m; const r = M.patch?.(m, { ...(m.userData.vj || {}) }); if (r === undefined && !M.patch) return m; m.userData.patched = true; return r?.isMaterial ? r : m; } catch (x) { if (!this._mw) { this._mw = true; console.warn('[assets] material library:', x.message); } return m; }
   }
   _swap(g) { if (g.swapped || !this.G.mat) return; let all = true; g.scene.traverse((o) => { if (!o.isMesh) return; const f = (m) => { const r = this._material(m); if (r === m && /^M_/.test(m?.name || '')) all = false; return r; }; o.material = Array.isArray(o.material) ? o.material.map(f) : f(o.material); }); g.swapped = all; } // the library starts after us: keep trying until it answers for every name
   model(id) {

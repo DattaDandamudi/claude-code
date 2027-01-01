@@ -2,7 +2,7 @@
 //   new Nav(G, {cell})   find(from, to, {max, near}) -> {path:[{x,y,z,jump}], reached, left, nodes}      the best it could do when `reached` is false
 //   route(from, to) -> next place to head for on a long walk (layout.js knows the way from the ashram to the summit), or `to` itself when it is near      walkable(a, b)
 import { PATHS, TEMPLE, ZONES } from '../../src/world/layout.js';
-const STEP = 0.5, DROP = 2.6, LEAP = 1.0, R = 0.3, TALL = 1.62, DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+const STEP = 0.5, DROP = 2.6, LEAP = 0.9, R = 0.3, TALL = 1.62, DIRS = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
 const B = ZONES.baori, w = B.half + 4;
 /** The long way north, as a string of places with an open floor. Round the stepwell on the side that is nearer. */
 export const MAIN = (side = 1) => [[0, 0, 34], [0, 0, 8], ...PATHS.riverbed.map((p) => p.slice(0, 3)), [side * 12, 0, B.z + w], [side * w, 0, B.z + w - 2], [side * w, 0, B.z], [side * w, 0, B.z - w + 2], [side * 10, 0, B.z - w], ...PATHS.avenue.map((p) => p.slice(0, 3)), TEMPLE.gopuram, [0, 12, -286], [0, 12, -311], [0, 12, -334], [0, TEMPLE.mahamandapa.y, -348], [0, TEMPLE.forge.y, -360], ...PATHS.windstair.map((p) => p.slice(0, 3)), [0, 60, -535], [0, 60, -560]];
@@ -20,7 +20,7 @@ export class Nav {
     let y = y0; const n = 2; for (let i = 1; i <= n; i++) { const u = i / n, g = this.ground(x0 + (x1 - x0) * u, z0 + (z1 - z0) * u, y + 0.1); if (g === null || g - y > STEP || y - g > DROP) return null; y = g; } return this.free(x1, y, z1) ? y : null;
   }
   walkable(a, b) { const d = Math.hypot(b.x - a.x, b.z - a.z), n = Math.max(1, Math.ceil(d / 0.4)); let y = a.y, x = a.x, z = a.z; for (let i = 1; i <= n; i++) { const u = i / n, nx = a.x + (b.x - a.x) * u, nz = a.z + (b.z - a.z) * u, g = this.step(x, y, z, nx, nz); if (g === null || Math.abs(g - y) > 0.75 || this._bad(nx, nz)) return false; x = nx; z = nz; y = g; } return Math.abs(y - b.y) < 1; }
-  _bad(x, z) { for (const b of this.bad) if ((x - b.x) ** 2 + (z - b.z) ** 2 < b.r * b.r) return true; return false; }
+  _bad(x, z) { let n = 0; for (const b of this.bad) if ((x - b.x) ** 2 + (z - b.z) ** 2 < b.r * b.r) n++; return n; }
   find(from, to, { max = 14000, near = 0.9, tall = 2.2 } = {}) {
     const t0 = Date.now(), c = this.cell, open = new Heap(), seen = new Map(), key = (ix, iz, y) => ix * 73856093 + iz * 19349663 + Math.round(y / 1.2) * 83492791, h = (x, y, z) => Math.hypot(x - to.x, z - to.z) + Math.max(0, Math.abs(y - to.y) - 1) * 1.1; let count = 0;
     const gx = (i) => from.x + i * c, gz = (i) => from.z + i * c, start = { ix: 0, iz: 0, x: from.x, y: from.y, z: from.z, g: 0, f: h(from.x, from.y, from.z), up: null, jump: false }; let best = start, bh = start.f; open.push(start); seen.set(key(0, 0, from.y), start); let end = null;
@@ -29,10 +29,10 @@ export class Nav {
       for (let k = 0; k < 8; k++) {
         const [dx, dz] = DIRS[k], ix = n.ix + dx, iz = n.iz + dz, x = gx(ix), z = gz(iz), L = k < 4 ? c : c * 1.414; let y = this.step(n.x, n.y, n.z, x, z), cost = L, jump = false, tx = ix, tz = iz, X = x, Z = z;
         if (y === null && k < 4) { // a ledge up to a metre, or a gap up to 3.6 m
-          const g = this.ground(x, z, n.y + 0.2); if (g !== null && g - n.y > STEP && g - n.y < LEAP && this.free(x, g, z) && this.free(n.x, n.y + 0.9, n.z)) { y = g; cost = L + 4; jump = true; }
+          const g = this.ground(x, z, n.y + 0.2); if (g !== null && g - n.y > STEP && g - n.y < LEAP && this.free(x, g, z) && this.free(n.x, n.y + 0.9, n.z) && Math.abs((this.ground(x + dx * 0.32, z + dz * 0.32, g + 0.4) ?? -99) - g) < 0.35) { /* room for both feet */ y = g; cost = L + 4; jump = true; }
           else if (g === null || n.y - g > DROP) for (let m = 2; m <= 6; m++) { const jx = n.ix + dx * m, jz = n.iz + dz * m, q = this.ground(gx(jx), gz(jz), n.y); if (q !== null && Math.abs(q - n.y) < 0.9 && this.free(gx(jx), q, gz(jz))) { y = q; tx = jx; tz = jz; X = gx(jx); Z = gz(jz); cost = m * c + 8; jump = true; break; } }
         }
-        if (y === null) continue; if (this._bad(X, Z)) cost += 6; if (n.y - y > 0.9) cost += 2 + (n.y - y) * 2; else cost += Math.abs(y - n.y) * 0.4; if (!this.free(X, y, Z, 0.5)) cost += L * 0.9; const g = n.g + cost, q = key(tx, tz, y), o = seen.get(q); if (o && (o.shut || o.g <= g)) continue;
+        if (y === null) continue; cost += this._bad(X, Z) * 9; /* every failure there makes the long way round look better */ if (n.y - y > 0.9) cost += 2 + (n.y - y) * 2; else cost += Math.abs(y - n.y) * 0.4; if (!this.free(X, y, Z, 0.5)) cost += L * 0.9; const g = n.g + cost, q = key(tx, tz, y), o = seen.get(q); if (o && (o.shut || o.g <= g)) continue;
         const e = { ix: tx, iz: tz, x: X, y, z: Z, g, f: g + h(X, y, Z) * 1.25, up: n, jump, shut: false }; seen.set(q, e); open.push(e);
       }
     }

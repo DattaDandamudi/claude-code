@@ -111,7 +111,7 @@ export default class Fx {
     this.gallery?.update(dt); this.fields.update(dt); this.grains.nf = this.fields.n; this.upgrade(dt); this.run.update(dt); this.grains.update(dt); this.puffs.update(Math.min(dt, 0.1), this.wind.x, this.wind.y, this.wind.z, G.time.t); this.bolts.update(dt); this.trails.update(dt); this.fires.update(dt, this.wind); this.debris.update(Math.min(dt, 0.25)); this.decals.update(dt); this.waves.update(dt); this.ambient.update(dt, this.wind);
   }
   /** In the 'pre' stage: every animated thing has been placed by now. */
-  prepare(ctx) { this.shared(); U.tLinDepth.value = ctx.linDepth; U.uFxT.value = this.G.time.t % 3600; this.grains.step(ctx); this.bolts.fill(); this.trails.fill(); this.fires.fill(ctx.camera); }
+  prepare(ctx) { this.shared(); U.tLinDepth.value = ctx.linDepth; const M = this.G.render.get?.('exposure'); U.tMeter.value = M?.__on ? M.st?.[M.i]?.texture || null : null; U.uFxT.value = this.G.time.t % 3600; this.grains.step(ctx); this.bolts.fill(); this.trails.fill(); this.fires.fill(ctx.camera); }
   clear(all = true) { if (!this.ready) return; this.puffs.clear(); this.grains.clear(); this.bolts.clear(); this.debris.clear(); this.waves.clear(); if (all) { this.trails.clear(); this.decals.clear(); this.run.clear(); this.fires.clear(); for (const u of this.up) u.L.flame = true; this.up.length = 0; } }
   debugState() { if (!this.ready) return { ready: false }; return { grains: this.grains.stats.live, lost: this.grains.stats.lost, puffs: this.puffs.n, fires: this.fires.list.length, bolts: this.bolts.list.length, trails: this.trails.on.length, marks: this.decals.n, chunks: this.debris.live, loops: this.run.list.length, bursts: this.stats.bursts, unknown: [...this.unknown], books: !!U.tBookA.value }; }
 }

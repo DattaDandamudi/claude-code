@@ -40,10 +40,10 @@ export function forge(K, ctx, stage) {
   K.p('kit_ashram/pots_b', -5.6, y, -361.0, 0.9); K.p('kit_ashram/firewood', -5.5, y, -362.6, 1.55, { scale: 1.1, tint: [0.3, 0.3, 0.3] }); K.p('kit_ashram/baskets', 5.5, y, -360.2, 2.2, { tint: [0.5, 0.5, 0.5] }); K.rubble(3.9, -361.0 + 1.2, y, 3, 0.5, { s: 0.35, collide: false });
   K.lamps(-3.3, -359.6, y, 6, 0.35, 0.9); K.lamps(3.3, -359.6, y, 6, 0.35, 0.9);
   for (const [x, z, L] of [[-4.9, -362.8, 5.0], [5.3, -368.4, 6.0], [4.7, -363.0, 4.4], [-5.3, -369.4, 5.6]]) { const top = y + 9.6; K.mesh(chain([x, top, z], [x, top - L, z], { link: 0.2, r: 0.022 }), 'iron'); const hook = merge([rod([0, 0, 0], [0, -0.22, 0], 0.02)]); K.mesh(hook, 'iron', { pos: [x, top - L, z] }); }
-  // light: the trough and the hearth carry the room; a hidden spot from the fire keeps the eyes alive; the moon is a thread from the side windows
+  // light: the hearth carries the room, the trough only edges it. The face is modelled from above, by the moon, with the one shadow there is to give: lit from the fire's side alone he is only rock
   const add = (o) => { const h = W.light(o); ctx.forgeGlow.push({ h, I: o.intensity }); return h; };
-  add({ type: 'slag', pos: [-1.6, y + 0.8, tz + 0.5], intensity: 24, radius: 18, priority: 1.8, glow: 0.12 }); add({ type: 'slag', pos: [3.6, y + 0.8, tz + 0.5], intensity: 24, radius: 18, priority: 1.8, glow: 0.12 }); ctx.fires.push({ pos: [-3.75, y + 1.0, -366.45], I: 46, size: 1.05, forge: true });
-  add({ type: 'spot', pos: [-5.7, y + 2.5, -368.1], target: [0.7, y + 4.9, -371.0], color: [1.0, 0.40, 0.13], intensity: 360, radius: 17, angle: 0.74, penumbra: 0.9, flicker: 0.3 });
-  W.light({ type: 'spot', pos: [4.4, y + 14.5, -366.2], target: [0.3, y + 5.8, -371.4], color: [0.42, 0.70, 1.0], intensity: 360, radius: 22, angle: 0.5, penumbra: 0.8, priority: 1.5 }); // moonlight down the shaft of the tower, on his brow
+  add({ type: 'slag', pos: [-1.6, y + 0.8, tz + 0.5], intensity: 11, radius: 18, priority: 1.8, glow: 0.12 }); add({ type: 'slag', pos: [3.6, y + 0.8, tz + 0.5], intensity: 11, radius: 18, priority: 1.8, glow: 0.12 }); ctx.fires.push({ pos: [-3.75, y + 1.0, -366.45], I: 46, size: 1.05, forge: true });
+  add({ type: 'spot', pos: [-5.7, y + 2.5, -366.6], target: [0.4, y + 4.5, -371.0], color: [1.0, 0.40, 0.13], intensity: 130, radius: 17, angle: 0.74, penumbra: 0.9, flicker: 0.3 });
+  W.light({ type: 'spot', pos: [3.4, y + 12, -364.6], target: [0.1, y + 4.1, -371.0], color: [0.42, 0.70, 1.0], intensity: 520, radius: 26, angle: 0.62, penumbra: 0.8, priority: 1.9, shadow: true }); // moonlight down the shaft of the tower, on his brow
   ctx.roof = []; for (const s of [-1, 1]) ctx.roof[ctx.roof.length] = W.light({ type: 'fire', flame: false, glow: 0, pos: [s * 5.2, 21.6, -354.2], intensity: 64, radius: 30, priority: 1.4 }); // bowls up on the roof, out of sight: they draw the tower out of the mountain behind it
 }

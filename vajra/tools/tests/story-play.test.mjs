@@ -15,3 +15,19 @@ test('a wait that nobody can satisfy and a place that cannot be reached are writ
 test('she dies, stands up at the checkpoint, and a fight lost three times is skipped', () => hush(async () => {
   const ch = { 1: { beats: [{ id: 'd1', checkpoint: 'd1', pos: [0, 0, 20], async run(S) { S.give('asthi'); S.spawnTask(async () => { await S.wait(2); S.G.player.takeHit({ dmg: 999, unblockable: true, type: 'fire', kind: 'test', source: null, team: 'asura' }); }); await S.encounter({ id: 'hard', arena: { x: 0, z: 10, r: 9 }, waves: [{ at: 'start', spawns: [{ type: 'husk', pos: [0, 0, 8] }] }, { at: 60, spawns: [{ type: 'husk', pos: [0, 0, 8] }] }] }); } }] } }, R = await real({ chapters: ch }), { G } = R, p = R.pilot({ to: 'd1' }); await start(R, p, G.quest.begin(1)); await p.advance(90); const r = p.report(); assert.equal(r.over?.ok, true, JSON.stringify(p.status())); assert.equal(r.deaths.length, 3); assert.ok(r.fights.some((f) => f.lost)); assert.ok(G.state.lastDeath < 2, `up again after ${G.state.lastDeath} s`);
 }));
+
+test('a crowd in a sealed arena: who charges out of it comes back, and the fight ends', async () => {
+  const PI = Math.PI, A = { x: 0, y: 12, z: -307, r: 10.5 }, ring = (n, r, a0) => Array.from({ length: n }, (_, i) => { const a = a0 + (i / n) * PI * 2; return { type: 'husk', pos: [A.x + Math.sin(a) * r, A.y, A.z + Math.cos(a) * r], yaw: a + PI }; });
+  const beats = [{ id: 'rear', checkpoint: 'rear', pos: [0, 12, -307], yaw: PI, gives: { form: 'vajra', unlock: ['agni', 'varuna', 'vayu', 'rudra'] }, async run(S) { await S.encounter({ id: 'rear', arena: A, seal: true, waves: [{ at: 'start', spawns: ring(6, 6.5, 0.3) }, { at: 'cleared', spawns: [{ type: 'brute', pos: [0, 12, -314.5], yaw: 0 }, ...ring(4, 7.5, 0.8)] }] }); } }];
+  for (const seed of [1, 6]) {
+    const R = await real({ seed, chapters: { 3: { beats } } }), G = R.G, P = R.pilot({ to: 'rear', tries: 9 }); let up = null; G.quest.goto('rear').then((v) => { up = v !== false; }); for (let i = 0; i < 900 && up === null; i++) { R.step(1 / 60); await new Promise((r) => setImmediate(r)); } assert.equal(up, true);
+    while (!P.over && P.t < 300) await P.advance(5); const r = P.report(); assert.ok(r.over?.ok, JSON.stringify(P.status())); assert.deepEqual(r.stuck, []); assert.ok(!r.fights.some((f) => f.lost), JSON.stringify(r.fights));
+  }
+});
+
+test('the wind over a wave that is still climbing out of the ground leaves nobody beyond harm', async () => {
+  const PI = Math.PI, beats = [{ id: 'rise', checkpoint: 'rise', pos: [0, 12, -307], yaw: PI, async run(S) { await S.encounter({ id: 'rise', arena: { x: 0, y: 12, z: -307, r: 10 }, waves: [{ at: 'start', spawns: [{ type: 'husk', pos: [-4, 12, -310], yaw: 0 }, { type: 'husk', pos: [4, 12, -310], yaw: 0 }, { type: 'brute', pos: [0, 12, -313], yaw: 0 }] }] }); } }];
+  const R = await real({ seed: 1, chapters: { 3: { beats } } }), G = R.G; G.player.invulnerable = true; let up = null; G.quest.goto('rise').then((v) => { up = v !== false; }); let held = 0;
+  for (let i = 0; i < 900; i++) { R.step(1 / 60); for (const e of G.enemies.list) if (e.state === 'rise' && e.t > 0.1 && !e.tried) { e.tried = true; held++; e.hold(0.5); e.impulse(G.player.pos.clone().set(0, 6, 0)); } if (i % 4 === 0) await new Promise((r) => setImmediate(r)); }
+  assert.equal(up, true); assert.equal(held, 3); const L = G.enemies.list.filter((e) => e.alive); assert.equal(L.length, 3); for (const e of L) { assert.ok(!e.invulnerable, `${e.type} is ${e.state} and cannot be hurt`); const hp = e.hp; G.combat.hit(e, { source: G.player, team: 'player', dmg: 5, type: 'blunt', kind: 'test' }); assert.ok(e.hp < hp, e.type); }
+});

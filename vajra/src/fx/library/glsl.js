@@ -9,14 +9,14 @@ const V = (value) => ({ value });
 /** One set of uniform objects for all effects: update a value once, every material sees it. */
 export const U = {
   tNoise: shared.uniforms.tNoise, tShadow: shared.uniforms.tShadow, tShadowBlk: shared.uniforms.tShadowBlk, tHero: shared.uniforms.tHero, tEnv: shared.uniforms.tEnv,
-  tLinDepth: V(null), tBookA: V(null), tBookB: V(null), tBookM: V(null), uMotion: V(new Float32Array(6)), uFxT: V(0), uCalm: V(0),
+  tLinDepth: V(null), tBookA: V(null), tBookB: V(null), tBookM: V(null), uMotion: V(new Float32Array(6)), tMeter: V(null), uFxT: V(0), uCalm: V(0),
 };
 export const BOOK = { puff: 0, billow: 1, wisp: 2, flame: 3, fireball: 4, splash: 5 };
 
 export const HEAD = 'precision highp float;\nprecision highp int;\nprecision highp sampler2D;\nprecision highp sampler2DShadow;\nprecision highp samplerCube;\n';
 
 export const LIGHT = /* glsl */`
-uniform float uFxT;
+uniform float uFxT; uniform highp sampler2D tMeter;
 const float IPI = 0.31830989;
 /** Night vision opens the exposure by a factor of ten and more; what glows is held back a little so that fire keeps its colour instead of turning into white holes. */
 float glare() { return pow(max(1.0, uExposure * 0.67), -0.72); }
@@ -29,7 +29,7 @@ vec3 lightFlat(vec3 p, vec3 n, float sh, float trans) { vec3 L = envDiffuse(n) *
 /** Wood flame: soot glowing between 1400 and 2100 K. x 0..1 heat of the sheet. */
 vec3 flameRamp(float x) { x = max(x, 0.0); return vec3(pow(x, 1.1) * 1.9, pow(x, 1.72) * 0.52, pow(x, 3.3) * 0.06); }
 /** How bright a flame is drawn. The film curve turns anything far over white into cream, so fire is exposed like a cinematographer would: two to five times over, more at night, never more than it really is. */
-float flameGain() { return min(7.0, 2.3 * pow(max(uExposure, 1.0), 0.26) / max(uExposure, 1e-3)); }
+float flameGain() { float E = max(uExposure, 1e-3), m = texelFetch(tMeter, ivec2(0), 0).r; m = m > 0.0 ? clamp(m, E * 0.3, E * 1.6) : E; return min(7.0, 2.3 * pow(max(E, 1.0), 0.26) / m); } // m: what the exposure meter really chose last frame; a fire lights the floor, the meter closes, and the flame must not sink with it
 /** Black body, linear sRGB, scaled so that its red is 1 at 1900 K and falls as steeply as the real thing. */
 vec3 hot(float T) { float t = T / 1000.0; vec3 c = vec3(1.0, clamp(0.235 * t - 0.085 + 0.012 * t * t, 0.0, 1.0), clamp(0.16 * t - 0.21, 0.0, 1.0)); return c * exp2((t - 1.9) * 3.1); }
 `;

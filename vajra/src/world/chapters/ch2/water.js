@@ -1,0 +1,52 @@
+// The last pool under the open sky. Black and low until she gives her word; then it climbs after her, lifts the lamps off the ledges one row at a time, and stops a hand below the terrace.
+// Under the surface lies a plate the player stands on up to the waist: she can be carried, never drowned. It waits for her while she is under a roof.
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { POOL, FLOOR, CZ, wallD } from './plan.js';
+
+const WADE = 0.98, PI2 = Math.PI * 2, clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+export class Pool {
+  constructor(G, ctx) {
+    this.G = G; this.ctx = ctx; this.body = G.world.water({ kind: 'pool', rect: [-27.4, -212.8, 27.4, -157.6], level: POOL.level, depth: POOL.depth, look: 'black', wet: 0.55 }); this.rising = false; this.up = 0; this.floaters = []; this.t = 0; this.drop = 0; this._m = new THREE.Matrix4(); this.wade = false;
+    const g = new THREE.BoxGeometry(56, 0.5, 56); g.translate(0, -0.25, 0); this.plate = G.physics?.addMoving?.(g, { surface: 'water', id: 'ch2.float', matrix: this._m.makeTranslation(0, -400, CZ) }) || null; this._down = true;
+  }
+  get level() { return this.body.level; }
+  /** 'low' | 'high' | 'rising' at once, for restarts. */
+  set(s) { this.rising = s === 'rising'; this.body.setLevel(s === 'high' ? POOL.top : s === 'rising' ? Math.max(this.level, FLOOR + 0.1) : POOL.level); if (s === 'low') this._drop(); this._plate(); for (let i = 0; i < 2; i++) this._lift(this.level, true); }
+  start() { this.rising = true; this.body.agitate = 0.6; }
+  get done() { return this.level >= POOL.top - 0.02; }
+  _plate() { const on = this.level > FLOOR + 0.15; if (!this.plate || (!on && this._down)) return; this._down = !on; this._m.makeTranslation(0, on ? this.level - WADE : -400, CZ); this.plate.set(this._m); }
+  _roof(p) { const P = this.G.physics; if (!P?.raycast) return false; const h = P.raycast({ x: p.x, y: p.y + 1.1, z: p.z }, { x: 0, y: 1, z: 0 }, 3.6, (this._h ||= { point: new THREE.Vector3(), normal: new THREE.Vector3() })); return !!h; }
+  /** Before the player moves. */
+  fixed(h) {
+    if (this.rising && !this.done) {
+      const p = this.G.player?.pos, cine = !!this.G.cine?.playing; let v = 0.34; if (p) { const gap = p.y - 0.75 - this.level; v += clamp(gap * 0.16, 0, 1.15); if (gap < 1 && (this._rt = (this._rt || 0) - h) <= 0) { this._rt = 0.25; this._ro = this._roof(p); } if (!cine && gap < 0.2 && this._ro) v = 0; } if (cine) v = 0.4; this.v = (this.v || 0) + (v - (this.v || 0)) * Math.min(1, h * 1.5);
+      const y = Math.min(POOL.top, this.level + this.v * h); this.body.level = this.body.prevLevel = y; this.body.setLevel(y); this.body.agitate = Math.max(this.body.agitate || 0, 0.25 + 0.3 * this.v);
+    }
+    this._plate();
+    // the dry pool is a hole she cannot climb out of: its lip turns her back, and if something threw her in it gives her back
+    const P = this.G.player, p = P?.pos; if (!p || this.level > FLOOR - 0.3 || this.G.cine?.playing || this.G.boss?.fighting) return; const H = POOL.half + 0.42, x = p.x, z = p.z - CZ; if (Math.abs(x) > H || Math.abs(z) > H || p.y > FLOOR + 2.2) { this.in = 0; return; }
+    if (p.y > FLOOR - 0.4) { const ax = H - Math.abs(x), az = H - Math.abs(z), v = P.vel; if (Math.min(ax, az) > 1.5) return; if (ax < az) { p.x = Math.sign(x) * H; if (v && v.x * Math.sign(x) < 0) v.x = 0; } else { p.z = CZ + Math.sign(z) * H; if (v && v.z * Math.sign(z) < 0) v.z = 0; } } else if ((this.in = (this.in || 0) + h) > 0.8) { this.in = 0; const k = (H + 0.5) / Math.max(Math.abs(x), Math.abs(z), 0.01); this.G.fx?.burst?.('wet_splash', { pos: p.clone(), scale: 1.4 }); P.teleport?.(new THREE.Vector3(x * k, FLOOR + 0.05, CZ + z * k), P.yaw); }
+  }
+  // ---- lamps that the water takes
+  async build() {
+    const src = await this.G.world.kits.spawn('kit_temple/diya'); src.updateMatrixWorld(true); const by = new Map(); src.traverse((o) => { if (o.isMesh) { const g = o.geometry.index ? o.geometry.toNonIndexed() : o.geometry.clone(); for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv'].includes(k)) g.deleteAttribute(k); const q = new THREE.BufferGeometry(); for (const k of ['position', 'normal', 'uv']) { const a = g.attributes[k]; if (!a) continue; const n = a.itemSize, f = new Float32Array(a.count * n); for (let i = 0; i < a.count; i++) for (let j = 0; j < n; j++) f[i * n + j] = a.getComponent(i, j); q.setAttribute(k, new THREE.BufferAttribute(f, n)); } q.applyMatrix4(o.matrixWorld); const nm = (o.material.userData?.name || o.material.name || '').replace(/^M_/, '').replace(/#.*/, ''); let l = by.get(nm); if (!l) by.set(nm, (l = [])); l.push(q); } });
+    this.meshes = []; const N = this.ctx.lamps.count().n; for (const [nm, l] of by) { const m = new THREE.InstancedMesh(mergeGeometries(l), this.G.mat?.get?.(nm, { use: 'instanced' }) || new THREE.MeshStandardMaterial({ color: 0x9a5a3a }), N); m.name = 'ch2-floating-' + nm; m.count = 0; m.frustumCulled = false; m.castShadow = false; m.receiveShadow = true; m.visible = false; m.userData.rt = false; this.G.world.add(m); this.meshes.push(m); }
+  }
+  /** Everything between the last level and this one lets go of the stone. */
+  _lift(y, now = false) {
+    const L = this.ctx.lamps, R = L.r; if (y < FLOOR + 0.05) return; for (const g of L.groups.values()) for (const i of g.items) { if (i.float || i.y + 0.05 > y) continue;
+      const inside = Math.abs(i.x) < 12.3 && i.z < -200.9; i.float = true; if (inside || !i.dish) { if (i.h.on) { i.h.douse(0.25); if (!now && R.chance(0.3)) this.G.fx?.burst?.('steam', { pos: new THREE.Vector3(i.x, y, i.z), scale: 0.35 }); } i.sunk = true; continue; }
+      i.dish.setVisible(false); if (!i.h.on) { i.sunk = true; continue; } const dx = i.x, dz = i.z - CZ, m = Math.max(Math.abs(dx), Math.abs(dz)) || 1, go = 1.2 + R() * R() * 9, k = Math.max(0, 1 - go / m); // away from its wall, a little or a lot
+      const f = { i, x: i.x, z: i.z, tx: dx * k + (R() - 0.5) * 2.2, tz: CZ + dz * k + (R() - 0.5) * 2.2, a: R() * PI2, s: 2.1 + R() * 0.7, t0: now ? -99 : this.t, ph: R() * PI2, r0: i.h.pos.y - i.y }; if (f.tz < -200 && Math.abs(f.tx) < 13) f.tz = -199.4 + R(); i.fl = f; this.floaters.push(f); }
+  }
+  _drop() { for (const g of this.ctx.lamps.groups.values()) for (const i of g.items) if (i.float) { i.float = i.sunk = false; i.fl = null; i.dish?.setVisible(true); i.h.set({ pos: [i.x, i.y + 0.08, i.z] }); } this.floaters.length = 0; for (const m of this.meshes || []) { m.count = 0; m.visible = false; } }
+  update(dt) {
+    this.t += dt; const y = this.level; if (this.rising || y > FLOOR) this._lift(y); const F = this.floaters, n = F.length; if (!n) return; const m = this._m, q = (this._q ||= new THREE.Quaternion()), v = (this._v ||= new THREE.Vector3()), s = (this._s ||= new THREE.Vector3()), e = (this._e ||= new THREE.Euler()), t = this.t, W = this.G.water, half = Math.min(27, 30 - 2.5 * 0.5 + (y > -4 ? 0 : 0)); void half;
+    for (let k = 0; k < n; k++) { const f = F[k], u = t - f.t0, c = 1 - Math.exp(-u * 0.09), lim = wallD(Math.min(5, Math.max(0, Math.ceil(-y / 4 - 0.02)))) - 0.35; let x = f.x + (f.tx - f.x) * c + 0.22 * Math.sin(t * 0.13 + f.ph), z = f.z + (f.tz - f.z) * c + 0.22 * Math.cos(t * 0.11 + f.ph * 2); if (y < FLOOR + 4) { x = clamp(x, -lim, lim); z = clamp(z, CZ - lim, CZ + lim); }
+      const b = y + 0.006 * Math.sin(t * 1.3 + f.ph) + 0.004 * Math.sin(t * 2.1 + x * 2); v.set(x, b - 0.012 * f.s, z); q.setFromEuler(e.set(0.05 * Math.sin(t * 1.1 + f.ph), f.a + t * 0.03 * (f.ph > 3 ? 1 : -1), 0.05 * Math.cos(t * 0.9 + f.ph))); s.setScalar(f.s); m.compose(v, q, s); for (const M of this.meshes || []) M.setMatrixAt(k, m);
+      const h = f.i.h; if ((k + this.G.time.frame) % 45 === 0) h.set({ pos: [x, b + 0.035 * f.s, z] }); else h.pos.set(x, b + 0.035 * f.s, z); }
+    for (const M of this.meshes || []) { M.count = n; M.visible = true; M.instanceMatrix.needsUpdate = true; } void W;
+  }
+  dispose() { this.plate?.remove?.(); }
+}

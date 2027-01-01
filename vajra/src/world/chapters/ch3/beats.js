@@ -18,6 +18,7 @@ export const beats = [
       const G = S.G, t = AV.terrace, [, ty] = [0, t.y]; G.enemies?.prepare?.({ husk: 4, brute: 1, spitter: 2 }); S.music('explore');
       if (S.resumed !== 'ch3_terrace') {
         if (S.resumed !== 'ch3_stair') {
+        S.G.cam?.look?.(PI, 0.17); // the chapter opens on the tower and the moon, not on the stairs
         S.objective('obj.ch3.avenue', { at: [0, ty, -240] }); if (!S.resumed) await cine(S, 'gopuram_reveal'); S.objective('obj.ch3.avenue', { at: [0, ty, -240] });
         const talk = S.spawnTask(async () => { await S.reach('ch3.pair3'); await stroke(S); await S.say('ch3.dad.01'); await S.say('ch3.ara.01'); await stroke(S); await S.say('ch3.dad.02'); });
         await S.reach('ch3.terrace'); await S.first(talk, S.wait(9)); S.checkpoint('ch3_stair', { pos: [0, ty, -241.5], yaw: PI }); // the joke lands before the first husk stands up
@@ -105,7 +106,9 @@ export const beats = [
         S.spawnTask(async () => { await S.wait(2.5); await S.tutorial('tut.vayu', () => wind, { action: 'astra:vayu', max: 25 }); });
         S.spawnTask(async () => { await S.until(() => (G.player?.ojas ?? 0) >= (G.player?.maxOjas ?? 100) - 0.5, { max: 180, hint: 'wait' }); await S.tutorial('tut.rudra', () => storm, { action: 'rudra', max: 20 }); });
         const ring = (n, r, a0, type = 'husk') => Array.from({ length: n }, (_, i) => { const a = a0 + i / n * PI * 2; return { type, pos: [A.x + Math.sin(a) * r, y, A.z + Math.cos(a) * r], yaw: a + PI }; });
-        await S.encounter({ id: 'ch3_rear', arena: A, seal: true, waves: [{ at: 'start', spawns: ring(6, 6.5, 0.3) }, { at: 'cleared', spawns: [...ring(5, 7, 1.1), { type: 'spitter', pos: [A.x - 7.5, y, A.z - 5], yaw: 1 }] }, { at: 'cleared', spawns: [{ type: 'brute', pos: [A.x, y, A.z - 7.5], yaw: 0 }, ...ring(4, 7.5, 0.8)] }] });
+        // this one is the reward, not the exam: every wave she clears gives back breath and fire, and the storm is hers by the second
+        S.on('encounter:wave', (e) => { if (e?.id !== 'ch3_rear' || !e.wave) return; const P = G.player; P?.heal?.(45); P?.addTejas?.(100); P?.addOjas?.(e.wave === 1 ? 60 : 200); });
+        await S.encounter({ id: 'ch3_rear', arena: A, seal: true, waves: [{ at: 'start', spawns: ring(4, 7, 0.3) }, { at: 'cleared', spawns: [...ring(5, 7.5, 1.1), { type: 'spitter', pos: [A.x - 7.5, y, A.z - 5], yaw: 1 }] }, { at: 'cleared', spawns: [{ type: 'brute', pos: [A.x, y, A.z - 7.5], yaw: 0 }, ...ring(3, 7.5, 0.8)] }] });
         S.checkpoint('ch3_quiet', { pos: [-22, y, -370], yaw: PI });
       }
       S.music('explore'); S.objective('obj.ch3_forge', { at: [-6, y, -379] }); await S.reach('ch3.gatecourt'); await stroke(S); st.hammer(false); // one last blow, and then nothing

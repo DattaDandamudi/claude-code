@@ -75,6 +75,7 @@ export class Enemy {
   /** Walk towards x,z: straight when the way is clear, else down the shared field towards the player; around the others; never over an edge. */
   steer(x, z, speed, h, near = 0) {
     const n = this.nav, p = this.pos; let dx = x - p.x, dz = z - p.z, d = hypot(dx, dz); if (d <= near + 0.05) return d; dx /= d; dz /= d; const R = this.radius; let clearway = true;
+    if (n?.done) { const i = n.idx(p.x, p.z), ox = n.cx - p.x, oz = n.cz - p.z, o = hypot(ox, oz); if ((i < 0 || n.S[i] !== 1) && o > n.r - 0.6) { const v = max(speed, this.T.walk) * this.pace; this.wx = (ox / o) * v; this.wz = (oz / o) * v; this.trying += v * h; return d; } } // a charge or a shove has carried it off the map of a sealed arena: straight back in, or the fight never ends
     if (n?.done && d > 0.6) { clearway = n.line(p.x, p.z, x, z, R); if (!clearway) { const left = n.dir(p.x, p.z, R, o2); if (left > 0 && (o2.x || o2.z)) { dx = o2.x; dz = o2.z; } this.blockedWay = left < 0; } else this.blockedWay = false; }
     if (this.dodgeT > 0) { this.dodgeT -= h; dx = sin(this.dodgeA); dz = cos(this.dodgeA); }
     const fresh = this.sT === undefined || (this.sT -= h) <= 0 || this.dodgeT > 0; if (!fresh) { const v = speed * (d < 1 && near === 0 ? 0.35 + 0.65 * d : 1) * this.pace * (this.softT > 0 ? 0.65 : 1) * (this.pinned ? 0.6 : 1); if (this.sX || this.sZ) { const wx = this.sX * v, wz = this.sZ * v; if (!this._edge(wx, wz)) { this.wx = wx; this.wz = wz; this.trying += v * h; } } return d; } this.sT = 0.05; this.sX = this.sZ = 0;
@@ -167,8 +168,8 @@ export class Enemy {
   /** combat.js: the blow was turned aside. */
   onParried(back) { const opened = back.reaction === 'stagger'; this.motion.flinch(0, -1, 1.3); if (opened) { this._interrupt(); this._staggered(back.stagger || this.T.staggerTime); } else if (this.state === 'attack') { this.u = max(this.u, 2); this.linked = true; } this.pushed = 0.2; this.vel.x -= sin(this.yaw) * (back.push || 0); this.vel.z -= cos(this.yaw) * (back.push || 0); }
   /** combat.js: hold still for the finisher. */
-  hold(sec) { if (this.state !== 'stagger') { this._interrupt(); this._staggered(sec); } else this.openFor = max(this.openFor, this.t + sec); this.held = sec; }
-  impulse(v) { this.vel.add(v0.copy(v).multiplyScalar(1 / Math.max(1, this.weight * 0.8))); this.pushed = 0.3; if (v.y > 2 && this.weight <= 1.5) { this.onGround = false; this._interrupt(); this._fall(); } }
+  hold(sec) { if (this.state === 'rise' || this.state === 'reform' || this.under) return; /* not out of the ground yet: breaking this off left it beyond harm for the rest of the fight */ if (this.state !== 'stagger') { this._interrupt(); this._staggered(sec); } else this.openFor = max(this.openFor, this.t + sec); this.held = sec; }
+  impulse(v) { if (this.state === 'rise' || this.state === 'reform' || this.under) return; this.vel.add(v0.copy(v).multiplyScalar(1 / Math.max(1, this.weight * 0.8))); this.pushed = 0.3; if (v.y > 2 && this.weight <= 1.5) { this.onGround = false; this._interrupt(); this._fall(); } }
   /** vajra.js: the weapon stands in the body. It drags at every step until it is called back. */
   vajraStuck(on) { this.pinned = on; if (on && this.weight <= 1.5 && this.alive && this.state === 'attack' && this.u < 0.9) { this._interrupt(); this.to('hurt'); this.hurtFor = 0.45; } }
   onStatus(name, on) { if (name === 'wet' && on) this.softT = max(this.softT, 6); }

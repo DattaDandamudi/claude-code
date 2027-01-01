@@ -45,7 +45,7 @@ export function courtChannels(K, ctx) {
   for (const s of [-1, 1]) { const path = [[s * 32.1, 13.92, -336.5, 0.3], [s * 28, 13.9, -336.7, 0.3], [s * 24.6, 13.88, -336, 0.3], [s * 23.2, 13.87, -335.1, 0.3], [s * 21.9, 13.86, -335, 0.3], [s * 21.0, 13.84, -335, 0.3], [s * 20.62, 13.6, -335, 0.27], [s * 20.5, 12.75, -335, 0.24], [s * 20.35, 12.27, -335, 0.3], [s * 19.6, 12.24, -334.85, 0.34], [s * 18.2, 12.23, -334.4, 0.34], [s * 16, 12.225, z, 0.34], [s * 10, 12.21, z, 0.34], [s * 5.2, 12.2, z, 0.34], [s * 3.4, 12.19, z, 0.34]];
     ctx.court[s < 0 ? 0 : 1] = K.W.water({ kind: 'slag', path, heat: 7, crust: 0.45, front: 0, speed: 0.5 });
     for (const q of [-0.48, 0.48]) K.run('beam_6', [s * 2.6, z + q], [s * 18.2, z + q], y - 0.3, [0, 1], { len: 6, sy: 0.9, sz: 0.32 }); K.p('kit_statues/makara_head', s * 20.9, 13.0, -335, s > 0 ? -Math.PI / 2 : Math.PI / 2, { scale: [0.72, 0.72, 0.8] });
-    for (const [x, zz, at] of [[19, -334.8, 0.52], [13, z, 0.72], [7, z, 0.88], [3.4, z, 0.98]]) ctx.courtLights[s < 0 ? 0 : 1].push({ h: K.W.light({ type: 'slag', pos: [s * x, y + 0.55, zz + 0.2], radius: 11, intensity: 15, on: false }), at });
+    for (const [x, zz, at] of [[19, -334.8, 0.52], [13, z, 0.72], [7, z, 0.88], [3.4, z, 0.98]]) ctx.courtLights[s < 0 ? 0 : 1].push({ h: K.W.light({ type: 'slag', pos: [s * x, y + 0.55, zz + 0.2], radius: 11, intensity: 15, glow: 0.18, on: false }), at });
     K.p('beam_3', s * 2.55, y - 0.3, z, Math.PI / 2, { scale: [0.4, 0.95, 0.5] }); }
   K.p('floor_3c', 0, y - 0.03, z, 0, { scale: [1.7, 0.95, 0.5] });
 }
