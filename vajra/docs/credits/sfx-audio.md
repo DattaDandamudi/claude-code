@@ -4,7 +4,7 @@ All sounds are built by `pipeline/sfx` for this game: synthesis (noise, modal re
 Every recording below is CC0 1.0 (public domain dedication, https://creativecommons.org/publicdomain/zero/1.0/). The licence link on each page was checked by `pipeline/sfx/fetch.py` on the date in `pipeline/sfx/sources.lock.json`.
 CC0 asks for no credit. We give it with thanks.
 
-## Recordings from freesound.org (109)
+## Recordings from freesound.org (108)
 
 | Title | Author | Page | Licence |
 |---|---|---|---|
@@ -100,7 +100,6 @@ CC0 asks for no credit. We give it with thanks.
 | Leather jacket - Dress undress | Vrymaa | https://freesound.org/s/770050/ | CC0 1.0 |
 | Footsteps Snow 2 - Walk & run | Vrymaa | https://freesound.org/s/773740/ | CC0 1.0 |
 | Woman getting pain | Guinamun | https://freesound.org/s/796094/ | CC0 1.0 |
-| Land Whale Bellow.Wav | Krongoji758 | https://freesound.org/s/811403/ | CC0 1.0 |
 | Bovines - Cattle; Loud Bellow from Hereford Bull | TheKingOfGeeks360 | https://freesound.org/s/827111/ | CC0 1.0 |
 | Jaw or teeth bite at air | Wigglesworth | https://freesound.org/s/830093/ | CC0 1.0 |
 | valve and steam release sounds | pnwheeler | https://freesound.org/s/832100/ | CC0 1.0 |
