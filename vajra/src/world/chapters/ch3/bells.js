@@ -2,13 +2,14 @@
 import * as THREE from 'three';
 import { HALL, COURT, FORGE, MANDAPA, HAMMER } from './plan.js';
 import { chain, rod, merge, boxUV } from './kit.js';
+import { Bar } from '../bar.js';
 
 const V3 = THREE.Vector3, clamp = (v, a, b) => (v < a ? a : v > b ? b : v), ease = (u) => u * u * (3 - 2 * u), SC = 1.7, DROP = 2.26, PIV = HALL.y + 5.05;
 const _m = new THREE.Matrix4(), _q = new THREE.Quaternion(), _s = new V3(), _p = new V3(), _x = new V3(1, 0, 0), _o = new V3(), _h = new V3(), _c = new V3(), _w = new V3();
 const herm = (p0, t0, p1, t1, u, out) => { const u2 = u * u, u3 = u2 * u; return out.set(0, 0, 0).addScaledVector(p0, 2 * u3 - 3 * u2 + 1).addScaledVector(t0, u3 - 2 * u2 + u).addScaledVector(p1, 3 * u2 - 2 * u3).addScaledVector(t1, u3 - u2); };
 
 export class Stage {
-  constructor(G, ctx) { this.G = G; this.ctx = ctx; this.bells = [null, null]; this.bellows = []; this.gates = {}; this.strokes = 0; this.hammerOn = true; this.beat = 1.2; this.t = 0; this.pulse = 0; this.breath = 0; this.live = false; this.tweens = []; this.power = 0; }
+  constructor(G, ctx) { this.G = G; this.ctx = ctx; this.bells = [null, null]; this.bellows = []; this.gates = {}; this.strokes = 0; this.hammerOn = true; this.beat = 1.2; this.t = 0; this.pulse = 0; this.breath = 0; this.live = false; this.tweens = []; this.power = 0; this.back = new Bar(G, { id: 'ch3-back', z: -222.4, y: 0.3, w: 20, side: -1, chapter: 3 }); }
   // ---------------------------------------------------------------- built with the halls
   bell(K, w, s) {
     const [u, z] = HALL.bell, x = s * u, y = HALL.y, W = K.W, B = (this.bells[w] = { w, s, x, z, rung: false, a: 0, v: 0, ca: 0, cv: 0, pull: 0, lift: 0, pos: new V3(x, y + 0.72, z) });
@@ -35,10 +36,10 @@ export class Stage {
 
   // ---------------------------------------------------------------- the bells as the vajra sees them
   enter() {
-    this.live = true; this.offRecall ||= this.G.events?.on?.('vajra:recall', () => this._guide()); const C = this.G.combat; if (!C?.register) return;
+    this.live = true; this.back.enter(); this.offRecall ||= this.G.events?.on?.('vajra:recall', () => this._guide()); const C = this.G.combat; if (!C?.register) return;
     for (const B of this.bells) { if (!B || B.d) continue; B.d = C.register({ id: 'ch3.bell.' + B.w, team: 'prop', pos: B.pos, radius: 0.72, height: 1.95, hp: Infinity, maxHp: Infinity, alive: true, noTarget: true, vajra: 'bounce', surface: 'bronze', takeHit: (h) => this.struck(B, h) }); }
   }
-  leave() { this.live = false; this.offRecall?.(); this.offRecall = null; for (const B of this.bells) if (B?.d) { this.G.combat?.unregister?.(B.d); B.d = null; } for (const k of ['_fire', '_bellow']) { this[k]?.stop?.(0.5); this[k] = null; } }
+  leave() { this.live = false; this.back.leave(); this.offRecall?.(); this.offRecall = null; for (const B of this.bells) if (B?.d) { this.G.combat?.unregister?.(B.d); B.d = null; } for (const k of ['_fire', '_bellow']) { this[k]?.stop?.(0.5); this[k] = null; } }
   /** Called home from behind a bell, it goes home through the bell: of a few curves take the one that passes closest to the bronze. The player needs the idea, not the millimetre. */
   _guide() {
     const V = this.G.vajra, c = V?.curve, P = this.G.player; if (!c?.p0 || !c.t0 || V.state !== 'recall' || !P?.pos) return; const H = _h.copy(P.pos); H.y += 1.3;
@@ -81,6 +82,7 @@ export class Stage {
     this.tweens.length = 0; for (const B of this.bells) { if (!B) continue; const on = Array.isArray(bells) ? !!bells[B.w] : !!bells; B.rung = on; B.v = B.cv = B.a = B.ca = 0; B.lift = on ? 1 : 0; this._sluice(B); this._pose(B); const b = this.ctx.court[B.w]; b?.fill?.(on ? 1 : this.ctx.sluiceAt, 0); for (const L of this.ctx.courtLights?.[B.w] || []) on ? L.h.light(0.01) : L.h.douse(0.01); } this.power = this.rungCount() / 2; this.forged = false; this.setGate('mandapa', gate, 0); this.setGate('porch', porch, 0); this.hammer(hammer); this.ctx.blown = 0;
   }
   update(dt) {
+    if (!this.back.on && this.G.player?.pos?.z < -225.2 && /^ch[34]/.test(this.G.quest?.cur?.beat?.id || '')) this.back.set(true); // the well lies behind her: whoever climbs down there again does not come up
     this.t += dt; if (this.hammerOn && (this.beat -= dt) <= 0) { const m = this._score(); this.beat += m ? m.bar / 4 - ((m.now - m.t0) % (m.bar / 4)) + 0.02 : HAMMER; this._stroke(); } this.pulse *= Math.exp(-dt * 3.2);
     for (let i = this.tweens.length - 1; i >= 0; i--) { const w = this.tweens[i]; w.t += dt; if (w.t < 0) continue; const k = w.sec > 0 ? Math.min(1, w.t / w.sec) : 1; w.fn(k); if (k >= 1) this.tweens.splice(i, 1); }
     for (const B of this.bells) { if (!B || Math.abs(B.a) + Math.abs(B.v) + Math.abs(B.ca) + Math.abs(B.cv) < 1e-3) continue; const h = Math.min(dt, 1 / 30); B.v += (-4.6 * Math.sin(B.a) - B.v * 0.16) * h; if (!B.rung && B.a < -0.05) { B.a = -0.05; B.v = Math.abs(B.v) * 0.3; } B.a += B.v * h; B.cv += (-16 * Math.sin(B.ca) - B.cv * 0.5 - B.v * 2.2) * h; B.ca += B.cv * h; if (Math.abs(B.ca) > 0.5) { B.ca = Math.sign(B.ca) * 0.5; if (B.rung && Math.abs(B.v) > 0.5 && this.t - (B.lt || 0) > 1) { B.lt = this.t; this._play('bell_large', B.pos, clamp(Math.abs(B.v) * 0.4, 0.1, 0.7)); } B.cv *= -0.35; } this._pose(B); }

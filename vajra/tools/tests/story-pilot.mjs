@@ -60,6 +60,7 @@ export class Pilot {
   /** One of the hint words of README.md, done over as many frames as it takes, then again after a rest. */
   perform(h, w) {
     const G = this.G, P = G.player, A = this.act?.w === w ? this.act : (this.act = { w, t: 0, n: 0, s: 0 }); A.t += this.h; A.s += this.h; const again = (sec) => { if (A.s > sec) { A.s = 0; A.n++; } }, at = h.pos && P3(h.pos);
+    if (/^astra[123]$/.test(h.act)) h = { ...h, act: 'astra', id: h.id || ['agni', 'varuna', 'vayu'][h.act[5] - 1] }; // the action names of the keys
     switch (h.act) {
       case 'move': { const a = A.t * 0.7; this.go(Math.sin(a), Math.cos(a)); break; } case 'look': G.cam?.moveYaw !== undefined && this._look(1.1, 0.25 * Math.sin(A.t * 2)); break; case 'wait': break;
       case 'dodge': case 'jump': case 'light': if (A.s <= this.h) this.tap(h.act); again(0.9); break; case 'recall': if (A.s <= this.h) this.tap('recall'); again(1.2); break; case 'sprint': { const a = Math.floor(A.t / 2.5) * 1.9; this.go(Math.sin(a), Math.cos(a)); this.hold.add('sprint'); break; }
@@ -68,7 +69,9 @@ export class Pilot {
       case 'throw': case 'aim': this._throw(A, at || this._point()); break;
       case 'hit': if (at && this.walkTo(at, 1.5, { id: 'hit' })) { const yaw = Math.atan2(at.x - P.pos.x, at.z - P.pos.z); this.look(yaw, -0.1, 8); if (Math.abs(wrap(P.yaw - yaw)) > 0.5) this.go(at.x - P.pos.x, at.z - P.pos.z, 0.4); else if (A.s > 0.4) { A.s = 0; this.tap('light'); } } break;
       case 'go': if (at) { if (this.walkTo(at, 0.8, { id: 'go' }) && A.t > 6) this.note('go' + w.id, `${this.beat?.id}: stands at ${show(at)} as the hint says, and nothing happens`); } break;
-      case 'use': this.use(h.id, w); break; default: this.note('hint' + h.act, `${this.beat?.id}: unknown hint "${h.act}"`);
+      case 'use': this.use(h.id, w); break;
+      case 'interact': { let b = null, bd = 30; for (const [id, I] of G.world?.triggers?.uses || []) { const q = I.on && (I.at?.() || I.pos), d = q ? D2(P.pos, P3(q)) : 1e9; if (d < bd) { bd = d; b = id; } } if (b) this.use(b, w); break; } // whatever can be used near by
+      default: this.note('hint' + h.act, `${this.beat?.id}: unknown hint "${h.act}"`);
     }
   }
   _look(x, y) { this.lookAxis = [x, y]; }

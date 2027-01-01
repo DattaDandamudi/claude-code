@@ -40,7 +40,7 @@ export default class BossSystem {
   async _run(job, id, opts) {
     let hard = 'kshatriya'; try { hard = this.G.settings?.get('gameplay.difficulty') || hard; } catch { /* no key */ } const back = hard === 'tapas' ? 1 : this.reached[id] || 1, phase = opts.phase || back, retry = phase > 1 || (this.reached[id] || 0) > 0;
     if (this._loading?.id === id) await this._loading.p.catch(() => {}); // a cutscene that was skipped is still loading him: take that body, do not throw it away half compiled
-    const b = await this._make(id, { ...opts, intro: opts.intro ?? !retry }); if (job.done || this.job !== job) { b.dispose?.(); throw abortError('replaced'); }
+    const b = await this._make(id, { ...opts, intro: opts.intro ?? !retry }); if (job.done || this.job !== job) { if (this.standing.get(id) === b) this.standing.delete(id); /* she fell while he was still loading */ b.dispose?.(); throw abortError('replaced'); }
     this.standing.delete(id); for (const [k, s] of this.standing) { s.dispose?.(); this.standing.delete(k); } this.active = b; b.onDone = (r) => { if (job.done) return; job.done = true; if (this.job === job) this.job = null; delete this.reached[id]; job.resolve(r || { id }); }; b.start(phase); this._watch = 0;
   }
   _reject(why) { const j = this.job; if (!j || j.done) return; j.done = true; this.job = null; const b = this.active; if (b) { b.rest?.(); b._fade = why === 'player' ? 6 : 0; } this.G.events.emit('boss:abort', { id: j.id, reason: why }); j.reject(abortError(why)); }

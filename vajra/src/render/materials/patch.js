@@ -258,7 +258,7 @@ void vjLight(vec3 L, vec3 E, vec3 sh, inout vec3 od, inout vec3 os) {
     vec3 w = uMX.rgb * uMX.w * 0.34, nrgb = vec3(mix(nlr, ng, 0.72 * uMX.w), mix(nlr, ng, 0.38 * uMX.w), mix(nlr, ng, 0.15 * uMX.w));
     vec3 d = saturate((nrgb + w) / ((1.0 + w) * (1.0 + w))); od += sDif * RECIPROCAL_PI_VJ * E * d * pow(sh, vec3(0.86, 1.0, 1.06));
     od += E * sh * (pow(1.0 - sNV, 3.5) * saturate(nlr * 0.6 + 0.4) * 0.016);
-    if (sThin > 0.01) od += sDif * vec3(1.0, 0.20, 0.07) * E * sh * (sThin * saturate(0.25 - ng) * (0.35 + 0.65 * pow(saturate(dot(sV, -L)), 3.0)) * 0.55);
+    if (sThin > 0.01) od += sDif * vec3(1.0, 0.20, 0.07) * E * sh * (sThin * saturate(0.25 - ng) * (0.35 + 0.65 * pow(saturate(dot(sV, -L)), 3.0)) * 0.17); // less than half of what the front would give: lamps cast no shadow, so the whole head stands between, and at 0.55 the ear was a red lamp
     if (nl > 0.0) os += (vjSpec(L, sq(max(sRough * 0.8, 0.12)), nl) * 0.22 + vjSpec(L, sq(min(sRough * 1.32, 1.0)), nl) * 0.78) * E * sh * nl * sPore;
   #elif defined(VJ_EYE)
     // the iris is a shallow bowl behind a lens: light gathers on the side away from its source. The white is soft and lets red through. Over both lies water: one sharp glint

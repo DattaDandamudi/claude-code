@@ -47,7 +47,7 @@ export function places(G, ctx) {
   const W = G.world, T = (id, pos, size, o = {}) => W.trigger({ id: 'ch3.' + id, shape: { type: 'box', pos, size, ...(o.rotY ? { rotY: o.rotY } : {}) }, ...o }), y = HALL.y;
   T('start', [0, 0.5, -224.6], [18, 6, 2.6]); T('pair3', [0, 5, -237.4], [20, 7, 3.6]); T('terrace', [0, 7.4, -243.2], [27, 6, 4.6]); T('gate', [0, 12, -262.8], [28, 6, 4]); T('passage', [0, 12, -274.6], [4.4, 6, 3]);
   T('court', [0, 12, -280.4], [30, 6, 3]); T('court.mid', [0, 12, -297], [42, 6, 4], { once: true }); T('court.cross', [0, 12, -309], [17, 6, 46], { once: false });
-  for (const [w, s] of [[0, -1], [1, 1]]) { T('hall.' + w, [s * 29, y - 0.1, -311], [14.4, 5, 54], { once: false }); T('third.' + w, [s * 28.5, y - 0.1, bayZ(4) + 2.4], [13, 5, 2.4]); T('bell.' + w, [s * 31.4, y - 0.1, -328.4], [6.6, 5, 6.2]); }
+  for (const [w, s] of [[0, -1], [1, 1]]) { T('hall.' + w, [s * 29, y - 0.1, -311], [14.4, 5, 54], { once: false }); T('third.' + w, [s * 28.1, y - 0.1, bayZ(4) + 2.4], [14.8, 5, 2.4]); /* the edge outside the columns too: people walk there */ T('bell.' + w, [s * 31.4, y - 0.1, -328.4], [6.6, 5, 6.2]); }
   T('mandapa', [0, 13.4, -344], [28, 6, 4]); T('forge', [0, 13.4, -360.6], [7, 7, 3]); T('porch', [-15.6, 12.5, -350.4], [3.2, 5, 2.6]); T('rear', [-22.5, 12, -352.5], [9, 6, 9]); T('gatecourt', [-8.5, 12, -378.4], [11, 6, 5]); T('north', [0, 12, -384.2], [9, 8, 3]);
   // lamps to rest at: one before the gate, one at the head of the court, one inside the forge door
   ctx.rest = []; for (const [i, x, yy, z] of [[0, 7.9, 12.05, -264.3], [1, 6.2, 12.05, -280.0], [2, -5.2, 13.5, -341.3]]) {

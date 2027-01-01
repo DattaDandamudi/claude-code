@@ -90,6 +90,8 @@ Also there:
 6. Wherever she can fall, she must be able to get out again on foot (the dry pool is 3 m deep, she jumps 1.1 m), or the boss or a trigger lifts her out.
 
 ## Running it
+- A road whose time has not come is shut with a `Bar` (`src/world/chapters/bar.js`): a wall of dust that rises as she comes near, holds only her, and says the goal again through `G.quest.remind()`. Set it at the top of the beat and after every step that opens it, so that it is right after a death too. Without one she walks past the fights that the next beat waits for.
+- `node tools/bot.mjs --restless 1` plays and quits, pauses, photographs, restarts and dies at every checkpoint and at odd moments; `--from` takes the id of any checkpoint.
 - In the browser `?beat=ch2_lamps` starts there. If that beat has no checkpoint, the nearest earlier one is used and the beats between are fast-forwarded.
 - Console: `G.quest.list()`, `G.quest.goto('ch3_gate')`, `G.quest.skip()` (fast-forward this beat: lines and cutscenes are skipped, fights are won, triggers and interactables are fired so your handlers still run), `G.quest.debugState()`.
 - `node tools/bot.mjs --from ch2_rim --to ch2_pool` plays it with real buttons and says where it got stuck, which wait nobody could satisfy, what it bumped into and how each fight went, with a picture per beat. `--no-render` is the fast way, `--skip-fights` faster still, `--list` names the beats.

@@ -20,6 +20,15 @@ function moundGeometry() { // a low heap with a few larger sherds, 0.62 m across
   const out = new THREE.BufferGeometry(); out.setAttribute('position', new THREE.BufferAttribute(pos, 3)); out.setAttribute('normal', new THREE.BufferAttribute(nor, 3)); out.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); return out;
 }
 const glslMat = (o) => new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, transparent: true, depthWrite: false, ...o, vertexShader: `${FRAME_GLSL}\n${o.vertexShader}`, fragmentShader: `precision highp float;\n${FRAME_GLSL}\nlayout(location=0) out vec4 outColor;\n${o.fragmentShader}` });
+/** The wall of dust that rises where the way is shut. along: metres along the wall, in GLSL. */
+export const dustMat = (along = 'atan(vL.x, vL.z) * uK.y', face = 'vec3(vL.x, 0.0, vL.z)') => glslMat({ side: THREE.DoubleSide, uniforms: { uP: { value: new THREE.Vector4() }, uK: { value: new THREE.Vector4() } },
+      vertexShader: 'out vec3 vW; out vec3 vL; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vL = position; gl_Position = uProjJ * uView * w; }',
+      fragmentShader: `in vec3 vW; in vec3 vL; uniform vec4 uP; uniform vec4 uK; // uP player xyz, w: how deep the foot stands in the ground (0: a hard foot), uK: strength, radius, height, metres further that it shows
+        float h2(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
+        float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
+        void main() { float y = vL.y * uK.z, s = ${along}; float d = distance(vW, uP.xyz + vec3(0.0, 1.0, 0.0)), near = 1.0 - smoothstep(1.5 + uK.w * 0.5, 7.5 + uK.w, d); if (near <= 0.0) discard;
+          vec2 q = vec2(s * 0.55 + uTime * 0.7, y * 0.5 - uTime * 0.35); float n = n2(q) * 0.55 + n2(q * 2.3 + 7.0) * 0.3 + n2(q * 5.1 - uTime * 0.6) * 0.15; float veil = smoothstep(0.34, 0.86, n + 0.32 * (1.0 - y / uK.z)) * (1.0 - smoothstep(0.35, 1.0, y / uK.z)); float cam = smoothstep(0.25, 1.6, distance(vW, uCamPos)); veil *= smoothstep(0.04, 0.62, abs(dot(normalize(${face}), normalize(vW - uCamPos)))); /* seen along its face a sheet shows its edge */ if (uP.w > 0.0) veil *= smoothstep(uP.w - 0.1, uP.w + 0.9, y + 0.5 * n); // no hard line where a long straight wall meets the ground
+          vec3 amb = max(uSH[0].rgb, vec3(0.0)), sun = uSunColor * (0.16 + 0.35 * pow(max(dot(normalize(vW - uCamPos), uSunDir), 0.0), 4.0)); vec3 c = vec3(0.62, 0.47, 0.32) * (amb + sun) * 0.55; outColor = vec4(c, veil * near * cam * uK.x * 0.62); }` });
 
 export class Remains {
   constructor(G, rng, onClatter) {
@@ -71,18 +80,11 @@ export class Remains {
 
   // ---------------------------------------------------------------- the wall of dust
   raise(x, y, z, r) {
-    if (!this.wall) { const g = new THREE.CylinderGeometry(1, 1, 1, 72, 1, true).translate(0, 0.5, 0); this.wall = new THREE.Mesh(g, glslMat({ side: THREE.DoubleSide, uniforms: { uP: { value: new THREE.Vector4() }, uK: { value: new THREE.Vector4() } },
-      vertexShader: 'out vec3 vW; out vec3 vL; void main() { vec4 w = modelMatrix * vec4(position, 1.0); vW = w.xyz; vL = position; gl_Position = uProjJ * uView * w; }',
-      fragmentShader: `in vec3 vW; in vec3 vL; uniform vec4 uP; uniform vec4 uK; // uP player xyz, uK: strength, radius, height, -
-        float h2(vec2 p) { p = fract(p * vec2(0.1031, 0.1030)); p += dot(p, p.yx + 33.33); return fract((p.x + p.y) * p.x); }
-        float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h2(i), h2(i + vec2(1, 0)), f.x), mix(h2(i + vec2(0, 1)), h2(i + vec2(1, 1)), f.x), f.y); }
-        void main() { float a = atan(vL.x, vL.z), y = vL.y * uK.z, s = a * uK.y; float d = distance(vW, uP.xyz + vec3(0.0, 1.0, 0.0)), near = 1.0 - smoothstep(1.5, 7.5, d); if (near <= 0.0) discard;
-          vec2 q = vec2(s * 0.55 + uTime * 0.7, y * 0.5 - uTime * 0.35); float n = n2(q) * 0.55 + n2(q * 2.3 + 7.0) * 0.3 + n2(q * 5.1 - uTime * 0.6) * 0.15; float veil = smoothstep(0.34, 0.86, n + 0.32 * (1.0 - y / uK.z)) * (1.0 - smoothstep(0.35, 1.0, y / uK.z)); float cam = smoothstep(0.25, 1.6, distance(vW, uCamPos));
-          vec3 amb = max(uSH[0].rgb, vec3(0.0)), sun = uSunColor * (0.16 + 0.35 * pow(max(dot(normalize(vW - uCamPos), uSunDir), 0.0), 4.0)); vec3 c = vec3(0.62, 0.47, 0.32) * (amb + sun) * 0.55; outColor = vec4(c, veil * near * cam * uK.x * 0.62); }` })); this.wall.layers.set(1); this.wall.frustumCulled = false; this.wall.renderOrder = 4; this.root.add(this.wall); }
+    if (!this.wall) { const g = new THREE.CylinderGeometry(1, 1, 1, 72, 1, true).translate(0, 0.5, 0); this.wall = new THREE.Mesh(g, dustMat()); this.wall.layers.set(1); this.wall.frustumCulled = false; this.wall.renderOrder = 4; this.root.add(this.wall); }
     this.wall.position.set(x, y - 0.6, z); this.wall.scale.set(r, 4.2, r); this.wall.material.uniforms.uK.value.set(0, r, 4.2, 0); this.wall.visible = true; this.want = 1;
   }
   lower() { this.want = 0; }
-  _sealing(dt, p) { const w = this.wall; if (!w?.visible) return; const u = w.material.uniforms; u.uK.value.x += clamp(this.want - u.uK.value.x, -dt * 0.8, dt * 0.8); if (p) u.uP.value.set(p.pos.x, p.pos.y, p.pos.z, 0); if (!this.want && u.uK.value.x < 0.01) w.visible = false; }
+  _sealing(dt, p) { const w = this.wall; if (!w?.visible) return; const u = w.material.uniforms; u.uK.value.x += clamp(this.want - u.uK.value.x, -dt * 0.8, dt * 0.8); if (p) u.uP.value.set(p.pos.x, p.pos.y, p.pos.z, 0.6); if (!this.want && u.uK.value.x < 0.01) w.visible = false; }
   clear() { for (const d of this.drops) { d.on = false; if (d.o) d.o.visible = false; } if (!this.built) return; for (let i = 0; i < MOUNDS; i++) { this.mounds[i].on = false; this.moundMesh.setMatrixAt(i, ZERO); } this.moundMesh.instanceMatrix.needsUpdate = true; for (const m of this.motes) m.t = 9; this.lower(); }
 }
 void abs;

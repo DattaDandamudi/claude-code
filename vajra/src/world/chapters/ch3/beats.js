@@ -102,14 +102,15 @@ export const beats = [
     async run(S) {
       const G = S.G, st = stage(), A = REAR.arena, y = A.y; st.forged = true; G.enemies?.prepare?.({ husk: 8, brute: 1, spitter: 2 }); st.setGate('porch', true, S.fast || S.resumed ? 0 : 3);
       if (S.resumed !== 'ch3_quiet') { S.music('forge', { fade: 3 }); // his hammers go with her to the porch; the fight takes over there
-        S.objective('obj.ch3.leave', { at: [-15.6, MANDAPA.y, -350.4] }); await S.first(S.reach('ch3.porch'), S.reach('ch3.rear')); S.objective('obj.ch3.leave', { at: [A.x, y, -356] }); await S.reach('ch3.rear'); S.unlock('rudra'); G.player?.addTejas?.(100); let wind = false, storm = false; S.on('astra:cast', (e) => { if (e?.id === 'vayu') wind = true; }); S.on('rudra:start', () => { storm = true; });
-        S.spawnTask(async () => { await S.wait(2.5); await S.tutorial('tut.vayu', () => wind, { action: 'astra:vayu', max: 25 }); });
-        S.spawnTask(async () => { await S.until(() => (G.player?.ojas ?? 0) >= (G.player?.maxOjas ?? 100) - 0.5, { max: 180, hint: 'wait' }); await S.tutorial('tut.rudra', () => storm, { action: 'rudra', max: 20 }); });
+        S.objective('obj.ch3.leave', { at: [-15.6, MANDAPA.y, -350.4] }); await S.first(S.reach('ch3.porch'), S.reach('ch3.rear')); S.objective('obj.ch3.leave', { at: [A.x, y, -356] }); await S.reach('ch3.rear'); S.unlock('rudra'); G.player?.addTejas?.(100); let wind = false, storm = false, over = false; S.on('astra:cast', (e) => { if (e?.id === 'vayu') wind = true; }); S.on('rudra:start', () => { storm = true; });
+        S.spawnTask(async () => { await S.wait(2.5); await S.tutorial('tut.vayu', () => wind || over, { action: 'astra:vayu', max: 25 });
+          // the wind first, it is the new thing in her hand; then the storm, when it is full
+          await S.until(() => over || (G.player?.ojas ?? 0) >= (G.player?.maxOjas ?? 100) - 0.5, { max: 180, hint: 'wait' }); if (!over) await S.tutorial('tut.rudra', () => storm || over, { action: 'rudra', max: 20 }); });
         const ring = (n, r, a0, type = 'husk') => Array.from({ length: n }, (_, i) => { const a = a0 + i / n * PI * 2; return { type, pos: [A.x + Math.sin(a) * r, y, A.z + Math.cos(a) * r], yaw: a + PI }; });
         // this one is the reward, not the exam: every wave she clears gives back breath and fire, and the storm is hers by the second
         S.on('encounter:wave', (e) => { if (e?.id !== 'ch3_rear' || !e.wave) return; const P = G.player; P?.heal?.(45); P?.addTejas?.(100); P?.addOjas?.(e.wave === 1 ? 60 : 200); });
-        await S.encounter({ id: 'ch3_rear', arena: A, seal: true, waves: [{ at: 'start', spawns: ring(4, 7, 0.3) }, { at: 'cleared', spawns: [...ring(5, 7.5, 1.1), { type: 'spitter', pos: [A.x - 7.5, y, A.z - 5], yaw: 1 }] }, { at: 'cleared', spawns: [{ type: 'brute', pos: [A.x, y, A.z - 7.5], yaw: 0 }, ...ring(3, 7.5, 0.8)] }] });
-        S.checkpoint('ch3_quiet', { pos: [-22, y, -370], yaw: PI });
+        S.objective(null); /* the gate is shut until they lie still: nothing on the screen sends her there */ await S.encounter({ id: 'ch3_rear', arena: A, seal: true, waves: [{ at: 'start', spawns: ring(4, 7, 0.3) }, { at: 'cleared', spawns: [...ring(5, 7.5, 1.1), { type: 'spitter', pos: [A.x - 7.5, y, A.z - 5], yaw: 1 }] }, { at: 'cleared', spawns: [{ type: 'brute', pos: [A.x, y, A.z - 7.5], yaw: 0 }, ...ring(3, 7.5, 0.8)] }] });
+        over = true; S.checkpoint('ch3_quiet', { pos: [-22, y, -370], yaw: PI });
       }
       S.music('explore'); S.objective('obj.ch3_forge', { at: [-6, y, -379] }); await S.reach('ch3.gatecourt'); await stroke(S); st.hammer(false); // one last blow, and then nothing
       S.objective('obj.ch3_forge', { at: [0, 12, -384] }); S.spawnTask(async () => { await S.wait(4); await S.say('ch3.ara.06'); }); await S.all(S.reach('ch3.north'), S.wait(6.8));

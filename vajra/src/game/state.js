@@ -27,6 +27,8 @@ export default class State {
     const G = this.G, p = G.params, beat = p?.get?.('beat'), run = beat ? () => G.quest?.goto(beat) : p?.get?.('story') === '1' ? () => G.quest?.begin(1) : null;
     if (run) { if (G.harness) this.set('playing'); this._enter(run, 'debug'); return; } if (G.harness && p?.get?.('menu') !== '1') { this.set('playing'); return; } this._menu(true);
   }
+  /** A scene that takes her hands. A passive one (sandhya) does not, and it ends without cine:end: taken for a film it left the game in 'cinematic' for good, with no goal and no reticle, after a death or a Continue before the last throw. */
+  get film() { const c = this.G.cine; return !!(c && (c.active ?? c.playing)); }
   /** The only door. */
   set(s) { if (s === this.current) return false; const prev = this.current; this.prev = prev; this.current = s; this.since = 0; this.changed = this.G.time?.frame ?? 0; this.log.push(s); if (this.log.length > 40) this.log.shift(); this.G.events.emit('game:state', { state: s, prev }); return true; }
   _load(on, chapter = 0, why = '') { const was = !!this.loading; this.loading = on ? { on: true, chapter, why } : null; if (on || was) this.G.events.emit('game:loading', { on: !!on, chapter, why }); }
@@ -45,7 +47,7 @@ export default class State {
     const G = this.G, tok = ++this.tok, quick = G.harness ? 0 : 1; try { G.input?.lock?.(); } catch { /* not in a gesture */ } this.entering = true; this.death = null; this._load(true, 0, why); if (this.current === 'paused' || this.current === 'photo') { G.paused = false; if (this.current === 'photo') this.set('playing'); }
     await this.veil.set(1, quick * (this.current === 'boot' ? 0 : why === 'checkpoint' ? 0.3 : 0.7)); if (tok !== this.tok) return false; this.vista.stop(0); G.paused = false; if (G.time) G.time._slow = G.time._hit = 0; if (G.world) { G.world.moodOnEnter = true; G.world.autoChapter = false; } if (G.player?.root) G.player.root.visible = true;
     let ok = false; try { ok = await fn(); } catch (e) { console.error('[state]', why, e); } if (tok !== this.tok) return false; this.entering = false; this._load(false); if (ok === false && !G.quest?.active) { /* active: something newer runs already, which is fine */ console.error(`[state] ${why} did not start`); if (this.current === 'boot' || this.current === 'menu') return this._menu(true), false; }
-    G.player?.setControl?.(!G.cine?.playing); this.set(G.cine?.playing ? 'cinematic' : 'playing'); await this.frames(quick * 3); if (tok === this.tok) { this.veil.set(0, quick * 0.9); this._away(); } return true;
+    const film = this.film; G.player?.setControl?.(!film); this.set(film ? 'cinematic' : 'playing'); await this.frames(quick * 3); if (tok === this.tok) { this.veil.set(0, quick * 0.9); this._away(); } return true;
   }
   /** n rendered frames from now: shaders and streams settle behind the black. */
   frames(n) { return n > 0 ? new Promise((ok) => { (this._fr ||= []).push({ n, ok }); }) : Promise.resolve(); }
@@ -65,11 +67,11 @@ export default class State {
 
   // ---------------------------------------------------------------------------------------------- pause, photo
   pause(why = 'player') { if (!LIVE.has(this.current) || this.entering) return false; this.resumeTo = this.current; this.G.paused = true; this.pausedBy = why; return this.set('paused'); }
-  resume() { const G = this.G; if (this.current !== 'paused') return false; try { G.input?.lock?.(); } catch { /* no gesture */ } G.paused = false; return this.set(this.resumeTo === 'cinematic' && G.cine?.playing ? 'cinematic' : 'playing'); }
+  resume() { const G = this.G; if (this.current !== 'paused') return false; try { G.input?.lock?.(); } catch { /* no gesture */ } G.paused = false; return this.set(this.resumeTo === 'cinematic' && this.film ? 'cinematic' : 'playing'); }
   /** She looked away while the scene was being set: wait for her. */
   _away() { if (!this.G.harness && typeof document !== 'undefined' && (document.hidden || document.hasFocus?.() === false)) this.pause('blur'); }
   togglePause() { return this.current === 'paused' ? this.resume() : this.pause(); }
-  photo(on = this.current !== 'photo') { const G = this.G; if (on) { if (!LIVE.has(this.current) && this.current !== 'paused') return false; if (this.current !== 'paused') this.resumeTo = this.current; G.paused = true; return this.set('photo'); } if (this.current !== 'photo') return false; G.paused = false; try { G.input?.lock?.(); } catch { /* no gesture */ } return this.set(G.cine?.playing ? 'cinematic' : 'playing'); }
+  photo(on = this.current !== 'photo') { const G = this.G; if (on) { if (!LIVE.has(this.current) && this.current !== 'paused') return false; if (this.current !== 'paused') this.resumeTo = this.current; G.paused = true; return this.set('photo'); } if (this.current !== 'photo') return false; G.paused = false; try { G.input?.lock?.(); } catch { /* no gesture */ } return this.set(this.film ? 'cinematic' : 'playing'); }
 
   // ---------------------------------------------------------------------------------------------- death
   _die() { if (this.death || this.current === 'menu' || this.current === 'credits' || this.current === 'boot') return; if (this.current === 'paused' || this.current === 'photo') this.G.paused = false; this.death = { t: 0, n: 0 }; this.G.time?.slow?.(DEATH.slow, DEATH.slowFor); this.set('dead'); }
@@ -77,7 +79,7 @@ export default class State {
   _dying(real) {
     const D = this.death; D.t += real; if (D.n === 0 && D.t >= DEATH.dark) { D.n = 1; this.veil.set(1, DEATH.close); }
     if (D.n === 1 && D.t >= DEATH.back) { D.n = 2; const q = this.G.quest, go = q?.active || q?.cp ? q.restart() : Promise.resolve(this._standUp()); Promise.resolve(go).catch((e) => { console.error('[state] restart', e); this._standUp(); }).then(() => { if (this.death === D) D.n = 3; }); }
-    if (D.n === 3 && D.t >= DEATH.hands) { this.death = null; this.lastDeath = +D.t.toFixed(2); this.G.player?.setControl?.(!this.G.cine?.playing); this.set(this.G.cine?.playing ? 'cinematic' : 'playing'); this.veil.set(0, DEATH.open); this._away(); }
+    if (D.n === 3 && D.t >= DEATH.hands) { this.death = null; this.lastDeath = +D.t.toFixed(2); const film = this.film; this.G.player?.setControl?.(!film); this.set(film ? 'cinematic' : 'playing'); this.veil.set(0, DEATH.open); this._away(); }
   }
 
   update() {

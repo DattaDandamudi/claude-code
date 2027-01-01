@@ -22,7 +22,8 @@ export function pavilion(K, ctx) {
   ctx.galleryGlow = W.light({ type: 'point', pos: [0, y + 2.3, -205.6], color: GOLD, intensity: 12, radius: 12, flicker: 0.35, priority: 14, source: 0.5, on: false });
   // the lamp to rest at
   const [rx, ry, rz] = GAL.rest; K.p('kit_statues/lotus_pedestal', rx, y + 0.02, rz, 0, { scale: [0.7, 0.78, 0.7], tint: red }); ctx.rest = rest(K, ctx, 0, [rx, ry, rz]);
-  void PAV; void FLOOR;
+  // the arcade at the foot has no floor in the collision of its piece: whoever looks at the pots in there must not fall out of the world
+  K.solid([-12.6, 12.6, FLOOR - 1.2, FLOOR + 0.01, -209, -200.2], { id: 'ch2.arcade' }); void PAV;
 }
 /** A larger bowl on a stand. Kneel, and it gives back what was lost. */
 export function rest(K, ctx, i, [x, y, z]) {

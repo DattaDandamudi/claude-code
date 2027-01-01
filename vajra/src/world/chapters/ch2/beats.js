@@ -42,8 +42,8 @@ export const beats = [
         await cine(S, 'baori_reveal', async () => { S.objective(null); const g = glide(S, [[[0, 1.5, -149.5], [0, 1.2, -170], 42], [[0, 2.6, -156.2], [0, -9, -196], 50], [[-3.5, 1.2, -159.5], [2, -13, -194], 56]], 12); g.catch(() => {}); await S.wait(4.5); await S.say('ch2.ara.01'); await S.wait(0.8); await S.say('ch2.dad.01'); await g; });
         S.checkpoint('ch2_look', { pos: [0, 0.05, -154.4], yaw: PI });
       }
-      S.objective('obj.ch2.descend', { at: [0, -4, -158] }); S.spawnTask(async () => { await S.wait(2); await S.tutorial('tut.photo', () => G.state?.photoOn || G.photo?.on, { hint: 'wait', max: 7 }); });
-      await S.reach('ch2.down'); S.spawnTask(() => S.say('ch2.dad.02')); await S.wait(1.5);
+      S.objective('obj.ch2.descend', { at: [0, -4, -158] }); stage()?.road(false); S.spawnTask(async () => { await S.wait(2); await S.tutorial('tut.photo', () => G.state?.photoOn || G.photo?.on, { hint: 'wait', max: 7 }); });
+      await S.until(() => (G.player?.pos?.y ?? -9) < -2.8, { at: [0, -4, -158], hint: 'go:0,-4,-158' }); /* down any of the four walls */ S.spawnTask(() => S.say('ch2.dad.02')); await S.wait(1.5);
     },
   },
   // ------------------------------------------------------------------ four fires, in any order; each asks for more than the last
@@ -63,8 +63,10 @@ export const beats = [
       // never without breath for the fire: standing at a cold pillar fills it
       S.spawnTask(async () => { for (;;) { await S.wait(0.5); if (st.pillars.some((p) => !p.lit && near(G, p.pos, 7)) && (G.player?.tejas ?? 100) < 30) G.player?.addTejas?.(6); } });
       const woken = async (id, n) => {
-        const back = PLACES[id].back; S.flag('ch2.lit', litIds()); await S.wait(1.3);
-        await S.encounter({ id: 'ch2_fire_' + n, arena: AREA[id], seal: true, waves: waves(id, n, G) }); S.music('explore'); G.player?.addTejas?.(30); S.checkpoint('ch2_fire_' + n, { pos: back.slice(0, 3), yaw: back[3] });
+        const back = PLACES[id].back, A = AREA[id], by = (k) => { const q = G.player?.pos; return !q || (Math.hypot(q.x - A.x, q.z - A.z) < A.r + k && Math.abs(q.y - A.y) < 7); }, here = () => S.objective('obj.ch1.husks', { at: back.slice(0, 3) }); S.flag('ch2.lit', litIds()); await S.wait(1.3);
+        if (!by(-0.6)) { here(); await S.until(() => by(-0.6), { at: back.slice(0, 3), hint: `go:${back.slice(0, 3)}` }); } // lit from afar, with a burning bone: they wait for her there
+        let on = true; S.spawnTask(async () => { while (on) { await lurk(S, () => !on || !by(1)); if (on) here(); await lurk(S, () => !on || by(1)); } });
+        await S.encounter({ id: 'ch2_fire_' + n, arena: A, seal: true, waves: waves(id, n, G) }); on = false; S.music('explore'); G.player?.addTejas?.(30); S.flag('ch2.lit', litIds()); S.checkpoint('ch2_fire_' + n, { pos: back.slice(0, 3), yaw: back[3] });
       };
       while (st.lit < total) {
         const was = new Set(litIds()), p = goal(), stand = PLACES[p.id].stand, got = () => st.pillars.find((q) => q.lit && !was.has(q.id));
@@ -83,7 +85,7 @@ export const beats = [
     setup() { stage()?.set({ lit: 4, gallery: true }); },
     async run(S) {
       const G = S.G, st = stage(); if (!(G.player?.pos?.y < FLOOR + 3)) S.teleport([0, FLOOR, -174], PI); S.objective('obj.ch2.shushna', { at: [0, FLOOR, -194] }); const arena = { x: 0, y: FLOOR, z: CZ }; G.boss?.prepare?.('shushna', { arena, pos: [0, FLOOR, -196.1], yaw: 0 })?.catch?.((e) => { if (e?.name !== 'Abort') console.warn('[ch2] shushna', e.message); }); for (const r of [0, 2]) G.world.triggers?.uses?.get('ch2.rest.' + r)?.enable(false); S.cleanup(() => { for (const r of [0, 2]) G.world.triggers?.uses?.get('ch2.rest.' + r)?.enable(true); });
-      if (!S.resumed) await cine(S, 'shushna_intro', async () => { const g = glide(S, [[[-7.5, -21.6, -176], [0, -22.4, -196], 42], [[-3.5, -22.9, -181.5], [0, -21.6, -196.5], 36], [[4.5, -22.6, -186], [0, -21.2, -196.5], 40]], 11); g.catch(() => {}); await S.wait(0.8); await S.say('shushna.kindling'); await S.wait(0.5); await S.say('shushna.stayed'); await S.wait(0.4); await S.say('ch2.ara.04'); await g; });
+      if (S.resumed !== 'ch2_kindled') { await cine(S, 'shushna_intro', async () => { const g = glide(S, [[[-7.5, -21.6, -176], [0, -22.4, -196], 42], [[-3.5, -22.9, -181.5], [0, -21.6, -196.5], 36], [[4.5, -22.6, -186], [0, -21.2, -196.5], 40]], 11); g.catch(() => {}); await S.wait(0.8); await S.say('shushna.kindling'); await S.wait(0.5); await S.say('shushna.stayed'); await S.wait(0.4); await S.say('ch2.ara.04'); await g; }); S.checkpoint('ch2_kindled', { pos: [0, FLOOR, -174], yaw: PI }); }
       let told = false; const rule = () => { if (told) return; told = true; S.spawnTask(() => S.say('ch2.dad.06')); }; S.on('boss:open', (e) => { if (e?.part === 'ribs') rule(); }); S.spawnTask(async () => { await S.wait(25); rule(); });
       await S.boss('shushna', { arena: { ...arena, lamps: undefined }, lamps: st.floor.map((f) => ({ pos: f.pos, handle: f.handle })), intro: false }); told = true; for (const f of st.floor) f.handle.light(0.6);
     },
@@ -99,10 +101,10 @@ export const beats = [
         G.water?.ripple?.({ x: 0, z: CZ + 6.7 }, 0.08, 0.3); await S.wait(0.6); P.gush = true; await S.say('ch2.ara.06'); await S.wait(1); S.unlock('varuna'); G.player?.heal?.(999); S.sfx('astra_varuna', { pos: new G.THREE.Vector3(0, FLOOR, CZ) }); P.start(); await cine(S, 'pool_rises', async () => { await glide(S, [[[3.2, -22.7, -175.6], [-1, -24.6, -184], 46], [[8.5, -20.5, -173.5], [-3, -23.5, -190], 50], [[16, -15, -168], [-4, -20, -194], 52]], 8); }); S.checkpoint('ch2_rising', { pos: [0, FLOOR, -173.4], yaw: PI });
       }
       // she climbs, it follows; where she waits, it carries her
-      P.set('rising'); P.start(); S.music('explore'); S.cleanup(() => { if (!S.fast) P.rising = true; }); S.spawnTask(async () => { await lurk(S, () => P.level > FLOOR + 0.35); await S.say('ch2.ara.07'); await S.say('ch2.dad.09'); await S.wait(6); await S.tutorial('tut.varuna', () => false, { action: 'astra:varuna', max: 8 }); });
+      P.set('rising'); P.start(); stage()?.road(true); S.music('explore'); S.cleanup(() => { if (!S.fast) P.rising = true; }); S.spawnTask(async () => { await lurk(S, () => P.level > FLOOR + 0.35); await S.say('ch2.ara.07'); await S.say('ch2.dad.09'); await S.wait(6); await S.tutorial('tut.varuna', () => false, { action: 'astra:varuna', max: 8 }); });
       const up = [[-12.2, -23.8, -188], [-17.4, -20, -188], [-20, -16, -183], [-22.5, -12, -190], [-25, -8, -195], [-27.4, -4, -200], [-6, -4, -209]]; void up;
       S.objective('obj.ch2.climb', { at: [0, -4, -207.5] }); await S.until(() => { const q = G.player?.pos; return !q || q.y > -4.6; }, { at: [0, -4, -207.5], hint: 'go:0,-4,-207.5' });
-      S.objective('obj.ch2.leave', { at: [0, 0.3, -221] }); await S.reach('ch2.exit'); S.objective(null); if (S.fast) P.set('high');
+      S.objective('obj.ch2.leave', { at: [0, 0.3, -221] }); await S.until(() => { const q = G.player?.pos; return !q || (q.z < -218.8 && q.y > -2.4); }, { at: [0, 0.3, -221], hint: 'go:0,0.3,-221' }); S.objective(null); if (S.fast) P.set('high');
     },
   },
 ];

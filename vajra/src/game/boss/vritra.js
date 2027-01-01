@@ -23,6 +23,7 @@ import Spine, { LEN, RING, SAMPLES, railPoint, girth } from './vritra/spine.js';
 import Body from './vritra/body.js';
 import Head from './vritra/head.js';
 import { Rocks, Streams, Breath, Colliders } from './vritra/props.js';
+import { lay, bump } from '../../world/chapters/ch4/hill.js';
 
 const { Vector3: V3, Quaternion: Q4, Matrix4: M4 } = THREE, _a = new V3(), _b = new V3(), _c = new V3(), _d = new V3(), _e = new V3(), _q = new Q4(), _m = new M4(), _n = [0, 0, 0], UP = new V3(0, 1, 0), FR = {}, NEAR = {};
 const GULP = 15, DEEP = 26, C0 = new V3(RING.x, RING.y, RING.z), R0 = 37.5, ang = (p) => Math.atan2(p.z - RING.z, p.x - RING.x), rad = (p) => Math.hypot(p.x - RING.x, p.z - RING.z), at = (a, r, y, out) => out.set(RING.x + Math.cos(a) * r, RING.y + y, RING.z + Math.sin(a) * r);
@@ -276,7 +277,11 @@ export default class Vritra extends BossActor {
     yield 1.2; // and lets go. Stone runs up him from the tail, and where it has passed there is water
     rel('unwind'); this.frame({ subject: this.camSubj, distance: 10.5, height: 3.6, fov: 64, weight: 0.8 }); this._air({ mist: 0.010, haze: 0.6 }, 8); this.cue('stone'); this._mood('ch4_release', 10); E.emit('world:rain', { k: 0.35 }); try { this.G.world?.regrow?.(1, 16); this.G.weather?.set?.('release', 8); } catch { /* not built */ } this.petrify = 184; this.moss = 0; t = 0; const T = 11; this.ground = 0; let rained = false;
     while (t < T) { t += STEP; const k = t / T; this.petrify = lerp(184, -12, smooth(k * 0.55 + 0.45 * k * k)); this.river = lerp(1, 0.15, k); this.face.skin = 1 - k; this.face.throat = 0.5 * (1 - k); this.calmK = 1 - k; this.h.w = 1; freed ||= { rivers: null }; freed.rivers = this.R7; if (k > 0.1 && this.R7 && !this.flood) { this.flood = true; try { if (!(this.R7.t >= 0)) this.R7.release?.(26); } catch (e) { warnOnce('vritra.release', e); } } for (let i = 0; i < 7; i++) if (k > 0.10 + i * 0.11 && this.mouths[i] < 2) { this.mouths[i] = 2; this._fallAt(i); this.cue('river', { pos: _b.clone() }); this.shake(0.3, 0.5, 9); this.mist ||= []; this.mist.push(this.fx.attach('waterfall_mist', _b.clone(), { scale: 1.5 })); } if (k > 0.5 && !rained) { rained = true; E.emit('world:rain', { k: 1 }); } if (Math.floor(t * 5) !== Math.floor((t - STEP) * 5)) { this.shake(0.10, 0.4, 7); rel('stone', k); } yield; }
-    this.petrify = -40; this.calmK = 0; this.frozen = true; this.river = 0; this.face.skin = this.face.throat = 0; rel('done', 1); yield* this.cine('release'); yield 1.5;
+    this.petrify = -40; this.calmK = 0; this.frozen = true; this.river = 0; this.face.skin = this.face.throat = 0; rel('done', 1); yield* this.cine('release'); this.lieDown(); yield 1.5;
+  }
+  /** In the fight he shuts the only way down. Now that he is stone he lies as the hill does after a Continue: the stair free, and something one can walk round. The release asks for it on a cut, when nobody looks his way. */
+  lieDown() {
+    if (this.lain || !this.frozen) return; this.lain = true; const S = this.spine, H = this.h, L = lay(S); H.p.copy(L.pos); H.p0.copy(L.pos); H.d.copy(L.dir); H.q0.copy(L.q); H.q1.copy(L.q); S.fresh = true; S.sample(1, this.scratch); this.pos.copy(H.p).addScaledVector(H.d, 4); this.pos.y -= 1.7; this._woundsAt(); this._gullet(); this._falls = null; this._drawn = false; this.coll?.dispose(); this.coll = null; bump(this.G, S, L);
   }
   *after() { this.moss = Math.min(1, (this.moss || 0) + 1 / 40); yield 1; }
 
@@ -366,6 +371,6 @@ export default class Vritra extends BossActor {
     // the break in the storm, north-west of the ring where the moon is: from behind, it draws his edges
   }
   _set1(l, p, k) { if (!l) return; if (Math.abs((l._k ?? -1) - k) < 0.01 && k === 0) return; l._k = k; l.set?.({ pos: p.clone(), intensity: k }); }
-  dispose() { if (this._aired) this._air(null, 4); this._dismount(true); this.step?.remove?.(); this._reach(0); super.dispose(); const end = () => { this.body.dispose(); this.head.dispose(); }; if (this._compiling?.then) this._compiling.then(end); else end(); /* three throws when a material goes while it is being compiled */ this.rocks?.dispose(); this.streams?.dispose(); this.breath?.dispose(); this.coll?.dispose(); for (const l of this.L || []) try { l.remove?.(); } catch { /* gone */ } this.L = []; }
+  dispose() { if (this.lain) this.G.physics?.setEnabled?.('ch4.hill', false); if (this._aired) this._air(null, 4); this._dismount(true); this.step?.remove?.(); this._reach(0); super.dispose(); const end = () => { this.body.dispose(); this.head.dispose(); }; if (this._compiling?.then) this._compiling.then(end); else end(); /* three throws when a material goes while it is being compiled */ this.rocks?.dispose(); this.streams?.dispose(); this.breath?.dispose(); this.coll?.dispose(); for (const l of this.L || []) try { l.remove?.(); } catch { /* gone */ } this.L = []; }
   debugState() { const d = super.debugState(), r = (v) => +(+v).toFixed(2); d.vritra = { opened: this.opened, need: this.need, drowse: r(this.drowse), yawns: this.yawns, yawning: !!this.yawning, stage: this.stage, theta: r(wrap(this.spine.theta)), held: r(this.held), misses: this.misses, petrify: r(this.petrify), lodged: !!this.lodged, looped: !!this.looped, hot: this.hot, tiles: this.body.stats, minBend: undefined }; return d; }
 }

@@ -14,6 +14,7 @@
 import { Abort, isAbort, quietAborts } from './story/abort.js';
 import { Scope, vec } from './story/scope.js';
 import { fallback } from './story/fallback.js';
+import { Pocket } from './story/pocket.js';
 
 /** What she owns at the start of a chapter. */
 export const LOADOUT = { 1: { form: 'none', astras: [] }, 2: { form: 'asthi', astras: ['agni'] }, 3: { form: 'asthi', astras: ['agni', 'varuna'] }, 4: { form: 'vajra', astras: ['agni', 'varuna', 'vayu', 'rudra'] } };
@@ -34,9 +35,11 @@ export default class Quest {
     this.entered = new Map(); this.usedT = new Map(); this.uses = new Map(); this.usedI = new Map(); this.snap = null; this.skipFights = G.params?.get?.('skipfights') === '1'; this.importer = (ch) => import(`../world/chapters/ch${ch}.js`); this._tt = 0; this._warned = new Set(); this._cuts = 0;
   }
   init() {
-    quietAborts(); const ev = this.G.events, inc = (k) => (e) => { if (e?.id !== undefined) this[k].set(e.id, (this[k].get(e.id) || 0) + 1); }; // looked up late: a restart replaces the maps
+    quietAborts(); this.pocket = new Pocket(this.G); const ev = this.G.events, inc = (k) => (e) => { if (e?.id !== undefined) this[k].set(e.id, (this[k].get(e.id) || 0) + 1); }; // looked up late: a restart replaces the maps
     ev.on('trigger:enter', inc('entered')); ev.on('interact:use', inc('uses'));
     ev.on('player:die', () => { if (!this.active) return; this.deaths++; this.gen++; this._kill('death'); if (!this.G.state?.handlesDeath) this._auto = 2; if (this.deaths >= 3) ev.emit('assist:offer', { deaths: this.deaths, kind: 'difficulty' }); });
+    // how far she has got with a demon belongs to the checkpoint: the game says so on the screen, so it has to be true after the window was closed too
+    ev.on('boss:phase', (e) => { const c = this.cp; if (!this.active || !c || !e?.id || !(e.phase > 1) || (c.boss?.id === e.id && c.boss.phase >= e.phase)) return; c.boss = { id: e.id, phase: e.phase }; try { const d = this.G.save?.read?.(); if (d?.quest?.cp) { d.quest.cp.boss = { ...c.boss }; this.G.save.write?.({}, 'boss'); } } catch (x) { this.fail('save', x); } });
   }
 
   // ---------------------------------------------------------------------------------------------- the list of beats
@@ -48,12 +51,12 @@ export default class Quest {
   }
   async find(id) { for (let ch = 1; ch <= 4; ch++) { const L = await this.beats(ch), i = L.findIndex((b) => b.id === id); if (i >= 0) return { ch, i, beat: L[i] }; } return null; }
   /** The beat a checkpoint belongs to: its own, or one that is set while it runs (then `inner`). */
-  async findCheckpoint(id) { for (let ch = 1; ch <= 4; ch++) { const L = await this.beats(ch); for (let i = 0; i < L.length; i++) { const b = L[i], own = this._cpId(b) === id; if (own || (typeof b.run === 'function' && new RegExp(`checkpoint\\(\\s*['"\`]${String(id).replace(/\W/g, '')}['"\`]`).test(Function.prototype.toString.call(b.run)))) return { ch, i, beat: b, inner: !own }; } } return null; }
+  async findCheckpoint(id) { for (let ch = 1; ch <= 4; ch++) { const L = await this.beats(ch); for (let i = 0; i < L.length; i++) { const b = L[i], own = this._cpId(b) === id; if (own || (typeof b.run === 'function' && new RegExp(`checkpoint\\(\\s*['"\`]${String(id).replace(/\W/g, '')}['"\`]|checkpoint\\(\\s*['"\`]${String(id).replace(/\W/g, '').replace(/\d+$/, '')}['"\`]\\s*\\+`).test(Function.prototype.toString.call(b.run)))) return { ch, i, beat: b, inner: !own }; } } return null; }
   async list() { const out = []; for (let ch = 1; ch <= 4; ch++) for (const b of await this.beats(ch)) out.push({ id: b.id, chapter: ch, checkpoint: this._cpId(b) }); return out; }
   _cpId(b) { const c = b.checkpoint; return !c ? null : typeof c === 'string' ? c : c === true ? b.id : c.id || b.id; }
 
   // ---------------------------------------------------------------------------------------------- coming in
-  async begin(ch = 1) { const L = await this.beats(ch); this.cp = null; this.deaths = 0; return this._jump({ ch, i: 0, beat: L[0] }, { fresh: true, why: 'new' }); }
+  async begin(ch = 1) { const L = await this.beats(ch); this.cp = null; this.deaths = 0; if (this.G.boss?.reached) this.G.boss.reached = {}; return this._jump({ ch, i: 0, beat: L[0] }, { fresh: true, why: 'new' }); }
   async resume() {
     const d = this.G.save?.read?.(), c = d?.quest?.cp, r = (c?.beat && (await this.find(c.beat))) || (d?.quest?.id && (await this.find(d.quest.id))); this.deaths = 0;
     if (!r) return this.begin(Math.min(4, Math.max(1, d?.chapter || 1))); this.cp = c?.beat === r.beat.id ? { ...c } : null; return this._jump(r, { fresh: true, why: 'load', cp: this.cp });
@@ -73,6 +76,7 @@ export default class Quest {
     // equipment: what the story says she has here, and never less than what the save says
     const L = loadoutAt(list, base, r.ch); if (saved) { if (RANK[cp.form] > RANK[L.form]) L.form = cp.form; for (const a of cp.astras || []) if (!L.astras.includes(a)) L.astras.push(a); } this._equip(L, saved ? cp.selected : null);
     if (saved && cp.flags) { const f = this.flags(); for (const k in f) delete f[k]; Object.assign(f, cp.flags); }
+    if (saved && cp.boss && G.boss?.reached) G.boss.reached[cp.boss.id] = Math.max(G.boss.reached[cp.boss.id] || 0, cp.boss.phase);
     const own = this._where(beat), at = saved && cp.pos && (cp.inner || !own) ? { pos: cp.pos, yaw: cp.yaw } : own || this._spawn(r.ch), P = G.player;
     if (P) { const v = new G.THREE.Vector3(...at.pos), yaw = at.yaw ?? Math.PI; P.cancel?.(0); P.control = true; P.revive ? P.revive(v, yaw) : P.teleport?.(v, yaw); P.setControl?.(true); const h = saved ? cp.hero : null; if (P.tejas !== undefined) { P.tejas = Math.max(50, h?.tejas || 0); P.ojas = h?.ojas || 0; P._emitStats?.(); } G.cam?.look?.(yaw, -0.13); G.cam?.cut?.(); }
     const mood = (saved && cp.inner && cp.mood) || beat.mood || (saved && cp.mood) || null; if (mood) G.world?.mood?.(mood, 0); else if (G.world?.mood) { const M = (await import('../world/moods.js').catch(() => null))?.CHAPTER_MOOD; if (gen !== this.gen) return false; if (M?.[r.ch]) G.world.mood(M[r.ch], 0); }
@@ -145,6 +149,8 @@ export default class Quest {
   give(form) { this.G.vajra?.setForm?.(form); this.load.form = form; }
   unlock(id) { id = norm(id); if (!this.load.astras.includes(id)) this.load.astras.push(id); if (this.G.astra?.unlock) this.G.astra.unlock(id); else this.G.events.emit('astra:unlock', { id }); }
   setObjective(key, sc, o) { const vars = o.vars || (o.n !== undefined ? { n: o.n, total: o.total } : null); this.objective = key ? { key, at: o.at ?? null, vars } : null; this.G.events.emit('quest:update', { id: sc?.beat.id ?? null, step: ++this.steps, textKey: key ?? null, vars, at: o.at ? (typeof o.at === 'string' ? this.placeOf(o.at) : vec(o.at.pos || o.at)) : null }); }
+  /** Say the goal again: she ran against something that will not open yet. */
+  remind() { const o = this.objective; if (!o) return; this.G.events.emit('quest:update', { id: this.scope?.beat.id ?? null, step: this.steps, textKey: o.key, vars: o.vars, at: o.at ? (typeof o.at === 'string' ? this.placeOf(o.at) : vec(o.at.pos || o.at)) : null }); }
   placeOf(id) { const W = this.G.world?.triggers, T = W?.list?.get(id); if (T) return [T.pos[0], T.pos[1], T.pos[2]]; const I = W?.uses?.get(id); if (I) { const p = I.at?.(); if (p) return vec(p); } const S = this.G.layout?.SPAWNS?.[id]; return S ? vec(S.pos) : null; }
   _missing(w, what) { if (w.t > 2 && !w.told) { w.told = true; console.warn(`[quest] ${this.scope?.beat.id}: waiting for ${what} "${w.id}", which does not exist`); this.errors.push(`no ${what} ${w.id}`); } return false; }
   waitReach(sc, id, o) {
@@ -185,7 +191,7 @@ export default class Quest {
 
   // ---------------------------------------------------------------------------------------------- clock
   fixedUpdate(h) {
-    const s = this.scope; if (s && !s.dead) { s.step(h); if (s.fast && s.fastT > FAST_MAX && !s.dead) { this.fail(s.beat.id, new Error('fast-forward took too long, going on')); s.end('slow'); } } if (this._auto > 0 && (this._auto -= h) <= 0) { this._auto = 0; if (!this.G.state) this.restart(); }
+    this.pocket?.update(h); const s = this.scope; if (s && !s.dead) { s.step(h); if (s.fast && s.fastT > FAST_MAX && !s.dead) { this.fail(s.beat.id, new Error('fast-forward took too long, going on')); s.end('slow'); } } if (this._auto > 0 && (this._auto -= h) <= 0) { this._auto = 0; if (!this.G.state) this.restart(); }
     if ((this._tt -= h) <= 0) { this._tt = 0.25; this._aim(); }
   }
   /** The one place the player should go now, for the compass and for the bot. */

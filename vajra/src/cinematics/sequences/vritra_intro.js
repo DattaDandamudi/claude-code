@@ -12,10 +12,10 @@ export default {
     // the eye
     C.shot({ pos: [pt(3.9, 2.4, 9.2), pt(3.3, 2.1, 8.4)], look: [pt(1.5, 1.0, 4.2), pt(1.4, 1.0, 4.4)], fov: [34, 28], sec: 5.5, stop: 2.8, focus: pt(1.5, 1.0, 4.4), hand: 0.2, free: true }); yield 0.9; C.tween(1.5, (k) => { lids = 1 - 0.72 * k; }); if (f) f.skin = 0.15; C.sfx('boss_vritra_rear', { gain: 0.35, rate: 0.7 }); yield 1.9; C.tween(0.16, (k) => { lids = 0.28 + 0.72 * k; }); yield 0.2; C.tween(0.5, (k) => { lids = 1 - 0.85 * k; }); yield 0.8;
     // between them
-    if (cin) { cin.pos.set(-1.2, Y + 5.2, -569.5); cin.look.set(0, Y + 1.6, -541); cin.rate = 1.5; } C.shot({ pos: [[2.5, Y + 1.25, -537.5], [2.15, Y + 1.38, -537.9]], look: [[-0.9, Y + 3.0, -556], [-0.6, Y + 2.8, -556]], fov: [48, 45], sec: 7, stop: 5.6, focus: head, hand: 0.4, see: [head] }); yield 0.9; yield* C.say('vritra.who', 0.9);
+    if (cin) { cin.pos.set(-1.2, Y + 5.2, -569.5); cin.look.set(0, Y + 1.6, -541); cin.rate = 1.5; } C.shot({ pos: [[2.5, Y + 1.25, -537.5], [2.15, Y + 1.38, -537.9]], look: [[-0.9, Y + 3.0, -556], [-0.6, Y + 2.8, -556]], fov: [48, 45], sec: 7, stop: 5.6, focus: head, hand: 0.4, see: [head] }); yield 0.9; C.asked = true; yield* C.say('vritra.who', 0.9);
     // she does not say it
     C.shot({ pos: [H.from(-0.66, 1.32, 1.5), H.from(-0.5, 1.4, 1.26)], look: H.frame(), fov: [34, 30], sec: 4, stop: 2, focus: head, lag: 0.25, hand: 0.5, see: [head] }); C.light({ shot: true, type: 'point', pos: H.from(0.8, 1.9, 2.6).toArray(), color: [1, 0.55, 0.25], intensity: 2, radius: 5 }); H.face('frown', 0.8); yield 2.1;
     C.shot({ pos: [H.from(0.75, 1.15, -2.3), H.from(0.5, 1.5, -3.1)], look: [low, low], lag: 0.4, fov: [46, 50], sec: 5, stop: 8, focus: 20, hand: 0.5 }); const L = C.line('vritra.hold'); yield 1.2; if (cin) { cin.pos.set(-3, Y + 11.5, -577); cin.rate = 1.1; } yield L; C.sfx('boss_vritra_rear', { gain: 0.8 }); C.shake(0.35, 1.2, 8); yield 0.8;
   },
-  end(C, { skipped }) { const b = C.boss('vritra') || C.G.boss?.active; if (b) { b.cinema = null; if (b.face) { b.face.lids = 0.1; } } if (b && !skipped) b.introSeen = true; if (!C.opts.fast && !(Math.hypot(C.G.player.pos.x, C.G.player.pos.z + 560) < 31)) C.settle([0, Y, -541], PI); },
+  end(C, { skipped }) { const b = C.boss('vritra') || C.G.boss?.active; if (b) { b.cinema = null; if (b.face) { b.face.lids = 0.1; } } if (b && (!skipped || C.asked)) b.introSeen = true; /* he asks once */ if (!C.opts.fast && !(Math.hypot(C.G.player.pos.x, C.G.player.pos.z + 560) < 31)) C.settle([0, Y, -541], PI); },
 };

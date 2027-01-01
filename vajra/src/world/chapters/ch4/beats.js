@@ -44,12 +44,13 @@ export const beats = [
     setup() { climb(false); ctx.coil?.reset(false); },
     async run(S) {
       const G = S.G; climb(false); ctx.coil?.reset(false); ctx.hush?.(); S.objective(null); S.music('silence');
-      let n = 0, phase = 1; const goal = () => { if (phase === 1) S.objective(n ? 'obj.ch4.rivers.n' : 'obj.ch4.rivers', { at: [ARENA.x, ARENA.y, ARENA.z], n, total: 7 }); else if (phase === 2) S.objective('obj.ch4.yawn', { at: [ARENA.x, ARENA.y, ARENA.z] }); };
-      S.on('vritra:wound', (e) => { n = e?.opened ?? n + 1; if (e?.need) { S.objective('obj.ch4.rivers.n', { at: [ARENA.x, ARENA.y, ARENA.z], n, total: e.need }); } else goal(); });
-      S.on('boss:phase', (e) => { if (e?.id && e.id !== 'vritra') return; phase = e?.phase ?? e?.n ?? phase; if (phase === 2) S.spawnTask(async () => { await S.wait(1); await S.say('ch4.ara.04'); }); if (phase >= 3) S.objective(null); else goal(); });
+      let n = 0, need = 5, phase = (S.resumed && G.settings?.get?.('gameplay.difficulty') !== 'tapas' && G.boss?.reached?.vritra) || 1; /* back after a fall: he goes on where he was, and so does the goal */ const goal = () => { if (phase === 1) S.objective(n ? 'obj.ch4.rivers.n' : 'obj.ch4.rivers', { at: [ARENA.x, ARENA.y, ARENA.z], n: Math.min(n, need), total: need }); else if (phase === 2) S.objective('obj.ch4.yawn', { at: [ARENA.x, ARENA.y, ARENA.z] }); };
+      S.on('vritra:wound', (e) => { n = e?.opened ?? n + 1; need = e?.need || need; goal(); }); // a blow too many while he is already rearing back counts for nothing
+      const hush = (max = 9) => S.until(() => !G.dialogue?.speaking, { max, hint: 'wait' }); // she answers him: she lets him finish first
+      S.on('boss:phase', (e) => { if (e?.id && e.id !== 'vritra') return; phase = e?.phase ?? e?.n ?? phase; if (phase === 2) S.spawnTask(async () => { await S.wait(1); await hush(); await S.say('ch4.ara.04'); }); if (phase >= 3) S.objective(null); else goal(); });
       S.on('vritra:sandhya', (e) => { if (e?.stage === 'ready') S.objective('obj.ch4.throw'); else if (e?.stage === 'struck') S.objective(null); });
       S.on('vritra:thunder', (e) => { if (e?.n === 2) S.spawnTask(async () => { await S.wait(1.6); await S.say('indra.kind'); }); }); // he answers from inside
-      let told = false; S.on('vritra:hold', (e) => { if (!told && (e?.k ?? 0) > 0.45) { told = true; S.say('ch4.ara.05').catch(() => {}); } });
+      let told = false; S.on('vritra:hold', (e) => { if (!told && (e?.k ?? 0) > 0.45) { told = true; S.spawnTask(async () => { await hush(); await S.say('ch4.ara.05'); }); } });
       if (!S.resumed) await cine(S, 'summit_reveal', async () => { S.control(false); await S.wait(0.6); await S.say('ch4.dad.01'); S.control(true); }); goal();
       await S.boss('vritra', { arena: ARENA }); S.objective(null);
     },

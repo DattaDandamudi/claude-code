@@ -6,11 +6,14 @@ const PI = Math.PI;
 export function stair(K) {
   const R = K.r; for (const [i, s, run, a, b] of FLIGHTS) K.flight(LEG[i], s, run, a, b, WIDE);
   const D = (i, s0, s1, w, y, o) => K.deck(LEG[i], s0, s1, -w, w, y, o);
+  // The second paving of a corner ends where the head of the flight below begins: it used to lie over the top steps, and she ran into its edge, knee high, and stood still.
+  // It has dice of its own, and the throws of the longer one are still spent first: nothing else on the mountain moves.
+  const E = (i, was, s0, ...a) => { const { r, masonry, box } = K; K.masonry = K.box = () => null; D(i, was, ...a); K.masonry = masonry; K.box = box; K.r = r.fork(i); D(i, s0, ...a); K.r = r; };
   // ---- built landings. Corners are two pavings that meet, one a finger higher than the other
   D(0, 10.0, 14.5, 3.6, 15.0); D(0, 19.5, 26.6, 3.8, 17.7); D(1, -3, 2.9, 3.8, 17.726, { walls: 'lr' });
-  D(1, 7.7, 11.9, 3.5, 20.8); D(1, 16.9, 20.9, 3.5, 23.95); D(1, 25.9, 35.6, 5.0, 27.1, { name: 'first terrace' }); D(2, -5, 4.3, 4.6, 27.126, { walls: 'lr', name: 'first terrace' });
+  D(1, 7.7, 11.9, 3.5, 20.8); D(1, 16.9, 20.9, 3.5, 23.95); D(1, 25.9, 35.6, 5.0, 27.1, { name: 'first terrace' }); E(2, -5, -2.35, 4.3, 4.6, 27.126, { walls: 'lr', name: 'first terrace' });
   D(2, 9.3, 11.4, 3.3, 30.33); D(2, 16.4, 18.5, 3.3, 33.57);
-  D(3, 11.1, 13.2, 3.3, 39.55); D(3, 18.05, 20.2, 3.3, 42.3); D(3, 25.0, 34.0, 4.5, 45.05, { name: 'fourth corner' }); D(4, -4.4, 3.3, 4.5, 45.076, { walls: 'lr', name: 'fourth corner' });
+  D(3, 11.1, 13.2, 3.3, 39.55); D(3, 18.05, 20.2, 3.3, 42.3); D(3, 25.0, 34.0, 4.5, 45.05, { name: 'fourth corner' }); E(4, -4.4, -1.4, 3.3, 4.5, 45.076, { walls: 'lr', name: 'fourth corner' });
   D(4, 8.1, 10.35, 3.6, 48.0); D(4, 15.15, 17.4, 3.6, 50.95); D(4, 22.2, 28.4, 4.0, 53.9); D(5, -3, 3.3, 4.0, 53.926, { walls: 'lr' });
   D(5, 8.3, 13.7, 4.3, 56.95, { name: 'last landing' }); D(5, 18.5, 24.5, 4.6, 60.03, { name: 'arrival', walls: 'flr' });
   foot(K); slope(K); terrace(K); crack(K); ledge(K); crest(K); arrival(K); hem(K);
