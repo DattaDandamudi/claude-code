@@ -29,7 +29,7 @@ def marker(): n = N(.004); return np.hanning(n) * np.sin(2 * np.pi * 1500 * (T(n
 MIX = {'step_': -9, 'anklet': -10, 'foley_': -6, 'jump': -5, 'land_soft': -4, 'dodge': -3, 'roll': -5, 'cloth_flap': -5, 'breath_effort': -6, 'breath_hurt': -2, 'guard_up': -7, 'leather': -6, 'swing_light': -3, 'hit_bone': -3, 'hit_clay': -1.5, 'heal': -2,
        'husk_step': -8, 'husk_rasp': -4, 'husk_rattle': -5, 'husk_attack': -2, 'husk_wake': -1, 'brute_step': -5, 'brute_breath': -4, 'spitter_splat': -2, 'clatter': -3, 'debris_small': -4, 'hoof_scrape': -3, 'boss_shushna_step': -3, 'boss_yantra_step': -3,
        'boss_vritra_roar': 4, 'boss_vritra_sandhya': 2, 'boss_vritra_yawn': 2, 'boss_shushna_roar': 2, 'brute_roar': 1.5, 'thunder_near': 5, 'thunder_mid': 4, 'thunder_far': 3, 'gate_stone': 4, 'ui_confirm': -5, 'ui_back': -5, 'ui_close': -4, 'ui_page': -6, 'ui_deny': -4, 'ui_open': -2}
-def trim(id): return MIX.get(id) if id in MIX else next((v for k, v in MIX.items() if k[-1] == '_' and id.startswith(k)), 0)
+def mix_db(id): return MIX.get(id) if id in MIX else next((v for k, v in MIX.items() if k[-1] == '_' and id.startswith(k)), 0)
 def pack(bank):
     S = [s for s in SOUNDS.values() if s['bank'] == bank and os.path.exists(f'{TK}/{s["id"]}.0.wav')]; ch = max(s['ch'] for s in S); q = kit.SETS.get(bank, {}).get('q', 64 if ch == 1 else 112)
     mk = marker(); head = np.zeros((ch, N(MARK * 2 + .05))); c = N(MARK); head[:, c - len(mk) // 2:c - len(mk) // 2 + len(mk)] = mk; parts = [head]; pos = head.shape[1]; man = {}
@@ -40,7 +40,7 @@ def pack(bank):
             if s['loop']: w = N(PAD); x = np.c_[x[:, -w:], x, x[:, :w]]; cues.append([round((pos + w) / SR, 5), round(n / SR, 5)])
             else: cues.append([round(pos / SR, 5), round(n / SR, 4)])
             parts.append(x); pos += x.shape[1]; z = np.zeros((ch, N(.03))); parts.append(z); pos += z.shape[1]
-        man[s['id']] = dict(b=bank, g=round(float(-20 * np.log10(g)) + trim(s['id']), 2), s=cues, **({'loop': 1} if s['loop'] else {}), **s['meta'])
+        man[s['id']] = dict(b=bank, g=round(float(-20 * np.log10(g)) + mix_db(s['id']), 2), s=cues, **({'loop': 1} if s['loop'] else {}), **s['meta'])
     y = np.concatenate(parts, 1); w = f'{SCR}/{bank}.wav'; f = f'{OUT}/sfx/{bank}.mp3'; sf.write(w, y.T.astype('f4'), SR, subtype='FLOAT'); subprocess.check_call(['ffmpeg', '-v', 'error', '-y', '-i', w, '-map_metadata', '-1', '-c:a', 'libmp3lame', '-b:a', f'{q}k', '-compression_level', '2', '-ar', str(SR), f'{SCR}/{bank}.out.mp3']); subprocess.check_call(['cp', f'{SCR}/{bank}.out.mp3', f + '.part']); os.replace(f + '.part', f); os.remove(w)
     return dict(f=f'sfx/{bank}.mp3', ch=ch, dur=round(y.shape[1] / SR, 2), kb=os.path.getsize(f) // 1024, **{k: v for k, v in kit.SETS.get(bank, {}).items() if k != 'q'}), man
 if __name__ == '__main__':

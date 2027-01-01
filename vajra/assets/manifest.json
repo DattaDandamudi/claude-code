@@ -1,5 +1,5 @@
-{"version":1,"total":189886113,"files":{
-"audio/manifest.json":{"kind":"json","bytes":39071,"hash":"5cb6bf4a36","groups":["core"],"v":1},
+{"version":1,"total":189885862,"files":{
+"audio/manifest.json":{"kind":"json","bytes":39079,"hash":"48c79ceb8d","groups":["core"],"v":1},
 "audio/music/mus_ch1_combat_drums.mp3":{"kind":"audio","bytes":262248,"hash":"b8ea5ca128","groups":["music"],"v":1,"dur":22.94},
 "audio/music/mus_ch1_combat_high.mp3":{"kind":"audio","bytes":241536,"hash":"f8ae50dc57","groups":["music"],"v":1,"dur":22.94},
 "audio/music/mus_ch1_combat_orch.mp3":{"kind":"audio","bytes":510720,"hash":"e0afa7d5f7","groups":["music"],"v":1,"dur":45.34},
@@ -57,7 +57,7 @@
 "audio/sfx/amb_river.mp3":{"kind":"audio","bytes":184992,"hash":"d7fcfd0ad1","groups":["sfx"],"v":1,"dur":18.47},
 "audio/sfx/amb_storm.mp3":{"kind":"audio","bytes":224959,"hash":"c6a567633b","groups":["sfx"],"v":1,"dur":22.47},
 "audio/sfx/amb_well.mp3":{"kind":"audio","bytes":224959,"hash":"382739bd45","groups":["sfx"],"v":1,"dur":22.47},
-"audio/sfx/core.mp3":{"kind":"audio","bytes":1606470,"hash":"0b8ed87360","groups":["sfx"],"v":1,"dur":200.78},
+"audio/sfx/core.mp3":{"kind":"audio","bytes":1606261,"hash":"8ad3ef4ac9","groups":["sfx"],"v":1,"dur":200.75},
 "audio/sfx/foes.mp3":{"kind":"audio","bytes":707021,"hash":"222f64ea68","groups":["sfx"],"v":1,"dur":88.35},
 "audio/sfx/shushna.mp3":{"kind":"audio","bytes":509745,"hash":"5db82ba408","groups":["sfx"],"v":1,"dur":63.69},
 "audio/sfx/storm.mp3":{"kind":"audio","bytes":574947,"hash":"ba788c803f","groups":["sfx"],"v":1,"dur":82.1},
@@ -74,7 +74,7 @@
 "audio/vo/hi_ch3.mp3":{"kind":"audio","bytes":1028448,"hash":"6b0dc019e8","groups":["vo-hi"],"v":1,"dur":128.52},
 "audio/vo/hi_ch4.mp3":{"kind":"audio","bytes":758304,"hash":"8e46657ec6","groups":["vo-hi"],"v":1,"dur":94.75},
 "audio/vo/vo.json":{"kind":"json","bytes":6006,"hash":"65f8165bc6","groups":["core"],"v":1},
-"credits.json":{"kind":"json","bytes":15323,"hash":"0575751143","groups":["core"],"v":1},
+"credits.json":{"kind":"json","bytes":15273,"hash":"32cad4593c","groups":["core"],"v":1},
 "env/milkyway.jpg":{"kind":"texture","bytes":71517,"hash":"8af24a6158","groups":["lazy"],"v":1},
 "env/moon.jpg":{"kind":"texture","bytes":127024,"hash":"b597aea17f","groups":["lazy"],"v":1},
 "env/stars.bin":{"kind":"binary","bytes":72768,"hash":"3123e70447","groups":["lazy"],"v":1},

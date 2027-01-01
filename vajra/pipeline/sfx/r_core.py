@@ -42,7 +42,7 @@ def _(i): # short working breaths of a woman, no voice
     d = [.26, .3, .22, .34, .28, .24][i]; f = [(720, 1750, 2900), (650, 1900, 3000), (800, 1650, 2800), (560, 2000, 3100), (700, 1800, 3050), (850, 1550, 2750)][i]; return breath(d, f, .22, 1.2, 1.7, 3.4, .2)
 @sound('breath_hurt', 6, bank='core', lufs=-20, pk=-3, ref=3, max=20, rv=.03, gv=1.5, pri=6, lim=1, cool=.25, rvb=.5)
 def _(i): # a struck breath, caught in the throat: never a scream
-    s = [lambda: rec(507730), lambda: speed(rec(507730, .03), .93), lambda: rec(203976, .02, .42), lambda: speed(rec(796094, .04, .36), .96), lambda: speed(rec(203976, .25), 1.05), lambda: speed(rec(507730, .08), 1.06)][i](); s = lp(nrm(hp(s, 160)), 6500); n = len(s); return mix((s * env(n, [(0, 0), (.06, 1), (.5, .8), (1, 0)]), .75), (breath(.34, (700, 1600, 2800), .2, .8, 1.5), .35, .05))
+    s = [lambda: rec(507730), lambda: speed(rec(507730, .03), .93), lambda: speed(rec(796094, .0, .42), 1.07), lambda: speed(rec(796094, .04, .36), .96), lambda: speed(rec(507730, .02), .87), lambda: speed(rec(507730, .08), 1.06)][i](); s = lp(nrm(hp(s, 160)), 6500); n = len(s); return mix((s * env(n, [(0, 0), (.06, 1), (.5, .8), (1, 0)]), .75), (breath(.34, (700, 1600, 2800), .2, .8, 1.5), .35, .05))
 @sound('breath_effort', 4, bank='core', lufs=-25, pk=-6, ref=2.5, max=14, rv=.04, gv=2, pri=4, lim=1, cool=.3, rvb=.4)
 def _(i): s = nrm(hp(h(535243, i, 7, .34, thr=.3, gap=.5, hp_=400, pre=.04), 350)) if i < 2 else nrm(hp(top(572452, .4, i, 6, hp_=400), 300)); return lp(s, 7500) * env(len(s), [(0, 0), (.1, 1), (.5, .6), (1, 0)])
 @sound('breath_out', 2, bank='core', lufs=-26, pk=-7, ref=2.5, max=14, rv=.03, gv=1, pri=4, lim=1, cool=.6, rvb=.4)

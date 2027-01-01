@@ -4,7 +4,7 @@ All sounds are built by `pipeline/sfx` for this game: synthesis (noise, modal re
 Every recording below is CC0 1.0 (public domain dedication, https://creativecommons.org/publicdomain/zero/1.0/). The licence link on each page was checked by `pipeline/sfx/fetch.py` on the date in `pipeline/sfx/sources.lock.json`.
 CC0 asks for no credit. We give it with thanks.
 
-## Recordings from freesound.org (110)
+## Recordings from freesound.org (109)
 
 | Title | Author | Page | Licence |
 |---|---|---|---|
@@ -17,7 +17,6 @@ CC0 asks for no credit. We give it with thanks.
 | Shield / sword hits.wav | PixelsphereStudios | https://freesound.org/s/182112/ | CC0 1.0 |
 | pottery-dish-smash-4x-samples.wav | ragamuffin | https://freesound.org/s/186363/ | CC0 1.0 |
 | Rocks falling over rocks, over a steep hill, like a cliff.flac | gfrog | https://freesound.org/s/190505/ | CC0 1.0 |
-| female_hurt.wav | thatbennyguy | https://freesound.org/s/203976/ | CC0 1.0 |
 | bone shell | blukotek | https://freesound.org/s/249319/ | CC0 1.0 |
 | Waving Torch.wav | spookymodem | https://freesound.org/s/249809/ | CC0 1.0 |
 | River very close prespective.WAV | marsal.oido | https://freesound.org/s/251655/ | CC0 1.0 |
@@ -118,6 +117,11 @@ CC0 asks for no credit. We give it with thanks.
 | Ambient Deep Bubbly Rumble Loop | loganzsound | https://freesound.org/s/875512/ | CC0 1.0 |
 | Stylized Metal Hit Impacts 02 | MalikArsYasakani | https://freesound.org/s/876237/ | CC0 1.0 |
 | Lava Ambience | IENBA | https://freesound.org/s/883450/ | CC0 1.0 |
+
+## Correction, 1 January 2027
+
+Until this date two of the six takes of `breath_hurt` were made from freesound 203976 ("female_hurt.wav" by thatbennyguy), which its page gives as CC0. It is an edit of "hurt/scared/tired/: moans, scared breathing" by AmeAngelofSin, https://freesound.org/s/168724/, licensed CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), so the CC0 label was wrong and credit was owed.
+The game no longer uses it. Earlier versions in this repository do: in those, credit for that recording goes to AmeAngelofSin. It was trimmed, filtered, changed in speed and mixed with a synthesised breath.
 
 ## Instrument samples
 
