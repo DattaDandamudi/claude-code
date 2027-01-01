@@ -12,7 +12,7 @@ export const TIERS = {
   tapas:     { telegraph: 0.47, tokens: 3, ranged: 2, gap: 0.38, hp: 1.25, speed: 1.12, recover: 0.82, patience: 0.6, combo: 0.95, stagger: 1.25 },
 };
 export const TELEGRAPH_MIN = 0.45, TELEGRAPH_MAX = 0.9, OFFSCREEN_TELEGRAPH = 1.25, OFFSCREEN_WAIT = 1.6;
-export const MAX_ACTIVE = 10, GRAVITY = -24;
+export const MAX_ACTIVE = 10, GRAVITY = -24, NAV_CELLS = 72; // cells of the walking map laid per tick: an arena of 14 m is ready in about half a second
 
 export const TYPES = {
   husk: {

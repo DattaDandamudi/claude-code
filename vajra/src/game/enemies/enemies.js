@@ -10,7 +10,7 @@
 // Test arena: ?enemytest=1 (dev.js).
 import { Vector3 } from 'three';
 import { makeRng } from '../../core/rng.js';
-import { TIERS, MAX_ACTIVE, NOISE, OFFSCREEN_WAIT } from './tuning.js';
+import { TIERS, MAX_ACTIVE, NAV_CELLS, NOISE, OFFSCREEN_WAIT } from './tuning.js';
 import { NavGrid } from './nav.js';
 import { CLASS, wrap } from './agent.js';
 import { Body } from './body.js';
@@ -22,7 +22,7 @@ export default class Enemies {
   static id = 'enemies';
   constructor(G) {
     this.G = G; this.list = []; this.pool = { husk: [], brute: [], spitter: [] }; this.bodies = { husk: [], brute: [], spitter: [] }; this.made = { husk: 0, brute: 0, spitter: 0 }; this.queue = []; this.building = false; this.navs = []; this.enc = null; this.projectiles = []; this.h = 1 / 60; this.acc = 0; this.gapT = 0; this.now = 0; this.hold = false; this.kills = 0;
-    this.rng = G.rng?.fork?.(77) || makeRng(77); this.stats = { attacks: 0, maxMelee: 0, maxRanged: 0, stuck: 0, reformed: 0, deaths: 0, tele: [9, 0], unseen: 0 }; this.remains = new Remains(G, (pos, k, type) => this.G.events.emit('enemy:clatter', { pos, k, type })); this._tier = null;
+    this.rng = G.rng?.fork?.(77) || makeRng(77); this.rngLook = G.rng?.fork?.(78) || makeRng(78); /* looks and debris draw from their own stream, so that they never change a fight */ this.stats = { attacks: 0, maxMelee: 0, maxRanged: 0, stuck: 0, reformed: 0, deaths: 0, tele: [9, 0], unseen: 0 }; this.remains = new Remains(G, this.rngLook, (pos, k, type) => this.G.events.emit('enemy:clatter', { pos, k, type })); this._tier = null;
   }
   get tier() { return (this._tier ||= TIERS[this._name()] || TIERS.kshatriya); }
   get target() { const p = this.G.player; return p?.pos && p.alive !== false && !p.hidden ? p : null; }
@@ -40,7 +40,7 @@ export default class Enemies {
   /** Build bodies ahead of a fight, so nothing is made while it runs. Resolves when they stand ready. */
   async prepare(want) { for (const t in want) { const n = min(want[t], MAX_ACTIVE) - this.made[t]; for (let i = 0; i < n; i++) this.queue.push(t); } while (this.queue.length || this.building) await (this.building || this._build()); }
   _build() {
-    const t = this.queue.shift(); if (!t) return null; this.made[t]++; const first = this.made[t] === 1; return (this.building = Body.build(this.G, t).then(async (b) => { if (first && this.G.render?.warm) { b.root.visible = true; if (b.drop) b.drop.visible = true; try { await this.G.render.warm(b.root); if (b.drop) await this.G.render.warm(b.drop); } catch (e) { console.warn('[enemies] warm', e); } b.root.visible = false; if (b.drop) b.drop.visible = false; } this.bodies[t].push(b); }).catch((e) => { this.made[t]--; console.error('[enemies] body', t, e); }).finally(() => { this.building = false; }));
+    const t = this.queue.shift(); if (!t) return null; this.made[t]++; const first = this.made[t] === 1; return (this.building = Body.build(this.G, t, this.rngLook()).then(async (b) => { if (first && this.G.render?.warm) { b.root.visible = true; if (b.drop) b.drop.visible = true; try { await this.G.render.warm(b.root); if (b.drop) await this.G.render.warm(b.drop); } catch (e) { console.warn('[enemies] warm', e); } b.root.visible = false; if (b.drop) b.drop.visible = false; } this.bodies[t].push(b); }).catch((e) => { this.made[t]--; console.error('[enemies] body', t, e); }).finally(() => { this.building = false; }));
   }
   _lend(e) { const B = this.bodies[e.type]; let b = B.length ? B.shift() : null; if (!b) { if (!this.building && !this.queue.includes(e.type)) { this.queue.push(e.type); this._build(); } else if (!this.queue.includes(e.type)) this.queue.push(e.type); return; } this.remains.recall(b); this.remains.build(this.G.scene); this.remains.root.add(b.root); e.dress(b); }
 
@@ -75,7 +75,7 @@ export default class Enemies {
     if (E.w >= E.waves.length && !E.queue.length && alive === 0) { if ((E.over += h) > 0.9) { this.enc = null; this.remains.lower(); this.G.events.emit('encounter:end', { id: E.id }); E.resolve({ id: E.id, time: E.t }); } } else E.over = 0;
     const p = this.target; if (E.seal && p) { const dx = p.pos.x - E.A.x, dz = p.pos.z - E.A.z, d = hypot(dx, dz), R = E.A.r - 0.45; if (!E.inside) { if (d < R - 0.4) E.inside = true; } else if (d > R) { const nx = dx / d, nz = dz / d, over = d - R; if (over < 3) { p.pos.x -= nx * over; p.pos.z -= nz * over; if (p.vel) { const v = p.vel.x * nx + p.vel.z * nz; if (v > 0) { p.vel.x -= nx * v; p.vel.z -= nz * v; } } } else E.inside = false; } }
   }
-  _slice(n) { const t0 = performance.now(); do n.step(24); while (!n.done && performance.now() - t0 < 1.6); }
+  _slice(n) { n.step(NAV_CELLS); } // a count, not a clock: a fight must play the same on a slow machine, and the same twice from one seed
 
   // ---------------------------------------------------------------- who may strike
   _used(ranged) { let n = 0; for (const e of this.list) if (e.token && e.tokenR === ranged) n += e.tokenC; return n; }

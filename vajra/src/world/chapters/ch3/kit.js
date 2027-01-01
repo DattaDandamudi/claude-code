@@ -3,12 +3,18 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeRng } from '../../../core/rng.js';
 
-const full = (id) => (id.includes('/') ? id : 'kit_temple/' + id), FLOORS = ['floor_3a', 'floor_3a', 'floor_3b', 'floor_3a', 'floor_3c'];
+const full = (id) => (id.includes('/') ? id : 'kit_temple/' + id), LAMP = { color: { kelvin: 2100 } }, FLOORS = ['floor_3a', 'floor_3a', 'floor_3b', 'floor_3a', 'floor_3c'];
 export class Kit {
-  constructor(G, seed) { this.G = G; this.W = G.world; this.T = G.world.terrain; this.r = makeRng(seed); this.warm = 0; }
+  /** cells, tag: which part of the temple this belongs to, see cells.js */
+  constructor(G, seed, cells = null, tag = '') { this.G = G; this.W = G.world; this.T = G.world.terrain; this.r = makeRng(seed); this.cells = cells; this.tag = tag; }
   /** Stone is never one colour: +-k in value, a little in hue. soot darkens. */
   stone(k = 0.1, soot = 0) { const r = this.r, v = (1 + (r() * 2 - 1) * k) * (1 - soot), h = (r() * 2 - 1) * 0.03; return [v * (1 + h), v, v * (1 - h)]; }
-  p(id, x, y, z, rotY = 0, o = {}) { return this.W.place(full(id), { pos: [x, y, z], rotY, tint: this.stone(), ...o }); }
+  p(id, x, y, z, rotY = 0, o = {}) { if (o.lamps === true) o = { ...o, lamps: LAMP }; const h = this.W.place(full(id), { pos: [x, y, z], rotY, tint: this.stone(), ...o }); this.cells?.add(h, this.tag); return h; }
+  /** Everything placed in fn belongs to another cell. */
+  as(tag, fn) { const t = this.tag; this.tag = tag; try { return fn(); } finally { this.tag = t; } }
+  light(o) { const l = this.W.light(o); this.cells?.add(l, this.tag); return l; }
+  /** Iron that never moves, drawn with the rest of its cell. */
+  iron(geo, pos) { if (this.cells) this.cells.rodwork(geo, this.tag, pos); else this.mesh(geo, 'iron', { pos }); }
   /** Modules side by side from a to b ([x, z]), fronts towards face [x, z]. len: natural length of the piece. */
   run(ids, a, b, y, face, { len = 3, n, out = 0, sy = 1, sz = 1, skip, each, ...o } = {}) {
     const dx = b[0] - a[0], dz = b[1] - a[1], L = Math.hypot(dx, dz), N = n || Math.max(1, Math.round(L / len)), list = [].concat(ids), rot = Math.atan2(face[0], face[1]), all = [];
@@ -34,7 +40,7 @@ export class Kit {
   lamps(x, z, y, n = 5, r = 0.5, lit = 0.7) { const R = this.r; for (let i = 0; i < n; i++) { const a = i / n * 6.283 + R() * 0.8, d = r * (0.35 + 0.65 * R()); this.p('diya', x + Math.cos(a) * d, y, z + Math.sin(a) * d, R() * 6.283, { scale: 1.5 + R() * 0.5, tint: [1, 1, 1], lamps: R() < lit }); } }
   /** A loose mesh with a library material and, if asked, a box that stops the player. */
   mesh(geo, mat, { pos, rot, solid = false, surface = 'metal', shadow = true, id } = {}) {
-    const G = this.G, m = new THREE.Mesh(geo, typeof mat === 'string' ? G.mat?.get?.(mat) || new THREE.MeshStandardMaterial({ name: mat }) : mat); if (pos) m.position.set(...pos); if (rot) m.rotation.set(...rot); m.castShadow = shadow; m.receiveShadow = true; this.W.add(m); if (solid) this.solid(m, { surface, id }); return m;
+    const G = this.G, m = new THREE.Mesh(geo, typeof mat === 'string' ? G.mat?.get?.(mat) || new THREE.MeshStandardMaterial({ name: mat }) : mat); if (pos) m.position.set(...pos); if (rot) m.rotation.set(...rot); m.castShadow = shadow; m.receiveShadow = true; this.W.add(m); this.cells?.add(m, this.tag); if (solid) this.solid(m, { surface, id }); return m;
   }
   /** Collision from the box of a mesh, or from a box given as [x0,x1,y0,y1,z0,z1]. */
   solid(b, { surface = 'stone', id } = {}) {

@@ -51,6 +51,9 @@ class TextureSet {
   current(m) { return this.tex[m] || this.ph[m]; }
 }
 
+/** Any way of writing a colour: 0xrrggbb, '#rrggbb', Color, or [r, g, b] in linear light, which three's own constructor takes for white. */
+const tone = (c) => (Array.isArray(c) ? new THREE.Color().setRGB(c[0], c[1], c[2]) : new THREE.Color(c));
+
 export default class MaterialLibrary {
   static id = 'mat';
   constructor(G) {
@@ -104,12 +107,12 @@ export default class MaterialLibrary {
   fill(m, name, opts) {
     let def = this.defs[name]; if (!def) { if (!this.failed.has(name)) { this.failed.add(name); console.warn(`[mat] unknown material "${name}"`); } def = { tile: 2, avg: { col: [0.3, 0.27, 0.23], rough: 0.85, metal: 0 }, files: { col: null, nrm: null, arm: null } }; }
     const o = { kit: true, ...def.opts, ...opts }, set = this.set(name, def), basic = m.isMeshBasicMaterial;
-    m.name = name; m.color.set(0xffffff); if (def.color) m.color.setRGB(...def.color); if (o.color !== undefined) m.color.multiply(new THREE.Color(o.color)); else if (basic) m.color.multiplyScalar(0.5);
+    m.name = name; m.color.set(0xffffff); if (def.color) m.color.setRGB(...def.color); if (o.color !== undefined) m.color.multiply(tone(o.color)); else if (basic) m.color.multiplyScalar(0.5);
     if (!basic) {
       const n = (def.normalScale ?? 1) * (o.normalScale ?? 1); m.normalScale.set(n, def.topDown ? -n : n);
       m.roughness = (def.roughness ?? 1) * (o.roughness ?? 1); m.metalness = (def.metalness ?? 1) * (o.metalness ?? 1);
     }
-    for (const k of DIRECT) if (o[k] !== undefined) { if (COLORS.has(k)) m[k]?.set?.(o[k]); else m[k] = o[k]; }
+    for (const k of DIRECT) if (o[k] !== undefined) { if (COLORS.has(k)) m[k]?.copy?.(tone(o[k])); else m[k] = o[k]; }
     // mapping: UVs are metres unless uv01 says otherwise
     const tile = (o.tile ?? def.tile ?? 2) * (o.scale ?? 1), rep = def.uv === 'sheet' ? 1 : (typeof o.uv01 === 'number' ? o.uv01 : 1) / tile, down = def.uv !== 'sheet' && !o.vUp && !o.triplanar;
     const u = { rep, repV: down ? -rep : rep, off: o.offset || [0, 0], rot: o.rotation || 0 }, user = { m, u, key: `${u.rep},${u.repV},${u.off},${u.rot}`, basic };

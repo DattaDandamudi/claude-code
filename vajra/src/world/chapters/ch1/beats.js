@@ -19,7 +19,7 @@ export const beats = [
     setup(S) { stage()?.set({}); S.G.vajra?.setForm?.('none'); },
     async run(S) {
       const G = S.G, st = stage(); evening(S); S.music('explore'); use(G, 'ch1.fire', false); use(G, 'ch1.diya', false); use(G, 'ch1.rest', false);
-      if (!S.resumed || S.fresh) { await cine(S, 'prologue'); G.cam?.look?.(PI, 0.04); } const from = G.player?.pos?.clone?.() || { x: 0, z: 34 }, walked = () => { const p = G.player?.pos; return !p || Math.hypot(p.x - from.x, p.z - from.z) > 4; };
+      if (!S.resumed || S.fresh) { await cine(S, 'prologue'); G.cam?.look?.(PI + 0.055, 0.035); } const from = G.player?.pos?.clone?.() || { x: 0, z: 34 }, walked = () => { const p = G.player?.pos; return !p || Math.hypot(p.x - from.x, p.z - from.z) > 4; };
       S.objective('obj.ch1.fire', { at: [FIRE.x, 1, FIRE.z] });
       S.spawnTask(async () => { await S.wait(1.2); await S.tutorial('tut.move', walked, { action: 'move', max: 14 }); });
       const talk = S.spawnTask(async () => { await S.wait(2); await S.say('ch1.dad.01'); await S.say('ch1.ara.01'); await S.say('ch1.dad.02'); await S.until(walked, { hint: 'move', max: 40 }); await S.wait(1.5); const y0 = G.cam?.yaw ?? 0, p0 = G.cam?.pitch ?? 0; if (p0 < 0.12) { await S.say('ch1.dad.03'); await S.tutorial('tut.look', () => Math.abs((G.cam?.yaw ?? 9) - y0) > 0.5 || (G.cam?.pitch ?? 9) > p0 + 0.12, { action: 'look', max: 10 }); } });

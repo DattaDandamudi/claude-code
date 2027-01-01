@@ -118,7 +118,7 @@ class Handle {
   _end(ok) { if (this.done) return; this.done = true; const f = this.onEnd; this.onEnd = null; if (f) try { f(ok); } catch (e) { console.error('[anim] onEnd', e); } }
 }
 
-const HZ = [0, 1 / 30, 1 / 15, 1 / 7.5, Infinity]; let serial = 0;
+const HZ = [0, 1 / 30, 1 / 15, 1 / 7.5, Infinity], made = new WeakMap(); // bodies made so far, per game
 const smooth = (x) => x * x * (3 - 2 * x), clamp = (x, a, b) => (x < a ? a : x > b ? b : x);
 
 export class Animator {
@@ -130,7 +130,7 @@ export class Animator {
     this.src = typeof clips === 'string' ? G.assets?.clips(clips) : Array.isArray(clips) ? new Map(clips.map((c) => [c.name, c])) : clips || G.assets?.clips?.('anim_humanoid') || new Map(); this.ev = events || G.assets?.json?.('models/anim_events') || {}; this.cache = new Map(); this._seen = this.src.size; this._evn = 0; this.missing = new Set();
     this.out = new Float32Array(n * 4); this.tmp = new Float32Array(n * 4); this.tmp2 = new Float32Array(n * 4); this.hip = new Float64Array(3); this.hipT = new Float64Array(3); this.extra = new Float32Array(n * 3); this.hasExtra = false; this.acc = new Float64Array(8);
     this.stack = { base: [], upper: [], full: [], add: [] }; this.pool = []; this.fns = new Map(); this.lo = { set: null, clips: null, v: 0, angle: 0, turn: 0, phase: 0, last: 0, w: [1, 0, 0, 0], idleT: 0, seenKey: '' }; this.overlay = { pitch: 0, yaw: 0, roll: 0, hipYaw: 0, headPitch: 0, headYaw: 0, breath: 0.35, breathRate: 0.28 };
-    this.warp = 0; this.fl = { x: 0, z: 0, vx: 0, vz: 0 }; this.br = Math.random() * 6; this.rm = { x: 0, y: 0, z: 0, yaw: 0 }; this.timeScale = 1; this.lod = lod; this.skip = (serial++ % 4) / 4 / 30; this.posed = false; this.spine = SPINE.map((q) => sk.index.get(q)).filter((q) => q !== undefined); this.head = [sk.index.get('DEF-neck'), sk.index.get('DEF-head')];
+    this.warp = 0; this.fl = { x: 0, z: 0, vx: 0, vz: 0 }; const nth = made.get(G) || 0; made.set(G, nth + 1); /* each body breathes at its own moment, the same one in every run */ this.br = (nth * 2.399963) % 6; this.rm = { x: 0, y: 0, z: 0, yaw: 0 }; this.timeScale = 1; this.lod = lod; this.skip = (nth % 4) / 4 / 30; this.posed = false; this.spine = SPINE.map((q) => sk.index.get(q)).filter((q) => q !== undefined); this.head = [sk.index.get('DEF-neck'), sk.index.get('DEF-head')];
     this.out.set(this.rest); this.hipRest = sk.hips >= 0 ? sk.hips * 3 : -1;
   }
   bone(n) { return this.byName.get(clean(n)) || null; }
@@ -159,7 +159,7 @@ export class Animator {
     if (st.length > 5) st.shift(); st.push(h); return h;
   }
   stop(layer, fade) { for (const k in this.stack) if (!layer || k === layer) for (const h of this.stack[k]) h.stop(fade); }
-  locomotion(set, v, o) { const L = this.lo; L.set = set; L.v = v > 0 ? v : 0; L.angle = o?.strafeAngle || 0; L.turn = o?.turn || 0; }
+  locomotion(set, v, o) { const L = this.lo; L.set = set; L.to = v > 0 ? v : 0; L.angle = o?.strafeAngle || 0; L.turn = o?.turn || 0; }
   on(type, fn) { let s = this.fns.get(type); if (!s) this.fns.set(type, (s = [])); s.push(fn); return () => { const i = s.indexOf(fn); if (i >= 0) s.splice(i, 1); }; }
   _emit(type, clip, data) { const s = this.fns.get(type); if (s) for (let i = 0; i < s.length; i++) try { s[i](clip.name, data, type); } catch (e) { console.error('[anim] event', type, e); } const a = this.fns.get('*'); if (a) for (let i = 0; i < a.length; i++) a[i](clip.name, data, type); }
   _find(name) { for (const k in this.stack) { const s = this.stack[k]; for (let i = s.length - 1; i >= 0; i--) if (s[i].clip.name === name && !s[i].ending) return s[i]; } return null; }
@@ -198,8 +198,8 @@ export class Animator {
   /** Phase-synced locomotion. One clock in cycles; every gait reads it from its own left-foot landing, so blends never cross their legs. */
   _loco(dt) {
     const L = this.lo, set = L.set; if (!set) return; if (L.clips === null || L.seen !== set || L.size !== this.src.size) { L.seen = set; L.size = this.src.size; const c = (n, d) => this._clip(n || d); L.clips = [c(set.idle, 'Idle_Loop'), c(set.walk, 'Walk_Loop'), c(set.run, 'Jog_Fwd_Loop'), c(set.sprint, 'Sprint_Loop'), c(set.back), c(set.strafeL), c(set.strafeR)]; }
-    const [idle, walk, run, sprint, back, sl, sr] = L.clips; if (idle) L.idleT = (L.idleT + dt) % idle.dur; const v = L.v, W = L.w, V1 = walk?.speed || 1.4, V2 = Math.max(V1 + 0.3, run?.speed || 3.6), V3 = Math.max(V2 + 0.3, sprint?.speed || 6.5);
-    W[0] = W[1] = W[2] = W[3] = 0; const still = smooth(clamp(v / Math.max(0.35, V1 * 0.45), 0, 1)); W[0] = 1 - still; let a; if (v <= V1 || !run) W[1] = still; else if (v <= V2 || !sprint) { a = clamp((v - V1) / (V2 - V1), 0, 1); W[1] = 1 - a; W[2] = a; } else { a = clamp((v - V2) / (V3 - V2), 0, 1); W[2] = 1 - a; W[3] = a; }
+    const [idle, walk, run, sprint, back, sl, sr] = L.clips; if (idle) L.idleT = (L.idleT + dt) % idle.dur; const dv = (L.to ?? L.v) - L.v, mv = 60 * dt; L.v += dv > mv ? mv : dv < -mv ? -mv : dv; /* m/s^2: a dash or a wall must not swap the gait between two frames */ const v = L.v, W = L.w, V1 = walk?.speed || 1.4, V2 = Math.max(V1 + 0.3, run?.speed || 3.6), V3 = Math.max(V2 + 0.3, sprint?.speed || 6.5);
+    W[0] = W[1] = W[2] = W[3] = 0; const go = smooth(clamp(v / Math.max(0.35, V1 * 0.45), 0, 1)), ms = 9 * dt, still = (L.st = (L.st ??= go) + clamp(go - L.st, -ms, ms)); W[0] = 1 - still; let a; if (v <= V1 || !run) W[1] = still; else if (v <= V2 || !sprint) { a = clamp((v - V1) / (V2 - V1), 0, 1); W[1] = (1 - a) * still; W[2] = a * still; } else { a = clamp((v - V2) / (V3 - V2), 0, 1); W[2] = (1 - a) * still; W[3] = a * still; }
     let stride = 0, sum = 0; const g1 = walk, g2 = run, g3 = sprint; if (g1) { stride += W[1] * V1 * g1.dur; sum += W[1]; } if (g2) { stride += W[2] * V2 * g2.dur; sum += W[2]; } if (g3) { stride += W[3] * V3 * g3.dur; sum += W[3]; } stride = sum > 1e-3 ? stride / sum : V1; // metres per cycle of the blended gait
     if (v < V1) stride *= 0.55 + 0.45 * (v / V1); // short steps when slow, rather than slow long ones
     // directional: side and back clips when they exist, otherwise turn the hips toward the travel

@@ -7,8 +7,8 @@ const V = (p) => new THREE.Vector3(p[0], p[1], p[2]), WALL = { sw: ['diaW', 'row
 export class Stage {
   constructor(G, ctx) {
     this.G = G; this.ctx = ctx; this.timers = []; this.t = 0; this.props = []; this.flame = 0; this.gallery = false;
-    const fire = (p, o) => { const h = G.world.light({ type: 'fire', pos: p, color: [1, 0.46, 0.17], size: 0.85, intensity: 26, radius: 24, priority: 2, on: false, ...o }); return h; };
-    this.floor = FLOOR_LAMPS.map(([x, z]) => ({ pos: [x, FLOOR + 3.36, z], handle: fire([x, FLOOR + 3.36, z]) }));
+    const fire = (p, o = {}) => { const h = G.world.light({ type: 'fire', pos: p, color: [1, 0.46, 0.17], size: 0.85, intensity: 26, radius: 24, priority: 2, on: false, ...o }); return h; };
+    this.floor = FLOOR_LAMPS.map(([x, z]) => ({ pos: [x, FLOOR + 3.36, z], handle: fire([x, FLOOR + 3.36, z], { intensity: 17, radius: 21 }) })); // a little less than the fires above, or the black water drowns in their light
     this.pillars = PILLARS.map((p, k) => { const own = p.level < 6 ? fire([p.pos[0], p.pos[1] + 3.38, p.pos[2]]) : this.floor[3].handle, twin = p.twin ? this.floor.find((f) => Math.hypot(f.pos[0] - p.twin[0], f.pos[2] - p.twin[1]) < 0.5) : null; own.lightable = true; return { ...p, k, fire: own, twin, lit: false, top: [p.pos[0], p.pos[1] + 3.3, p.pos[2]] }; });
   }
   get lit() { return this.pillars.filter((p) => p.lit).length; }

@@ -13,7 +13,7 @@
 //   drivers {attack, guard, aim}: who reads those buttons. attack is ours only while there is no G.combat; combat.js may set any of them to false and drive action()/setGuard()/setAim() itself.
 //   setGuard(on) setAim(on)   parry: a guard raised less than parryWindow seconds ago turns a frontal hit into {parried:true}
 //   expression(name, k, sec) 'smile'|'frown'|'effort'|'pain'|'calm'   lookAt(pos | Object3D | null)   speak(level 0..1) jaw
-// EMITS player:spawn player:step {foot,surface,pos,speed,wet} player:jump player:land {speed,heavy} player:dodge {dir,perfect} player:roll player:attack player:hurt {dmg,hp,dir,heavy} player:die player:heal player:parry {source}
+// EMITS player:spawn player:step {foot,surface,pos,speed,wet} player:jump player:land {speed,heavy} player:dodge {dir,perfect} player:roll player:attack player:hurt {dmg,hp,dir,heavy,react} (react 'none': a tick of heat or wind that breaks nothing off) player:die player:heal player:parry {source}
 //   player:guard {on} player:block {dmg} player:state {state,prev} player:rescue {from,to} player:lock {target} player:sprint {on} stats {...} shake
 // HEARS cine:start cine:end game:state settings:changed. Everything runs on game time.
 import * as THREE from 'three';
@@ -29,12 +29,12 @@ export const TUNE = {
   slopeUp: 0.42, slopeDown: 0.1,
   jump: 1.12, jumpCut: 0.5, coyote: 0.12, buffer: 0.17,
   dodge: { dist: 3.4, time: 0.42, iframes: [0.02, 0.24], cancel: 0.3, back: 2.7 }, roll: { dist: 4.7, time: 0.68, iframes: [0.02, 0.42], cancel: 0.52 }, chainRest: 0.22, // chainRest: pause after the second dodge in a row
-  parry: 0.16, guardArc: 1.15, guardTaken: 0.2, guardRaise: 0.06,
+  parry: 0.16, guardArc: 1.15, parryArc: 1.45, guardTaken: 0.2, guardRaise: 0.06,
   landHard: 9.5, landHeavy: 14.5, fallHurt: 17.5, fallScale: 5.5, // m/s on landing
   hurtTime: 0.34, heavyTime: 0.75, downTime: 0.95, grace: 0.55, dyingGrace: 1.2,
   hp: 100, tejas: 100, ojas: 100, rescueCost: 12,
 };
-const DIFF = { katha: { taken: 0.5, regen: 5, regenTo: 0.6, tejas: 1.5, parry: 1.6 }, kshatriya: { taken: 1, regen: 2, regenTo: 0.35, tejas: 1, parry: 1 }, tapas: { taken: 1.5, regen: 0, regenTo: 0, tejas: 0.85, parry: 0.85 } };
+export const DIFF = { katha: { taken: 0.5, regen: 5, regenTo: 0.6, tejas: 1.5, parry: 1.6 }, kshatriya: { taken: 1, regen: 2, regenTo: 0.35, tejas: 1, parry: 1 }, tapas: { taken: 1.5, regen: 0, regenTo: 0, tejas: 0.85, parry: 0.85 } };
 const GAIT = { idle: 'Idle_Loop', walk: 'Walk_Loop', run: 'Run_Fwd', sprint: 'Sprint_Loop', back: 'Walk_Back', strafeL: 'Strafe_L', strafeR: 'Strafe_R' };
 const FREE = new Set(['locomotion', 'sprint', 'land', 'aim', 'guard']), AIR = new Set(['jump', 'fall']), DOWN = new Set(['hurt', 'knockdown', 'dead', 'cinematic']);
 const kindOf = (c) => (/^(Atk|Sword|Punch)/.test(c) ? 'attack' : /^(Cast|Spell|Rudra)/.test(c) ? 'cast' : /^Parry/.test(c) ? 'parry' : /^Guard/.test(c) ? 'guard' : /^(Throw|Recall)/.test(c) ? 'throw' : /^(Kneel|Offer|Interact|PickUp|Climb)/.test(c) ? 'interact' : 'act');
@@ -47,7 +47,7 @@ export default class Player {
     this.G = G; this.id = 'player'; this.team = 'player'; this.root = new THREE.Group(); this.root.name = 'player';
     this.body = { pos: new THREE.Vector3(0, 0, 34), vel: new THREE.Vector3(), radius: TUNE.radius, height: TUNE.height, onGround: true, normal: new THREE.Vector3(0, 1, 0), surface: 'dust', stepOffset: 0 }; this.pos = this.body.pos; this.vel = this.body.vel; this.radius = TUNE.radius; this.height = TUNE.height; this.poise = 30;
     this.yaw = Math.PI; this.state = 'locomotion'; this.prev = 'locomotion'; this.t = 0; this.hp = this.maxHp = TUNE.hp; this.tejas = 0; this.maxTejas = TUNE.tejas; this.ojas = 0; this.maxOjas = TUNE.ojas; this.alive = true; this.control = true; this.lockTarget = null; this.god = false;
-    this.drivers = { attack: true, guard: true, aim: true }; this.aiming = this.guarding = this.sprinting = false; this.guardT = 0; this._wantGuard = this._wantAim = false; this.act = null; this.upper = null; this.grace = 0; this.exertion = 0; this.stun = 0; this.speed = 0;
+    this.drivers = { attack: true, guard: true, aim: true }; this.threats = []; this.guardAt = null; this.aiming = this.guarding = this.sprinting = false; this.guardT = 0; this._wantGuard = this._wantAim = false; this.act = null; this.upper = null; this.grace = 0; this.exertion = 0; this.stun = 0; this.speed = 0;
     this.wish = new THREE.Vector3(); this.wishLen = 0; this.goal = null; this.face = null; this.faceRate = 14; this.dash = { dir: new THREE.Vector3(), t: 0, T: 1, d: 0, kind: 'dodge', n: 0, rest: 0, face: 0 }; this.lg = { x: 0, z: 0, t: 0, T: 0, d: 0 }; this.air = 0; this.coyote = 0; this.fallTop = 0; this.combo = 0; this.comboT = 0;
     this.view = { pos: new THREE.Vector3().copy(this.pos), yaw: this.yaw }; this._p0 = this.pos.clone(); this._y0 = this.yaw; this._s0 = 0; this._acc = 0; this._stepped = 0; this.safe = [this.pos.clone()]; this._safeT = 0; this._stats = ''; this.stepsN = 0; this.sinceHurt = 99; this.offs = [];
   }
@@ -64,6 +64,7 @@ export default class Player {
   async init() {
     const G = this.G; this._cfg(); G.scene.add(this.root); this.bodyView = new Body(G, this); await this.bodyView.load(); this.animator = this.bodyView.animator; this._wire();
     const on = (e, f) => this.offs.push(G.events.on(e, f)); on('settings:changed', () => this._cfg());
+    on('enemy:telegraph', (e) => { if (!e.e?.pos) return; if (this.threats.length > 11) this.threats.shift(); this.threats.push({ src: e.e, at: (this.time || 0) + (e.time || 0.5) }); }); on('player:teleport', () => { this.threats.length = 0; });
     on('cine:start', () => { this._cineControl = this.control; this._to('cinematic'); this.control = false; }); on('cine:end', () => { if (this.state === 'cinematic') this._to('locomotion'); if (this.alive) this.control = true; }); on('game:state', (e) => { if (e.state === 'menu' && this.alive) this.vel.set(0, 0, 0); });
   }
   _wire() {
@@ -112,13 +113,13 @@ export default class Player {
   takeHit(hit = {}) {
     const G = this.G, r = { killed: false, blocked: false, parried: false, evaded: false }; if (!this.alive) return r; const src = hit.source, dir = _a.set(0, 0, 0); if (hit.dir) dir.set(hit.dir.x, 0, hit.dir.z); if (dir.lengthSq() < 1e-6 && src?.pos) dir.set(this.pos.x - src.pos.x, 0, this.pos.z - src.pos.z); if (dir.lengthSq() < 1e-6) dir.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)); dir.normalize();
     if (this._iframe()) { r.evaded = true; if (!this.dash.saved) { this.dash.saved = true; G.events.emit('player:dodge', { dir: this.dash.dir, perfect: true, source: src }); } return r; } if (this.invulnerable) { r.evaded = true; return r; }
-    const from = Math.atan2(-dir.x, -dir.z), front = Math.abs(wrap(from - this.yaw)) < TUNE.guardArc; let dmg = (hit.dmg || 0) * this.cfg.taken;
+    const from = Math.atan2(-dir.x, -dir.z), off = Math.abs(wrap(from - this.yaw)), front = off < (this.guardT <= this.cfg.parry ? TUNE.parryArc : TUNE.guardArc); let dmg = (hit.dmg || 0) * this.cfg.taken;
     if (this.guarding && front && !hit.unblockable) {
       if (this.guardT <= this.cfg.parry && !hit.unparryable) { r.parried = true; this.guardUsed = true; this.action('Parry', { force: true, kind: 'parry', faceDir: from, cancel: 0.22 }); G.events.emit('player:parry', { source: src, pos: hit.point || this.pos }); return r; }
-      r.blocked = true; dmg *= TUNE.guardTaken; this.vel.x += dir.x * 3; this.vel.z += dir.z * 3; this.animator.play('Guard_Hit', { layer: 'add', weight: 0.8, fade: 0.04 }); G.events.emit('player:block', { dmg, source: src, dir: dir.clone(), point: hit.point }); G.events.emit('shake', { amp: 0.2, freq: 22, dur: 0.18 }); if (dmg < 0.5) return r;
+      r.blocked = true; dmg *= TUNE.guardTaken; this.vel.x += dir.x * 3; this.vel.z += dir.z * 3; this.animator.play('Guard_Hit', { layer: 'add', weight: 0.8, fade: 0.04 }); G.events.emit('player:block', { dmg, source: src, dir: dir.clone(), point: hit.point }); G.events.emit('shake', { amp: clamp(0.12 + (hit.poise || 12) * 0.005, 0.14, 0.42), freq: 22, dur: 0.2, dir: dir.clone() }); if (dmg < 0.5) return r;
     }
-    this.hp = Math.max(0, this.hp - dmg); this.sinceHurt = 0; const p = hit.poise ?? hit.dmg ?? 10, react = hit.react || (r.blocked ? 'none' : hit.launch || hit.knockdown || p >= 70 ? 'knockdown' : p >= 32 ? 'heavy' : 'light'), local = wrap(from - this.yaw); this._emitStats(); G.events.emit('player:hurt', { dmg, hp: this.hp, dir: dir.clone(), heavy: react !== 'light' && react !== 'none', source: src, type: hit.type }); this.bodyView.face?.set('pain', 1, 0.5); G.input?.rumble?.(clamp(dmg / 40, 0.2, 1), 160);
-    if (this.hp <= 0) { r.killed = true; this._die(dir); return r; } const up = this.act?.o.armour && react === 'light'; if (react === 'none' || up) { this.animator.flinch(-Math.sin(local), -Math.cos(local), 0.5); return r; } G.events.emit('shake', { amp: react === 'light' ? 0.28 : 0.55, freq: 20, dur: react === 'light' ? 0.22 : 0.4 });
+    this.hp = Math.max(0, this.hp - dmg); this.sinceHurt = 0; const p = hit.poise ?? hit.dmg ?? 10, react = hit.react || (r.blocked ? 'none' : hit.launch || hit.knockdown || p >= 70 ? 'knockdown' : p >= 32 ? 'heavy' : 'light'), local = wrap(from - this.yaw); this._emitStats(); if (r.blocked) G.input?.rumble?.(0.35, 90, 0.7); /* what comes through the guard is not a wound: player:block has told it */ else { G.events.emit('player:hurt', { dmg, hp: this.hp, dir: dir.clone(), heavy: react !== 'light' && react !== 'none', react, source: src, type: hit.type, kind: hit.kind }); this.bodyView.face?.set('pain', 1, 0.5); G.input?.rumble?.(clamp(0.25 + dmg / 45, 0.25, 1), react === 'none' ? 70 : react === 'light' ? 150 : 260); }
+    if (this.hp <= 0) { r.killed = true; this._die(dir); return r; } const up = this.act?.o.armour && react === 'light'; if (react === 'none' || up) { this.animator.flinch(-Math.sin(local), -Math.cos(local), 0.5); return r; } G.events.emit('shake', { amp: react === 'light' ? 0.28 : 0.55, freq: 20, dur: react === 'light' ? 0.22 : 0.4, dir: dir.clone() });
     const kb = hit.push ?? (react === 'light' ? 2.6 : react === 'heavy' ? 6 : 5.4); this.vel.x = dir.x * kb; this.vel.z = dir.z * kb; this.cancel(0.05); this.upper = this.act = null; this.lg.T = 0; this.setAim(false); this.animator.flinch(-Math.sin(local), -Math.cos(local), react === 'light' ? 0.8 : 1.2);
     if (react === 'knockdown') { this.vel.y = Math.max(this.vel.y, hit.launch === true || !hit.launch ? 3.6 : hit.launch); this.body.onGround = false; this.yaw = from; this._to('knockdown'); this.stun = 0; this.animator.play('Knockdown', { fade: 0.08, hold: true, layer: 'full' }); } else { this.stun = 0; this.hurtFor = react === 'light' ? TUNE.hurtTime : TUNE.heavyTime; this._to('hurt'); this.t = 0; this.animator.play(react === 'heavy' ? 'Hurt_Heavy' : Math.abs(local) < 1.8 ? 'Hurt_F' : 'Hurt_B', { fade: 0.05 }); }
     return r;
@@ -135,7 +136,12 @@ export default class Player {
     const l = Math.hypot(x, y); if (l < 0.05) { this.wish.set(0, 0, 0); this.wishLen = 0; return; } const yaw = this.G.cam?.moveYaw ?? this.G.cam?.yaw ?? camYaw(this.G.camera), s = Math.sin(yaw), c = Math.cos(yaw); this.wish.set((s * y - c * x) / l, 0, (c * y + s * x) / l); this.wishLen = Math.min(1, l);
   }
   _strafing() { return this.aiming || this.guarding || (!!this.lockTarget && !this.sprinting && this.state !== 'sprint'); }
-  _lookYaw() { const L = this.lockTarget; if (L?.pos && !this.aiming) return Math.atan2(L.pos.x - this.pos.x, L.pos.z - this.pos.z); return this.aiming ? this.G.cam?.aimYaw ?? this.G.cam?.yaw ?? this.yaw : this.guarding && this.wishLen < 0.1 ? this.yaw : this.G.cam?.yaw ?? this.yaw; }
+  /** Whom a raised guard faces: the one whose blow is due next, else the nearest foe in front of the view. */
+  _threat() {
+    const P = this.pos, T = this.time, Q = this.threats; let best = null, soon = 9; for (let i = Q.length - 1; i >= 0; i--) { const q = Q[i], s = q.src; if (T > q.at + 0.7 || !s.pos || s.alive === false) { Q.splice(i, 1); continue; } const d = Math.hypot(s.pos.x - P.x, s.pos.z - P.z); if (d > (s.boss ? 34 : 10) || d < 0.05 || T > q.at + 0.35) continue; if (q.at - T < soon) { soon = q.at - T; best = s; } } if (best) return best;
+    const L = this.G.combat?.list; if (!L) return null; const cy = this.G.cam?.yaw ?? this.yaw; let near = 7; for (const d of L) { if (d.team !== 'asura' || d.alive === false || !d.pos || d._c?.gone || d.weak) continue; const x = d.pos.x - P.x, z = d.pos.z - P.z, l = Math.hypot(x, z) - (d.radius || 0.4); if (l > near || Math.abs(d.pos.y - P.y) > 3 || Math.abs(wrap(Math.atan2(x, z) - cy)) > 1.9) continue; near = l; best = d; } return best;
+  }
+  _lookYaw() { const L = this.lockTarget || (this.guarding ? this.guardAt : null); if (L?.pos && !this.aiming) return Math.atan2(L.pos.x - this.pos.x, L.pos.z - this.pos.z); return this.aiming ? this.G.cam?.aimYaw ?? this.G.cam?.yaw ?? this.yaw : this.guarding && this.wishLen < 0.1 ? this.yaw : this.G.cam?.yaw ?? this.yaw; }
   _startDash(kind) {
     const D = this.dash, T = TUNE[kind], still = this.wishLen < 0.2, st = this._strafing(); D.kind = kind; D.t = 0; D.T = T.time; D.saved = false; D.n = this.time - (D.at ?? -9) < 0.75 ? D.n + 1 : 1; D.at = this.time; if (still && kind === 'dodge') D.dir.set(-Math.sin(this.yaw), 0, -Math.cos(this.yaw)); else if (still) D.dir.set(Math.sin(this.yaw), 0, Math.cos(this.yaw)); else D.dir.copy(this.wish); D.d = still && kind === 'dodge' ? T.back : T.dist;
     this.cancel(0.06); this.act = this.upper = null; this.lg.T = 0; this._to(kind); this.t = 0; this.stun = 0; const dirYaw = Math.atan2(D.dir.x, D.dir.z), rel = wrap(dirYaw - this.yaw); let clip = 'Dodge_F';
@@ -150,7 +156,7 @@ export default class Player {
     this.grace = Math.max(0, this.grace - h); this.stun = Math.max(0, this.stun - h); this.sinceHurt += h; this.comboT -= h; this._read(h); const ctl = this.control && this.alive;
     // --- held modes
     if (ctl) { if (this.drivers.guard) this._wantGuard = !!I?.down?.('guard'); if (this.drivers.aim) this._wantAim = !!I?.down?.('aim') && (G.vajra ? G.vajra.canAim?.() ?? G.vajra.form !== 'none' : true); }
-    if (!this._wantGuard) this.guardUsed = false; /* one press, one parry: holding on through it gives a plain guard */ const free = FREE.has(this.state), dashing = this.state === 'dodge' || this.state === 'roll'; const g = this._wantGuard && ctl && free && b.onGround && !this.upper; if (g !== this.guarding) { this.guarding = g; this.guardT = this.guardUsed ? 99 : 0; if (g) this.gh = an.play('Guard_Loop', { layer: 'upper', loop: true, fade: 0.08 }); else { this.gh?.stop(0.16); this.gh = null; } G.events.emit('player:guard', { on: g }); } else if (g) this.guardT += h;
+    if (!this._wantGuard) this.guardUsed = false; /* one press, one parry: holding on through it gives a plain guard */ const free = FREE.has(this.state), dashing = this.state === 'dodge' || this.state === 'roll'; if (this._wantGuard && ctl && free && b.onGround && this.upper?.o.yields) { const u = this.upper; this.upper = null; u.handle.stop(0.06); } const g = this._wantGuard && ctl && free && b.onGround && !this.upper; if (g) this.guardAt = this.lockTarget || this._threat() || (this.guarding && this.guardAt?.alive ? this.guardAt : null); else this.guardAt = null; if (g !== this.guarding) { this.guarding = g; this.guardT = this.guardUsed ? 99 : 0; if (g) this.gh = an.play('Guard_Loop', { layer: 'upper', loop: true, fade: 0.08 }); else { this.gh?.stop(0.16); this.gh = null; } G.events.emit('player:guard', { on: g }); } else if (g) this.guardT += h;
     this.aiming = this._wantAim && ctl && !this.guarding && !dashing && !DOWN.has(this.state) && !(this.act && !this.act.handle.done);
     // --- presses, most urgent first
     if (ctl && I) {
@@ -180,7 +186,7 @@ export default class Player {
     if (s !== 'dodge' && s !== 'roll') { // approach the target velocity: braking, speeding up and turning each have their own strength
       const dx = tx - v.x, dz = tz - v.z, d = Math.hypot(dx, dz), sp = Math.hypot(v.x, v.z), ts = Math.hypot(tx, tz); if (d > 1e-5) { const along = ts > 0.01 && sp > 0.01 ? (v.x * tx + v.z * tz) / (sp * ts) : 1; let k = ts < sp - 0.05 && along > 0.5 ? brake : acc; if (ground && along < 0.85 && ts > 0.3) k = Math.max(k, this.state === 'sprint' ? T.turnAccel * 0.55 : T.turnAccel); const m = Math.min(1, (k * h) / d); v.x += dx * m; v.z += dz * m; }
       // facing
-      let want = null, rate = 0; const Y = this.face; if (Y !== null && (a || this.goal)) { want = Y; rate = this.faceRate; } else if (!a || a.move > 0) { if (strafe && s !== 'dead') { want = this._lookYaw(); rate = this.aiming ? 22 : 12; this.turnGap = wrap(want - this.yaw); if (this.guarding && !this.lockTarget && len < 0.1) want = null; } else if (len > 0.05 && (FREE.has(s) || AIR.has(s))) { want = Math.atan2(W.x, W.z); const gap = Math.abs(wrap(want - this.yaw)); rate = s === 'sprint' ? T.faceSprint : T.faceSlow + (T.faceRun - T.faceSlow) * Math.min(1, this.speed / T.run); if (gap > 2.2) rate *= 1.3; if (!ground) rate *= 0.35; } }
+      let want = null, rate = 0; const Y = this.face; if (Y !== null && (a || this.goal)) { want = Y; rate = this.faceRate; } else if (!a || a.move > 0) { if (strafe && s !== 'dead') { want = this._lookYaw(); rate = this.aiming ? 22 : this.guarding && this.guardT < 0.2 ? 30 : 12; this.turnGap = wrap(want - this.yaw); if (this.guarding && !this.lockTarget && !this.guardAt && len < 0.1) want = null; } else if (len > 0.05 && (FREE.has(s) || AIR.has(s))) { want = Math.atan2(W.x, W.z); const gap = Math.abs(wrap(want - this.yaw)); rate = s === 'sprint' ? T.faceSprint : T.faceSlow + (T.faceRun - T.faceSlow) * Math.min(1, this.speed / T.run); if (gap > 2.2) rate *= 1.3; if (!ground) rate *= 0.35; } }
       const y0 = this.yaw; if (want !== null) this.yaw = turn(this.yaw, want, rate, h); this.turnRate = wrap(this.yaw - y0) / h;
     } else this.turnRate = 0;
     // extra displacement: lunges, root motion

@@ -5,6 +5,7 @@
 //     handle.sockets('lamp'|'fx'|'socket') -> [{name,pos,quat,matrix}] (after commit)   handle.setMatrix(m)  setVisible(b)  remove()   handle.object (dynamic pieces: a normal Object3D you may move)
 //   commit(chapter) -> Promise    loads the kits it needs and bakes everything placed since the last commit into batches
 //   spawn(id, opts) -> Promise<Object3D>      a free-standing copy (LOD0) with library materials
+//   Pieces get coarser levels than their file has where that pays (lodgen.js): up to LEVELS in all.
 //   piece(id) -> Promise<{size,center,radius,sockets,triangles}>      collectStatic(center, radius) -> [{geometry, matrix, material, tint}]  full-detail copies for the path tracer
 //
 // How it draws. All geometry of one material in one chapter lives in a single vertex buffer. Every view (main camera, each shadow cascade, the hero light) gets its own
@@ -13,6 +14,7 @@
 // The per-draw index texture carries the instance number in its low 20 bits and the cross-fade in the bits above, so the vertex format stays that of a plain mesh.
 import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { moreLods, LEVELS } from './lodgen.js';
 
 const MAX_VIEWS = 8, FADE_TIME = 0.28, IDBITS = 20, IDMASK = (1 << IDBITS) - 1;
 const _m = new THREE.Matrix4(), _m2 = new THREE.Matrix4(), _v = new THREE.Vector3(), _q = new THREE.Quaternion(), _s = new THREE.Vector3(), _e = new THREE.Euler(), _c = new THREE.Color(), _n3 = new THREE.Matrix3();
@@ -154,7 +156,7 @@ export default class Instancer {
     if (h.object) { h.object.matrix.copy(h.matrix); h.object.matrix.decompose(h.object.position, h.object.quaternion, h.object.scale); h.object.updateMatrixWorld(true); return; }
     const C = this.chapters.get(h.chapter); if (!C || h.slot < 0) return; this._bound(C, h.slot, h); for (let k = C.refStart[h.slot]; k < C.refStart[h.slot] + C.refCount[h.slot]; k++) C.batches[C.refBatch[k]].setMatrix(C.refInst[k], h.matrix);
   }
-  _bound(C, i, h) { const p = h.piece; _v.copy(p.center).applyMatrix4(h.matrix); const s = h.matrix.getMaxScaleOnAxis(); C.x[i] = _v.x; C.y[i] = _v.y; C.z[i] = _v.z; C.r[i] = p.radius * s; for (let l = 0; l < 3; l++) C.sw[i * 3 + l] = p.lods[l] ? p.radius * s / Math.sqrt(Math.max(12, p.lods[l].tris)) : 0; }
+  _bound(C, i, h) { const p = h.piece; _v.copy(p.center).applyMatrix4(h.matrix); const s = h.matrix.getMaxScaleOnAxis(); C.x[i] = _v.x; C.y[i] = _v.y; C.z[i] = _v.z; C.r[i] = p.radius * s; for (let l = 0; l < LEVELS; l++) C.sw[i * LEVELS + l] = p.lods[l] ? p.radius * s * (h.opts.detail || 1) / Math.sqrt(Math.max(12, p.lods[l].tris)) : 0; }
 
   async spawn(id, o = {}) {
     const p = await this._piece(id), g = new THREE.Group(); g.name = id; for (const q of p.lods[0].parts) { const m = new THREE.Mesh(q.mesh.geometry, q.material); m.matrixAutoUpdate = false; m.matrix.multiplyMatrices(p.inv, q.mesh.matrixWorld); m.castShadow = m.receiveShadow = true; g.add(m); }
@@ -164,25 +166,25 @@ export default class Instancer {
   // ---- baking ------------------------------------------------------------------------------------------------------------------------------------------
   async commit(chapter) {
     const list = this.pending.filter((h) => h.chapter === chapter && !h.removed); this.pending = this.pending.filter((h) => h.chapter !== chapter); if (!list.length) return this.chapters.get(chapter) || null;
-    const names = [...new Set(list.map((h) => h.id))], pieces = new Map(await Promise.all(names.map(async (n) => [n, await this._piece(n)]))); for (const h of list) h.piece = pieces.get(h.id);
+    const names = [...new Set(list.map((h) => h.id))], pieces = new Map(await Promise.all(names.map(async (n) => [n, await this._piece(n)]))); for (const h of list) h.piece = pieces.get(h.id); try { await moreLods(pieces.values(), (q, p) => (q.baked ||= bake(q.mesh.geometry, _m.multiplyMatrices(p.inv, q.mesh.matrixWorld)))); } catch (e) { console.warn('[instancer] far levels', e.message); }
     const stat = list.filter((h) => !h.opts.dynamic); for (const h of list) if (h.opts.dynamic) { h.object = await this.spawn(h.id); this._applyMatrix(h); if (this.world?.add) this.world.add(h.object, chapter); else this.group.add(h.object); /* not put up when the chapter was left while it loaded */ if (!h.visible) h.object.visible = false; }
     const old = this.chapters.get(chapter), C = this._bake(chapter, old ? old.list.filter((h) => !h.removed).concat(stat) : stat); if (old) this._free(old); this.chapters.set(chapter, C); this._collide(list, chapter); this._proxies(C, chapter);
     for (const h of list) if (h.opts.lamps) for (const s of h.sockets('lamp')) { const l = this.world?.light?.({ type: 'diya', chapter, ...(typeof h.opts.lamps === 'object' ? h.opts.lamps : {}), pos: s.pos }); if (l) h.lights.push(l); }
     this.frame = -1; return C;
   }
   _bake(chapter, list) {
-    const n = list.length, C = { chapter, list, n, x: new Float32Array(n), y: new Float32Array(n), z: new Float32Array(n), r: new Float32Array(n), sw: new Float32Array(n * 3), lods: new Uint8Array(n), lod: new Uint8Array(n).fill(255), prev: new Uint8Array(n), fade: new Float32Array(n).fill(1), seen: new Int32Array(n).fill(-9), vis: new Uint8Array(n).fill(1), cast: new Uint8Array(n),
+    const n = list.length, C = { chapter, list, n, x: new Float32Array(n), y: new Float32Array(n), z: new Float32Array(n), r: new Float32Array(n), sw: new Float32Array(n * LEVELS), lods: new Uint8Array(n), lod: new Uint8Array(n).fill(255), prev: new Uint8Array(n), fade: new Float32Array(n).fill(1), seen: new Int32Array(n).fill(-9), vis: new Uint8Array(n).fill(1), cast: new Uint8Array(n),
       refStart: new Uint32Array(n), refCount: new Uint32Array(n), refBatch: null, refInst: null, refRange: null, batches: [], group: new THREE.Group(), rt: null };
     const mats = new Map(), geos = new Map(); // material -> {verts, tris, ranges, instances}
-    for (const h of list) for (let l = 0; l < Math.min(3, h.piece.lods.length); l++) for (const q of h.piece.lods[l].parts) {
+    for (const h of list) for (let l = 0; l < Math.min(LEVELS, h.piece.lods.length); l++) for (const q of h.piece.lods[l].parts) {
       const M = this._batchMaterial(q.material); let b = mats.get(M); if (!b) mats.set(M, (b = { M, src: [], nv: 0, ni: 0, inst: 0, map: new Map() })); let e = b.map.get(q);
       if (!e) { let g = geos.get(q); if (!g) geos.set(q, (g = q.baked ||= bake(q.mesh.geometry, _m.multiplyMatrices(h.piece.inv, q.mesh.matrixWorld)))); e = { start: b.ni, count: g.idx.length, g, base: b.nv }; b.map.set(q, e); b.src.push(e); b.nv += g.n; b.ni += g.idx.length; }
     }
     const refB = [], refI = [], refR = []; let bi = 0; for (const b of mats.values()) b.index = bi++;
     list.forEach((h, i) => { // one instance number per batch a placement touches, with a range for each LOD
-      h.slot = i; C.lods[i] = Math.min(3, h.piece.lods.length); C.vis[i] = h.visible ? 1 : 0; C.cast[i] = h.opts.castShadow === false || h.piece.radius * h.matrix.getMaxScaleOnAxis() < .12 ? 0 : 1; this._bound(C, i, h); C.refStart[i] = refB.length; const mine = new Map();
+      h.slot = i; C.lods[i] = Math.min(LEVELS, h.piece.lods.length); C.vis[i] = h.visible ? 1 : 0; C.cast[i] = h.opts.castShadow === false || h.piece.radius * h.matrix.getMaxScaleOnAxis() < .12 ? 0 : 1; this._bound(C, i, h); C.refStart[i] = refB.length; const mine = new Map();
       for (let l = 0; l < C.lods[i]; l++) for (const q of h.piece.lods[l].parts) { const b = mats.get(this._batchMaterial(q.material)), e = b.map.get(q); let k = mine.get(b); if (!k) { k = []; mine.set(b, k); } let slot = k.find((s) => !s.r[l]); if (!slot) { slot = { r: [], id: b.inst++ }; k.push(slot); } slot.r[l] = e; }
-      for (const [b, slots] of mine) for (const s of slots) { refB.push(b.index); refI.push(s.id); for (let l = 0; l < 3; l++) refR.push(s.r[l] ? s.r[l].start : 0, s.r[l] ? s.r[l].count : 0); }
+      for (const [b, slots] of mine) for (const s of slots) { refB.push(b.index); refI.push(s.id); for (let l = 0; l < LEVELS; l++) refR.push(s.r[l] ? s.r[l].start : 0, s.r[l] ? s.r[l].count : 0); }
       C.refCount[i] = refB.length - C.refStart[i];
     });
     C.refBatch = Uint16Array.from(refB); C.refInst = Uint32Array.from(refI); C.refRange = Uint32Array.from(refR);
@@ -199,7 +201,7 @@ export default class Instancer {
 
   /** The material as used by a batch: the library's, plus the dithered cross-fade read from the top bits of the draw's index. */
   _batchMaterial(src) {
-    let m = this._mats.get(src); if (m) return m; const name = matName(src), M = this.G.mat; m = null; try { if (src.userData?.library || M?.has?.(name)) m = M.get(name, { ...(src.userData?.vj?.triplanar ? { triplanar: true } : {}), kit: true, use: 'batch' }); } catch { /* library not ready: use what came with the kit */ }
+    let m = this._mats.get(src); if (m) return m; const name = matName(src), M = this.G.mat; m = null; try { if (src.userData?.library || M?.has?.(name)) m = M.get(src.userData?.dress?.as || name, { ...(src.userData?.vj?.triplanar ? { triplanar: true } : {}), ...(src.userData?.dress?.opts || {}), kit: true, use: 'batch' }); /* dress: a chapter's own cut of a stone for one piece */ } catch { /* library not ready: use what came with the kit */ }
     if (!m) { m = src.clone(); m.name = name; m.userData = { ...src.userData }; try { M?.patch?.(m, { ...(src.userData?.vj || {}), kit: true }); } catch (e) { console.warn('[instancer] patch', name, e.message); } } wrapFade(m); this._mats.set(src, m); this._mats.set(m, m); return m;
   }
 
@@ -250,15 +252,15 @@ export default class Instancer {
       for (let i = 0; i < C.n; i++) {
         if (!on[i]) continue; const R = r[i], X = x[i], Y = y[i], Z = z[i]; if (!main && (!cast[i] || R < texel * 1.2)) continue; let out = false; for (let p = 0; p < 24; p += 4) if (P[p] * X + P[p + 1] * Y + P[p + 2] * Z + P[p + 3] < -R) { out = true; break; } if (out) continue;
         const d = Math.sqrt((X - ex) * (X - ex) + (Y - ey) * (Y - ey) + (Z - ez) * (Z - ez)), px = 2 * R * pf / Math.max(.1, d - R * .5); if (px < (main ? minPx : minPx * 2.5)) continue;
-        const nl = lods[i], de = Math.max(.05, d - R * .6); let want = 0; while (want < nl - 1 && de > sw[i * 3 + want] * K) want++;
+        const nl = lods[i], de = Math.max(.05, d - R * .6); let want = 0; while (want < nl - 1 && de > sw[i * LEVELS + want] * K) want++;
         let l = lod[i], pl = 255, fd = 1;
         if (main) {
           if (l === 255 || jump || fr - seen[i] > 30) { l = want; fade[i] = 1; } // first sight: no fade
-          else if (want !== l && fade[i] >= 1) { const edge = sw[i * 3 + Math.min(want, l)] * K; if (want > l ? de > edge * 1.05 : de < edge * .95) { prev[i] = l; l = want; fade[i] = 0; } }
+          else if (want !== l && fade[i] >= 1) { const edge = sw[i * LEVELS + Math.min(want, l)] * K; if (want > l ? de > edge * 1.05 : de < edge * .95) { prev[i] = l; l = want; fade[i] = 0; } }
           if (fade[i] < 1) { fade[i] = Math.min(1, fade[i] + dt / FADE_TIME); if (fade[i] < 1) { pl = prev[i]; fd = fade[i]; } } lod[i] = l; seen[i] = fr; vis++;
-        } else l = Math.min(nl - 1, (fr - seen[i] <= 30 && l !== 255 ? l : want) + 1);
+        } else { l = Math.min(nl - 1, (fr - seen[i] <= 30 && l !== 255 ? l : want) + 1); while (l < nl - 1 && sw[i * LEVELS + l] < texel * 1.25) l++; } // a far cascade cannot tell a level from the next while they differ by less than its texel
         const fk = pl === 255 ? 0 : 1 + Math.min(509, (fd * 510) | 0); // 0 solid, 1..510 fading in, 512..1021 fading out with the opposite dither
-        for (let c = refStart[i], ce = c + refCount[i]; c < ce; c++) { const bt = B[refBatch[c]], v = bt._view(k), ps = bt.bytesPer; let q = c * 6 + l * 2; if (refRange[q + 1]) { v.starts[v.n] = refRange[q] * ps; v.counts[v.n] = refRange[q + 1]; v.ids[v.n++] = (refInst[c] | (fk << IDBITS)) >>> 0; v.tris += refRange[q + 1] / 3; } if (pl !== 255) { q = c * 6 + pl * 2; if (refRange[q + 1]) { v.starts[v.n] = refRange[q] * ps; v.counts[v.n] = refRange[q + 1]; v.ids[v.n++] = (refInst[c] | ((fk + 511) << IDBITS)) >>> 0; v.tris += refRange[q + 1] / 3; } } }
+        for (let c = refStart[i], ce = c + refCount[i]; c < ce; c++) { const bt = B[refBatch[c]], v = bt._view(k), ps = bt.bytesPer; let q = (c * LEVELS + l) * 2; if (refRange[q + 1]) { v.starts[v.n] = refRange[q] * ps; v.counts[v.n] = refRange[q + 1]; v.ids[v.n++] = (refInst[c] | (fk << IDBITS)) >>> 0; v.tris += refRange[q + 1] / 3; } if (pl !== 255) { q = (c * LEVELS + pl) * 2; if (refRange[q + 1]) { v.starts[v.n] = refRange[q] * ps; v.counts[v.n] = refRange[q + 1]; v.ids[v.n++] = (refInst[c] | ((fk + 511) << IDBITS)) >>> 0; v.tris += refRange[q + 1] / 3; } } }
       }
       for (let b = 0; b < B.length; b++) { const v = B[b].views[k]; if (v.n) { v.tex.needsUpdate = true; this.stats.draws++; this.stats.tris += v.tris; } }
     }

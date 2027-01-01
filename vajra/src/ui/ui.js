@@ -32,7 +32,7 @@ const OWN = {
 const tidy = (k) => { const p = String(k).split('.'), s = /^(title|sub|desc|help|name|\d+|n)$/.test(p[p.length - 1]) && p.length > 1 ? p[p.length - 2] : p[p.length - 1]; const w = s.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').trim().toLowerCase(); return w.charAt(0).toUpperCase() + w.slice(1); };
 const GAME = { move: ['moveF', 'moveL', 'moveB', 'moveR'] }, clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const DIRS = { ArrowUp: 'up', ArrowDown: 'down', ArrowLeft: 'left', ArrowRight: 'right', KeyW: 'up', KeyS: 'down', KeyA: 'left', KeyD: 'right' };
-const TOUCH_ICON = { light: 'strike', heavy: 'heavy', dodge: 'dodge', roll: 'dodge', guard: 'guard', aim: 'aim', recall: 'recall', astra: 'agni', astra1: 'agni', astra2: 'varuna', astra3: 'vayu', rudra: 'rudra', lockOn: 'lotus', interact: 'hand', pause: 'pause' };
+const TOUCH_ICON = { light: 'strike', heavy: 'heavy', dodge: 'dodge', roll: 'dodge', guard: 'guard', aim: 'aim', recall: 'recall', astra: 'agni', astra1: 'agni', astra2: 'varuna', astra3: 'vayu', rudra: 'rudra', lockOn: 'lotus', interact: 'hand', jump: 'jump', throw: 'strike', pause: 'pause', photo: 'pause', journal: 'pause' }; // the last two are in the pause menu: there is no button for them on the glass
 
 export default class UI {
   static id = 'ui';
@@ -76,7 +76,7 @@ export default class UI {
       if (b >= 12) return add(draw('dpad', b)); if (b === 10 || b === 11) { add(draw('stick', 'press')); el.append(h('i', {}, b === 10 ? 'L' : 'R')); return el; } if (b < 4 && I.padType === 'ps') return add(draw('shape', l)); return add(cap(l, b < 4 ? 'rnd' : ''));
     }
     if (a === 'look') return add(draw('mouse', 'move')); if (GAME[a]) { for (const k of GAME[a]) el.append(cap(I?.bindings ? I.label(I.bindings(k)?.keys?.[0]) : 'WASD'[GAME[a].indexOf(k)])); return el; }
-    const c = a === 'throw' ? 'Mouse0' : I?.bindings?.(a)?.keys?.[0]; if (/^Mouse/.test(c || '')) return add(draw('mouse', +c.slice(5))); return add(cap(I?.label ? I.label(c) : a));
+    const c = a === 'throw' ? I?.bindings?.('light')?.keys?.[0] || 'Mouse0' : I?.bindings?.(a)?.keys?.[0]; if (/^Mouse/.test(c || '')) return add(draw('mouse', +c.slice(5))); return add(cap(I?.label ? I.label(c) : a));
   }
   _reglyph() { for (const el of this.root.querySelectorAll('.rich')) if (el._rich) this._fill(el); for (const el of this.root.querySelectorAll('.gl')) if (!el.closest('.rich')) el.replaceWith(this.glyph(el.dataset.a)); }
   _language() {

@@ -1,6 +1,7 @@
 // Voices: pick a take, place it, let it go. Limits, stealing, distance, occlusion, doppler, slow time.
 import { db } from './graph.js';
 const C = 343, MAX = 46, MAXHRTF = 12, AIR = 130;
+const TRIM = { boss_vritra_thunder: 0.72, bell_large: 1.55, step_stone: 1.5, step_grass: 1.5, step_dust: 1.4, step_snow: 1.35, step_wood: 1.35, step_gravel: 1.3, step_water: 1.15, step_mud: 1.1 }; // over the bank's own level, found by measuring the mix
 let uid = 0;
 export class Voices {
   constructor(A) { this.A = A; this.list = []; this.last = {}; this.bag = {}; this.recent = new Map(); this.counts = {}; this.missing = {}; this.stolen = 0; this.ray = 0; this.ears = { x: 0, y: 0, z: 0 }; this.time = 1; this.hrtf = 0; }
@@ -11,9 +12,10 @@ export class Voices {
   /** opts: pos (Vector3, followed when it is a live object and the sound loops or follow is set), gain, rate, bus, delay, follow, fade */
   start(id, o = {}, loop = false) {
     const A = this.A, D = A.banks.def(id); if (!D) { this.missing[id] = (this.missing[id] || 0) + 1; return null; } const bank = A.banks.b[D.b]; if (!bank?.buf) { A.banks.load(D.b); if (!loop) return null; }
-    if (!A.ctx || !bank?.buf) return null; const now = this.t, t0 = now + (o.delay || 0), pos = D.sp === 0 ? null : o.pos || null, d = pos ? this.dist(pos) : 0, g3 = pos ? this.atten(d, D) : 1;
-    if (!loop) { if (D.cool && !(t0 - (this.last[id] ?? -9) >= D.cool) && t0 >= (this.last[id] ?? -9)) return null; if (pos && g3 <= 0.002) return null; }
-    const G0 = db(D.g) * (o.gain ?? 1) * (D.gv && !loop ? db((Math.random() * 2 - 1) * D.gv) : 1), loud = G0 * g3, pri = (D.pri ?? 5) + Math.min(2, loud * 2); if (!this._room(id, D.lim ?? 4, pri)) return null; this.last[id] = t0; this.counts[id] = (this.counts[id] || 0) + 1;
+    if (!A.ctx || !bank?.buf) return null; const now = this.t; let t0 = now + (o.delay || 0), pile = 1; const pos = D.sp === 0 ? null : o.pos || null, d = pos ? this.dist(pos) : 0, g3 = pos ? this.atten(d, D) : 1;
+    if (!loop) { if (D.cool && !(t0 - (this.last[id] ?? -9) >= D.cool) && t0 >= (this.last[id] ?? -9)) return null; if (pos && g3 <= 0.002) return null;
+      if (Math.abs(t0 - (this.last[id] ?? -9)) < 0.03) { if (!pos) return null; const k = this.heap = (this.heapId === id && now - this.heapT < 0.05 ? this.heap : 0) + 1; this.heapId = id; this.heapT = now; t0 += k * 0.022 + Math.random() * 0.014; pile = 0.62; } } // the same sound twice in one frame: one click for the interface, a ragged volley in the world, never a stack of copies
+    const G0 = pile * (TRIM[id] || 1) * db(D.g) * (o.gain ?? 1) * (D.gv && !loop ? db((Math.random() * 2 - 1) * D.gv) : 1), loud = G0 * g3, pri = (D.pri ?? 5) + Math.min(2, loud * 2); if (!this._room(id, D.lim ?? 4, pri)) return null; if (pile === 1) this.last[id] = t0; this.counts[id] = (this.counts[id] || 0) + 1;
     const ctx = A.ctx, src = ctx.createBufferSource(), env = ctx.createGain(), [a, len] = D.s[this.take(id, D.s.length)], at = a + bank.off; src.buffer = bank.buf; const base = (o.rate ?? 1) * (D.rv && !loop ? 1 + (Math.random() * 2 - 1) * D.rv : 1), v = { n: ++uid, id, D, src, env, pos, follow: !!(pos && (loop || o.follow || len > 1.2)), live: o.pos, base, rate: base, gain: G0, pri, loop, t0, end: loop ? 1e9 : t0 + len / base, occ: 0, occT: 0, lp: null, pan: null, px: 0, d, dop: 1, ui: D.bus === 'ui' || o.bus === 'ui' || D.sp === 0 && !loop, dead: false };
     src.playbackRate.value = base * (v.ui ? 1 : this.time); let node = src;
     if (pos) { v.lp = ctx.createBiquadFilter(); v.lp.type = 'lowpass'; v.lp.Q.value = 0.4; if (D.occ !== 0 && this.ray > 0 && d > 1.5 && d < 70) { this.ray--; v.occ = v.occT = A.blocked(pos) ? 1 : 0; } v.lp.frequency.value = this._cut(v); node = node.connect(v.lp); }
@@ -28,7 +30,7 @@ export class Voices {
   _place(v, now) { const p = v.pan; if (!p) return; const q = v.pos, e = this.ears; let x = q.x, y = q.y, z = q.z; const near = v.d < 1.2 ? 1 : 0; if (near) { x = e.x + (x - e.x) * v.d; y = e.y + (y - e.y) * v.d; z = e.z - 0.6 + (z - e.z) * v.d; } if (p.positionX) { if (now) { p.positionX.setTargetAtTime(x, now, 0.02); p.positionY.setTargetAtTime(y, now, 0.02); p.positionZ.setTargetAtTime(z, now, 0.02); } else { p.positionX.value = x; p.positionY.value = y; p.positionZ.value = z; } } else p.setPosition(x, y, z); }
   _free(v) { if (v.dead) return; v.dead = true; if (v.hr) this.hrtf--; const i = this.list.indexOf(v); if (i >= 0) this.list.splice(i, 1); try { v.src.disconnect(); v.lp?.disconnect(); v.env.disconnect(); v.pan?.disconnect(); v.send?.disconnect(); } catch { /* already gone */ } v.onfree?.(); }
   stop(v, fade = 0.15) { if (!v || v.dead || v.stopping) return; v.stopping = true; const t = this.t, g = v.env.gain; try { g.cancelScheduledValues(t); g.setValueAtTime(v.cur, t); g.linearRampToValueAtTime(0, t + Math.max(0.005, fade)); v.src.stop(t + Math.max(0.005, fade) + 0.02); } catch { this._free(v); } }
-  set(v, { gain, rate, pos } = {}) { if (!v || v.dead) return; if (gain !== undefined) v.gain = db(v.D.g) * gain; if (rate !== undefined) v.base = rate; if (pos) v.pos = pos; v.dirty = true; }
+  set(v, { gain, rate, pos } = {}) { if (!v || v.dead) return; if (gain !== undefined) v.gain = (TRIM[v.id] || 1) * db(v.D.g) * gain; if (rate !== undefined) v.base = rate; if (pos) v.pos = pos; v.dirty = true; }
   update(dt) {
     const now = this.t, L = this.list; this.ray = 3; const slow = this.time; if (!dt) return;
     for (let i = L.length - 1; i >= 0; i--) {

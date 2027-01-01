@@ -10,12 +10,17 @@ import { LAYER } from '../quality.js';
 const _v = new THREE.Vector3(), _c = new THREE.Vector3(), _r = new THREE.Vector3(), _u = new THREE.Vector3(), _d = new THREE.Vector3(), _m = new THREE.Matrix4();
 const BIAS = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1), ONE = new THREE.Vector2(1, 1);
 
+/** A view volume that also turns away what would cover less than two texels of its map each way from the middle: a bell rope 100 m off is a draw call and no shadow. */
+class View extends THREE.Frustum {
+  constructor() { super(); this.min = 0; }
+  intersectsObject(o) { const b = o.boundingSphere !== undefined ? o.boundingSphere : o.geometry.boundingSphere; if (this.min > 0 && b && b.radius * o.matrixWorld.getMaxScaleOnAxis() < this.min) return false; return super.intersectsObject(o); }
+}
 /** Quacks like a three Light + LightShadow, enough for WebGLShadowMap.render(). */
 class Slot {
   constructor(cam, tile) {
     this.camera = cam; this.tile = tile; this.shadow = this; this.name = 'slot'; this.isPointLight = false; this.autoUpdate = false; this.needsUpdate = false; this.map = null;
-    this.mapSize = new THREE.Vector2(); this.vp = new THREE.Vector4(0, 0, 1, 1); this.frustum = new THREE.Frustum(); this.matrix = new THREE.Matrix4(); this.live = false;
-    this.texel = 1; this.range = 1; this.far = 0; this.center = new THREE.Vector3(); this.extent = 1;
+    this.mapSize = new THREE.Vector2(); this.vp = new THREE.Vector4(0, 0, 1, 1); this.frustum = new View(); this.matrix = new THREE.Matrix4(); this.live = false;
+    this.texel = 1; this.range = 1; this.far = 0; this.center = new THREE.Vector3(); this.dir = new THREE.Vector3(); this.extent = 1;
   }
   getFrameExtents() { const s = this.mapSize.x, m = this.map; m.scissorTest = true; m.scissor.set(this.vp.x * s, this.vp.y * s, s, s); m.viewport.copy(m.scissor); return ONE; } // called right before the clear: restrict it to our tile
   getViewportCount() { return 1; }
@@ -30,7 +35,7 @@ export default class ShadowPass {
   constructor(p, G) {
     this.p = p; this.G = G; this.slots = []; this.lights = [];
     for (let i = 0; i < 4; i++) { const c = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1); const s = new Slot(c, i); s.vp.set(i & 1, i >> 1, 1, 1); this.slots.push(s); }
-    this.hero = new Slot(new THREE.PerspectiveCamera(60, 1, 0.1, 30), 0); this.heroLight = null; this.frame = 0; this.lastDir = new THREE.Vector3(); this.empty = new THREE.Scene(); this.empty.matrixWorldAutoUpdate = false;
+    this.hero = new Slot(new THREE.PerspectiveCamera(60, 1, 0.1, 30), 0); this.heroLight = null; this.frame = 0; this.empty = new THREE.Scene(); this.empty.matrixWorldAutoUpdate = false;
     this.cam = new THREE.PerspectiveCamera(); this.cam.layers.set(LAYER.OPAQUE); this.cam.layers.enable(LAYER.SHADOW_ONLY); this.splits = [0, 0, 0, 0]; this.matrices = this.slots.map((s) => s.matrix); this.texel = [1, 1, 1, 1];
     let armed = null, mine = null; const hook = () => { const sm = p.renderer.shadowMap; if (sm === mine) return; mine = sm; const base = sm.render; sm.enabled = true; sm.render = () => { if (armed) base.call(sm, armed, p.G.scene, this.cam); }; }; hook();
     this.fire = (list) => { hook(); armed = list; // three makes a new shadowMap object after a context restore
@@ -56,18 +61,18 @@ void main() { ivec2 b = ivec2(gl_FragCoord.xy) * 4, lo = ivec2(uTile.xy), hi = i
     _c.set(0, 0, -zc).applyMatrix4(cam.matrixWorld); _d.copy(dir); _u.set(0, 1, 0); if (Math.abs(_d.y) > 0.995) _u.set(0, 0, 1); _r.crossVectors(_u, _d).normalize(); _u.crossVectors(_d, _r).normalize();
     const res = this.size / 2, ext = r * res / (res - 8), texel = 2 * ext / res, x = Math.floor(_c.dot(_r) / texel) * texel, y = Math.floor(_c.dot(_u) / texel) * texel, z = _c.dot(_d), back = casterRange + r, c = s.camera;
     c.position.set(0, 0, 0).addScaledVector(_r, x).addScaledVector(_u, y).addScaledVector(_d, z + back); c.up.copy(_u); _m.lookAt(c.position, _v.copy(c.position).sub(_d), _u); c.quaternion.setFromRotationMatrix(_m);
-    c.left = c.bottom = -ext; c.right = c.top = ext; c.near = 0; c.far = back + r * 1.6 + 30; c.updateProjectionMatrix(); s.place(); s.texel = this.texel[i] = texel; s.range = c.far; s.far = this.splits[i] = far; s.needsUpdate = true; s.live = true; s.extent = r; s.center.set(0, 0, -zc).applyMatrix4(cam.matrixWorld); s.zc = zc;
+    c.left = c.bottom = -ext; c.right = c.top = ext; c.near = 0; c.far = back + r * 1.6 + 30; c.updateProjectionMatrix(); s.place(); s.texel = this.texel[i] = texel; s.frustum.min = i > 1 ? texel * 2 : 0; s.range = c.far; s.far = this.splits[i] = far; s.needsUpdate = true; s.live = true; s.dir.copy(dir); s.extent = r; s.center.set(0, 0, -zc).applyMatrix4(cam.matrixWorld); s.zc = zc;
   }
   /** Has the view drifted off a cascade that is waiting for its turn? */
   drifted(s, cam) { return _v.set(0, 0, -s.zc).applyMatrix4(cam.matrixWorld).distanceTo(s.center) > s.extent * 0.12; }
   render(ctx) {
     const p = this.p, q = ctx.q, cam = this.G.camera, U = p.ubo, sun = ctx.sun; if (!this.rt || this.size !== q.shadowSize) this.build(q.shadowSize);
-    this.frame++; const n = q.shadowCascades, turned = this.lastDir.distanceToSquared(sun.dir) > 1e-6; this.lastDir.copy(sun.dir);
+    this.frame++; const n = q.shadowCascades;
     const list = this.lights; list.length = 0;
     if (sun.intensity > 0) {
       const F = q.shadowDistance, N0 = Math.max(cam.near, 0.1); let prev = N0;
       for (let i = 0; i < n; i++) {
-        const f = (i + 1) / n, far = i === n - 1 ? F : 0.84 * N0 * Math.pow(F / N0, 0.42 + 0.58 * f) + 0.16 * (N0 + (F - N0) * f * f * f), s = this.slots[i], every = ctx.cut || turned || !s.live || !q.shadowStagger ? 1 : i < 2 ? 1 : i === 2 ? 2 : 4;
+        const f = (i + 1) / n, far = i === n - 1 ? F : 0.84 * N0 * Math.pow(F / N0, 0.42 + 0.58 * f) + 0.16 * (N0 + (F - N0) * f * f * f), s = this.slots[i], every = ctx.cut || s.dir.distanceToSquared(sun.dir) > 3e-5 || !s.live || !q.shadowStagger ? 1 : i < 2 ? 1 : i === 2 ? 3 : 6; // 24 to 75 m, and beyond: never both in one frame. A sun that creeps through a long fade waits its turn too, a third of a degree at most
         if (every === 1 || (this.frame + i) % every === 0 || this.drifted(s, cam)) { this.fit(i, prev * 0.92, far, cam, sun.dir, q.shadowCasterRange); list.push(s); } prev = far;
       }
     }

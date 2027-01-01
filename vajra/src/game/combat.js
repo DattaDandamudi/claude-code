@@ -49,7 +49,7 @@ export const TUNE = {
   charge: { min: 0.1, full: 0.72, hold: 2.6 },
   lock: { dist: 24, drop: 30, lost: 2.2, flick: 0.34, rest: 0.32 },
   difficulty: { katha: 1.3, kshatriya: 1, tapas: 0.92 }, // damage dealt by the player. Enemies scale their own hp, the player scales what she takes
-  dodge: { tejas: 6, counter: 0.7 }, // a dodge that lets a blow pass through her earns a little, and the next strike is a counter
+  dodge: { tejas: 6, counter: 0.7, slow: 0.4, slowTime: 0.14 }, // a dodge that lets a blow pass through her earns a little, and the next strike is a counter
 };
 /** hit: when the edge is live. cancel: from here a dodge, guard or the next move may cut in. chain: when a press counts for `next`. Clip timings in anim_events.json win over these.
  *  reach is from the player's axis to the furthest skin that can be hit; the blade sweep is what normally connects, the arc at the middle of the window makes sure of what it aimed at. */
@@ -98,6 +98,7 @@ function loadHurt(d) {
   if (L?.length) { const n = Math.min(L.length, MAXBOX); for (let i = 0; i < n; i++) { const q = L[i], o = i * 7, b = q.b || q.a || q.pos, a = q.a || q.pos; HV[o] = a.x; HV[o + 1] = a.y; HV[o + 2] = a.z; HV[o + 3] = b.x; HV[o + 4] = b.y; HV[o + 5] = b.z; HV[o + 6] = q.r ?? 0.4; HM[i] = q; } return n; }
   const p = d.pos, r = d.radius || 0.4, h = Math.max(d.height || 1.7, r * 2); HV[0] = HV[3] = p.x; HV[2] = HV[5] = p.z; HV[1] = p.y + r; HV[4] = p.y + h - r; HV[6] = r; HM[0] = null; return 1;
 }
+const MATTER = { bronze: 'hit_metal', metal: 'hit_metal', iron: 'hit_metal', stone: 'hit_stone', rock: 'hit_stone', serpent: 'hit_scale', scale: 'hit_scale', wood: 'hit_wood', cloth: 'dust', foliage: 'hit_wood', skin: 'dust' }; // what flies off: everything else is baked clay
 const CP = new THREE.Vector3(); // contact point of the last successful test
 /** Put the contact on the skin of hurt volume o, on the side facing x,y,z. */
 function contact(o, x, y, z) {
@@ -176,7 +177,7 @@ export default class Combat {
   init() {
     const ev = this.G.events, reset = () => { this.cancelAttack(); this.lock(null); }, g = this.guard;
     ev.on('player:die', reset); ev.on('cine:start', reset); ev.on('player:spawn', () => { reset(); g.balance = TUNE.guard.max; }); ev.on('world:rain', ({ k }) => { this.rain = k || 0; });
-    ev.on('player:dodge', (e) => { if (e.perfect) { this.G.player?.addTejas?.(TUNE.dodge.tejas); this._counter(TUNE.dodge.counter); } else this.cancelAttack(true); }); ev.on('player:roll', () => this.cancelAttack(true)); ev.on('player:hurt', () => { if (!this._ticking) this.cancelAttack(true); }); ev.on('player:land', () => this._landed()); ev.on('player:lock', ({ target }) => { if ((target || null) === this.lockTarget) return; if (!target && !this.alive(this.lockTarget)) this._relock(); else this.lock(target || null); });
+    ev.on('player:dodge', (e) => { if (e.perfect) { this.G.player?.addTejas?.(TUNE.dodge.tejas); this._counter(TUNE.dodge.counter); this._nearMiss(e.source); } else this.cancelAttack(true); }); ev.on('player:roll', () => this.cancelAttack(true)); ev.on('player:hurt', () => { if (!this._ticking) this.cancelAttack(true); }); ev.on('player:land', () => this._landed()); ev.on('player:lock', ({ target }) => { if ((target || null) === this.lockTarget) return; if (!target && !this.alive(this.lockTarget)) this._relock(); else this.lock(target || null); });
     ev.on('player:guard', ({ on }) => { g.on = on; if (on) { const t = this.G.time.t; g.mash = t - g.last < TUNE.parry.mashTime; g.last = t; } }); ev.on('enemy:death', ({ e }) => this._fallen(e)); ev.on('settings:changed', () => { this._cfg = null; });
     if (this.G.params?.get?.('arena') === '1') this.arena = new Arena(this.G, this);
   }
@@ -292,7 +293,7 @@ export default class Combat {
   /** Everything the player sees, hears and feels when a blow lands. */
   _feel(o, d, hit, { me, mine, prop, killed }) {
     const G = this.G, T = TUNE, H = T.hitstop, C = this.cfg; G.events.emit('combat:hit', { source: hit.source ?? (mine ? 'player' : null), target: d, dmg: hit.dmg, type: hit.type, point: hit.point, dir: hit.dir, crit: hit.crit, killed, blocked: hit.blocked, kind: hit.kind, reaction: hit.reaction, heavy: hit.heavy, part: hit.part, tick: hit.tick, hit });
-    if (hit.tick) return; const p = Math.max(hit.poise, o.poise || 0); let stop = 0;
+    if (hit.tick) { /* heat and wind are felt as well, only less */ if (me) { this._fx(o, d, { ...hit, poise: -14, crit: false }, false); G.events.emit('shake', { amp: 0.09, freq: 16, dur: 0.16 }); } return; } const p = Math.max(hit.poise, o.poise || 0); let stop = 0;
     if (mine) { stop = o.stop ?? H.base + Math.min(60, p) * H.perPoise; if (!prop) { if (hit.crit) stop += H.crit; if (killed) stop += H.kill; } if (hit.armoured && !hit.broke) stop *= 0.6; } else if (me && !hit.blocked) stop = o.stop ?? H.hurt + Math.min(60, p) * 0.0006; else if (me) stop = 0.03;
     if (stop > 0 && C.stop > 0) G.time.hitstop(Math.min(H.max, stop) * C.stop);
     const amp = Math.min(T.shake.max, (o.shake ?? p * T.shake.perPoise) * (hit.blocked ? 0.5 : 1) + (hit.crit ? 0.08 : 0) + (killed ? 0.06 : 0)); if (amp > 0.03 && mine) G.events.emit('shake', { amp, freq: T.shake.freq, dur: T.shake.dur + amp * 0.25, dir: hit.dir });
@@ -303,7 +304,7 @@ export default class Combat {
   }
   /** Sparks, dust and blood-less clay: the look comes from G.fx, chosen by what met what. */
   _fx(o, d, hit, killed) {
-    const F = this.G.fx; if (!F?.burst || o.noFx) return; const mat = d.surface || (d.team === 'prop' ? 'stone' : hit.armoured ? 'bronze' : 'clay'), id = hit.blocked ? 'hit_block' : { fire: 'hit_fire', water: 'hit_water', lightning: 'hit_lightning', wind: 'hit_wind' }[hit.type] || (mat === 'bronze' || mat === 'metal' || mat === 'iron' ? 'hit_metal' : 'hit_clay');
+    const F = this.G.fx; if (!F?.burst || o.noFx) return; const mat = d.surface || (d.team === 'prop' ? 'stone' : hit.armoured ? 'bronze' : 'clay'), id = hit.blocked ? 'hit_block' : { fire: 'hit_fire', water: 'hit_water', lightning: 'hit_lightning', wind: 'hit_wind' }[hit.type] || (d === this.self ? (/burn|acid|venom/.test(hit.type) ? 'hit_fire' : 'dust_slide') : MATTER[mat] || 'hit_clay');
     try { F.burst(id, { pos: hit.point, dir: hit.dir, normal: _d.copy(hit.dir).negate(), scale: 0.7 + Math.min(1.2, hit.poise / 45) + (hit.crit ? 0.35 : 0), type: hit.type, surface: mat, crit: hit.crit }); if (hit.steam) F.burst('steam', { pos: hit.point, normal: UP, scale: 1.2 }); } catch (e) { this._warn('fx.burst', e); }
   }
   /** Water carries it on: every other wet body near a struck wet body takes a share, each once, passing from one to the next. */
@@ -326,7 +327,7 @@ export default class Combat {
   _waves(h) {
     for (let i = this.waves.length - 1; i >= 0; i--) { const w = this.waves[i]; if (!w.done) { w.prev = w.r; w.r = Math.min(w.r1, w.r + w.speed * h); w.shape.r0 = Math.max(0, w.prev - (w.thick ?? 0.35)); w.shape.r1 = w.r; const k = 1 - 0.5 * (w.r / w.r1); w.o.dmg = (w.dmg || 0) * (w.falloff === false ? 1 : k); w.onStep?.(w.r, k, w); this.strike(w.o); if (w.r >= w.r1) w.done = true; } if (w.done) { w.onEnd?.(w); this.waves.splice(i, 1); } }
   }
-  projectile(o) { const p = { r: 0.15, team: 'asura', gravity: 0, life: 6, dmg: 10, type: 'pierce', poise: 12, ...o, pos: o.pos.clone(), vel: o.vel.clone(), prev: o.pos.clone(), done: false, hits: new Set(), stop() { p.done = true; } }; p.o = { ...p, shape: { type: 'capsule', a: p.prev, b: p.pos, r: p.r }, once: p.hits, through: true }; for (const k of ['pos', 'vel', 'prev', 'o', 'hits']) delete p.o[k]; this.projectiles.push(p); return p; }
+  projectile(o) { const p = { r: 0.15, team: 'asura', gravity: 0, life: 6, dmg: 10, type: 'pierce', poise: 12, ...o, pos: o.pos.clone(), vel: o.vel.clone(), prev: o.pos.clone(), done: false, hits: new Set(), stop() { p.done = true; } }; p.o = { ...p, shape: { type: 'capsule', a: p.prev, b: p.pos, r: p.r }, once: p.hits, through: true }; for (const k of ['pos', 'vel', 'prev', 'o', 'hits']) delete p.o[k]; p.o.stop = o.stop; /* the seconds of hit-stop, not the method above */ this.projectiles.push(p); return p; }
   _projectiles(h) {
     const P = this.G.physics;
     for (let i = this.projectiles.length - 1; i >= 0; i--) {
@@ -358,6 +359,8 @@ export default class Combat {
     G.events.emit('combat:parried', { source: s || hit.source, target: d, point: hit.point, dir: hit.dir, opens }); G.events.emit('shake', { amp: 0.22, freq: 28, dur: 0.18, dir: hit.dir }); G.events.emit('flash', { color: [1, 0.93, 0.78], intensity: 0.14 * this.cfg.flash, dur: 0.12 });
     try { G.fx?.burst?.('parry', { pos: hit.point, dir: hit.dir, normal: _d.copy(hit.dir).negate(), scale: 1 }); } catch (e) { this._warn('fx.burst', e); } return { target: d, dmg: 0, killed: false, blocked: false, parried: true, crit: false, reaction: 'none', hit };
   }
+  /** The blow passes where she was: time catches for a breath and the air it cut glints, so that the hand knows a counter is open. */
+  _nearMiss(src) { const G = this.G, P = G.player, T = TUNE.dodge; if (this.cfg.stop > 0) G.time.slow?.(T.slow, T.slowTime); const from = src?.pos || this.byDesc(src)?.pos, dir = new THREE.Vector3(Math.sin(P.yaw), 0, Math.cos(P.yaw)); if (from) { dir.subVectors(P.pos, from).setY(0); if (dir.lengthSq() < 1e-4) dir.set(0, 0, 1); dir.normalize(); } const at = P.pos.clone().addScaledVector(dir, -0.35); at.y += 1.15; try { G.fx?.burst?.('near_miss', { pos: at, dir, normal: _d.copy(dir).negate(), scale: 1 }); } catch (e) { this._warn('fx.burst', e); } }
   _counter(t) { const on = this.counterT > 0; this.counterT = Math.max(this.counterT, t); if (!on) this.G.events.emit('combat:counter', { on: true }); }
   /** Find the registered entry for whatever a caller passed as `source`. */
   byDesc(s) { if (!s) return null; if (s._c) return s; if (s.combatant?._c) return s.combatant; return this.byId.get(s.id) || null; }
@@ -436,7 +439,9 @@ export default class Combat {
     const G = this.G, P = G.player, I = G.input, g = this.guard; if (!P?.pos || !I) return; if (this.counterT > 0 && (this.counterT -= h) <= 0) { this.counterT = 0; G.events.emit('combat:counter', { on: false }); }
     if (g.rest > 0) g.rest -= h; else g.balance = Math.min(TUNE.guard.max, g.balance + TUNE.guard.regen * h); if (this.chain.t > 0 && !this.attack && (this.chain.t -= h) <= 0) this.chain.next = null;
     if (this.exec) { this._executing(h); return; } if (!this.enabled || P.control === false || P.alive === false || G.cine?.playing) { if (this.attack) this.cancelAttack(); return; }
-    if (this.attack) this._attacking(this.attack, h); const A = this.attack; if (A?.id === 'charge') return; if (P.aiming || G.vajra?.state === 'aim' || G.astra?.busy) return;
+    if (this.attack) this._attacking(this.attack, h); const A = this.attack;
+    if (A && I.pressed('guard') && !this._airborne()) { A.queued = null; I.consume('light'); I.consume('heavy'); if (A.id === 'charge' || A.t < A.h0) { const H = A.handle; this._finish(false); H?.stop?.(0.08); return; } } // until the edge is live a raised guard breaks the blow off, as a dodge does; after that it waits for the cancel
+    if (A?.id === 'charge') return; if (P.aiming || G.vajra?.state === 'aim' || G.astra?.busy) return;
     // a press during a move is remembered and comes out the moment that move lets go
     if (A && A.t < A.cancel) { if (A.t > 0.06) { if (I.buffer('light', 60)) A.queued = 'light'; if (I.buffer('heavy', 60)) A.queued = 'heavy'; } return; }
     const armed = this._armed(), air = this._airborne(), ask = A?.queued || (I.peek('heavy', TUNE.buffer) ? 'heavy' : I.peek('light', TUNE.buffer) ? 'light' : null); if (!air) this._airUsed = false;

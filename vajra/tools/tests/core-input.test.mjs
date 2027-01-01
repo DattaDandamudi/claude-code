@@ -33,3 +33,14 @@ test('contexts silence the right actions', () => {
 test('remapping steals the key from its old action and persists as overrides', () => {
   const G = make(), I = G.input; assert.deepEqual(I.conflicts('light', 'KeyR'), ['recall']); I.rebind('light', 'KeyR', 1); assert.deepEqual(I.bindings('light').keys, ['Mouse0', 'KeyR']); assert.deepEqual(I.bindings('recall').keys, []); I.rebind('dodge', 1); assert.deepEqual(I.bindings('dodge').pad, [1]); assert.deepEqual(I.bindings('interact').pad, []); assert.equal(I.glyph('dodge').label, 'Space'); I.resetBindings(); assert.deepEqual(I.bindings('recall').keys, ['KeyR']); for (const a of REMAPPABLE) assert.ok(I.bindings(a), a);
 });
+test('pad: one button is a hand when something is in reach and a leap when nothing is', () => {
+  const G = make(), I = G.input, B = Array.from({ length: 17 }, () => ({ pressed: false, value: 0 })), pad = { connected: true, mapping: 'standard', index: 0, id: 'pad', axes: [0, 0, 0, 0], buttons: B }; I._pad = () => pad; const b = (on) => { B[1].pressed = on; B[1].value = on ? 1 : 0; };
+  const see = () => { const r = { jump: 0, interact: 0 }; I.poll(); G.time.real += 1 / 60; I.fixedUpdate(); for (const k in r) r[k] = +I.pressed(k); I.update(); return r; };
+  see(); b(true); assert.deepEqual(see(), { jump: 1, interact: 1 }); assert.equal(I.down('jump'), true, 'held: the height of the leap follows the thumb'); b(false); see();
+  G.events.emit('interact:prompt', { key: 'act.light', action: 'interact' }); b(true); assert.deepEqual(see(), { jump: 0, interact: 1 }); G.events.emit('interact:prompt', {}); assert.deepEqual(see(), { jump: 0, interact: 0 }, 'still the same press'); b(false); see(); b(true); assert.equal(see().jump, 1);
+  assert.deepEqual(I.conflicts('jump', 1), []); assert.deepEqual(I.conflicts('light', 1).sort(), ['interact', 'jump']);
+});
+test('every action a lesson can name has a button on each device', () => {
+  const G = make(), I = G.input, glass = new Set(I.touch.buttons.map((b) => b.action)); for (const a of ['light', 'heavy', 'aim', 'recall', 'guard', 'dodge', 'jump', 'interact', 'astra', 'lockOn', 'rudra', 'pause']) { assert.ok(I.bindings(a).keys.length, `key for ${a}`); assert.ok(I.bindings(a).pad.length, `pad button for ${a}`); assert.ok(glass.has(a), `touch button for ${a}`); }
+  for (const [w, h] of [[844, 390], [667, 375], [390, 844], [1180, 820]]) { globalThis.innerWidth = w; globalThis.innerHeight = h; I._layout(); const L = I.touch.buttons; for (const p of L) { assert.ok(p.x - p.r >= 0 && p.x + p.r <= w && p.y - p.r >= 0 && p.y + p.r <= h, `${p.action} on ${w}x${h}`); for (const q of L) if (q !== p) assert.ok(Math.hypot(p.x - q.x, p.y - q.y) >= p.r + q.r, `${p.action} and ${q.action} on ${w}x${h}`); } } delete globalThis.innerWidth; delete globalThis.innerHeight;
+});

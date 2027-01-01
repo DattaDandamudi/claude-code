@@ -3,7 +3,7 @@ import { h, svg } from './icons.js';
 import { controls } from './settings-screen.js';
 import { keysRow } from './menu.js';
 
-const ICON = { light: 'strike', heavy: 'heavy', dodge: 'dodge', guard: 'guard', aim: 'aim', recall: 'recall', rudra: 'rudra', lockOn: 'lotus', interact: 'hand', pause: 'pause' };
+const ICON = { light: 'strike', heavy: 'heavy', dodge: 'dodge', guard: 'guard', aim: 'aim', recall: 'recall', rudra: 'rudra', lockOn: 'lotus', interact: 'hand', jump: 'jump', pause: 'pause' };
 const iconOf = (ui, a) => (a === 'astra' ? ui.hud?.sel || 'agni' : ICON[a] || 'hand');
 
 export default class Touch {

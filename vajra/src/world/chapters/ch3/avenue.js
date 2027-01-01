@@ -23,7 +23,7 @@ export function avenue(K, ctx) {
   }
   K.p('parapet_3', -15.6, 5.0, -246.6, 1.2, { rot: [0.5, 1.9, 0.25] }); K.rubble(-15.4, -245.2, g(-15.4, -245.2), 5, 1.4);
   // ---- upper stair, forecourt
-  const u = AV.top; K.floor(-u.half, u.half, -265.4, u.z0, u.y); K.floor(-2.1, 2.1, -277.3, -265.4, u.y); // through the gate
+  const u = AV.top; K.floor(-u.half, u.half, -265.4, u.z0, u.y); K.as('gate', () => K.floor(-2.1, 2.1, -277.3, -265.4, u.y)); // through the gate
   for (const s of S) { K.run('parapet_3', [s * (u.half - 0.5), u.z0], [s * (u.half - 0.5), -265.3], u.y, [s, 0]); K.run('plinth_3', [s * (u.half - 0.45), u.z0], [s * (u.half - 0.45), -265.3], 10.55, [s, 0]); K.run('parapet_3', [s * 10.4, u.z0 - 0.4], [s * u.half, u.z0 - 0.4], u.y, [0, 1], { n: 1 }); K.block(s * 10.2, s * u.half, -261.8, -260.6, u.y, 9); }
 
   // ---- the outer wall: what is left of it runs out from the foot of the stair on both sides and ends in the rocks
@@ -34,9 +34,11 @@ export function avenue(K, ctx) {
     K.weeds(s * 12, Z + 1.2, g(s * 12, Z + 1), 6, 2.2); K.weeds(s * 21, Z + 1.4, g(s * 21, Z + 1), 6, 2.4);
   }
   // ---- the gate-tower
+  K.tag = 'gate';
   K.p('gopuram', 0, 12, -271, 0, { tint: [1, 1, 1] }); for (const s of S) { K.p('kit_statues/dvarapala_relief', s * 3.55, u.y, -264.45, 0, { scale: [1.05, 1.05, 1], tint: K.stone(0.05) }); K.lamps(s * 3.3, -263.7, u.y, 7, 0.6, 0.85); }
   K.run(['wall_niche_3', 'wall_3'], [-37.4, -272], [-10.2, -272], 12, [0, 1]); K.run(['wall_3', 'wall_niche_3'], [10.2, -272], [37.4, -272], 12, [0, 1]); K.run('parapet_3', [-37.4, -272], [-10.2, -272], 16.5, [0, 1], { skip: (i) => i === 3 }); K.run('parapet_3', [10.2, -272], [37.4, -272], 16.5, [0, 1], { skip: (i) => i === 5 || i === 6 });
 
+  K.tag = 'ave';
   // ---- elephants: six pairs, each broken in its own way. Pair three is where she hears what the sound is.
   const E = (x, y, z, rot, o = {}) => K.p('kit_statues/elephant_guard', x, y, z, rot, { scale: 1.12, tint: K.stone(0.08), ...o });
   E(-6.6, 1.5, -226.6, 0.05); K.lamps(-6.6, -224.9 - 0.1, 1.5, 4, 0.35, 0.5); E(6.9, 1.28, -226.9, 0, { rot: [0.16, -0.5, 0.22] }); K.rubble(6.3, -225.6, 1.5, 4, 0.9, { s: 0.7 }); // one fallen forward off its block
@@ -46,7 +48,7 @@ export function avenue(K, ctx) {
   E(-7.0, 12.05, -262.6, 0.12); E(7.0, 12.05, -262.6, -0.12);
 
   // ---- lamp towers: two dead on the terrace, one fallen across its corner, two burning at the top
-  const D = (x, y, z, o = {}) => { const h = K.p('deepa_stambha', x, y, z, r() * 6.283, { tint: K.stone(0.06), ...o }); return h; };
+  const D = (x, y, z, o = {}) => { const h = K.p('deepa_stambha', x, y, z, r() * 6.283, { tint: K.stone(0.06), tag: 'ave', ...o }); return h; };
   out.towers.push([D(-10.9, 7.5, -241.3), 0.03], [D(10.9, 7.5, -241.3), 0.06], [D(-10.9, 7.5, -250.0), 0.25], [D(9.0, 12.05, -262.2), 1], [D(-9.0, 12.05, -262.2), 1]);
   D(10.6, 7.9, -247.4, { rot: [0, 0.35, 1.42], scale: 0.92 }); K.rubble(10.9, -250.3, 7.5, 7, 1.5); K.rubble(4.7, -249.3, 7.5, 3, 0.9, { s: 0.8 });
   // cover in the arena: two stumps of pillar, nothing that catches a cloak
@@ -62,11 +64,13 @@ export function avenue(K, ctx) {
   for (const [x, z, y, l] of [[-3.6, -224.9, 1.5, 0.6], [4.1, -239.6, 7.5, 0.3], [-4.0, -252.0, 7.5, 0.7], [3.9, -261.1, 12.05, 0.9], [-3.9, -261.1, 12.05, 0.9]]) K.lamps(x, z, y, 5, 0.35, l);
 
   // ---- the passage: dark, low, one hanging lamp, then the court opens
+  K.tag = 'gate';
   K.p('lamp_hanging', 0, 15.9, -268.4, 0.4, { lamps: true, tint: [1, 1, 1] }); K.p('lamp_hanging', 0, 15.9, -274.2, 1.2, { lamps: true, tint: [1, 1, 1] });
   for (const s of S) for (const z of [-266.6, -270.2, -273.8]) K.p('kit_ashram/bell_hang_' + 'abc'[(Math.abs(z) | 0) % 3], s * 1.2, 17.35, z, r() * 6, { scale: 1.3, collide: false });
 
   // ---- light: fire bowls where the eye should climb to, moon does the rest
-  const bowl = (x, y, z, o = {}) => { K.p('kit_baori/lamp_pillar', x, y, z, 0, { scale: [1.1, 0.62, 1.1], tint: [0.27, 0.58, 1.05] }); ctx.fires.push({ pos: [x, y + 2.05, z], ...o }); };
+  K.tag = 'ave';
+  const bowl = (x, y, z, o = {}) => { K.p('kit_baori/lamp_pillar', x, y, z, 0, { scale: [1.1, 0.62, 1.1], tint: [0.27, 0.58, 1.05] }); ctx.fires.push({ pos: [x, y + 2.05, z], cell: K.tag, ...o }); };
   bowl(-5.1, 12.05, -261.3, { I: 19 }); bowl(5.1, 12.05, -261.3, { I: 19 }); bowl(-8.3, 7.5, -251.3, { I: 15, size: 1.1 });
   // somebody still sets lamps down along the stair, on the edge of the podium where the wind does not reach: two lines of them that run together at the gate
   AV.flights.forEach(([z, y], i) => { for (const s of S) for (const d of [0.55, 1.9]) if (i && r() < (i < 5 ? 0.82 : 0.6)) K.p('diya', s * (4.72 + r() * 0.12), y + 1.5, z - d, r() * 6, { scale: 1.9 + r() * 0.5, tint: [1, 1, 1], lamps: true, collide: false }); });

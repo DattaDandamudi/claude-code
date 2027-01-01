@@ -13,17 +13,17 @@
 const A = { dust: 0.004, dustH: 6, mist: 0, mistH: 1.5, haze: 0.35, dustTorn: 0.8, mistTorn: 1.5, fwd: 0.74, back: -0.18, mix: 0.62, sun: 1, sky: 1, lamp: 1, indoor: 2, shaft: 1.3, warm: 0.6, incense: 0 };
 const a = (o) => ({ ...A, ...o });
 export const AIR = {
-  ch1_dusk: a({ dust: 0.0065, dustH: 5.5, indoor: 2.4, shaft: 1.5, mist: 0.004, warm: 0.7 }),
+  ch1_dusk: a({ dust: 0.0035, dustH: 5.5, indoor: 4.4, shaft: 1.5, mist: 0.004, warm: 0.7 }),
   ch1_ritual: a({ dust: 0.006, dustH: 5, dustTorn: 1.1, indoor: 2, shaft: 1.5, mist: 0.012, mistH: 1.0, warm: 0.7, incense: 0.5 }),
   ch2_bluehour: a({ dust: 0.001, mist: 0.060, mistH: 2.4, mistTorn: 1.6, haze: 0.5, fwd: 0.66, indoor: 6, shaft: 3, warm: 0.2, incense: 0.35 }),
   ch2_depths: a({ dust: 0.001, mist: 0.055, mistH: 1.5, mistTorn: 1.7, haze: 0.7, fwd: 0.62, indoor: 6, shaft: 3, warm: 0.2, incense: 0.5 }),
   ch3_night: a({ dust: 0.0045, dustH: 8, dustTorn: 0.6, mist: 0.010, mistH: 1.2, haze: 0.5, fwd: 0.6, mix: 0.5, indoor: 7, shaft: 10, warm: 0.15, incense: 0.9 }),
   ch3_forge: a({ dust: 0.0045, dustH: 11, dustTorn: 0.7, haze: 0.6, fwd: 0.6, mix: 0.5, indoor: 7, shaft: 10, warm: 0.3, incense: 0.6 }),
-  ch4_climb: a({ dust: 0.002, dustH: 14, dustTorn: 2.2, mist: 0.018, mistH: 5, mistTorn: 2.4, haze: 1.6, fwd: 0.7, warm: 0.2 }),
-  ch4_storm: a({ dust: 0.003, dustH: 16, dustTorn: 2.4, mist: 0.012, mistH: 3, mistTorn: 2.4, haze: 1.8, fwd: 0.66, warm: 0.2 }),
-  ch4_yawn: a({ dust: 0.004, dustH: 16, dustTorn: 2.4, haze: 1.7, fwd: 0.66, warm: 0.4 }),
+  ch4_climb: a({ dust: 0.002, dustH: 14, dustTorn: 2.2, mist: 0.012, mistH: 5, mistTorn: 2.4, haze: 0.95, fwd: 0.7, warm: 0.2 }),
+  ch4_storm: a({ dust: 0.003, dustH: 16, dustTorn: 2.4, mist: 0.010, mistH: 3, mistTorn: 2.4, haze: 1.1, fwd: 0.66, warm: 0.2 }),
+  ch4_yawn: a({ dust: 0.004, dustH: 16, dustTorn: 2.4, haze: 1.3, fwd: 0.66, warm: 0.4 }),
   ch4_sandhya: a({ dust: 0.0025, dustH: 12, mist: 0.025, mistH: 2.5, mistTorn: 2, haze: 1.1, fwd: 0.76, warm: 0.5 }),
-  ch4_release: a({ dust: 0.0, mist: 0.025, mistH: 3.5, mistTorn: 1.8, haze: 0.9, fwd: 0.78, warm: 0.2 }),
+  ch4_release: a({ dust: 0.0, mist: 0.018, mistH: 3.5, mistTorn: 1.8, haze: 0.5, fwd: 0.78, warm: 0.2 }),
   credits: a({ dust: 0.001, mist: 0.016, mistH: 1.6, haze: 0.5, warm: 0.3 }),
 };
 const smooth = (t) => t * t * (3 - 2 * t);

@@ -5,7 +5,7 @@ import { MOODS } from '../../moods.js';
 /** Where the moon stands and how wet the stone is, per part of the chapter. The moods themselves are world/moods.js; only these keys differ. The moon is moved while she is under a roof. */
 const SKY = {
   avenue: ['ch3_night', { moonDir: { azimuth: 13.5, elevation: 35.5 }, moonIntensity: 0.36, wetness: 0.45, ambientIntensity: 0.85, fogDensity: 0.0058, fogBase: 3, fogHeight: 18 }, { lamp: 0.1, incense: 0.4, shaft: 12 }],
-  court: ['ch3_night', { moonDir: { azimuth: 108, elevation: 37 }, moonIntensity: 0.4, wetness: 0.55, ambientIntensity: 1.1 }, { shaft: 6.5, dust: 0.0032 }],
+  court: ['ch3_night', { moonDir: { azimuth: 108, elevation: 37 }, moonIntensity: 0.5, wetness: 0.5, ambientIntensity: 1.1, fogDensity: 0.003 }, { shaft: 5, dust: 0.0016, mist: 0.005, sky: 0.7 }],
   hearth: ['ch3_forge', { moonDir: { azimuth: 108, elevation: 37 }, moonIntensity: 0.3, wetness: 0.12, fogDensity: 0.0045, haze: 0.18, ambientIntensity: 1.15, ambientTint: [0.62, 0.95, 1.3], fogColor: [0.8, 0.74, 0.7] }, { dust: 0.0007, haze: 0.35, incense: 0.3, lamp: 0.55 }],
   rear: ['ch3_night', { moonDir: { azimuth: 213, elevation: 37 }, moonIntensity: 0.42, wetness: 0.5, ambientIntensity: 0.78, wind: [2.6, 0, 1.2], gust: 0.5 }, { shaft: 7, dust: 0.0022 }],
 };

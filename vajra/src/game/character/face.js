@@ -10,6 +10,9 @@ export default class Face {
     if (!this.slots.length) return; if (this.left > 0 && (this.left -= dt) <= 0) { this.pose = POSES.calm; this.name = 'calm'; this.k = 1; } const rate = 1 - Math.exp(-dt * (this.name === 'pain' ? 22 : 9)); this.jaw += (this.level - this.jaw) * (1 - Math.exp(-dt * 24));
     this.next -= dt; if (this.next <= 0 && this.name !== 'dead') { this.b = 0; this.next = this.G.rng ? this.G.rng.range(1.8, 5.5) : 3; if (this.G.rng?.chance(0.18)) this.next = 0.28; } let bl = 0; if (this.b >= 0) { this.b += dt / 0.17; bl = this.b < 0.35 ? this.b / 0.35 : Math.max(0, 1 - (this.b - 0.35) / 0.65); if (this.b >= 1) this.b = -1; }
     for (const k of KEYS) { let t = (this.pose[k] || 0) * this.k; if (k === 'jaw_open') t = Math.max(t, exertion > 0.55 ? (exertion - 0.55) * 0.35 : 0); this.v[k] += (t - this.v[k]) * rate; }
-    for (const s of this.slots) s.m[s.i] = s.k === 'blink' ? Math.min(1, Math.max(this.v.blink, bl)) : s.k === 'jaw_open' ? Math.min(1, this.v.jaw_open + this.jaw * 0.7) : Math.max(0, this.v[s.k]);
+    // speech is not a hinge: lips spread and round between the openings, the brow works on the stressed ones
+    const t = (this.t = (this.t || 0) + dt), sp = Math.min(1, this.jaw * 1.3), sh = Math.sin(t * 9.1) * 0.6 + Math.sin(t * 14.3 + 1) * 0.4, lip = { mouth_smile: sp * 0.34 * Math.max(0, sh), mouth_frown: sp * 0.3 * Math.max(0, -sh), brow_down: sp * 0.3 * Math.max(0, Math.sin(t * 1.9)) };
+    const open = Math.min(0.52, this.v.jaw_open + this.jaw * 0.38); lip.mouth_frown -= this.v.mouth_frown * open * 1.1; // wider than this, and with the corners down, the chin folds
+    for (const s of this.slots) s.m[s.i] = s.k === 'blink' ? Math.min(1, Math.max(this.v.blink, bl)) : s.k === 'jaw_open' ? open : Math.min(1, Math.max(0, Math.max(0, this.v[s.k]) + (lip[s.k] || 0)));
   }
 }

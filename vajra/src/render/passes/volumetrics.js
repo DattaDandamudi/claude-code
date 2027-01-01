@@ -19,6 +19,8 @@ import { SkyVis, SKYVIS } from '../volumetric/skyvis.js';
 import { makeNoise3D } from '../volumetric/noise3d.js';
 
 const MAXL = 16;
+/** The mood's fog colour belongs to the dust of the near ground. Haze scatters light as it is: with distance it takes the colour of the sky and the sun behind it, so the land goes cool and its ridges part. */
+const HAZE_TINT = 'vec3 hazeTint(float d) { return mix(uWarm, vec3(0.97), 0.92 * (1.0 - exp(-d / 110.0))); }\n';
 const SPLAT_VS = `precision highp float;
 in vec3 position; in vec4 aRect, aInfo, aA, aB, aC, aD; flat out vec4 vI, vA, vB, vC, vD;
 void main() { vI = aInfo; vA = aA; vB = aB; vC = aC; vD = aD; gl_Position = vec4(mix(aRect.xy, aRect.zw, position.xy) * 2.0 - 1.0, 0.0, 1.0); }`;
@@ -40,7 +42,7 @@ void main() {
 
 const INJECT = FROXEL + MEDIUM + LAMP + GROUND + SKYVIS + /* glsl */`
 uniform sampler2D tSplatM, tSplatL; uniform vec4 uVL[${MAXL * 2}]; uniform vec4 uLay, uTorn, uGain; uniform vec3 uPhase, uWarm; uniform int uVLn; uniform float uSplat;
-TERRAIN_SUN
+${HAZE_TINT}TERRAIN_SUN
 void main() {
   ivec2 tx = ivec2(gl_FragCoord.xy); ivec3 f = froxelAt(tx); vec4 j = fxJitter(f); vec2 uv = (vec2(f.xy) + j.xy) / uFogGrid.xy;
   vec3 ray = fxRay(uv); float len = length(ray), z0 = sliceZ(float(f.z)), z1 = sliceZ(float(f.z) + 1.0), z = mix(z0, z1, j.z); vec3 rd = ray / len, p = uCamPos + ray * z;
@@ -49,7 +51,7 @@ void main() {
   float n = airNoise(p, 1.0), hz = uFogDensity * exp(-max(p.y - uFogBase, 0.0) / uFogHeight) * mix(1.0, patchy(n, uTorn.x), fade);
   float dust = uLay.x * exp(-max(p.y - g.x, 0.0) * uLay.y) * patchy(n, uTorn.y * mix(0.4, 1.0, open)) * fadeD * mix(uTorn.w, 1.0, open);
   float top = (p.y - g.y) * uLay.w + (n - 0.5) * 1.1, mist = uLay.z * g.z * exp(-max(top, 0.0) * max(top, 0.0)) * patchy(n, uTorn.z) * fade; // a lid that rolls, thin above
-  float st = hz + dust + mist; vec3 ss = (hz + dust) * uWarm + vec3(mist * 0.98), lamp = vec3(0.0);
+  float st = hz + dust + mist; vec3 ss = dust * uWarm + hz * hazeTint(z * len) + vec3(mist * 0.98), lamp = vec3(0.0);
   if (uSplat > 0.5) { vec4 m = texelFetch(tSplatM, tx, 0) / FOG_K; st = max(st + m.a, st * 0.12); ss = max(ss + m.rgb, ss * 0.12); lamp = texelFetch(tSplatL, tx, 0).rgb / FOG_K; }
   // ---- what lights it
   float c = dot(rd, uSunDir), sun = sunShadowFast(p);
@@ -104,7 +106,8 @@ void main() { ivec3 f = froxelAt(ivec2(gl_FragCoord.xy)); vec4 a = vec4(0.0, 0.0
 const APPLY = FOG_SAMPLE + /* glsl */`
 uniform vec3 uPhase, uWarm; uniform vec4 uGain; uniform float uJit;
 #define SKY_HAZE 0.3
-TERRAIN_SUN
+#define HAZE_END 160.0
+${HAZE_TINT}TERRAIN_SUN
 float farSun(vec3 p) { float s = 1.0;
   #ifdef HAS_TERRAIN_SUN
   s *= terrainSun(p);
@@ -124,13 +127,14 @@ void main() {
       float y = ray.y * uFogSlice.w, h = uFogDensity * uFogSlice.w * len * (abs(y) > 0.05 ? (below(uCamPos.y + y) - below(uCamPos.y)) / y : exp(-max(uCamPos.y - uFogBase, 0.0) / uFogHeight)), o = max(-log(max(v.a, 1e-5)), 1e-5);
       float t = exp(-max(o - h * (1.0 - SKY_HAZE), o * 0.08)); v.rgb *= (1.0 - t) / max(1.0 - v.a, 1e-5); v.a = t; }
     float y0 = uCamPos.y + ray.y * uFogSlice.w, y1 = uCamPos.y + ray.y * z1, dy = y1 - y0; vec3 rd = ray / len;
-    float od = uFogDensity * (sky ? SKY_HAZE : 1.0) * (z1 - uFogSlice.w) * len * (abs(dy) > 0.05 ? (below(y1) - below(y0)) / dy : exp(-max(y0 - uFogBase, 0.0) / uFogHeight)), T = exp(-od);
+    float far = z1 - uFogSlice.w; // the sky pass has put air in front of the land too (aerial perspective): the near haze thins out into it over a few hundred metres instead of being counted twice
+    float od = uFogDensity * (SKY_HAZE * far + (sky ? 0.0 : (1.0 - SKY_HAZE) * HAZE_END * (1.0 - exp(-far / HAZE_END)))) * len * (abs(dy) > 0.05 ? (below(y1) - below(y0)) / dy : exp(-max(y0 - uFogBase, 0.0) / uFogHeight)), T = exp(-od);
     float s = 1.0; // shafts in the distance: three looks at the mountains' and the clouds' shadows along the rest of the way
     #if defined(HAS_TERRAIN_SUN) || defined(HAS_CLOUD_SHADOW)
     { vec3 a = uCamPos + ray * uFogSlice.w, e = ray * (min(z1, 1500.0) - uFogSlice.w); s = (farSun(a + e * (0.12 + 0.1 * b.x)) + farSun(a + e * (0.4 + 0.2 * b.y)) + farSun(a + e * (0.75 + 0.2 * b2.y))) / 3.0; }
     #endif
     vec3 L = envSpecular(normalize(vec3(rd.x, max(rd.y, 0.035), rd.z)), 0.45) * uGain.y + uSunColor * (0.5 * s * uGain.x * hgDual(dot(rd, uSunDir), uPhase.x, uPhase.y, uPhase.z));
-    v.rgb += v.a * (1.0 - T) * L * uWarm; v.a *= T;
+    v.rgb += v.a * (1.0 - T) * L * hazeTint(z1 * len); v.a *= T;
   }
   fragColor = v;
 }`;

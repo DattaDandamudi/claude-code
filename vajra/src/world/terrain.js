@@ -106,7 +106,7 @@ export default class Terrain {
   mask(x, z, out = {}) { const C = this.core, i = clamp(Math.round(x - C.x0), 0, C.w - 1) + clamp(Math.round(z - C.z0), 0, C.h - 1) * C.w, M = C.masks; out.flow = M.flow[i] / 255; out.deposit = M.deposit[i] / 255; out.cavity = M.cavity[i] / 255; out.river = M.river[i] / 255; out.sky = M.sky[i] / 255; out.wear = this.wear[i] / 255; return out; }
   surfaceAt(x, z) {
     if (!this.ready) return 'dust'; if (this.holeAt(x, z)) return 'stone'; const m = this.mask(x, z, (this._mk ||= {})), s = this.slopeAt(x, z), y = this._h(x, z); if (s > .85) return 'rock'; if (y > 185 && s < .7) return 'snow';
-    if (m.river > .5) return this.uRegrow.value > .5 ? 'mud' : m.cavity > .52 ? 'mud' : 'gravel'; if (s > .5 || y > 70) return 'gravel'; if (m.wear > .5) return 'dust'; return this.uRegrow.value > .4 || m.flow * .5 + m.deposit * .15 > .3 ? 'grass' : 'dust';
+    if (m.river > .5) return this.uRegrow.value > .5 ? 'mud' : m.cavity > .52 ? 'mud' : 'gravel'; if (s > .5 || y > 70) return 'gravel'; if (m.wear > .5) return 'dust'; if (this.uRegrow.value < .4 && Math.hypot(x, z + 560) < 70) return 'gravel'; return this.uRegrow.value > .4 || m.flow * .5 + m.deposit * .15 > .3 ? 'grass' : 'dust';
   }
   raycast(o, d, max = 1000) { let t = 0, pt = 0; while (t < max) { const x = o.x + d.x * t, z = o.z + d.z * t, y = o.y + d.y * t, h = this.heightAt(x, z); if (y < h) { let a = pt, b = t; for (let i = 0; i < 18; i++) { const m = (a + b) / 2; if (o.y + d.y * m < this.heightAt(o.x + d.x * m, o.z + d.z * m)) b = m; else a = m; } return b; } pt = t; t += Math.max(.12, (y - h) * .4); } return -1; }
   regrow(k) { this.uRegrow.value = clamp(k, 0, 1); }
@@ -241,6 +241,9 @@ float terrainSun(vec3 p) {
 }`;
 /** Everything the ground is made of. Fills tAlb, tNrm, tNg, tRgh, tAO, tCav, tHgt. */
 const FRAG_LIB = (far) => /* glsl */`
+#ifndef VJ_LOD
+#define VJ_LOD 1.0 // the renderer's own: mips chosen for the output size, temporal AA gathers what the smaller frame skips
+#endif
 precision highp sampler2DArray;
 uniform sampler2D tTN; uniform sampler2D tTM; uniform sampler2DArray tLC, tLN, tLA; uniform float uTile[8]; uniform float uRegrow;
 ${SUN_GLSL}
@@ -254,10 +257,10 @@ void tLayer(int l, vec3 P, vec3 G, float dist, float idx, out vec3 c, out vec3 n
   vec3 w = abs(G); bool side = l == 4 || (l == 3 && w.y < 0.8); vec2 uv, dx, dy; vec3 T, Bt;
   if (side && w.y < 0.82) { bool xa = w.x * w.x > (w.x * w.x + w.z * w.z) * tIgn(3.0); uv = xa ? P.zy : P.xy; dx = xa ? tDx.zy : tDx.xy; dy = xa ? tDy.zy : tDy.xy; T = xa ? vec3(0.0, 0.0, 1.0) : vec3(1.0, 0.0, 0.0); Bt = vec3(0.0, 1.0, 0.0); }
   else { uv = P.xz; dx = tDx.xz; dy = tDy.xz; T = vec3(1.0, 0.0, 0.0); Bt = vec3(0.0, 0.0, 1.0); }
-  vec3 q = vec3(uv * s + o, float(l)); dx *= s; dy *= s; c = textureGrad(tLC, q, dx, dy).rgb; vec2 n = textureGrad(tLN, q, dx, dy).xy * 2.0 - 1.0; a = textureGrad(tLA, q, dx, dy); float bump = kf < 0.5 ? 1.0 : kf < 1.5 ? 0.6 : 0.4; nt = (T * n.x + Bt * n.y) * bump;
+  vec3 q = vec3(uv * s + o, float(l)); dx *= s; dy *= s; c = textureGrad(tLC, q, dx, dy).rgb; vec2 n = textureGrad(tLN, q, dx, dy).xy * 2.0 - 1.0; a = textureGrad(tLA, q, dx, dy); float bump = l == 4 ? (kf < 0.5 ? 1.0 : 1.2) : kf < 0.5 ? 1.0 : kf < 1.5 ? 0.85 : 0.7; nt = (T * n.x + Bt * n.y) * bump;
 }
 void terrainSurface(vec3 P, vec3 rel, float dist) {
-  tDx = dFdx(rel); tDy = dFdy(rel); vec2 m = ${far ? '(P.xz - vec2(-4096.0, -4608.0)) / 8192.0 * (1024.0 / 1025.0) + 0.5 / 1025.0' : '(P.xz - vec2(-640.0, -1280.0) + 0.5) / vec2(1281.0, 1537.0)'};
+  tDx = dFdx(rel) * VJ_LOD; tDy = dFdy(rel) * VJ_LOD; vec2 m = ${far ? '(P.xz - vec2(-4096.0, -4608.0)) / 8192.0 * (1024.0 / 1025.0) + 0.5 / 1025.0' : '(P.xz - vec2(-640.0, -1280.0) + 0.5) / vec2(1281.0, 1537.0)'};
   vec4 Q = texture2D(tTN, m); ${far ? 'vec4 M = vec4(0.25, 0.55, Q.b, 0.0); float sky = Q.a, wear = 0.0;' : 'vec4 M = texture2D(tTM, m); float sky = Q.b, wear = Q.a;'} vec3 G = normalize(tN8(Q)); tNg = G;
   vec4 n0 = texture2D(tNoise, P.xz * 0.0031), n1 = texture2D(tNoise, P.xz * 0.019 + n0.rg * 0.07), n2 = texture2D(tNoise, P.xz * 0.11); float nA = n1.r, nB = n2.r, mix3 = n0.r * 0.45 + nA * 0.35 + nB * 0.2;
   float flow = M.r, dep = M.g, cav = M.b, riv = M.a, ny = G.y + (nB - 0.5) * 0.13 + (cav - 0.5) * 0.10, y = P.y;
@@ -267,6 +270,7 @@ void terrainSurface(vec3 P, vec3 rel, float dist) {
   float open = (1.0 - bed) * (1.0 - cliff) * (1.0 - slope * 0.85), grassy = open * smoothstep(0.38, 0.52, mix3 * 0.72 + flow * 0.30 + dep * 0.14 + (cav - 0.5) * 0.3) * smoothstep(95.0, 50.0, y) * (1.0 - smoothstep(0.35, 0.8, wear));
   float white = smoothstep(${far ? '330.0, 470.0' : '165.0, 262.0'}, y + (nA - 0.5) * 150.0 + (cav - 0.5) * 190.0 - (1.0 - G.y) * 90.0) * smoothstep(0.50, 0.74, G.y + (nB - 0.5) * 0.25);
   w[4] = cliff; w[3] = max(slope * (0.55 + 0.45 * dep), high * (1.0 - cliff) * 0.85) ; w[0] = mud; w[2] = max(bed - mud, gully * 0.8) * (1.0 - 0.42 * wear * wear); w[5] = grassy * (1.0 - gully); w[7] = white * 2.0; w[1] = max(0.06, (1.0 - cliff) * (1.0 - bed) - max(w[3], max(w[5], w[2])) * 0.92) + wear * 0.62 * (1.0 - cliff);
+  ${far ? '' : 'float sm = smoothstep(105.0, 48.0, distance(P.xz, vec2(0.0, -560.0))) * (1.0 - cliff); w[3] = max(w[3], sm * (0.55 + 0.75 * nB)); w[1] *= 1.0 - 0.8 * sm; w[5] *= 1.0 - 0.6 * sm; // the wind has left nothing on the summit but broken stone'}
   float gr = uRegrow * (1.0 - cliff) * smoothstep(210.0, 90.0, y) * smoothstep(-0.05, 0.45, uRegrow * 1.6 - 0.75 + mix3 + flow * 0.5 - wear * 0.35); w[6] = gr * 1.5 * (1.0 - mud * 0.8); w[5] *= 1.0 - gr * 0.7; w[1] *= 1.0 - gr * 0.55;
   ivec3 L = ivec3(0); vec3 W = vec3(0.0); for (int i = 0; i < 8; i++) { float v = w[i]; if (v > W.x) { W.yz = W.xy; L.yz = L.xy; W.x = v; L.x = i; } else if (v > W.y) { W.z = W.y; L.z = L.y; W.y = v; L.y = i; } else if (v > W.z) { W.z = v; L.z = i; } }
   float idx = texture2D(tNoise, P.xz * 0.0137 + 0.31).r * 9.0; vec3 c0, c1 = vec3(0.0), c2 = vec3(0.0), t0, t1 = vec3(0.0), t2 = vec3(0.0); vec4 a0, a1 = vec4(0.0), a2 = vec4(0.0);
@@ -277,6 +281,7 @@ void terrainSurface(vec3 P, vec3 rel, float dist) {
   float rk = 0.0, st = 0.0; if (L.x == 4 || L.x == 3) rk += hb.x; if (L.y == 4 || L.y == 3) rk += hb.y; if (L.z == 4 || L.z == 3) rk += hb.z;
   float band = y + 0.16 * P.x - 0.10 * P.z + (n0.g - 0.5) * 34.0; vec4 sb = texture2D(tNoise, vec2(band * 0.017, n0.b * 0.25)); vec3 rt = mix(vec3(0.70, 0.62, 0.57), vec3(1.22, 1.02, 0.86), smoothstep(0.3, 0.7, sb.r)); rt = mix(rt, vec3(0.62, 0.60, 0.62), smoothstep(0.62, 0.78, texture2D(tNoise, vec2(band * 0.055, n1.b * 0.2)).g) * 0.7);
   c *= mix(vec3(1.0), rt, rk * ${far ? '0.85' : '0.75'}); c *= mix(mix(vec3(0.84, 0.80, 0.76), vec3(1.16, 1.10, 1.02), smoothstep(0.25, 0.75, n0.r * 0.55 + nA * 0.45)), vec3(1.0), rk); c *= mix(1.0, 0.80, smoothstep(0.5, 0.95, flow) * (1.0 - bed)) * mix(1.12, 0.80, smoothstep(0.30, 0.72, cav)); { float dk = 0.0; if (L.x == 1) dk += hb.x; if (L.y == 1) dk += hb.y; if (L.z == 1) dk += hb.z; float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); c = mix(c, l * mix(vec3(1.10, 0.99, 0.80), vec3(1.05, 1.0, 0.91), smoothstep(0.35, 0.7, nA)), dk * 0.45); } c = mix(c, c * vec3(1.06, 1.03, 0.98) + 0.012, wear * 0.55 * (1.0 - gr)); // dust bleaches: ochre to pale silt
+  ${far ? '' : 'c = mix(c, dot(c, vec3(0.2126, 0.7152, 0.0722)) * vec3(0.94, 0.95, 1.0), sm * 0.72);'}
   tLive = saturate(gr) * (1.0 - bed); { float l = dot(c, vec3(0.2126, 0.7152, 0.0722)); c = mix(c, (l * 0.75 + 0.045) * mix(vec3(0.66, 1.22, 0.30), vec3(1.02, 1.24, 0.42), smoothstep(0.35, 0.7, nA)), tLive * 0.78); } // young growth between the tufts
   float fadeN = mix(1.0, 0.75, smoothstep(60.0, 500.0, dist)); t -= G * dot(t, G); tNrm = normalize(G + t * fadeN); tAlb = c; tRgh = clamp(mix(a.g, max(a.g, 0.88), tLive), 0.05, 1.0); tAO = a.r * mix(0.35, 1.0, smoothstep(0.15, 0.95, sky)) * mix(1.0, 0.72, smoothstep(0.55, 0.85, cav)); tCav = saturate(cav * 2.0 - 1.0); tHgt = a.r;
 }`;

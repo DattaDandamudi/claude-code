@@ -22,14 +22,15 @@ function moundGeometry() { // a low heap with a few larger sherds, 0.62 m across
 const glslMat = (o) => new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, transparent: true, depthWrite: false, ...o, vertexShader: `${FRAME_GLSL}\n${o.vertexShader}`, fragmentShader: `precision highp float;\n${FRAME_GLSL}\nlayout(location=0) out vec4 outColor;\n${o.fragmentShader}` });
 
 export class Remains {
-  constructor(G, onClatter) {
+  constructor(G, rng, onClatter) {
+    this.rng = rng;
     this.G = G; this.onClatter = onClatter; this.drops = []; this.mounds = Array.from({ length: MOUNDS }, () => ({ on: false, t: 0, grow: 2, x: 0, y: 0, z: 0, s: 1, r: 0, life: 40 })); this.next = 0; this.motes = Array.from({ length: MOTES }, () => ({ t: 9, x: 0, y: 0, z: 0, s: 1, seed: 0 })); this.mi = 0; this.globs = Array.from({ length: GLOBS }, () => ({ on: false, p: new THREE.Vector3(), v: new THREE.Vector3(), t: 0, r: 0.24, mine: false })); this.seal = null; this.built = false;
   }
   build(scene) {
     if (this.built) return; this.built = true; const root = (this.root = new THREE.Group()); root.name = 'enemies'; scene.add(root);
     const m = (this.moundMesh = new THREE.InstancedMesh(moundGeometry(), new THREE.MeshStandardMaterial({ name: 'clay_mound', color: 0xc4b191, roughness: 0.96, map: dustTexture(), alphaTest: 0.5 }), MOUNDS)); m.frustumCulled = false; m.castShadow = false; m.receiveShadow = true; for (let i = 0; i < MOUNDS; i++) m.setMatrixAt(i, ZERO); m.visible = false; root.add(m);
     const gg = new THREE.SphereGeometry(1, 36, 24), gp = gg.attributes.position; for (let i = 0; i < gp.count; i++) { v0.fromBufferAttribute(gp, i); const n = 1 + 0.1 * sin(v0.x * 4 + 1) * sin(v0.y * 5) + 0.07 * sin(v0.z * 7 + v0.x * 5); gp.setXYZ(i, v0.x * n, v0.y * n, v0.z * n); } gg.computeVertexNormals();
-    const g = (this.globMesh = new THREE.InstancedMesh(gg, new THREE.MeshStandardMaterial({ name: 'venom_sand', color: 0x4c431c, roughness: 0.2, emissive: 0x6a4a08, emissiveIntensity: 0.35 }), GLOBS)); g.frustumCulled = false; g.castShadow = true; for (let i = 0; i < GLOBS; i++) g.setMatrixAt(i, ZERO); g.visible = false; root.add(g);
+    const g = (this.globMesh = new THREE.InstancedMesh(gg, new THREE.MeshStandardMaterial({ name: 'venom_sand', color: 0x4c431c, roughness: 0.34, emissive: 0x6a4a08, emissiveIntensity: 0.045 }), GLOBS)); g.frustumCulled = false; g.castShadow = true; for (let i = 0; i < GLOBS; i++) g.setMatrixAt(i, ZERO); g.visible = false; root.add(g);
     // the light that goes up: one instanced ribbon that always faces the camera round the vertical
     const q = new THREE.InstancedBufferGeometry(), pl = new THREE.PlaneGeometry(1, 1, 1, 8).translate(0, 0.5, 0); q.index = pl.index; q.setAttribute('position', pl.attributes.position); this.mA = new THREE.InstancedBufferAttribute(new Float32Array(MOTES * 4), 4).setUsage(THREE.DynamicDrawUsage); this.mB = new THREE.InstancedBufferAttribute(new Float32Array(MOTES * 2), 2).setUsage(THREE.DynamicDrawUsage); q.setAttribute('aA', this.mA); q.setAttribute('aB', this.mB); q.instanceCount = MOTES;
     const w = (this.moteMesh = new THREE.Mesh(q, glslMat({ blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneFactor, vertexShader: 'in vec4 aA; in vec2 aB; out vec2 vU; out float vT; out float vS; void main() { float t = aA.w, h = (0.7 + 1.5 * t) * aB.x; vec3 b = aA.xyz + vec3(0.0, t * t * 2.6 * aB.x, 0.0); vec2 to = normalize(uCamPos.xz - b.xz + 1e-4); float y = position.y; vec3 p = b + vec3(0.0, y * h, 0.0); p.xz += vec2(to.y, -to.x) * position.x * (0.75 - 0.3 * t) * aB.x + to * 0.25; p.xz += uWind.xz * 0.06 * (p.y - aA.y) * t; vU = vec2(position.x * 2.0, y); vT = t; vS = aB.y; gl_Position = t >= 1.0 ? vec4(2.0, 2.0, 2.0, 1.0) : uProjJ * uView * vec4(p, 1.0); }',
@@ -41,7 +42,7 @@ export class Remains {
     if (!body.drop || !body.weapon) return; this.root.add(body.drop); const o = body.drop, w = body.weapon; w.updateWorldMatrix(true, false); w.matrixWorld.decompose(o.position, o.quaternion, S1); body.weapon.visible = false; o.scale.setScalar(1); o.visible = true; body.dropSkin.dissolve = 0;
     if (!body.dropBox) { const inv = q0.copy(o.quaternion), p = v0.copy(o.position); o.position.set(0, 0, 0); o.quaternion.identity(); o.updateMatrixWorld(true); box.setFromObject(o); body.dropBox = { c: box.getCenter(new THREE.Vector3()), s: box.getSize(new THREE.Vector3()) }; o.quaternion.copy(inv); o.position.copy(p); }
     const s = body.dropBox.s, thin = s.x <= s.y && s.x <= s.z ? 0 : s.y <= s.z ? 1 : 2, d = this.drops.find((k) => k.body === body) || (this.drops.push({}), this.drops[this.drops.length - 1]); // grows to the number of bodies, then never again
-    d.body = body; d.o = o; d.c = body.dropBox.c; d.axis ??= new THREE.Vector3(); d.axis.set(thin === 0 ? 1 : 0, thin === 1 ? 1 : 0, thin === 2 ? 1 : 0); d.h = s.getComponent(thin) * 0.5; d.v ??= new THREE.Vector3(); d.v.set((vel?.x || 0) * 0.5 + (Math.random() - 0.5) * 1.2, 1.1, (vel?.z || 0) * 0.5 + (Math.random() - 0.5) * 1.2); d.w ??= new THREE.Vector3(); d.w.set((Math.random() - 0.5) * 7, (Math.random() - 0.5) * 5, (Math.random() - 0.5) * 7); d.t = 0; d.hits = 0; d.rest = false; d.on = true; d.floor = o.position.y - 4;
+    d.body = body; d.o = o; d.c = body.dropBox.c; d.axis ??= new THREE.Vector3(); d.axis.set(thin === 0 ? 1 : 0, thin === 1 ? 1 : 0, thin === 2 ? 1 : 0); d.h = s.getComponent(thin) * 0.5; d.v ??= new THREE.Vector3(); d.v.set((vel?.x || 0) * 0.5 + (this.rng() - 0.5) * 1.2, 1.1, (vel?.z || 0) * 0.5 + (this.rng() - 0.5) * 1.2); d.w ??= new THREE.Vector3(); d.w.set((this.rng() - 0.5) * 7, (this.rng() - 0.5) * 5, (this.rng() - 0.5) * 7); d.t = 0; d.hits = 0; d.rest = false; d.on = true; d.floor = o.position.y - 4;
   }
   _fall(d, h) {
     d.t += h; const o = d.o; if (!d.rest) {
@@ -56,8 +57,8 @@ export class Remains {
   recall(body) { const d = this.drops.find((k) => k.body === body); if (d) { d.on = false; if (d.o) d.o.visible = false; } }
 
   // ---------------------------------------------------------------- mounds, motes, globs
-  mound(x, y, z, s, grow = 1.9) { const m = this.mounds[this.next]; this.next = (this.next + 1) % MOUNDS; m.on = true; m.t = 0; m.grow = grow; m.x = x; m.y = y; m.z = z; m.s = s; m.r = Math.random() * 6.28; m.life = 45; this.moundMesh.visible = true; }
-  mote(x, y, z, s) { const m = this.motes[this.mi]; this.mi = (this.mi + 1) % MOTES; m.t = 0; m.x = x; m.y = y; m.z = z; m.s = s; m.seed = Math.random(); }
+  mound(x, y, z, s, grow = 1.9) { const m = this.mounds[this.next]; this.next = (this.next + 1) % MOUNDS; m.on = true; m.t = 0; m.grow = grow; m.x = x; m.y = y; m.z = z; m.s = s; m.r = this.rng() * 6.28; m.life = 45; this.moundMesh.visible = true; }
+  mote(x, y, z, s) { const m = this.motes[this.mi]; this.mi = (this.mi + 1) % MOTES; m.t = 0; m.x = x; m.y = y; m.z = z; m.s = s; m.seed = this.rng(); }
   glob() { for (const g of this.globs) if (!g.on) { g.on = true; g.t = 0; g.mine = false; return g; } return null; }
 
   fixed(h) { for (const d of this.drops) if (d.on) this._fall(d, h); }

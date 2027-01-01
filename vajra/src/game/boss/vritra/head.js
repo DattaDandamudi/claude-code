@@ -7,6 +7,7 @@
 //   H.place(pos, quat, prevQuat?)      H.local(v, out) head space to world      mouth(out), throat(out), eye(side, out), horn(side, out), brow(out): useful points, world
 import * as THREE from 'three';
 import { deformMaterial, deformDepth, TURN_GLSL } from './body.js';
+import { RIM, RIM_GLSL, rim } from './rim.js';
 
 const { Vector3: V3, Quaternion: Q4 } = THREE;
 export const POSE0 = { jaw: 0.06, lidL: 0.3, lidR: 0.3, gazeX: 0, gazeY: 0, brow: 0.5, nostril: 0, swallow: 0, breath: 0, tongue: 0, curl: 0, throat: 0, skin: 0, eyes: 1 };
@@ -30,7 +31,7 @@ void headPose(vec4 p0, vec4 p1, vec4 p2, inout vec3 P, inout vec3 N) {
   P += C;
 }`;
 const CALL = 'dfP = position; dfN = normal.xyz; dfQ = position; { vec3 nn = dfN; headPose(uPose[0], uPose[1], uPose[2], dfP, dfN); headPose(uPoseP[0], uPoseP[1], uPoseP[2], dfQ, nn); } vSerp = vec4(position, arig.x); vSerp2 = vec3(arig.z, floor(arig.w * 255.0 / 40.0 + 0.01), 0.0); vIn = arig.z;';
-const FHEAD = /* glsl */`varying vec4 vSerp; varying vec3 vSerp2; varying float vIn; uniform vec4 uTurn; uniform vec3 uRiverCol; uniform vec4 uPose[4]; float sHgt; vec3 sEm;`;
+const FHEAD = /* glsl */`varying vec4 vSerp; varying vec3 vSerp2; varying float vIn; uniform vec4 uTurn; uniform vec3 uRiverCol; uniform vec4 uPose[4]; float sHgt; vec3 sEm;\n${RIM_GLSL}`;
 const HIDE = /* glsl */`
   sEm = vec3(0.0);
   { float part = floor(vSerp2.y + 0.5), ins = part < 0.5 ? vIn : 0.0; float deep = smoothstep(5.5, -0.5, vSerp.z), th = uPose[2].w, sk = uPose[3].x;
@@ -39,21 +40,22 @@ const HIDE = /* glsl */`
     sEm += uRiverCol * ins * th * (pow(deep, 2.2) * (1.6 + 9.0 * flow * flow) + 0.10 * deep + pow(deep, 1.2) * 1.5 * pow(fl2, 3.0));
     if (part > 2.5) { sEm += uRiverCol * th * 0.5 * smoothstep(0.55, 0.0, vIn); }
     if (part > 0.5 && part < 1.5) { sEm += vec3(1.0, 0.74, 0.36) * 0.055 * alb * alb * uPose[3].y * (1.0 + 0.5 * flow); }
+    sEm += vjRim(N, Ng, V, ao) * (1.0 - ins);
     float e = -vSerp.z - uTurn.x + (nLo.r - 0.5) * 5.0; if (part > 0.5) e -= 1.0; ${TURN_GLSL}
   }`;
 const SKIN = /* glsl */`
   sEm = vec3(0.0);
-  { float flow = texture2D(tNoise, vec2(vSerp.x * 0.16, vSerp.z * 0.10 - uTime * 0.22)).r; sEm += uRiverCol * vjSample(emissiveMap).g * uPose[3].x * (0.6 + 5.0 * flow * flow); // light in the deepest joints
+  { float flow = texture2D(tNoise, vec2(vSerp.x * 0.16, vSerp.z * 0.10 - uTime * 0.22)).r; sEm += uRiverCol * vjSample(emissiveMap).g * uPose[3].x * (0.6 + 5.0 * flow * flow) + vjRim(N, Ng, V, ao); // light in the deepest joints, and his outline
     float e = -vSerp.z - uTurn.x + (nLo.r - 0.5) * 5.0; ${TURN_GLSL}
   }`, EYE = /* glsl */`
-  sHgt = 0.3; sEm = vec3(1.0, 0.74, 0.36) * 0.16 * vjSample(emissiveMap).r * uPose[3].y; { float e = -5.0 - uTurn.x; ${TURN_GLSL} }`, THROAT = /* glsl */`
+  sHgt = 0.3; sEm = vec3(1.0, 0.56, 0.19) * (0.10 + 6.5 * uPose[3].z) * vjSample(emissiveMap).r * uPose[3].y; { float e = -5.0 - uTurn.x; ${TURN_GLSL} }`, THROAT = /* glsl */`
   sHgt = 0.3; { float th = uPose[2].w, d = texture2D(emissiveMap, vUvA + vec2(0.0, -uTime * 0.16)).g, d2 = texture2D(emissiveMap, vUvA * 1.7 + vec2(0.3, -uTime * 0.27)).g; sEm = uRiverCol * th * (0.5 + 9.0 * d * d * d2); float e = -2.0 - uTurn.x; ${TURN_GLSL} }`;
 const _v = new V3(), _q = new Q4(), _r = new Q4(), FLIP = new Q4(0, 1, 0, 0), _X = new V3(1, 0, 0), _Y = new V3(0, 1, 0), D2R = Math.PI / 180, TONGUE = [-0.07, -0.16, -0.13, 0.26], step = (a, b, v) => { v = Math.min(1, Math.max(0, (v - a) / (b - a))); return v * v * (3 - 2 * v); };
 
 export default class Head {
   constructor(G, body) {
     this.G = G; this.body = body; this.group = new THREE.Group(); this.group.name = 'vritra-head'; this.pose = { ...POSE0 }; this.mesh = null; this.quat = new Q4(); this.pos = new V3(); const vec = () => Array.from({ length: 4 }, () => new THREE.Vector4());
-    this.u = { uPose: { value: vec() }, uPoseP: { value: vec() }, uTurn: body.u.uTurn, uRiverCol: body.u.uRiverCol }; this.f = -1; this.cur = vec(); this.fresh = true;
+    this.u = { uPose: { value: vec() }, uPoseP: { value: vec() }, uTurn: body.u.uTurn, uRiverCol: body.u.uRiverCol, ...RIM }; this.f = -1; this.cur = vec(); this.fresh = true;
   }
   /** The model from the asset pipeline. False when it is not there. */
   async _model() {
@@ -73,7 +75,7 @@ export default class Head {
     const jaw = Math.min(1.31, Math.max(0, p.jaw)), deg = jaw / D2R, lid = (v) => (T.lid.wideDeg + (T.lid.shutDeg - T.lid.wideDeg) * Math.min(1, Math.max(0, v))) * D2R, hood = (this.body.u.uHood.value.x * 1.0 + 0.10 * p.breath + 0.25 * Math.max(0, -p.brow)) * T.hood * D2R, er = T.fang * D2R * step(9, 30, deg);
     this._turn('jaw', _X, jaw); this._turn('lid_l', _X, lid(p.lidL)); this._turn('lid_r', _X, lid(p.lidR)); this._turn('fang_l', _X, er); this._turn('fang_r', _X, er); this._turn('hood_l', _Y, -hood); this._turn('hood_r', _Y, hood); const gx = Math.min(0.38, Math.max(-0.38, p.gazeX)), gy = Math.min(0.38, Math.max(-0.38, p.gazeY)); this._turn('eye_l', _Y, gx); this._turn('eye_r', _Y, gx); for (const n of ['eye_l', 'eye_r']) if (R[n]) R[n].o.quaternion.multiply(_r.setFromAxisAngle(_X, -gy));
     for (let i = 1; i < 5; i++) this._turn('tongue_0' + i, _X, TONGUE[i - 1] * step(5, 45, deg) - p.curl * 0.13 * (0.4 + p.tongue) * Math.sin(i * 1.3)); const t = R.tongue_01; if (t) t.o.position.copy(t.p).z += 1.3 * p.tongue;
-    const m = this.morph, grief = Math.min(1, Math.max(0, 0.15 + 0.85 * p.brow)), nos = Math.min(1, Math.max(0, p.nostril)); for (const l of this.lod) { const I = l.morphTargetInfluences; if (!I) continue; I[m[0]] = 0; I[m[1]] = grief; I[m[2]] = nos; } // lid_close is the same closing as the lid bones, in a straight line: one or the other const I = this.shade.morphTargetInfluences; if (I) I[m[1]] = grief;
+    const m = this.morph, grief = Math.min(1, Math.max(0, 0.15 + 0.85 * p.brow)), nos = Math.min(1, Math.max(0, p.nostril)); for (const l of this.lod) { const I = l.morphTargetInfluences; if (!I) continue; I[m[0]] = 0; I[m[1]] = grief; I[m[2]] = nos; } // lid_close is the same closing as the lid bones, in a straight line: one or the other
     const c = (camera || G.camera)?.matrixWorld.elements, d = c ? Math.hypot(c[12] - this.pos.x, c[13] - this.pos.y, c[14] - this.pos.z) / (G.render?.q?.lodBias ?? 1) : 0, k = Math.min(this.lod.length - 1, d < 19 ? 0 : d < 62 ? 1 : 2); for (let i = 0; i < this.lod.length; i++) this.lod[i].visible = i === k; const wet = this.u.uTurn.value.x > -5; if (this.cornea) for (const q of this.cornea) q.visible = d < 60 && wet; this.group.updateMatrixWorld(true);
   }
   async load() {
@@ -88,8 +90,8 @@ export default class Head {
   _wrap(fn) { return (...a) => { fn?.apply(this.mesh, a); }; }
   /** Once per rendered frame, before drawing. */
   place(pos, quat) {
-    this.group.position.copy(pos); this.group.quaternion.copy(quat); this.pos.copy(pos); this.quat.copy(quat); this.group.updateMatrixWorld(true); const p = this.pose, c = this.cur, U = this.u;
-    for (let i = 0; i < 4; i++) U.uPoseP.value[i].copy(U.uPose.value[i]); c[0].set(p.jaw, p.lidL, p.lidR, p.tongue); c[1].set(p.gazeX, p.gazeY, p.brow, p.nostril); c[2].set(p.swallow, p.breath, p.curl, p.throat); c[3].set(p.skin, p.eyes, 0, 0); for (let i = 0; i < 4; i++) U.uPose.value[i].copy(c[i]); if (this.fresh) { this.fresh = false; for (let i = 0; i < 4; i++) U.uPoseP.value[i].copy(c[i]); }
+    rim(this.G); this.group.position.copy(pos); this.group.quaternion.copy(quat); this.pos.copy(pos); this.quat.copy(quat); this.group.updateMatrixWorld(true); const p = this.pose, c = this.cur, U = this.u;
+    for (let i = 0; i < 4; i++) U.uPoseP.value[i].copy(U.uPose.value[i]); c[0].set(p.jaw, p.lidL, p.lidR, p.tongue); c[1].set(p.gazeX, p.gazeY, p.brow, p.nostril); c[2].set(p.swallow, p.breath, p.curl, p.throat); c[3].set(p.skin, p.eyes, 1 / Math.max(0.3, this.G.render?.env?.exposureEstimate ?? 1), 0); for (let i = 0; i < 4; i++) U.uPose.value[i].copy(c[i]); if (this.fresh) { this.fresh = false; for (let i = 0; i < 4; i++) U.uPoseP.value[i].copy(c[i]); }
   }
   local(v, out) { return out.copy(v).applyQuaternion(this.quat).add(this.pos); }
   _jaw(y, z, out) { const a = this.pose.jaw, h = this.meta?.hinge || [0, -0.35, 1.05], dy = y - h[1], dz = z - h[2]; out.y = h[1] + Math.cos(a) * dy - Math.sin(a) * dz; out.z = h[2] + Math.sin(a) * dy + Math.cos(a) * dz; return out; }

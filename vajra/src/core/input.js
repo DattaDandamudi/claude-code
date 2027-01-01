@@ -19,14 +19,15 @@ const KEYS = {
   astra: ['KeyQ'], astra1: ['Digit1'], astra2: ['Digit2'], astra3: ['Digit3'], lockOn: ['Tab'], rudra: ['KeyC'], pause: ['Escape'], photo: ['KeyP'], journal: ['KeyJ'], hud: ['KeyH'], skip: ['Space', 'Enter'],
   ui_up: ['ArrowUp', 'KeyW'], ui_down: ['ArrowDown', 'KeyS'], ui_left: ['ArrowLeft', 'KeyA'], ui_right: ['ArrowRight', 'KeyD'], ui_ok: ['Enter', 'Space'], ui_back: ['Escape', 'Backspace'], ui_prev: ['KeyQ'], ui_next: ['KeyE'],
 };
-const PAD = { // standard mapping: 0 A 1 B 2 X 3 Y 4 LB 5 RB 6 LT 7 RT 8 back 9 start 10 L3 11 R3 12-15 up down left right
-  light: [5], heavy: [7], aim: [6], recall: [3], guard: [4], dodge: [0], jump: [], sprint: [10], interact: [1], astra: [2], astra1: [14], astra2: [12], astra3: [15], lockOn: [11], rudra: [13], pause: [9], photo: [8], journal: [], hud: [], skip: [0],
+const PAD = { // interact and jump share a button: it leaps unless there is something in reach to use (see _shared)
+  // standard mapping: 0 A 1 B 2 X 3 Y 4 LB 5 RB 6 LT 7 RT 8 back 9 start 10 L3 11 R3 12-15 up down left right
+  light: [5], heavy: [7], aim: [6], recall: [3], guard: [4], dodge: [0], jump: [1], sprint: [10], interact: [1], astra: [2], astra1: [14], astra2: [12], astra3: [15], lockOn: [11], rudra: [13], pause: [9], photo: [8], journal: [], hud: [], skip: [0],
   ui_up: [12], ui_down: [13], ui_left: [14], ui_right: [15], ui_ok: [0], ui_back: [1], ui_prev: [4], ui_next: [5],
 };
 export const REMAPPABLE = ['moveF', 'moveB', 'moveL', 'moveR', 'light', 'heavy', 'aim', 'recall', 'guard', 'dodge', 'jump', 'sprint', 'interact', 'astra', 'astra1', 'astra2', 'astra3', 'lockOn', 'rudra', 'photo', 'journal', 'hud'];
 const TOGGLES = { sprint: 'controls.sprintMode', guard: 'controls.guardMode', aim: 'controls.aimMode' }, ANYWHERE = new Set(['pause', 'skip', 'photo', 'hud']);
 // Touch buttons: offsets from the bottom right corner (x, y) and radius, in units of a thumb (64 px at 100 %). `look`: dragging from the button also turns the camera.
-const TOUCH = [['light', 1.35, 1.35, 0.72, 1], ['dodge', 2.85, 0.95, 0.5, 0], ['heavy', 1.0, 2.85, 0.48, 1], ['guard', 2.55, 2.2, 0.5, 1], ['aim', 3.75, 2.15, 0.44, 1], ['recall', 2.2, 3.35, 0.42, 0], ['astra', 3.5, 3.3, 0.42, 1], ['rudra', 1.0, 4.1, 0.4, 0], ['lockOn', 4.15, 0.85, 0.38, 0], ['interact', 4.6, 1.7, 0.46, 0], ['pause', 0.6, -0.6, 0.34, 0]];
+const TOUCH = [['light', 1.35, 1.35, 0.72, 1], ['dodge', 2.85, 0.95, 0.5, 0], ['heavy', 1.0, 2.85, 0.48, 1], ['guard', 2.55, 2.2, 0.5, 1], ['aim', 3.75, 2.15, 0.44, 1], ['recall', 2.2, 3.35, 0.42, 0], ['astra', 3.5, 3.3, 0.42, 1], ['rudra', 1.0, 4.1, 0.4, 0], ['jump', 4.1, 0.95, 0.44, 0], ['lockOn', 2.85, 4.35, 0.38, 0], ['interact', 4.7, 1.87, 0.46, 0], ['pause', 0.6, -0.6, 0.34, 0]];
 const NAMES = { Space: 'Space', Escape: 'Esc', Enter: 'Enter', Tab: 'Tab', ShiftLeft: 'Shift', ShiftRight: 'R Shift', ControlLeft: 'Ctrl', AltLeft: 'Alt', Backspace: 'Backspace', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Mouse0: 'LMB', Mouse1: 'MMB', Mouse2: 'RMB', Mouse3: 'M4', Mouse4: 'M5', WheelUp: 'Wheel ↑', WheelDown: 'Wheel ↓' };
 const PADNAMES = { xbox: ['A', 'B', 'X', 'Y', 'LB', 'RB', 'LT', 'RT', 'View', 'Menu', 'LS', 'RS', 'D↑', 'D↓', 'D←', 'D→'], ps: ['✕', '○', '□', '△', 'L1', 'R1', 'L2', 'R2', 'Create', 'Options', 'L3', 'R3', 'D↑', 'D↓', 'D←', 'D→'], switch: ['B', 'A', 'Y', 'X', 'L', 'R', 'ZL', 'ZR', '−', '+', 'LS', 'RS', 'D↑', 'D↓', 'D←', 'D→'] };
 const BLOCKED = new Set(['Tab', 'Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Backspace', 'Slash', 'Quote', 'AltLeft']);
@@ -76,7 +77,7 @@ export default class Input {
       if (pad) for (const b of a.pad) { const g = pad.buttons[b]; if (g) { const p = typeof g === 'object' ? g.value || (g.pressed ? 1 : 0) : g; if (p > (a.raw ? 0.3 : 0.5)) v = Math.max(v, p); } }
       if (a.virt || a.tap) v = 1; a.tap = false; if (sc && (sc.hold?.includes(a.name) || sc._press?.includes(a.name))) v = 1; a.next = v;
     }
-    if (sc?._press) sc._press = null;
+    if (sc?._press) sc._press = null; if (pad) this._shared(pad);
     for (const b of this.touch.buttons) if (b.down || b.tap) { this.act[b.action].next = 1; b.tap = false; }
     const A = this.act; if (this.context === 'game' || this.context === 'photo') { mx = (A.moveR.next ? 1 : 0) - (A.moveL.next ? 1 : 0); my = (A.moveF.next ? 1 : 0) - (A.moveB.next ? 1 : 0); }
     if (pad) {
@@ -98,6 +99,10 @@ export default class Input {
     const k = A.aim.on ? c.aim : 1; this._look.x = lx * c.ix * k; this._look.y = ly * c.iy * k;
     if (G.paused) for (const a of this.list) a.qp = a.qr = false; // presses made in a menu must not reach the game when it resumes
     this.hits.clear();
+  }
+  /** One pad button for two things: with a prompt on the screen it is a hand, and it stays one until the thumb comes up, so that nobody leaps off the lamp she has just lit. */
+  _shared(pad) {
+    const J = this.act.jump, b = J.pad.find((c) => this.act.interact.pad.includes(c)); if (b === undefined) return; const g = pad.buttons[b], on = !!g && (typeof g === 'object' ? g.pressed || g.value > 0.5 : g > 0.5); if (!on) this._hand = false; else if (this._prompt && !J.raw) this._hand = true; if (this._hand && !J.virt && !J.keys.some((k) => this.keys.has(k))) J.next = 0;
   }
   _edge(a, on) {
     a.fp = on && !a.on; a.fr = !on && a.on; if (a.fp) { a.t0 = a.tPress = this.now; a.used = false; a.qp = true; } if (a.fr) { a.lastHold = this.now - a.t0; a.qr = true; } a.on = on;
@@ -165,9 +170,9 @@ export default class Input {
     const ev = this.G.events; navigator?.keyboard?.getLayoutMap?.().then((m) => { this._keymap = m; this.G.events?.emit('input:bindings', {}); }).catch(() => {}); this._cfg();
     ev?.on('settings:changed', ({ key }) => { if (/^controls\.|holdToTap/.test(key)) this._cfg(); });
     ev?.on('game:state', ({ state }) => this.setContext(state === 'playing' ? 'game' : state === 'cinematic' ? 'cine' : state === 'photo' ? 'photo' : 'ui'));
-    ev?.on('interact:prompt', (p) => this._show('interact', !!p?.key || !!p?.action)); ev?.on('stats', (s) => { if (s.maxOjas) this._show('rudra', s.ojas >= s.maxOjas); });
-    ev?.on('player:hurt', () => this.rumble(0.7, 180)); ev?.on('player:parry', () => this.rumble(0.35, 90, 0.9)); ev?.on('vajra:catch', (p) => this.rumble(p?.perfect ? 0.9 : 0.5, 110)); ev?.on('player:land', (p) => { if (p?.speed > 7) this.rumble(Math.min(0.8, p.speed / 22), 130); });
-    ev?.on('combat:hit', (p) => { if (p?.source === 'player' || p?.source?.team === 'player') this.rumble(p.crit ? 0.7 : 0.35, p.killed ? 140 : 70); }); ev?.on('boss:roar', () => this.rumble(0.6, 700, 0.9));
+    ev?.on('interact:prompt', (p) => { this._prompt = !!p?.key || !!p?.action; this._show('interact', this._prompt); }); ev?.on('stats', (s) => { if (s.maxOjas) this._show('rudra', s.ojas >= s.maxOjas); });
+    ev?.on('player:parry', () => this.rumble(0.35, 90, 0.9)); ev?.on('player:dodge', (p) => { if (p?.perfect) this.rumble(0.15, 70, 0.5); }); ev?.on('vajra:catch', (p) => this.rumble(p?.perfect ? 0.9 : 0.5, 110)); ev?.on('player:land', (p) => { if (p?.speed > 7) this.rumble(Math.min(0.8, p.speed / 22), 130); });
+    ev?.on('combat:hit', (p) => { if (p?.tick) return; if (p?.source === 'player' || p?.source?.team === 'player') this.rumble(p.crit ? 0.7 : 0.35, p.killed ? 140 : 70); }); ev?.on('boss:roar', () => this.rumble(0.6, 700, 0.9));
   }
   setContext(c) { if (this.context === c) return; this.context = c; for (const a of this.list) { a.fp = a.fr = a.qp = a.qr = a.sp = a.sr = false; a.used = true; } if (c === 'ui') { for (const a of this.list) a.tog = false; this.unlock(); this._touchReset(); } this._cursorStyle(); this._touchShow(); }
 
@@ -197,7 +202,7 @@ export default class Input {
   label(code) { if (typeof code === 'number') return PADNAMES[this.padType][code] || 'B' + code; if (!code) return '—'; const m = this._keymap?.get?.(code); return NAMES[code] || (m ? m.toUpperCase() : code.replace(/^(Key|Digit|Numpad)/, '')); }
   glyph(n) { const a = this.act[n]; if (!a) return { device: this.device, code: null, label: '' }; const code = this.device === 'pad' ? a.pad[0] : a.keys[0]; return { device: this.device, code: code ?? null, label: this.device === 'touch' ? '' : this.label(code) }; }
   /** Other game actions already using a key or pad button. */
-  conflicts(n, code) { return REMAPPABLE.concat('pause').filter((o) => o !== n && ((typeof code === 'number' ? this.act[o]?.pad : this.act[o]?.keys) || []).includes(code)); }
+  conflicts(n, code) { const pair = (o) => typeof code === 'number' && ((n === 'jump' && o === 'interact') || (n === 'interact' && o === 'jump')); /* these two may share a pad button */ return REMAPPABLE.concat('pause').filter((o) => o !== n && !pair(o) && ((typeof code === 'number' ? this.act[o]?.pad : this.act[o]?.keys) || []).includes(code)); }
   rebind(n, code, slot = 0) {
     const pad = typeof code === 'number' || (typeof code === 'string' && /^Pad\d+$/.test(code)); if (typeof code === 'string' && pad) code = +code.slice(3); if (!this.act[n]) return; const key = pad ? 'controls.padMap' : 'controls.keyMap', map = { ...this._s(key, {}) }, cur = (pad ? this.act[n].pad : this.act[n].keys).slice(); cur[slot] = code;
     for (const o of this.conflicts(n, code)) map[o] = (pad ? this.act[o].pad : this.act[o].keys).filter((c) => c !== code); map[n] = cur.filter((c) => c !== null && c !== undefined); this.G.settings?.set(key, map); this._cfg(); this.G.events?.emit('input:bindings', {}); // a key can only do one thing: it is taken from whatever had it

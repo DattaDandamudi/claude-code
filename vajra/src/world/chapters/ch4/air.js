@@ -7,6 +7,8 @@ export function air(G) {
   const F = G.render?.fog; if (!F?.addBox) return; const box = (f, s, u, y, size, o) => { const [x, z] = at(f, s, u); return F.addBox({ pos: [x, y, z], size, rotY: f.yaw, color: CLOUD, falloff: 0.6, noise: 1.7, scale: 8, ...o }); };
   box(LEG[0], 12, 0, 15.5, [26, 5, 30], { density: 0.005 }); box(LEG[1], 30, 0, 28.2, [26, 3.6, 16], { density: 0.007, scale: 5 }); box(LEG[3], 14, 0, 42.5, [20, 5, 26], { density: 0.007, scale: 5 });
   box(LEG[4], 13, 21, 41, [30, 10, 52], { density: 0.016, scale: 11, rise: 0.05 }); box(LEG[4], 12, -22, 40, [24, 8, 46], { density: 0.010, scale: 10 }); // cloud lies in the gullies on both sides of the crest, so that there is nothing down there
+  // behind the gates, so that they stand dark against something the moon shines through, and the peaks stand behind that
+  for (const [deg, r, w, d] of [[-76, 53, 40, 0.010], [-38, 54, 46, 0.013], [0, 53, 46, 0.014], [38, 54, 44, 0.011], [78, 52, 36, 0.008]]) { const a = deg * Math.PI / 180; F.addBox({ pos: [TOP.x + Math.sin(a) * r, 61.5, TOP.z - Math.cos(a) * r], size: [w, 9, 13], rotY: -a, density: d, color: CLOUD, falloff: 0.9, noise: 1.9, scale: 10, rise: 0.06 }); }
   F.addBox({ pos: [TOP.x, 60.9, TOP.z], size: [96, 3.0, 96], density: 0.0032, color: CLOUD, falloff: 0.7, noise: 1.8, scale: 9 }); { const [x, z] = ctx.shrine || at(1, 32, 7); F.addPlume?.({ pos: [x - 1.2, 27.5, z + 1.6], height: 2.2, radius: 0.08, density: 0.9, color: [0.95, 0.93, 0.9], rise: 0.35 }); }
 }
 /** Loops that run while she is here. */
@@ -18,8 +20,12 @@ export function sounds(G) {
 export function fires(G, K) {
   const W = G.world, lamp = (x, y, z, o = {}) => W.light({ type: 'fire', pos: [x, y, z], color: FLAME, intensity: 10, size: 0.55, radius: 17, priority: 1, lift: 0.22, glow: 0.6, ...o }), bowl = (i, s, u, y, o = {}) => { const [x, z] = at(i, s, u); K.p('kit_baori/lamp_pillar', x, y, z, LEG[typeof i === 'number' ? i : 0].yaw + s, { scale: [0.62, 0.5, 0.62], tint: [0.34, 0.60, 0.98] }); return lamp(x, y + 1.72, z, o); };
   ctx.fires = [bowl(0, 20.4, -3.1, 17.7), bowl(1, 27.0, 4.3, 27.1), bowl(TERRACE, 6.2, 3.4, 36.8, { intensity: 15 }), bowl(TERRACE, TERRACE.v0 + 0.8, 4.9, 36.8), bowl(TERRACE, TERRACE.v0 + 0.8, -4.9, 36.8), bowl(TERRACE, 4.5, 7.5, 36.8, { intensity: 13 }), bowl(3, 26.2, 3.7, 45.05), bowl(4, 23.2, -3.2, 53.9), bowl(5, 21.6, 3.9, 60.03), bowl(5, 21.6, -3.9, 60.03)];
+  // in the throat of every dry mouth somebody has kept a lamp, out of the wind: seven fires in a ring, and the night behind them
+  ctx.mouths = TOP.mouths.map((a, i) => { const r = TOP.mouthR - 1.9, x = TOP.x + Math.cos(a) * r, z = TOP.z + Math.sin(a) * r, bowl = K.p('kit_baori/lamp_pillar', x, TOP.y + 0.78, z, a, { scale: [0.66, 0.5, 0.66], tint: [0.34, 0.60, 0.98], collide: false }); return Object.assign(W.light({ type: 'fire', pos: [x, TOP.y + 2.5, z], color: FLAME, intensity: 30 + 5 * (i % 3), size: 1.0, radius: 28, priority: 1.1, lift: 0.3, glow: 1.1 }), { bowl }); });
   { const [x, z] = ctx.shrine || at(1, 32, 7), [a, b] = at(1, 32.2, 5.4); void x; void z; ctx.shrineLight = W.light({ type: 'diya', pos: [a, 27.1 + 0.95, b], intensity: 4.5, radius: 9, size: 0.13, priority: 1.2 }); }
 }
+/** Water puts them out: one by one in the fight, where he is made to let it go, and for good when it comes back. */
+export function keepers(G) { const M = ctx.mouths; if (!M) return; const B = G.boss?.active?.id === 'vritra' ? G.boss.active.mouths : null; for (let i = 0; i < M.length; i++) { const wet = ctx.released || (B ? B[i] >= 1 : false); if (M[i].wet !== wet) { M[i].wet = wet; M[i].bowl?.setVisible?.(!wet); if (wet) M[i].douse?.(0.7); else M[i].light?.(1.5); } } }
 /** Somewhere to sit down: the ledge, and the shrine on the first terrace. */
 export function rests(G, K) {
   const W = G.world; ctx.rest = []; const add = (i, x, y, z) => { K.p('kit_temple/diya', x, y, z, i * 2, { scale: 3.2, collide: false }); const l = W.light({ type: 'diya', pos: [x, y + 0.13, z], intensity: 2.8, radius: 9, size: 0.13, priority: 1.1 }), p = V(G, x, y, z);

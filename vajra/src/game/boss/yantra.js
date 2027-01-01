@@ -19,7 +19,8 @@ export const TUNE = {
   beat: [0.62, 0.54, 0.47], gates: [0.68, 0.34], rest: [0.35, 0.85],
   bronze: 0.3, bare: 0.42, open: 0.8, core: 1.2, coreThrow: 0.032, coreRecall: 0.009, coreTime: 5.2, throwsPerOpening: 2, strapMelee: 110, stripRest: 5, stripNear: 2.3,
   heat: { phrase: 11, blow: 1, parry: 14, fire: 24, decay: 0.5 },
-  chop: { dmg: 24, poise: 72, len: 5.0, w: 0.75, lodge: 2.3 }, sweep: { dmg: 18, poise: 34 }, stomp: { dmg: 12, poise: 40, speed: 10.5, swell: 0.4, h: 0.25 /* a tapped jump tops out at 0.55 m and is above this for 0.29 s */, r1: 15, foot: 2.3, footDmg: 19 }, bash: { dmg: 17, poise: 45, r: 3.5, half: 48 },
+  balm: { katha: 1, kshatriya: 1.3, tapas: 0.35 }, // what an opening gives her back
+  chop: { dmg: 19, poise: 72, len: 5.0, w: 0.75, lodge: 2.3 }, sweep: { dmg: 18, poise: 34 }, stomp: { dmg: 11, poise: 40, speed: 10.5, swell: 0.4, h: 0.25 /* a tapped jump tops out at 0.55 m and is above this for 0.29 s */, r1: 15, foot: 2.3, footDmg: 19 }, bash: { dmg: 17, poise: 45, r: 3.5, half: 48 },
   charge: { dmg: 21, poise: 72, speed: 13, len: 10 }, spin: { dmg: 15, poise: 34, speed: 2.5 }, chakra: { dmg: 14, poise: 32, out: 17, back: 19, far: 15 }, swat: { dmg: 16, poise: 40 }, steam: { dmg: 12, poise: 40, r: 4.6, tell: 0.62 },
 };
 
@@ -127,9 +128,10 @@ export default class Yantra extends BossActor {
     this._offs.push(G.events.on('vajra:recall', () => { this._recall++; })); this.look(0); await G.render?.warm?.(this.model); return this;
   }
   _stepped(s, f, v) { this.G.events.emit('boss:step', { id: this.id, foot: s, pos: { x: f.x, y: this.pos.y, z: f.z }, speed: v }); this.fx.burst('dust_step', { pos: _d.set(f.x, this.pos.y, f.z).clone(), scale: 2 }); this.shake(0.1, 0.18, 17, _d.clone()); }
+  get lockPos() { return this._chest(this._lockV ||= new V3(), 0.3); } // the petals stay on his breast, also when he kneels
   _chest(o, f = 0) { const J = this.rig?.b.s3; if (!J) return o.copy(this.pos).setY(this.pos.y + 3.4); this.rig.joint('s3', o); _c.set(0, 0, 1).applyQuaternion(J.D); const y = this.rig.oyaw, c = Math.cos(y), s = Math.sin(y); o.x += (_c.x * c + _c.z * s) * f; o.y += _c.y * f - 0.15; o.z += (-_c.x * s + _c.z * c) * f; return o; }
   rest_() { return this.rig.to(this.shielded ? WALL : PIKE, 0.45); }
-  setup(phase) { this.sel.reset(this.time); this.heat = 0; const g = this.T.gates; if (phase >= 2) { this.shielded = false; this.straps = 0; if (this.body?.shield) this.body.shield.visible = false; this.hp = this.maxHp * g[phase - 2]; this.gate = phase === 2 ? this.maxHp * g[1] : 0; } else this.gate = this.maxHp * g[0]; }
+  setup(phase) { this.balm = TUNE.balm[this.diff.id] ?? 1; this.sel.reset(this.time); this.heat = 0; const g = this.T.gates; if (phase >= 2) { this.shielded = false; this.straps = 0; if (this.body?.shield) this.body.shield.visible = false; this.hp = this.maxHp * g[phase - 2]; this.gate = phase === 2 ? this.maxHp * g[1] : 0; } else this.gate = this.maxHp * g[0]; }
 
   // ---- being hit
   onHit(hit, flight) {

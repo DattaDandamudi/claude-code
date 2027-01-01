@@ -12,6 +12,7 @@ import * as THREE from 'three';
 import { patch } from '../../../render/materials/patch.js';
 import { SAMPLES, LEN, RING, DS, girth } from './spine.js';
 import { loadRings, segments, RING_GLSL } from './rings.js';
+import { RIM, RIM_GLSL, rim } from './rim.js';
 
 export const TILE = 5.0265, NT = Math.ceil(LEN / TILE), PERIOD = Math.PI * 3.2; // two tiles to one repeat of the hide
 const ROWS = 5, LODS = [{ rad: 176, seg: 44, mip: 1.6, far: 30 }, { rad: 80, seg: 18, mip: 3, far: 85 }, { rad: 32, seg: 7, mip: 4.5, far: 1e9 }], NW = 8;
@@ -60,6 +61,7 @@ void serpent(vec3 g, out vec3 P, out vec3 N, out vec3 Q) {
 const FRAG_HEAD = /* glsl */`
 varying vec4 vSerp; varying vec3 vSerp2; uniform vec4 uWound[${NW}]; uniform vec4 uWoundB[${NW}]; uniform vec4 uSkin; uniform vec3 uRiverCol; uniform vec4 uTurn;
 float sHgt; vec3 sEm;
+${RIM_GLSL}
 float ridge(float n) { n = 1.0 - abs(n * 2.0 - 1.0); return n * n; }
 /** Broken hide: scales gone, wet dark rock below, river light in the cracks. Everything in body space so nothing swims. */
 void wound(int k, vec2 nq, vec3 Ng, vec3 T, vec3 B, inout vec3 alb, inout float rough, inout vec3 N, inout float ao) {
@@ -84,7 +86,7 @@ export default class Body {
     const px = (r, g, b, a = 255) => { const t = new THREE.DataTexture(new Uint8Array([r, g, b, a]), 1, 1); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.needsUpdate = true; return t; };
     this.ph = { col: px(116, 106, 92), nrm: px(128, 128, 255), arm: px(230, 190, 70) }; this.ph.col.colorSpace = THREE.SRGBColorSpace;
     this.wounds = Array.from({ length: NW }, (_, i) => ({ s: 40 + i * 18, a: 0, r: 2.1, heat: 0, open: 0, on: false }));
-    const vec = () => Array.from({ length: NW }, () => new THREE.Vector4()); this.u = { tCurve: { value: this.tex }, tHide: { value: this.ph.arm }, uWound: { value: vec() }, uWoundB: { value: vec() }, uSkin: { value: new THREE.Vector4(0, 0, 0, 0) }, uTurn: { value: new THREE.Vector4(1e6, 0, 0, 0) }, uHood: { value: new THREE.Vector4(0, 0, 0, 0) }, uRiverCol: { value: new THREE.Color(0.016, 0.062, 0.085) }, prev: { value: 0 } };
+    const vec = () => Array.from({ length: NW }, () => new THREE.Vector4()); this.u = { tCurve: { value: this.tex }, tHide: { value: this.ph.arm }, uWound: { value: vec() }, uWoundB: { value: vec() }, uSkin: { value: new THREE.Vector4(0, 0, 0, 0) }, uTurn: { value: new THREE.Vector4(1e6, 0, 0, 0) }, uHood: { value: new THREE.Vector4(0, 0, 0, 0) }, uRiverCol: { value: new THREE.Color(0.016, 0.062, 0.085) }, prev: { value: 0 }, ...RIM };
     this.meshes = LODS.map((l, i) => { const m = new THREE.Mesh(tileGeometry(l.rad, l.seg, NT), this._material(l)); m.name = 'vritra-lod' + i; m.frustumCulled = false; m.castShadow = false; m.receiveShadow = true; m.onBeforeRender = () => this._before(); this.group.add(m); return m; });
     const sh = this.shadow = new THREE.Mesh(tileGeometry(40, 10, NT), new THREE.MeshBasicMaterial({ colorWrite: false })); sh.name = 'vritra-shadow'; sh.frustumCulled = false; sh.castShadow = true; sh.layers.set(3); sh.customDepthMaterial = this._depth(); this.group.add(sh);
     this.stats = { tiles: 0, triangles: 0 }; this.glow = null; this.box = null; this.alpha = 0; this.sampled = 0; this.used = 0; this.lastFrame = -1; this.dead = false; this._fill();
@@ -128,7 +130,7 @@ export default class Body {
 
   // ------------------------------------------------------------------------------------------------------------------------------------ frame
   /** Rows 2 and 3 are only right for the first image drawn after an update; repeated draws of a standing world must not smear. */
-  _before() { const f = this.G.render?.frame ?? 0; if (f === this.lastFrame) return; this.lastFrame = f; const on = this.sampled !== this.used && !this.G.render?.ctx?.cut ? 1 : 0; this.used = this.sampled; for (const m of this.meshes) m.material.userData.cfg.value.w = on; if (this.extra) for (const c of this.extra) c.value.w = on; }
+  _before() { const f = this.G.render?.frame ?? 0; if (f === this.lastFrame) return; this.lastFrame = f; rim(this.G); const on = this.sampled !== this.used && !this.G.render?.ctx?.cut ? 1 : 0; this.used = this.sampled; for (const m of this.meshes) m.material.userData.cfg.value.w = on; if (this.extra) for (const c of this.extra) c.value.w = on; }
   _fill() { this.tex.needsUpdate = true; const U = this.u; for (let i = 0; i < NW; i++) { const w = this.wounds[i]; U.uWound.value[i].set(w.s, w.a, w.on ? w.r : 0.001, 0); U.uWoundB.value[i].set(w.open, w.heat, 0, 0); } }
   glowAt(fn) { this.glow = fn; }
   update(alpha, camera) {
@@ -178,6 +180,7 @@ const HIDE_GLSL = /* glsl */`
     float crackk = smoothstep(0.055, 0.005, sHgt); alb *= 1.0 - 0.35 * crackk;
     float belly = smoothstep(2.25, 2.6, abs(vSerp.y)); float jn = smoothstep(0.055, 0.0, sHgt), wander = texture2D(tNoise, vec2(vSerp.x * 0.19 - uTime * 0.11, vSerp.y * 0.43)).g; sEm += uRiverCol * vSerp.z * (jn * jn * (0.25 + 7.0 * wander * wander * wander) * (1.6 + 1.6 * belly) + 0.02 + 0.05 * belly * nLo.g); // light finds its way out between the scales
     if (vSerp2.z >= -0.5) { vec3 T0 = normalize(dFdx(vRel)), B0 = normalize(cross(Ng, T0)); wound(int(vSerp2.z + 0.5), nq, Ng, T0, B0, alb, rough, N, ao); }
+    sEm += vjRim(N, Ng, V, ao);
     float e = vSerp.x - uTurn.x + (nLo.r - 0.5) * 9.0 + (nHi.g - 0.4) * 2.0; ${TURN_GLSL}
   }`;
 /** Shadow caster for anything bent by CURVE_GLSL. */

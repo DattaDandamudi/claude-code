@@ -1,9 +1,11 @@
 // Vocabulary of the mountain: kit pieces that find the ground by themselves, and dry masonry laid block by block where a landing has to stand out of the slope.
 import * as THREE from 'three';
 import { makeRng } from '../../../core/rng.js';
-import { at } from './plan.js';
+import { at, ctx } from './plan.js';
 
 const V3 = THREE.Vector3, UP = new V3(0, 1, 0), full = (id) => (id.includes('/') ? id : id.startsWith('cliff_') ? 'nature_cliffs/' + id : 'kit_temple/' + id), lerp = (a, b, t) => a + (b - a) * t;
+/** The stone they built with up here: cold grey, close-grained, cut by hand. */
+export const STONE = { triplanar: true, color: [2.05, 2.12, 2.25], normalScale: 1.25, macro: 0.5, detail: 0.35 };
 export const rgb = (r, g, b) => new THREE.Color().setRGB(r, g, b);
 
 // ---------------------------------------------------------------------------------------------------------------- one dressed block: a warped box with chamfers. Topology is worked out once.
@@ -19,10 +21,10 @@ const TOPO = (() => {
 
 /** Collects blocks, gives one mesh. Vertex colour is wear data for the kit materials: occlusion, worn edge, dirt. */
 export class Masonry {
-  constructor(r) { this.r = r; this.P = []; this.N = []; this.C = []; this.I = []; this.n = 0; }
+  constructor(r) { this.r = r; this.P = []; this.N = []; this.C = []; this.I = []; this.S = []; this.n = 0; }
   /** centre, half sizes along (right, up, back), right hand vector [x, z]. hero: the face people look at gets worn edges and a slightly dished middle. */
   block(x, y, z, hx, hy, hz, rx, rz, { bev = 0.035, jit = 0.03, ao = 1, dirt = 0.25, hero = 'y+', tilt = 0 } = {}) {
-    const r = this.r, J = {}, { P, N, C, I } = this, h = [hx, hy, hz], base = P.length / 3, b = Math.min(bev * (0.7 + r() * 0.8), hx * 0.5, hy * 0.5, hz * 0.5), tx = (r() - 0.5) * tilt, tz = (r() - 0.5) * tilt, ha = hero[0] === 'x' ? 0 : hero[0] === 'y' ? 1 : 2, hs = hero[1] === '-' ? -1 : 1;
+    this.S.push(x, y, z, hx, hy, hz, rx, rz); const r = this.r, J = {}, { P, N, C, I } = this, h = [hx, hy, hz], base = P.length / 3, b = Math.min(bev * (0.7 + r() * 0.8), hx * 0.5, hy * 0.5, hz * 0.5), tx = (r() - 0.5) * tilt, tz = (r() - 0.5) * tilt, ha = hero[0] === 'x' ? 0 : hero[0] === 'y' ? 1 : 2, hs = hero[1] === '-' ? -1 : 1;
     const put = (l, nl, c) => { const ly = l[1] + l[0] * tx + l[2] * tz; P.push(x + l[0] * rx - l[2] * rz, y + ly, z + l[0] * rz + l[2] * rx); N.push(nl[0] * rx - nl[2] * rz, nl[1], nl[0] * rz + nl[2] * rx); C.push(c[0], c[1], c[2], 1); }; // right = (rx, rz), back = (-rz, rx)
     for (const [a, s, c] of TOPO.V) { const k = c.join(), j = (J[k] ||= [(r() - 0.5) * jit * 2, (r() - 0.5) * jit, (r() - 0.5) * jit * 2]), l = [0, 1, 2].map((i) => c[i] * (i === a ? h[i] : h[i] - b) + j[i]), n = [0, 0, 0]; n[a] = s; const low = c[1] < 0 ? 0.72 : 1; put(l, n, [ao * low * (a === ha && s === hs ? 0.92 : 0.66), a === ha && s === hs ? 0.75 : 0.35, dirt * (c[1] < 0 ? 1.5 : 0.8)]); }
     for (const f of TOPO.faces) {
@@ -35,6 +37,8 @@ export class Masonry {
     for (const t of TOPO.rest) I.push(base + t[0], base + t[1], base + t[2]); this.n++;
   }
   geometry() { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(this.P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(this.N, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(this.C, 4)); const uv = new Float32Array(this.P.length / 3 * 2); for (let i = 0; i < uv.length / 2; i++) { uv[i * 2] = this.P[i * 3] + this.P[i * 3 + 2]; uv[i * 2 + 1] = this.P[i * 3 + 1]; } g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(this.I); return g; }
+  /** What throws its shadow once nobody stands near enough to see a chamfer in it: a plain box for every block, ten triangles instead of fifty. */
+  plain() { const { S } = this, n = S.length / 8, P = new Float32Array(n * 24), I = new Uint32Array(n * 30), F = [0, 4, 5, 0, 5, 1, 2, 3, 7, 2, 7, 6, 0, 2, 6, 0, 6, 4, 1, 5, 7, 1, 7, 3, 4, 6, 7, 4, 7, 5]; for (let i = 0; i < n; i++) { const [x, y, z, hx, hy, hz, rx, rz] = S.slice(i * 8, i * 8 + 8); for (let c = 0; c < 8; c++) { const a = (c & 1 ? 1 : -1) * hx, b = (c & 4 ? 1 : -1) * (hy - 0.012), d = (c & 2 ? 1 : -1) * (hz - 0.012); P.set([x + a * rx - d * rz, y + b, z + a * rz + d * rx], (i * 8 + c) * 3); } for (let k = 0; k < 30; k++) I[i * 30 + k] = i * 8 + F[k]; } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setIndex(new THREE.BufferAttribute(I, 1)); g.computeVertexNormals(); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 16), 2)); g.computeBoundingSphere(); return g; }
 }
 
 export class Kit {
@@ -68,7 +72,9 @@ export class Kit {
 
   // ---------------------------------------------------------------------------------------------------------- built things
   mesh(geo, mat, { name, shadow = true, rt = true, pos } = {}) { const m = new THREE.Mesh(geo, mat); m.castShadow = shadow; m.receiveShadow = true; if (name) m.name = name; if (pos) m.position.set(...pos); if (!rt) m.userData.noRT = true; this.W.add(m); return m; }
-  get stone() { return this.G.mat?.get?.('gneiss_cliff', { triplanar: true, use: 'ch4stone', normalScale: 1.1 }) || new THREE.MeshStandardMaterial({ color: 0x7c776e }); }
+  /** Masonry as a mesh. Near by it throws its own shadow, from further off that of plain boxes (see `shades`). */
+  masonry(M, name) { const m = this.mesh(M.geometry(), this.stone, { name }), c = new THREE.Mesh(M.plain(), m.material); c.name = name + ' shade'; c.layers.set(3); c.castShadow = true; c.receiveShadow = false; c.userData.noRT = true; m.geometry.computeBoundingSphere(); this.W.add(c); (ctx.shades ||= []).push([m, c]); this.blocks += M.n; return m; }
+  get stone() { return this.G.mat?.get?.('granite_dark', { use: 'ch4stone', ...STONE }) || new THREE.MeshStandardMaterial({ color: 0x7c776e }); }
   solid(geo, matrix, o = {}) { return this.G.physics?.addStatic?.(geo, matrix, { surface: 'stone', chapter: 4, ...o }); }
   /** A box in a frame: s0..s1 along, u0..u1 across, y0..y1. */
   box(F, s0, s1, u0, u1, y0, y1, o) { const [x, z] = at(F, (s0 + s1) / 2, (u0 + u1) / 2); return this.solid(new THREE.BoxGeometry(u1 - u0, y1 - y0, s1 - s0), new THREE.Matrix4().makeRotationY(F.yaw).setPosition(x, (y0 + y1) / 2, z), o); }
@@ -84,14 +90,16 @@ export class Kit {
   deck(F, s0, s1, u0, u1, top, { walls = 'flr', name = 'landing', worn = 0.02, skip } = {}) {
     const R = this.r, M = new Masonry(R), c = (s, u) => at(F, s, u), [rx, rz] = F.r; for (let s = s0; s < s1 - 0.05;) { let d = R.range(0.75, 1.25); if (s1 - s - d < 0.5) d = s1 - s; let u = u0 - R.range(0, 0.5); while (u < u1) { const w = R.range(0.7, 1.7), a = Math.max(u0, u), b = Math.min(u1, u + w); u += w; if (b - a < 0.2) continue; const [x, z] = c(s + d / 2, (a + b) / 2); if (skip?.(x, z, s + d / 2, (a + b) / 2)) continue; M.block(x, top - 0.14 - R() * worn, z, (b - a) / 2 - 0.008, 0.14, d / 2 - 0.008, rx, rz, { hero: 'y+', tilt: 0.012, jit: 0.02, dirt: 0.25 + 0.3 * R() }); } s += d; }
     const n = (v, k) => [v[0] * k, v[1] * k], T = top - 0.02; if (walls.includes('f')) this.wall(M, c(s0, u0), c(s0, u1), n(F.d, -1), T); if (walls.includes('b')) this.wall(M, c(s1, u0), c(s1, u1), n(F.d, 1), T); if (walls.includes('l')) this.wall(M, c(s0, u0), c(s1, u0), n(F.r, -1), T); if (walls.includes('r')) this.wall(M, c(s0, u1), c(s1, u1), n(F.r, 1), T);
-    let low = 1e9; for (const s of [s0, (s0 + s1) / 2, s1]) for (const u of [u0, 0, u1]) low = Math.min(low, this.y(...c(s, u))); this.box(F, s0, s1, u0, u1, Math.min(low - 0.5, top - 0.6), top); this.blocks += M.n; return this.mesh(M.geometry(), this.stone, { name: 'ch4 ' + name });
+    let low = 1e9; for (const s of [s0, (s0 + s1) / 2, s1]) for (const u of [u0, 0, u1]) low = Math.min(low, this.y(...c(s, u))); this.box(F, s0, s1, u0, u1, Math.min(low - 0.5, top - 0.6), top); return this.masonry(M, 'ch4 ' + name);
   }
   /** A low wall along a-b standing on y(t). gaps: [from, to] in metres, fallen out. */
   parapet(a, b, y, { h = 0.85, thick = 0.24, gaps = [], name = 'parapet' } = {}) {
     const R = this.r, M = new Masonry(R), L = Math.hypot(b[0] - a[0], b[1] - a[1]), t = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], rx = t[0], rz = t[1], Y = typeof y === 'function' ? y : () => y; let s = 0; const ok = (c) => !gaps.some(([p, q]) => c > p && c < q);
     for (let k = 0, hh = 0; hh < h - 0.05; k++) { const ch = Math.min(R.range(0.26, 0.42), h - hh), top = hh + ch > h - 0.12; s = -R.range(0, 0.4); while (s < L) { const w = R.range(0.5, 1.25), m = Math.max(0, s), e = Math.min(L, s + w), c = (m + e) / 2; s += w; if (e - m < 0.18 || !ok(c) || (top && R() < 0.22)) continue; const near = gaps.some(([p, q]) => c > p - 0.9 * k && c < q + 0.9 * k); if (near && k) continue; M.block(a[0] + t[0] * c, Y(c) + hh + ch / 2 - 0.02, a[1] + t[1] * c, (e - m) / 2 - 0.006, ch / 2, thick + (top ? 0.05 : 0), rx, rz, { hero: top ? 'y+' : 'z+', jit: 0.04, bev: 0.05, dirt: 0.3, tilt: 0.03 }); } hh += ch; }
     let from = 0; for (const [p, q] of [...gaps, [L, L]]) { if (p - from > 0.4) { const c = (from + p) / 2; const x = a[0] + t[0] * c, z = a[1] + t[1] * c, y0 = Y(from), y1 = Y(p), pitch = Math.atan2(y1 - y0, p - from), q2 = new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().makeBasis(new V3(t[0], 0, t[1]), UP, new V3(-t[1], 0, t[0]))).multiply(new THREE.Quaternion().setFromAxisAngle(new V3(0, 0, 1), pitch)); this.solid(new THREE.BoxGeometry(p - from, h, thick * 2), new THREE.Matrix4().compose(new V3(x, (y0 + y1) / 2 + h / 2, z), q2, new V3(1, 1, 1))); } from = q; }
-    this.blocks += M.n; return this.mesh(M.geometry(), this.stone, { name: 'ch4 ' + name });
+    return this.masonry(M, 'ch4 ' + name);
   }
 }
 export { lerp };
+/** Which of the two throws the shadow, decided by how near the camera is. The renderer hands out its depth material to what throws one at first sight, so the pair shares it. */
+export function shades(cam) { for (const [m, c] of ctx.shades || []) { const s = m.geometry.boundingSphere, near = s.center.distanceTo(cam.position) < s.radius + 11; if (m.castShadow === near && c.castShadow !== near) continue; m.castShadow = near; c.castShadow = !near; const d = m.customDepthMaterial || c.customDepthMaterial; if (d) m.customDepthMaterial = c.customDepthMaterial = d; } }

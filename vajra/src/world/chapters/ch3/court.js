@@ -6,9 +6,9 @@ export function court(K, ctx) {
   K.floor(-C.x, C.x, -277.2, -336, y);
   // ---- south side: shrines in the corners of the eye, walls closing the gaps beside the gate-tower
   for (const s of S) {
-    K.p('shikhara_small', s * 15.6, 12, -281.4, Math.PI - s * 0.0, { tint: K.stone(0.05) }); K.lamps(s * 15.6, -284.6, y, 6, 0.5, 0.7);
+    K.tag = 'gate'; K.p('shikhara_small', s * 15.6, 12, -281.4, Math.PI - s * 0.0, { tint: K.stone(0.05) }); K.as('court', () => K.lamps(s * 15.6, -284.6, y, 6, 0.5, 0.7));
     K.run(['wall_niche_3'], [s * 10.3, -277.6], [s * 13.3, -277.6], 12, [0, -1], { n: 1 }); K.run(['wall_3', 'wall_niche_3', 'wall_3'], [s * 18.0, -277.6], [s * 37.4, -277.6], 12, [0, -1]);
-    K.run('wall_3', [s * 21.2, -277.9], [s * 21.2, -283.4], 12, [-s, 0], { n: 2 }); K.run('cornice_3', [s * 21.2, -277.9], [s * 21.2, -283.4], 16.5, [-s, 0], { n: 2 }); K.run('cornice_3', [s * 18, -277.6], [s * 21, -277.6], 16.5, [0, -1], { n: 1 });
+    K.run('wall_3', [s * 21.2, -277.9], [s * 21.2, -283.4], 12, [-s, 0], { n: 2 }); K.run('cornice_3', [s * 21.2, -277.9], [s * 21.2, -283.4], 16.5, [-s, 0], { n: 2 }); K.run('cornice_3', [s * 18, -277.6], [s * 21, -277.6], 16.5, [0, -1], { n: 1 }); K.tag = 'court';
     K.rubble(s * 19.2, -279.6, y, 6, 1.3, { s: 0.9 }); K.weeds(s * 18.9, -281.2, y, 6, 1.0);
   }
   K.p('nature/dead_tree_a', -19.0, 11.9, -286.6, 0.9, { scale: 1.25, tint: [0.7, 0.72, 0.78] }); K.p('nature/roots_a', -19.0, 11.95, -286.6, 2.2, { scale: 1.2, tint: [0.7, 0.72, 0.78] });
@@ -19,7 +19,7 @@ export function court(K, ctx) {
   K.p('broken_pillar_b', -18.9, y, -302.8, 1.2); K.p('broken_pillar_a', 19.2, y, -309.4, 0.3);
 
   // ---- front of the mahamandapa: three steps of stair_grand, elephants, plinth, walls with moon windows, and the great door
-  const zf = MANDAPA.z0, yp = MANDAPA.y; K.p('stair_grand_9', 0, 12, -337.0, 0); K.floor(-MANDAPA.x - 0.9, MANDAPA.x + 0.9, -341, -338.2, yp); // narrow terrace in front of the wall
+  K.tag = 'front'; const zf = MANDAPA.z0, yp = MANDAPA.y; K.p('stair_grand_9', 0, 12, -337.0, 0); K.floor(-MANDAPA.x - 0.9, MANDAPA.x + 0.9, -341, -338.2, yp); // narrow terrace in front of the wall
   for (const s of S) {
     K.run('plinth_3', [s * 4.5, -337.9], [s * 16.2, -337.9], 12, [0, 1]); K.p('kit_statues/elephant_guard', s * 6.1, y, -335.7, 0, { scale: 1.05, tint: K.stone(0.05) });
     K.run(['wall_jali_3', 'wall_niche_3', 'wall_jali_3', 'wall_3'], [s * 3.1, zf], [s * 15, zf], yp, [0, 1]); K.run('beam_3', [s * 3.1, zf - 0.05], [s * 15, zf - 0.05], yp + 4.5, [0, 1]); K.run('beam_3', [s * 3.1, zf - 0.05], [s * 15, zf - 0.05], yp + 5.1, [0, 1]);
@@ -35,8 +35,8 @@ export function court(K, ctx) {
   // ---- light
   // ---- the two alleys beside the forge front are walled up, in a hurry, with whatever lay about
   for (const s of S) { K.run('wall_3', [s * 15.2, -338.4], [s * 21.4, -338.4], y, [0, 1], { tint: K.stone(0.1, 0.1) }); K.run('parapet_3', [s * 15.2, -338.4], [s * 21.4, -338.4], y + 4.5, [0, 1], { skip: (i) => i === (s > 0 ? 0 : 1) }); K.rubble(s * 18.6, -337.2, y, 5, 1.0, { s: 0.6 }); }
-  const bowl = (x, yy, z, o = {}) => { K.p('kit_baori/lamp_pillar', x, yy, z, 0, { scale: [1.1, 0.62, 1.1], tint: [0.27, 0.58, 1.05] }); ctx.fires.push({ pos: [x, yy + 2.05, z], ...o }); };
-  bowl(-8.6, y, -335.6, { I: 24 }); bowl(8.6, y, -335.6, { I: 24 }); bowl(-12.2, y, -283.0, { I: 16, size: 1.1 });
+  const bowl = (x, yy, z, o = {}) => { K.p('kit_baori/lamp_pillar', x, yy, z, 0, { scale: [1.1, 0.62, 1.1], tint: [0.27, 0.58, 1.05] }); ctx.fires.push({ pos: [x, yy + 2.05, z], cell: K.tag, ...o }); };
+  bowl(-8.6, y, -335.6, { I: 24, priority: 5 }); bowl(8.6, y, -335.6, { I: 24, priority: 5 }); // these two show her where to go, so they light their wall from wherever she stands K.tag = 'court'; bowl(-12.2, y, -283.0, { I: 16, size: 1.1 });
 }
 
 /** Slag from both halls runs along the foot of the forge front and under the great stair. Curbs are low enough to step over. */
@@ -45,7 +45,7 @@ export function courtChannels(K, ctx) {
   for (const s of [-1, 1]) { const path = [[s * 32.1, 13.92, -336.5, 0.3], [s * 28, 13.9, -336.7, 0.3], [s * 24.6, 13.88, -336, 0.3], [s * 23.2, 13.87, -335.1, 0.3], [s * 21.9, 13.86, -335, 0.3], [s * 21.0, 13.84, -335, 0.3], [s * 20.62, 13.6, -335, 0.27], [s * 20.5, 12.75, -335, 0.24], [s * 20.35, 12.27, -335, 0.3], [s * 19.6, 12.24, -334.85, 0.34], [s * 18.2, 12.23, -334.4, 0.34], [s * 16, 12.225, z, 0.34], [s * 10, 12.21, z, 0.34], [s * 5.2, 12.2, z, 0.34], [s * 3.4, 12.19, z, 0.34]];
     ctx.court[s < 0 ? 0 : 1] = K.W.water({ kind: 'slag', path, heat: 7, crust: 0.45, front: 0, speed: 0.5 });
     for (const q of [-0.48, 0.48]) K.run('beam_6', [s * 2.6, z + q], [s * 18.2, z + q], y - 0.3, [0, 1], { len: 6, sy: 0.9, sz: 0.32 }); K.p('kit_statues/makara_head', s * 20.9, 13.0, -335, s > 0 ? -Math.PI / 2 : Math.PI / 2, { scale: [0.72, 0.72, 0.8] });
-    for (const [x, zz, at] of [[19, -334.8, 0.52], [13, z, 0.72], [7, z, 0.88], [3.4, z, 0.98]]) ctx.courtLights[s < 0 ? 0 : 1].push({ h: K.W.light({ type: 'slag', pos: [s * x, y + 0.55, zz + 0.2], radius: 11, intensity: 15, glow: 0.18, on: false }), at });
+    for (const [x, zz, at] of [[19, -334.8, 0.52], [13, z, 0.72], [7, z, 0.88], [3.4, z, 0.98]]) ctx.courtLights[s < 0 ? 0 : 1].push({ h: K.light({ type: 'slag', pos: [s * x, y + 0.55, zz + 0.2], radius: 11, intensity: 15, glow: 0.18, on: false }), at });
     K.p('beam_3', s * 2.55, y - 0.3, z, Math.PI / 2, { scale: [0.4, 0.95, 0.5] }); }
   K.p('floor_3c', 0, y - 0.03, z, 0, { scale: [1.7, 0.95, 0.5] });
 }

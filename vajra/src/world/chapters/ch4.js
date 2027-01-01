@@ -1,28 +1,29 @@
 // VAJRA, chapter 4: Trikakud. The stair of wind and the ring of seven mouths live in ./ch4/*.js, what happens lives in ./ch4/beats.js; the fight on the ring is game/boss/vritra.js.
 import { LEG, TOP, WALK, ctx } from './ch4/plan.js';
 import { makeRng } from '../../core/rng.js';
-import { Kit } from './ch4/kit.js';
+import { Kit, STONE, shades } from './ch4/kit.js';
 import { stair } from './ch4/stair.js';
 import { summit } from './ch4/summit.js';
 import { CloseCoil } from './ch4/coil.js';
 import { Gusts } from './ch4/gusts.js';
 import { Rails } from './ch4/rails.js';
 import { After } from './ch4/after.js';
+import { Snow } from './ch4/snow.js';
 import { Far } from './ch4/far.js';
-import { Horns, Sky, air, fires, places, rests, sounds } from './ch4/air.js';
+import { Horns, Sky, air, fires, keepers, places, rests, sounds } from './ch4/air.js';
 
 const drop = (a, x) => { const i = a ? a.indexOf(x) : -1; if (i >= 0) a.splice(i, 1); };
 export default {
   id: 4,
   async build(G) {
     dispose(); for (const k of Object.keys(ctx)) delete ctx[k]; Object.assign(ctx, { G, live: [], timers: [], released: false }); G.ch4 = ctx; ctx.later = (t, fn) => ctx.timers.push({ t, fn }); ctx.hush = () => { ctx.coil?.hush?.(); };
-    ctx.far = new Far(G); sweep(G); stair(new Kit(G, 4403)); summit(new Kit(G, 4421)); const K = new Kit(G, 4431); fires(G, K); rests(G, K); ctx.gusts = new Gusts(G); ctx.gusts.build(new Kit(G, 4441)); ctx.dawn = new After(G); ctx.dawn.plant(new Kit(G, 4457));
-    ctx.far.build(new Kit(G, 4463)); ctx.far.fires(); air(G); places(G); ctx.rails = new Rails(G); ctx.horns = new Horns(G); ctx.sky = new Sky(G); ctx.coil = new CloseCoil(G); await ctx.coil.load();
+    ctx.far = new Far(G); sweep(G); stair(new Kit(G, 4403)); summit(new Kit(G, 4421)); const K = new Kit(G, 4431); fires(G, K); rests(G, K); ctx.gusts = new Gusts(G); ctx.gusts.build(new Kit(G, 4441)); ctx.snow = new Snow(new Kit(G, 4481)); ctx.dawn = new After(G); ctx.dawn.plant(new Kit(G, 4457));
+    ctx.far.build(new Kit(G, 4463)); ctx.far.fires(); air(G); places(G); ctx.rails = new Rails(G); ctx.horns = new Horns(G); ctx.sky = new Sky(G); ctx.coil = new CloseCoil(G); await ctx.coil.load(); await dressed(G);
     ctx.clock = { id: 'ch4', fixedUpdate: (h) => { ctx.gusts?.fixed(h); ctx.rails?.fixed(h); } };
   },
   enter(G) { ctx.far?.show(true); ctx.horns?.enter(); ctx.dawn?.enter(); ctx.coil?.reset(!ctx.released); ctx.live = sounds(G); if (ctx.clock && !G.systems.includes(ctx.clock)) G.systems.push(ctx.clock); },
   leave(G) { ctx.far?.show(false); drop(G.systems, ctx.clock); ctx.horns?.leave(); ctx.sky?.leave(); ctx.dawn?.leave(); ctx.coil?.hush?.(); for (const h of ctx.live || []) { try { h.stop?.(0.8); } catch { /* already gone */ } } ctx.live = []; },
-  update(G, dt) { if (dt > 0) for (let i = ctx.timers.length - 1; i >= 0; i--) if ((ctx.timers[i].t -= dt) <= 0) ctx.timers.splice(i, 1)[0].fn(); ctx.horns?.update(dt); ctx.sky?.update(dt); ctx.far?.update(); ctx.gusts?.update(dt); ctx.coil?.update(dt); ctx.dawn?.update(dt); },
+  update(G, dt) { if (dt > 0) for (let i = ctx.timers.length - 1; i >= 0; i--) if ((ctx.timers[i].t -= dt) <= 0) ctx.timers.splice(i, 1)[0].fn(); ctx.horns?.update(dt); ctx.sky?.update(dt); keepers(G); shades(G.camera); ctx.far?.update(); ctx.gusts?.update(dt); ctx.coil?.update(dt); ctx.dawn?.update(dt); },
   dispose() { dispose(); },
 };
 /** The mountain's own loose stones and grass keep off what was built: no boulder under a landing, nothing growing on the floor of the ring. */
@@ -31,6 +32,11 @@ function sweep(G) {
   for (const h of [...(W.kits?.pending || [])]) if (h.chapter === 4 && /^nature\//.test(h.id)) { const e = h.matrix.elements; if (built(e[12], e[14])) h.remove(); } const L = V?.greens?.get?.(4); if (L) for (let i = L.length - 1; i >= 0; i--) if (L[i].h.removed) L.splice(i, 1);
   if (L) spring(G, L);
   if (V) { const M = (V._em ||= new Map()); for (let j = -76; j < -64; j++) for (let i = -6; i < 6; i++) { const x = Math.max(i * 8, Math.min(0, i * 8 + 8)), z = Math.max(j * 8, Math.min(cz, j * 8 + 8)); if (Math.hypot(x - cx, z - cz) < 32.2) M.set((i + 128) * 1024 + j + 256, true); } } // tiles of 8 m that reach into the ring
+}
+/** Steps and floor are cut from the mountain, not made of it: the cliff's nine metres of bedding drawn across a tread look like marble pulled sideways. They get the masons' stone of the landings. Wind keeps the floor of the ring bare (the banks lie where it drops them), and what the storm leaves on it stands in its hollows. */
+async function dressed(G) {
+  const I = G.world.kits; for (const id of ['stair_wind_5', 'ring_segment', 'ring_center']) { let p = null; try { p = await I._piece('kit_baori/' + id); } catch { /* the stand-in has its own */ } const ring = id !== 'stair_wind_5', made = new Map();
+    for (const l of p?.lods || []) for (const q of l.parts) { const src = q.material, n = src?.name?.replace(/^M_/, ''); if (!src || src.userData?.dress || (!ring && n !== 'gneiss_cliff')) continue; let m = made.get(src); if (!m) { m = src.clone(); m.userData = { ...src.userData, dress: n === 'gneiss_cliff' ? { as: 'granite_dark', opts: { ...STONE, snow: ring ? 0 : 1, puddles: ring ? 1 : 0.5 } } : { opts: { snow: 0, puddles: 1 } } }; made.set(src, m); } q.material = m; } }
 }
 /** What the rain brings up where the ground is too trodden for the meadow: the belt between the ring and the grass, and the seams beside the stair. Registered with the vegetation, so it grows with regrow(k). */
 function spring(G, L) {

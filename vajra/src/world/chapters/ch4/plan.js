@@ -40,6 +40,7 @@ const HALF = [5.4, 4.6, 4.4, 4.4, 4.2, 5.0], ENDS = [[-6, 24], [-2, 33], [-4, 26
 const NECK = { 1: [1.2, 1.7], 2: [1.3, 0.6], 3: [1.1, 0] }; // on these legs the stones at a flight's head and foot leave pockets behind them: metres after a head and before a foot where the landing is no wider than the stair
 const WAY = LEG.flatMap((_, i) => { const out = [], F = FLIGHTS.filter((f) => f[0] === i), [na, nb] = NECK[i] || [0, 0]; let s = ENDS[i][0], head = false;
   for (const [, a, run] of F) { const s1 = head ? s + na : s, e = a + 0.35, e1 = head ? e - 0.35 - nb : e; if (s1 > s) out.push([i, s, s1, 3.5]); if (e1 > s1 - 0.1) out.push([i, s1 - 0.1, e1, head && na ? 3.85 : HALF[i]]); if (e1 < e) out.push([i, Math.min(e1, s1) - 0.1, e, 3.5]); out.push([i, a, a + run, 2.95]); s = a + run - 0.15; head = true; }
+  if (i === 5) { out.push([i, s, 24.4, 4.3]); s = 24.3; } // the arrival stands 0.6 m proud of the slope: beside it, behind the bell posts, was a pocket nobody got out of
   out.push([i, s, ENDS[i][1], HALF[i]]); return out; });
 /** Ground where she may walk: capsules along the legs [leg, half width from s0 to s1], boxes in a frame [frame, s0, s1, half], and the ring. Rocks and walls say it to the eye; rails.js keeps her honest. */
 export const WALK = {

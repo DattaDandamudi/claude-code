@@ -3,7 +3,7 @@
 //       pos [x,y,z]|Vector3|Object3D (followed)   color [r,g,b]|hex|{kelvin}   intensity candela (irradiance at 1 m, same units as the sun)   radius metres   flicker 0..1   size flame height in metres
 //       flame, glow false to leave out that sprite   dir [x,y,z] or target [x,y,z], angle, penumbra (spot)   on=true, fade seconds for the first lighting   priority
 //       shadow:true  spot: casts the one hero shadow. fire: two thirds of its light come from a shadowed spot that faces the camera's subject, the rest stays a plain point
-//     handle: set({...}), light(seconds), douse(seconds), remove(), on, k (current brightness 0..1), pos
+//     handle: set({...}), light(seconds), douse(seconds), remove(), on, k (current brightness 0..1), pos, hide (true: behind walls from here, no light and no flame)
 //   list     every handle     real   the THREE lights in use     clusters: far diyas are summed in 9 m cells, so a wall of lamps still lights the water below it
 //   glow     {data: Float32Array(n*8), n}  x y z radius r g b flicker, rebuilt each frame for the visible ones (volumetrics and fx may read it)
 import * as THREE from 'three';
@@ -55,7 +55,7 @@ export default class Lights {
     const G = this.G, t = G.time.t, cam = G.camera, me = cam.matrixWorld.elements, cx = me[12], cy = me[13], cz = me[14], fx = -me[8], fy = -me[9], fz = -me[10], C = this.cand; C.length = 0; const lx = cx + fx * 6, ly = cy + fy * 6, lz = cz + fz * 6;
     for (const c of this.cells.values()) { c.I = 0; c.w = 0; c.pos.set(0, 0, 0); }
     for (const L of this.list) {
-      if (L.obj) L.pos.setFromMatrixPosition(L.obj.matrixWorld); const to = L.on ? 1 : 0; if (L.k !== to) { const s = L.rate * dt; L.k = to > L.k ? Math.min(1, L.k + s) : Math.max(0, L.k - s); } L.f = L.flicker > 0 ? 1 + (flick(L, t, L.type === 'slag' ? 0.25 : 1) - 1) * L.flicker : 1; L.score = 0; if (L.k <= 0 || this.hidden.has(L.chapter)) continue;
+      if (L.obj) L.pos.setFromMatrixPosition(L.obj.matrixWorld); const to = L.on ? 1 : 0; if (L.k !== to) { const s = L.rate * dt; L.k = to > L.k ? Math.min(1, L.k + s) : Math.max(0, L.k - s); } L.f = L.flicker > 0 ? 1 + (flick(L, t, L.type === 'slag' ? 0.25 : 1) - 1) * L.flicker : 1; L.score = 0; if (L.k <= 0 || L.hide || this.hidden.has(L.chapter)) continue;
       const p = L.pos, d = Math.hypot(p.x - cx, p.y - cy, p.z - cz), c = L.cell; let near = 1; if (c) { near = 1 - Math.min(1, Math.max(0, (d - NEAR) / (FAR - NEAR))); const far = (1 - near) * L.intensity * L.k; if (far > 0) { c.I += far; c.pos.x += p.x * far; c.pos.y += p.y * far; c.pos.z += p.z * far; c.color = L.color; } }
       L.near = near; if (near <= 0 || L.intensity <= 0) continue; const q = Math.max(0, Math.hypot(p.x - lx, p.y - ly, p.z - lz) - L.radius * 0.3); if (d > L.radius + 70) continue; L.score = L.intensity * L.k * near * L.priority / (3 + q * q); if (L.real) L.score *= 1.25; C.push(L);
     }
@@ -96,7 +96,7 @@ void main() {
   _glows(cx, cy, cz, fx, fy, fz) {
     const P = this.a0.array, K = this.a1.array, M = this.a2.array, D = this.glow.data; let n = 0, q = 0; const fog = Math.min(1, (this.G.render?.env?.state?.fogDensity ?? .004) * 90);
     for (const L of this.list) {
-      if (L.k <= 0 || this.hidden.has(L.chapter) || n >= MAXG - 1) continue; const p = L.pos, x = p.x - cx, y = p.y - cy, z = p.z - cz, d = Math.sqrt(x * x + y * y + z * z); if (d > 260 || x * fx + y * fy + z * fz < -L.radius) continue; const c = L.color, b = L.k * (0.35 + 0.65 * L.f);
+      if (L.k <= 0 || L.hide || this.hidden.has(L.chapter) || n >= MAXG - 1) continue; const p = L.pos, x = p.x - cx, y = p.y - cy, z = p.z - cz, d = Math.sqrt(x * x + y * y + z * z); if (d > 260 || x * fx + y * fy + z * fz < -L.radius) continue; const c = L.color, b = L.k * (0.35 + 0.65 * L.f);
       if (L.flame && L.size > 0 && d < 900 * L.size + 30) { const h = L.size * (0.72 + 0.28 * L.f) * Math.sqrt(L.k) * Math.max(1, d / (L.size * 750)); const far = Math.max(1, d / (L.size * 750)) ** 1.5, tongues = L.size > 0.35 && d < 90 ? 5 : 1; // a fire is several tongues, a lamp is one
         for (let i = 0; i < tongues && n < MAXG - 2; i++) { const a = i * 2.4 + L.phase, w = i ? L.size * 0.17 : 0, hh = i ? h * (0.45 + 0.4 * (((i * 37) % 10) / 10)) : h; P.set([p.x + Math.cos(a) * w, p.y, p.z + Math.sin(a) * w, hh], n * 4); K.set([c[0], c[1], c[2], b * (L.type === 'diya' ? 16 : 12) / far], n * 4); M[n * 2] = 1; M[n * 2 + 1] = ((L.phase + i * 31) % 97) / 97; n++; } }
       if (L.glow > 0) { const r = L.type === 'diya' ? 0.42 : Math.max(1.2, L.size * 2.6, L.source * 5), e = L.glow * b * Math.sqrt(L.intensity) * (0.35 + 0.65 * fog) * 0.42; P.set([p.x, p.y + L.lift, p.z, r], n * 4); K.set([c[0], c[1], c[2], e], n * 4); M[n * 2] = 0; n++; D[q * 8] = p.x; D[q * 8 + 1] = p.y + L.lift; D[q * 8 + 2] = p.z; D[q * 8 + 3] = L.radius; const I = L.intensity * L.k * L.f; D[q * 8 + 4] = c[0] * I; D[q * 8 + 5] = c[1] * I; D[q * 8 + 6] = c[2] * I; D[q * 8 + 7] = L.f; q++; }

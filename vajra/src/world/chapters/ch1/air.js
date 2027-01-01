@@ -6,7 +6,7 @@ export function air(G) {
   const F = G.render?.fog; if (!F?.addBox) return; const [sx, sz] = inTree(0, 9);
   F.addBox({ pos: [0, 1.6, -2], size: [82, 3.2, 82], density: 0.0018, color: GOLD, falloff: 0.5, noise: 1.5, scale: 9 });           // what forty feet of trodden ground gives off at evening
   F.addBox({ pos: [BAN.x + 4, 3.2, BAN.z], size: [34, 6.4, 34], density: 0.0065, color: GOLD, falloff: 0.35, noise: 1.3, scale: 5, rise: 0.05 }); // thick under the tree, where the sun comes in flat
-  F.addPlume?.({ pos: [FIRE.x, 2.5, FIRE.z], height: 14, radius: 0.42, density: 0.85, color: [0.86, 0.8, 0.74], rise: 1.0 }); F.addPlume?.({ pos: [sx, 0.3, sz], height: 2.4, radius: 0.09, density: 0.9, color: [0.95, 0.93, 0.9], rise: 0.3 }); F.addHeat?.({ pos: [FIRE.x, 1.7, FIRE.z], size: [1.5, 2.2, 1.5], strength: 0.8 });
+  F.addPlume?.({ pos: [FIRE.x, 2.5, FIRE.z], height: 24, radius: 0.55, density: 1.0, color: [0.90, 0.86, 0.82], rise: 1.0 }); F.addPlume?.({ pos: [sx, 0.3, sz], height: 2.4, radius: 0.09, density: 0.9, color: [0.95, 0.93, 0.9], rise: 0.3 }); F.addHeat?.({ pos: [FIRE.x, 1.7, FIRE.z], size: [1.5, 2.2, 1.5], strength: 0.8 });
   F.addBox({ pos: [-9, -0.4, -56], size: [34, 2.6, 30], density: 0.003, color: GOLD, falloff: 0.7, noise: 1.8, scale: 6 });
   F.addBox({ pos: [-4, -2.2, -100], size: [90, 1.8, 66], density: 0.0035, color: [1, 0.82, 0.60], falloff: 0.8, noise: 2.0, scale: 8 });  // dust lying where water lay
   F.addHeat?.({ pos: [4, -2.2, -112], size: [70, 0.9, 24], strength: 0.35 });

@@ -74,7 +74,7 @@ export default class Pipeline {
     this.dv = (await import('./debug/views.js')).default(this);
   }
   /** 1x1 depth map without casters, bound while there is no shadow pass: three's own placeholder is never uploaded and fails validation. */
-  clearLit() { const r = this.renderer, c = this.ctx.shadow, S = shared.uniforms; r.setRenderTarget(this.lit); r.clear(true, true, false); r.setRenderTarget(null); c.map = c.heroMap = S.tShadow.value = S.tHero.value = this.lit.depthTexture; }
+  clearLit() { const r = this.renderer, c = this.ctx.shadow, S = shared.uniforms; r.setRenderTarget(this.lit); r.clear(true, true, false); r.setRenderTarget(null); c.map = c.heroMap = S.tShadow.value = S.tHero.value = this.lit.depthTexture; S.tSkyVis.value ||= this.lit.depthTexture; }
   addPass(C) {
     const id = C.id || C.name; if (this.off.has(id) || this.passes.some((p) => p.__id === id)) return null; let p; try { p = new C(this, this.G); } catch (e) { console.error(`[render] pass ${id} constructor`, e); this.G.events.emit('render:error', { id, e }); return null; }
     p.__id = id; p.__stage = C.stage; p.__order = C.order || 0; p.__provides = C.provides || []; p.__on = false; this.passes.push(p); (this.stage[C.stage] || (this.stage[C.stage] = [])).push(p); this.stage[C.stage].sort((a, b) => a.__order - b.__order); if (this.size.w) this.safe(p, 'resize', this.size.w, this.size.h, this.size.W, this.size.H); return p;

@@ -8,8 +8,8 @@ import { even } from './film.js';
 const L = (o) => { const r = { shadow: [1, 1, 1], high: [1, 1, 1], split: 0.3, density: 0.6, sat: 1, silver: 0, black: 0.0020, grain: 0.7, ...o }; r.shadow = even(r.shadow); r.high = even(r.high); return r; };
 export const LOOKS = {
   neutral: L({ split: 0, density: 0.5 }),
-  ch1_dusk: L({ shadow: [0.94, 0.97, 1.30], high: [1.05, 1.0, 0.90], split: 0.42, sat: 0.93, density: 0.75, grain: 0.7 }),
-  ch1_ritual: L({ shadow: [1.06, 0.92, 1.12], high: [1.08, 0.99, 0.86], split: 0.34, density: 0.8, grain: 0.85 }),
+  ch1_dusk: L({ shadow: [0.90, 0.98, 1.28], high: [1.05, 1.0, 0.90], split: 0.50, sat: 0.97, density: 0.90, grain: 0.7 }),
+  ch1_ritual: L({ shadow: [0.90, 0.96, 1.30], high: [1.07, 0.99, 0.87], split: 0.48, density: 0.9, grain: 0.85 }),
   ch2_bluehour: L({ shadow: [0.92, 0.98, 1.20], high: [1.03, 1.0, 0.95], split: 0.28, density: 0.6, black: 0.0024, grain: 1.0 }),
   ch2_depths: L({ shadow: [0.94, 0.98, 1.16], high: [1.06, 1.0, 0.90], split: 0.30, density: 0.8, black: 0.0024, grain: 1.05 }),
   ch3_night: L({ shadow: [0.90, 1.0, 1.14], high: [0.99, 1.0, 1.02], split: 0.28, density: 0.55, silver: 0.10, black: 0.0024, grain: 1.1 }),

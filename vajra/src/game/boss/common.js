@@ -29,9 +29,9 @@ export const wrap = (a) => a - Math.PI * 2 * Math.round(a / (Math.PI * 2));
 export const ease = { linear: (t) => t, in: (t) => t * t, in3: (t) => t * t * t, out: (t) => 1 - (1 - t) * (1 - t), out3: (t) => 1 - (1 - t) ** 3, io: (t) => t * t * (3 - 2 * t), snap: (t) => 1 - (1 - t) ** 5, wind: (t) => 1 - (1 - t) ** 2.4 };
 
 export const DIFFICULTY = {
-  katha: { hp: 0.7, tell: 1.28, rest: 1.35, poise: 0.75, heal: 0.5, adds: 1 },
-  kshatriya: { hp: 1, tell: 1, rest: 1, poise: 1, heal: 1, adds: 2 },
-  tapas: { hp: 1.2, tell: 0.84, rest: 0.72, poise: 1.2, heal: 1.25, adds: 2 },
+  katha: { hp: 0.7, tell: 1.28, rest: 1.35, poise: 0.75, heal: 0.5, adds: 1, balm: 1 },
+  kshatriya: { hp: 1, tell: 1, rest: 1, poise: 1, heal: 1, adds: 2, balm: 1 },
+  tapas: { hp: 1.2, tell: 0.84, rest: 0.72, poise: 1.2, heal: 1.25, adds: 2, balm: 0.6 },
 };
 export const difficulty = (G) => { let id = 'kshatriya'; try { id = G.settings?.get('gameplay.difficulty') || id; } catch { /* no such key */ } return { id, ...(DIFFICULTY[id] || DIFFICULTY.kshatriya) }; };
 
@@ -373,7 +373,7 @@ export class BossActor {
   static id = 'boss';
   /** opts: {arena, phase, intro (default true), pos, yaw}. Subclasses set the numbers, build the body in load() and write *fight(), *opening(), *finale(). */
   constructor(G, opts = {}) {
-    this.G = G; this.opts = opts; this.id = this.constructor.id; this.name = `boss.${this.id}.name`; this.diff = difficulty(G); this.rng = G.rng?.fork ? G.rng.fork(this.id.length * 97 + 13) : Math.random;
+    this.G = G; this.opts = opts; this.id = this.constructor.id; this.name = `boss.${this.id}.name`; this.diff = difficulty(G); this.rng = G.rng?.fork ? G.rng.fork(this.id.length * 97 + 13) : Math.random; this.rngLook = G.rng?.fork ? G.rng.fork(this.id.length * 97 + 14) : Math.random; /* blinks, grit: never the fight */
     this.team = 'asura'; this.boss = true; this.weight = 10; this.executable = false; this.alive = true; this.pos = new V3(); this.vel = new V3(); this.yaw = 0; this.radius = 1; this.height = 3; this.hp = this.maxHp = 1000; this.poise = this.maxPoise = 100; this.superArmour = false; this.immune = false; this.vajra = 'stick'; this.surface = 'clay';
     this.phase = 1; this.phases = [1]; this.gate = 0; this.state = 'dormant'; this.time = 0; this.brain = new Script(); this.side = new Script(); this.tests = []; this.parts = new Map(); this.atk = null; this.fx = new BossFx(G); this.wish = new V3(); this.accel = 14; this.turn = { yaw: null, rate: 0 }; this._since = 0; this._hold = 0; this._offs = []; this._hints = {}; this._stamp = { t: -1, k: null, s: null };
     this.stats = { time: 0, idle: 0, maxIdle: 0, attacks: {}, landed: 0, evaded: 0, blocked: 0, parried: 0, dealt: 0, staggers: 0, weak: 0 }; this.onDone = null; this.model = null; this.rig = null; this.placeholder = false; this.sealed = false; this._poolT = 0; this._feetSounds = true;
@@ -420,10 +420,10 @@ export class BossActor {
   stagger(why = 'poise') { if (this.state !== 'fight' || this.superArmour || this.turning) return false; this.stats.staggers++; this.calm(); this.state = 'stagger'; this.poise = this.maxPoise; this.G.events.emit('boss:stagger', { id: this.id, why }); this.cue('stagger'); this.brain.run(this._stagger(why), 'stagger'); return true; }
   *_stagger(why) { yield* this.opening(why); this.state = 'fight'; this.active(); this.poise = this.maxPoise; yield* this.fight(); }
   /** A little prana back to the player, for doing the brave thing. */
-  grace(n) { const P = this.G.player; if (P?.alive !== false && P?.hp > 0) P.heal?.(n * (this.diff.id === 'tapas' ? 0.6 : 1)); }
+  grace(n) { const P = this.G.player; if (P?.alive !== false && P?.hp > 0) P.heal?.(n * (this.balm ?? this.diff.balm ?? 1)); }
   setPhase(n) { this.phase = n; this.turning = false; this.G.events.emit('boss:phase', { id: this.id, phase: n }); this.onPhase?.(n); }
   // ---- weak points: extra lock-on targets while open. `at(out)` gives the centre each step; the damage itself comes through hurtboxes and onHit(hit.part)
-  part(name, o) { const d = { id: `${this.id}.${name}`, team: 'asura', pos: new V3(), radius: 0.5, height: 1, weak: true, owner: this, weight: 10, executable: false, noCrit: true, alive: false, hp: 1, maxHp: 1, poise: 0, maxPoise: 0, vajra: 'stick', root: this.model, takeHit: (hit) => { hit.part = hit.part || name; return this.takeHit(hit); }, name, ...o }; this.parts.set(name, d); return d; }
+  part(name, o) { const d = { id: `${this.id}.${name}`, team: 'asura', pos: new V3(), radius: 0.5, height: 1, weak: true, owner: this, weight: 10, executable: false, noCrit: true, aimY: (o.height ?? 1) * 0.5, alive: false, hp: 1, maxHp: 1, poise: 0, maxPoise: 0, vajra: 'stick', surface: this.surface, root: this.model, takeHit: (hit) => { hit.part = hit.part || name; return this.takeHit(hit); }, name, ...o }; this.parts.set(name, d); return d; }
   open(name, time = 0) { const d = this.parts.get(name); if (!d || d.alive) return d; d.alive = true; this._place(d); this.G.combat?.register?.(d); if (d._c) d._c.gone = false; this.G.events.emit('boss:open', { id: this.id, part: name, time }); return d; }
   close(name) { const d = this.parts.get(name); if (!d || !d.alive) return; d.alive = false; this.G.combat?.unregister?.(d); this.G.events.emit('boss:close', { id: this.id, part: name }); }
   isOpen(name) { return !!this.parts.get(name)?.alive; }

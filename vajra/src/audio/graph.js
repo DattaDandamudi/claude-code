@@ -2,6 +2,7 @@
 //   source -> voice strip -> bus.sfx | voice | ambience -> world (muffle filter, pause) -+-> sum -> range compressor -> limiter -> master -> out
 //                         -> bus.ui ----------------------------------------------------+
 //                         -> bus.music -> music duck -----------------------------------+
+//   stingers             -> sting (level of the music slider, ducked by speech only) ----+
 //   voices also send to `rev`, a pair of convolvers that cross-fade when the place changes
 const V = { master: 0.9, music: 0.75, sfx: 0.9, ambience: 0.8, voice: 1, ui: 0.7 };
 export const db = (d) => 10 ** (d / 20);
@@ -16,12 +17,12 @@ export class Graph {
     this.world = g(1); this.muffle = ctx.createBiquadFilter(); this.muffle.type = 'lowpass'; this.muffle.frequency.value = 20000; this.muffle.Q.value = 0.5; this.muffle.connect(this.world).connect(this.sum);
     this.bus = {}; for (const k of ['sfx', 'voice', 'ambience', 'music', 'ui']) this.bus[k] = g(V[k]);
     this.worldDuck = g(1); this.bus.sfx.connect(this.worldDuck).connect(this.muffle); this.ambDuck = g(1); this.bus.ambience.connect(this.ambDuck).connect(this.muffle); this.bus.voice.connect(this.world);
-    this.musicLp = ctx.createBiquadFilter(); this.musicLp.type = 'lowpass'; this.musicLp.frequency.value = 20000; this.musicLp.Q.value = 0.3; this.musicDuck = g(1); this.bus.music.connect(this.musicDuck).connect(this.musicLp).connect(this.sum); this.bus.ui.connect(this.sum);
+    this.musicLp = ctx.createBiquadFilter(); this.musicLp.type = 'lowpass'; this.musicLp.frequency.value = 20000; this.musicLp.Q.value = 0.3; this.musicDuck = g(1); this.bus.music.connect(this.musicDuck).connect(this.musicLp).connect(this.sum); this.bus.ui.connect(this.sum); this.sting = g(V.music); this.stingDuck = g(1); this.sting.connect(this.stingDuck).connect(this.musicLp);
     this.rev = { input: g(1), slots: [], cur: -1, zone: '' }; for (let i = 0; i < 2; i++) { const c = ctx.createConvolver(), w = g(0); c.normalize = false; this.rev.input.connect(c); c.connect(w).connect(this.bus.sfx); this.rev.slots.push({ c, w, zone: '' }); }
-    this.ducks = new Map(); this.duckNow = { music: 1, amb: 1, sfx: 1 }; this.meter = ctx.createAnalyser(); this.meter.fftSize = 2048; this.fader.connect(this.meter); this._m = new Float32Array(2048); this.range('wide');
+    this.ducks = new Map(); this.duckNow = { music: 1, amb: 1, sfx: 1, sting: 1 }; this.meter = ctx.createAnalyser(); this.meter.fftSize = 2048; this.fader.connect(this.meter); this._m = new Float32Array(2048); this.range('wide');
     this.master.gain.value = V.master;
   }
-  volume(k, v) { this.level[k] = v; const p = (k === 'master' ? this.master : this.bus[k])?.gain; if (p) p.setTargetAtTime(v * v * (k === 'master' ? 1 : 1.2) || 0, this.ctx.currentTime, 0.03); } // squared: the slider feels even to the ear
+  volume(k, v) { this.level[k] = v; const t = this.ctx.currentTime, x = v * v * (k === 'master' ? 1 : 1.2) || 0, p = (k === 'master' ? this.master : this.bus[k])?.gain; if (p) p.setTargetAtTime(x, t, 0.03); if (k === 'music') this.sting.gain.setTargetAtTime(x, t, 0.03); } // squared: the slider feels even to the ear
   range(name) { const r = RANGE[name] || RANGE.wide, t = this.ctx.currentTime; for (const k of ['threshold', 'ratio', 'knee', 'attack', 'release']) this.comp[k].setTargetAtTime(r[k], t, 0.05); const makeup = -r.threshold * (1 - 1 / r.ratio) * 0.6; this.trim.gain.setTargetAtTime(db(r.gain - makeup), t, 0.05); }
   setMono(on) { this.mono.channelCount = on ? 1 : 2; this.mono.channelCountMode = on ? 'explicit' : 'max'; }
   zone(name, ir, fade = 1.2) { // ir: AudioBuffer or null for a dry place
@@ -31,9 +32,9 @@ export class Graph {
   duck(key, { music = -6, amb = 0, sfx = 0, hold = 0.5, attack = 0.06, release = 0.6 } = {}) { const t = this.ctx.currentTime, d = this.ducks.get(key) || {}; d.music = music; d.amb = amb; d.sfx = sfx; d.end = Math.max(d.end || 0, t + hold); d.attack = attack; d.release = release; this.ducks.set(key, d); this.tick(); }
   unduck(key) { const d = this.ducks.get(key); if (d) d.end = Math.min(d.end, this.ctx.currentTime); }
   tick() {
-    const t = this.ctx.currentTime; let m = 0, a = 0, s = 0, at = 1, rl = 0.25; for (const [k, d] of this.ducks) { if (d.end <= t) { rl = Math.max(rl, d.release); this.ducks.delete(k); continue; } m = Math.min(m, d.music); a = Math.min(a, d.amb); s = Math.min(s, d.sfx); at = Math.min(at, d.attack); }
+    const t = this.ctx.currentTime; let m = 0, a = 0, s = 0, st = 0, at = 1, rl = 0.25; for (const [k, d] of this.ducks) { if (d.end <= t) { rl = Math.max(rl, d.release); this.ducks.delete(k); continue; } m = Math.min(m, d.music); a = Math.min(a, d.amb); s = Math.min(s, d.sfx); at = Math.min(at, d.attack); if (k === 'vo' || k === 'line') st = Math.min(st, d.music * 0.7); }
     const set = (p, k, v) => { v = db(v); if (Math.abs(v - this.duckNow[k]) < 1e-3) return; const down = v < this.duckNow[k]; this.duckNow[k] = v; p.cancelScheduledValues(t); p.setTargetAtTime(v, t, (down ? at : rl) / 3 * (down ? 1 : 1.6)); };
-    set(this.musicDuck.gain, 'music', m); set(this.ambDuck.gain, 'amb', a); set(this.worldDuck.gain, 'sfx', s);
+    set(this.musicDuck.gain, 'music', m); set(this.ambDuck.gain, 'amb', a); set(this.worldDuck.gain, 'sfx', s); set(this.stingDuck.gain, 'sting', st);
   }
   rms() { this.meter.getFloatTimeDomainData(this._m); let s = 0, p = 0; for (const v of this._m) { s += v * v; const a = Math.abs(v); if (a > p) p = a; } return { rms: Math.sqrt(s / this._m.length), peak: p }; }
 }

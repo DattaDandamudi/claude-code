@@ -8,7 +8,7 @@ import * as THREE from 'three';
 
 /** stiff: pull back to the modelled shape per 1/120 s at the root .. tip   drag: how much the air carries it   damp: kept per 1/120 s   grav  radius (m)  bend: largest angle from the rest direction at each joint (rad)  flutter   hit: which body parts it touches (1 trunk and head, 2 shoulders and arms, 4 pelvis, 8 legs) */
 export const KINDS = [
-  [/braid|plait|hair/i, { stiff: [0.02, 0.0025], drag: 0.5, damp: 0.976, grav: 1, radius: 0.024, bend: 0.62, flutter: 0.12, hit: 3 }],
+  [/braid|plait|hair/i, { stiff: [0.011, 0.0006], drag: 0.24, damp: 0.975, grav: 1.1, radius: 0.024, bend: 0.62, flutter: 0.1, hit: 3 }],
   [/scarf|uttariya|ribbon|sash|streamer/i, { stiff: [0.014, 0.0015], drag: 1.9, damp: 0.98, grav: 0.85, radius: 0.016, bend: 0.85, flutter: 0.8, hit: 7 }],
   [/skirt|antariya|dhoti|cloth|panel|loin/i, { stiff: [0.022, 0.007], drag: 0.7, damp: 0.965, grav: 1, radius: 0.022, bend: 0.8, flutter: 0.4, hit: 8 }],
   [/ear|bell|tassel|strap|bead|charm/i, { stiff: [0.05, 0.03], drag: 0.4, damp: 0.985, grav: 1, radius: 0.008, bend: 0.9, flutter: 0.05, hit: 0 }],

@@ -45,6 +45,7 @@ export function railPoint(th, out, ground = 0) {
   out[0] = RING.x + Math.cos(th) * r; out[1] = RING.y + y; out[2] = RING.z + Math.sin(th) * r; return out;
 }
 
+const SLIPPED = [0, 0, 0, 45.0, 0, 44.4, 0]; // by mouth: how far out he lies where he has slid off behind it
 const MAXP = 520, _a = [0, 0, 0], _b = [0, 0, 0], _t = [0, 0, 0];
 const HAIR_L = [-17, -11.5, -7.6, -6.4, -5.9, -4.2, 0, 4.2, 5.9, 6.4, 7.6, 11.5, 17], HAIR_D = [0, 1.2, 0.34, 0.62, 0.80, 0.955, 1, 0.955, 0.80, 0.62, 0.34, 1.2, 0]; // lateral metres; depth: fraction of the reach, the outermost two in metres
 
@@ -110,10 +111,18 @@ export default class Spine {
       let lo = -3 - 9 * flat * (T.drag || 0), hi = 34, lift = T.arch; const ka = 9, kb = mix(12, 17, flat), keep = this.np; if (this._bez(A, ta, ka, T.tip, tb, kb, lo, 0, 12, false) < TAIL) for (let i = 0; i < 7; i++) { lift = (lo + hi) / 2; if (this._bez(A, ta, ka, T.tip, tb, kb, lift, 0, 12, false) < TAIL) lo = lift; else hi = lift; } else lift = lo;
       this.tlift = this.tlift === undefined || this._tk <= 0.001 ? lift : mix(this.tlift, lift, 0.3); this.np = 0; this._bez(A, ta, ka, T.tip, tb, kb, this.tlift, 0, 26, true); this._take(this.g2, iT, 0); this.np = keep; const w = ss(0, 1, T.k); for (let i = iT * 3; i < NODES * 3; i++) g[i] = mix(g[i], this.g2[i], w);
     }
+    if (this.rest > 0.001) this._slump();
     if (this.rest > 0.001) for (let i = Math.round(158 / SEG); i < NODES; i++) { const o = i * 3, s = i * SEG, y = (this.floorAt ? this.floorAt(g[o], g[o + 2]) : RING.y) + girth(s) * 0.85; g[o + 1] = mix(g[o + 1], y, this.rest * ss(160, 175, s)); } // the tip laid down on the ground for good
     this._smooth(); this._tk = T.k; const W = this.wave; if (W.amp > 0.01) for (let i = 2; i < NODES; i++) { const s = i * SEG, a = W.amp * Math.sin((s / W.len) * TAU - W.t * W.speed) * ss(0, 24, s); g[i * 3 + 1] += Math.abs(a) * 0.7; g[i * 3] += Math.cos(this.theta - s / 38) * a * 0.6; g[i * 3 + 2] += Math.sin(this.theta - s / 38) * a * 0.6; }
   }
 
+  /** At rest for good he is no garland any more: his own weight has pulled him down between the gates until he lies on the paving, over some of them he still hangs, behind two he has slipped off. */
+  _slump() {
+    const g = this.g, M = RING.mouths; for (let i = Math.round(40 / SEG); i < Math.round(160 / SEG); i++) {
+      const o = i * 3, s = i * SEG, w = this.rest * ss(40, 58, s) * (1 - ss(150, 160, s)); if (w < 0.001) continue; const dx = g[o] - RING.x, dz = g[o + 2] - RING.z, a = Math.atan2(dz, dx); let m = 0, d = 9; for (let k = 0; k < M.length; k++) { const e = Math.abs(wrapPi(a - M[k])); if (e < d) { d = e; m = k; } }
+      const off = SLIPPED[m], hang = off ? 0 : 1 - ss(0.07, 0.33, d), r = Math.hypot(dx, dz), R = r + (off ? (off - r) * (1 - ss(0.16, 0.44, d)) : (37.9 - r) * (1 - hang) + 1.6 * Math.sin(a * 5.3 + 1) * (1 - hang)), x = RING.x + Math.cos(a) * R, z = RING.z + Math.sin(a) * R, lie = (this.floorAt ? Math.max(this.floorAt(x, z), RING.y - 2.5) : RING.y) + girth(s) * 0.84;
+      g[o] = mix(g[o], x, w); g[o + 2] = mix(g[o + 2], z, w); g[o + 1] = mix(g[o + 1], mix(lie, g[o + 1] - 0.5 * (m % 3), hang), w); }
+  }
   _smooth() { const g = this.g, a = this.gs ||= new Float64Array(NODES * 3); for (let it = 0; it < 3; it++) { a.set(g); for (let i = 1; i < NODES - 1; i++) for (let o = i * 3, k = 0; k < 3; k++, o++) g[o] = a[o] * 0.4 + (a[o - 3] + a[o + 3]) * 0.3; } }
 
   // -------------------------------------------------------------------------------------------------------------------------------- dynamics

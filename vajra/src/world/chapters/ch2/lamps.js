@@ -5,13 +5,13 @@ import { at, MODULES, wallD, FLOOR, POOL, PILLARS } from './plan.js';
 
 const TREAD = 4.18 / 19; // the kit's flights: 20 risers of .2, nosings from 4.78 to .6
 export class Lamps {
-  constructor(G) { this.G = G; this.W = G.world; this.groups = new Map(); this.queue = []; this.t = 0; this.r = makeRng(2214); for (const g of ['niche', 'way', 'diaW', 'diaE', 'pavilion']) this.group(g); for (const g of ['diaS', 'rowsW', 'rowsE', 'rowsN', 'pool', 'run_sw', 'run_nw', 'run_se', 'mural']) this.group(g, false); }
+  constructor(G) { this.G = G; this.W = G.world; this.groups = new Map(); this.queue = []; this.fill = []; this.t = 0; this.r = makeRng(2214); for (const g of ['niche', 'way', 'diaW', 'diaE', 'pavilion']) this.group(g); for (const g of ['diaS', 'rowsW', 'rowsE', 'rowsN', 'pool', 'run_sw', 'run_nw', 'run_se', 'mural']) this.group(g, false); }
   group(name, on = true) { let g = this.groups.get(name); if (!g) this.groups.set(name, (g = { name, items: [], base: on, on })); return g; }
-  /** One lamp: a clay dish set down by hand, and its flame. y is the stone it stands on. */
+  /** One lamp: a clay dish set down by hand, and its flame. y is the stone it stands on; s 2.3 is a dish of fifteen centimetres. */
   add(g, x, y, z, { dish = true, s = 2.3, size = 0.085, glow = true, I, r, rotY } = {}) {
-    if (typeof g === 'string') g = this.group(g); const R = this.r, k = s * (0.9 + R() * 0.25), a = rotY ?? R() * 6.283, it = { x, y, z, h: null, dish: null, g };
+    if (typeof g === 'string') g = this.group(g); const R = this.r, k = s * (0.62 + R() * 0.19), a = rotY ?? R() * 6.283, it = { x, y, z, k, h: null, dish: null, g };
     if (dish) it.dish = this.W.place('kit_temple/diya', { pos: [x, y - 0.004, z], rotY: a, scale: k, collide: false, castShadow: false, rt: false });
-    it.h = this.W.light({ type: 'diya', color: [1, 0.42, 0.14], pos: [x + Math.sin(a) * 0.03 * k, y + (dish ? 0.036 * k : 0), z + Math.cos(a) * 0.03 * k], on: g.base, size: size * (0.85 + R() * 0.35), ...(glow ? {} : { glow: false }), ...(I ? { intensity: I } : {}), ...(r ? { radius: r } : {}) }); g.items.push(it); return it;
+    it.h = this.W.light({ type: 'diya', color: [1, 0.42, 0.14], pos: [x + Math.sin(a) * 0.03 * k, y + (dish ? 0.036 * k : 0), z + Math.cos(a) * 0.03 * k], on: g.base, size: size * (0.76 + R() * 0.3), ...(glow ? {} : { glow: false }), ...(I ? { intensity: I } : {}), ...(r ? { radius: r } : {}) }); g.items.push(it); return it;
   }
   /** Light a group: a wave that starts at `from` and takes `sec` to reach the last lamp. */
   kindle(name, sec = 3, from) {

@@ -2,6 +2,7 @@
 // centre or the world changed; the fog shader takes a couple of random taps per froxel and frame and lets time average them. Without this, halls fill with blue skylight and look like a grey overlay.
 // Uses the shadow pass's own plumbing (three's WebGLShadowMap: culling, instancing, cut-outs), so it costs one far-cascade refresh every fifteen metres or so.
 import * as THREE from 'three';
+import { shared } from '../materials/patch.js';
 const SIZE = 512, EXT = 56, UP = 60, DOWN = 60, ONE = new THREE.Vector2(1, 1), _m = new THREE.Matrix4();
 const BIAS = new THREE.Matrix4().set(0.5, 0, 0, 0.5, 0, 0.5, 0, 0.5, 0, 0, 0.5, 0.5, 0, 0, 0, 1);
 class DownSlot { // quacks like a three light + shadow, as in passes/shadow.js
@@ -13,7 +14,7 @@ class DownSlot { // quacks like a three light + shadow, as in passes/shadow.js
 export class SkyVis {
   constructor(p, G) {
     this.p = p; this.G = G; this.slot = null; this.at = new THREE.Vector3(1e9, 0, 0); this.dirty = true; this.age = 0; this.draws = 0;
-    this.uniforms = { tSkyVis: { value: null }, uSkyMat: { value: new THREE.Matrix4() }, uSkyCfg: { value: new THREE.Vector4(0, 0.05, 0, 0) } };
+    const S = shared.uniforms; this.uniforms = { tSkyVis: S.tSkyVis, uSkyMat: S.uSkyMat, uSkyCfg: S.uSkyCfg }; this.hid = []; // the same objects every patched material reads: roofs keep rain and snow off the floor
     for (const e of ['world:built', 'chapter:enter', 'gl:restored', 'baori:changed']) G.events.on(e, () => { this.dirty = true; });
   }
   build() {
@@ -25,7 +26,9 @@ export class SkyVis {
     const S = this.p.get('shadow'), c = this.uniforms.uSkyCfg.value; if (!S?.__on || !S.fire) { if (!this.rt) this.build(); c.x = 0; return false; } if (!this.slot) this.build();
     const q = ctx.cameraPos, a = this.at, far = Math.max(Math.abs(q.x - a.x), Math.abs(q.z - a.z), Math.abs(q.y - a.y) * 0.7); this.age += ctx.dt; if (this.dirty) { this.dirty = false; this.age = 1e9; }
     if (far < 14 && this.age < 12) return false; // the slow refresh catches kits that streamed in, doors, collapsed walls
-    this.age = 0; a.copy(q); const t = 2 * EXT / SIZE; this.slot.place(Math.round(q.x / t) * t, Math.round(q.y), Math.round(q.z / t) * t); this.slot.needsUpdate = true; S.fire([this.slot]); this.draws++; this.uniforms.uSkyMat.value.copy(this.slot.matrix); c.x = 1; return true;
+    this.age = 0; a.copy(q); const t = 2 * EXT / SIZE; this.slot.place(Math.round(q.x / t) * t, Math.round(q.y), Math.round(q.z / t) * t); this.slot.needsUpdate = true;
+    const hid = this.hid; hid.length = 0; this.G.scene.traverseVisible((o) => { if (o.isSkinnedMesh || o.userData.noCover) hid.push(o); }); if (this.G.player?.root?.visible) hid.push(this.G.player.root); for (const o of hid) o.visible = false; // people are not roofs
+    try { S.fire([this.slot]); } finally { for (const o of hid) o.visible = true; } hid.length = 0; this.draws++; this.uniforms.uSkyMat.value.copy(this.slot.matrix); c.x = 1; return true;
   }
   dispose() { this.rt?.dispose(); }
 }

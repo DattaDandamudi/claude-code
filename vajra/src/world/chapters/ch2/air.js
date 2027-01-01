@@ -6,7 +6,7 @@ import { MOODS } from '../../moods.js';
 /** Per depth: the mood of world/moods.js, the keys that differ, and how the air is bent. Mist lies at the foot of the walls, thin over the water, or there is no mirror. */
 const SKY = {
   rim: ['ch2_bluehour', { fogDensity: 0.0026, ambientIntensity: 0.95 }, { mist: 0.006, lamp: 0.5 }],
-  well: ['ch2_depths', { fogDensity: 0.0032, ambientIntensity: 0.95, wetness: 0.18, moonIntensity: 0.26 }, { mist: 0.003, lamp: 0.4, dust: 0.0006 }],
+  well: ['ch2_depths', { fogDensity: 0.0032, ambientIntensity: 1.45, ambientTint: [0.80, 0.98, 1.26], wetness: 0.18, moonIntensity: 0.34 }, { mist: 0.003, lamp: 0.4, dust: 0.0006 }],
   high: ['ch2_bluehour', { fogDensity: 0.0026, wetness: 0.3, moonIntensity: 0.3 }, { mist: 0.005, lamp: 0.5 }],
 };
 export class Sky {

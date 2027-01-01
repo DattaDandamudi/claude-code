@@ -19,9 +19,9 @@ export const TUNE = {
   hp: 6200, poise: 250, radius: 0.95, height: 3.1, walk: 2.6, lope: 4.6, whirl: 7.6,
   phase2: 0.55, husks2: 0.27, grace: 9, gap: [0.45, 0.95], // rest between attacks, seconds
   body: 0.7, ribs: 1.4, ribThrow: 0.034, ribRecall: 0.01, heart: 0.02, // share of his full strength a thrown bone takes
-  open: 4.4, vent: 1.9, throwsPerOpening: 2,
+  open: 4.4, vent: 1.9, throwsPerOpening: 2, adds: { dmg: 0.65, hp: 0.75 }, /* husks raised from his own dust are brittle, and weaker than those that walked here */ balm: { katha: 1, kshatriya: 0.88, tapas: 0.58 }, // what an opening gives her back
   sweep: { dmg: 12, poise: 34, tell: 0.8, chain: 0.52, reach: 4.6 }, slam: { dmg: 20, poise: 72, tell: 0.95 }, pounce: { dmg: 19, poise: 72, tell: 0.7, air: 0.6, r: 3.1 },
-  breath: { dmg: 4, every: 0.46, tell: 1.25, sec: 2.1, r: 9.5, half: 23, turn: 30 }, hot: { dmg: 3, every: 0.6, life: 9, max: 24 }, clods: { dmg: 14, poise: 30, tell: 1.05, r: 1.35 },
+  breath: { dmg: 3, every: 0.46, tell: 1.25, sec: 2.1, r: 9.5, half: 23, turn: 30 }, hot: { dmg: 3, every: 0.6, life: 9, max: 24 }, clods: { dmg: 14, poise: 30, tell: 1.05, r: 1.35 },
   grasp: { tell: 0.75, sec: 3, heal: 0.015, cd: 22, back: 8 }, whirlHit: { dmg: 7, poise: 34 }, spikes: { dmg: 14, poise: 72, tell: 0.78, len: 13, w: 0.55, speed: 24 },
 };
 
@@ -107,11 +107,12 @@ export default class Shushna extends BossActor {
     await G.render?.warm?.(this.model); return this;
   }
   _rigOpts() { return { stepTime: [0.5, 0.24], stepLift: 0.13, speed: 4.6, onStep: (s, f, v) => { this.G.events.emit('boss:step', { id: this.id, foot: s, pos: { x: f.x, y: this.pos.y, z: f.z }, speed: v }); this.fx.burst('dust_step', { pos: _d.set(f.x, this.pos.y, f.z).clone(), scale: 1.6 }); if (v > 3) this.shake(0.06, 0.14, 20); } }; }
+  get lockPos() { return this._chest(this._lockV ||= new V3(), 0.3); } // the petals stay on his breast, also when he kneels
   _chest(o, f = 0) { const J = this.rig?.b.s2; if (!J) return o.copy(this.pos).setY(this.pos.y + 2.1); this.rig.joint('s2', o); this.rig.joint('s3', _c); o.lerp(_c, 0.45); _c.set(0, 0, 1).applyQuaternion(J.D); const y = this.rig.oyaw, c = Math.cos(y), s = Math.sin(y); o.x += (_c.x * c + _c.z * s) * f; o.y += _c.y * f; o.z += (-_c.x * s + _c.z * c) * f; return o; }
   pooled() { const p = this.target, A = this.arena; return A._cross(this.pos.x, this.pos.z, p.x, p.z, A.hole); }
   // ---- set-up and lamps
   setup(phase) {
-    this._findLamps(); this.gate = phase >= 2 ? 0 : this.maxHp * TUNE.phase2; if (phase >= 2) { this.hp = Math.min(this.hp, this.maxHp * TUNE.phase2); this.gate = 0; } this.sel.reset(this.time); this._summons = 0; this.rig.lookW = 1;
+    this.balm = TUNE.balm[this.diff.id] ?? 1; this._findLamps(); this.gate = phase >= 2 ? 0 : this.maxHp * TUNE.phase2; if (phase >= 2) { this.hp = Math.min(this.hp, this.maxHp * TUNE.phase2); this.gate = 0; } this.sel.reset(this.time); this._summons = 0; this.rig.lookW = 1;
     const E = this.G.events; this._offs.push(E.on('astra:cast', (e) => this._cast(e)), E.on('diya:lit', (e) => { const p = e.pos; if (p) for (const L of this.lamps) if (Math.hypot((p.x ?? p[0]) - L.pos.x, (p.z ?? p[2]) - L.pos.z) < 1.2) this._relight(L); }));
   }
   _findLamps() {
@@ -242,7 +243,7 @@ export default class Shushna extends BossActor {
   }
   *summon() {
     const E = this.G.enemies, n = Math.min(2, this.diff.adds); this.adds = this.adds.filter((e) => e.alive); if (!E?.spawn || this.adds.length >= n) { yield* this.spikes(); return; } this.cue('summon'); this.active(); this.rig.to(PLUNGE, 0.4, ease.in); yield 0.4; this.shake(0.35, 0.6, 12); const A = this.arena;
-    for (let i = this.adds.length; i < n; i++) { const a = this.bearing() + (i ? 1 : -1) * 1.25, p = new V3(this.target.x + Math.sin(a) * 5.5, A.y, this.target.z + Math.cos(a) * 5.5); A.clamp(p, 0.8); A.solid(p, 0.6); try { const e = E.spawn('husk', { pos: p, yaw: Math.atan2(this.target.x - p.x, this.target.z - p.z), summoned: true }); if (e) this.adds.push(e); } catch (err) { console.warn('[boss] husk', err.message); } this.fx.burst('husk_rise', { pos: p.clone(), scale: 1.2 }); } yield 0.5; this.rig.to(IDLE, 0.4); yield 0.25;
+    for (let i = this.adds.length; i < n; i++) { const a = this.bearing() + (i ? 1 : -1) * 1.25, p = new V3(this.target.x + Math.sin(a) * 5.5, A.y, this.target.z + Math.cos(a) * 5.5); A.clamp(p, 0.8); A.solid(p, 0.6); try { const e = E.spawn('husk', { pos: p, yaw: Math.atan2(this.target.x - p.x, this.target.z - p.z), summoned: true }); if (e) { const K = this.T.adds; e.dmgK *= K.dmg; e.hp = e.maxHp = Math.round(e.maxHp * K.hp); this.adds.push(e); } } catch (err) { console.warn('[boss] husk', err.message); } this.fx.burst('husk_rise', { pos: p.clone(), scale: 1.2 }); } yield 0.5; this.rig.to(IDLE, 0.4); yield 0.25;
   }
   // ---- ground salt
   *spikes() {
@@ -267,7 +268,8 @@ export default class Shushna extends BossActor {
     const B = this.box, R = this.rig; if (R && !this.ghost) { R.joint('hips', B.trunk.a); R.joint('nk', B.trunk.b); R.joint('hd', B.head.a); B.head.b.copy(B.head.a); B.head.b.y += 0.2; for (const s of ['R', 'L']) { R.joint('fa' + s, B['arm' + s].a); R.tip(s, B['arm' + s].b, 1); } B.legs.b.copy(B.trunk.a); B.legs.a.copy(this.pos); B.legs.a.y += 0.4; if (this.isOpen('ribs')) { this._chest(B.ribs.a, 0.3); B.ribs.b.copy(B.ribs.a); B.ribs.b.y -= 0.25; } }
   }
   /** Tick damage goes straight to her: it must not knock her about. */
-  hit(A, dir) { if (!A.tick) return super.hit(A, dir); const P = this.G.player; if (!P || P.alive === false || P.invulnerable || this.state === 'won' || this.state === 'outro' || this.G.cine?.playing) return null; const r = P.takeHit?.({ source: this, team: 'asura', dmg: A.dmg, type: A.type, poise: A.poise, dir: (dir || _a.subVectors(P.pos, this.pos).setY(0)).clone().normalize(), kind: A.name, tick: true, react: 'none', unparryable: true, point: P.pos.clone() }); if (r && !r.evaded) { A.landed = (A.landed || 0) + 1; this.stats.landed++; A.next = this.time + (A.every || 0.5); } return r; }
+  /** Heat is felt like a blow, only less: it goes through combat as well, for the smoke, the nudge and the sound, but nobody flinches or parries a fire. */
+  hit(A, dir) { if (A.tick) { A.react = 'none'; A.parry = false; A.every ??= 0.5; } return super.hit(A, dir); }
   look(dt) {
     const b = this.body, dim = glare(this.G); if (!b) return; const pulse = 1 + 0.18 * Math.sin(this.time * 5.3) + 0.1 * Math.sin(this.time * 13.1), g = (0.5 + 2.4 * this.heat + (this.flinch || 0) * 1.5) * pulse; for (const H of b.hot) H.m.emissiveIntensity = this.placeholder ? g * dim * 0.75 : H.base * dim * pulse * (H.kiln ? 0.35 + 0.9 * this.heat + 1.1 * this.ribs : 0.3 + 1.1 * this.heat + (this.flinch || 0)); // the cracks in his skin brighten with the fire inside
     if (this.cloak && dt > 0) { if (!this.model.visible) this._bare = true; else { if (this._bare) { this.cloak.reset(); this._bare = false; } this.model.updateMatrixWorld(true); this.cloak.update(dt); } }

@@ -5,11 +5,14 @@
 //        (vritra.* shushna.* yantra.* tvashtr.* indra.*) rank above remarks: they cut one off and wait up to 5 s for a story line to finish.
 //   skip()  the line on screen, now      clear(why)  everything, queue included      speaking  current  queue  history [{key, speaker, text, chapter, t, bark}]  (the last 200, newest last)
 //   text(key)  lineDur(key)  speaker(key)     hasVoice(key)
-// Priorities: 3 story, 2 demon, 1 remark. Higher cuts lower with a short fade; equal waits (story) or is dropped (remark).
+// Priorities: 3 story, 2 demon, 1 remark. Higher cuts lower with a short fade, except that a demon whose voice is sounding is heard out, and so is a remark with less than two seconds to go: the story line waits for the end. Equal waits (story) or is dropped (remark).
 // Clock: real time that stops while the game is paused. Slow motion does not stretch a voice, so it must not stretch its subtitle either.
 // assets/audio/vo/vo.json gives the length and speaker of every recording; lines that are not in it are text only and nothing is fetched for them.
-// EMITS dialogue:line {speaker, name, key, vo, dur, text, bark, pos}   dialogue:end {key, skipped}   dialogue:idle
+// A remark waits a fifth of a second before it sounds, and is dropped without a trace if something more important comes in that time.
+// A recording that arrives late moves the end of its line by as much; one that arrives after its line is over is not played.
+// EMITS dialogue:line {speaker, name, key, vo, dur, text, bark, pos}   dialogue:voice {key, late}   dialogue:end {key, skipped}   dialogue:idle
 // HEARS game:state (pause holds the voice too), cine:start (remarks stop), settings:changed (language)
+import { wireCues } from '../ui/i18n/cues.js'; // Arani's remarks and Shushna's taunts in a fight
 const WHO = { dad: 'dadhichi', dadhichi: 'dadhichi', ara: 'arani', arani: 'arani', tva: 'tvashtr', tvashtr: 'tvashtr', tvashta: 'tvashtr', vri: 'vritra', vritra: 'vritra', ind: 'indra', indra: 'indra', shu: 'shushna', shushna: 'shushna', yan: 'yantra', yantra: 'yantra', nar: 'narrator', narrator: 'narrator', sutra: 'narrator', rishi: 'narrator' };
 const DEMON = /^(vritra|shushna|yantra|tvashtr|indra)\./, CPS = { en: 14.5, hi: 12.5 }, TAIL = 0.18, GAP = 0.26, clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 
@@ -27,7 +30,7 @@ export default class Dialogue {
   async init() {
     const ev = this.G.events; ev.on('cine:start', () => { if (this.cur?.pri < 3) this._end('cut'); this.queue = this.queue.filter((q) => q.pri >= 3 || (q.done({ cut: true }), false)); });
     ev.on('game:state', (e) => { if (e.state === 'paused' || e.state === 'photo') this._hold(true); else if (e.prev === 'paused' || e.prev === 'photo') this._hold(false); if (e.state === 'menu') this.clear('menu'); }); ev.on('settings:changed', ({ key }) => { if (key === 'general.language') this._lang(); });
-    const fetchJson = async () => { try { const r = await fetch(new URL('../../assets/audio/vo/vo.json', import.meta.url).href); return r.ok ? await r.json() : null; } catch { return null; } }; this.ready = Promise.all([this._listed() ? fetchJson() : null, this._lang()]).then(([j]) => { if (j) this.vo = readVo(j); }).catch(() => {});
+    wireCues(this.G); const fetchJson = async () => { try { const r = await fetch(new URL('../../assets/audio/vo/vo.json', import.meta.url).href); return r.ok ? await r.json() : null; } catch { return null; } }; this.ready = Promise.all([this._listed() ? fetchJson() : null, this._lang()]).then(([j]) => { if (j) this.vo = readVo(j); }).catch(() => {});
   }
   /** Ask for vo.json only when the build lists it: a missing file would be logged as an error by the browser. */
   _listed() { const f = this.G.assets?.files; return !f || !Object.keys(f).length || Object.keys(f).some((p) => p.endsWith('vo.json') || p.startsWith('audio/vo/')); }
@@ -50,14 +53,16 @@ export default class Dialogue {
   // ---- asking
   say(key, o = {}) {
     if (Array.isArray(key)) key = this._pick(key); if (o.now && this.cur) this._end('cut');
-    return new Promise((ok) => { const q = { key, pri: o.pri ?? 3, pos: o.pos || null, gap: o.gap ?? GAP, bark: false, t: 0, owner: o.owner || null, done: (r) => ok({ key, played: false, skipped: false, cut: false, ...r }) }; if (this.cur && this.cur.pri < q.pri) this._end('cut'); this.queue.push(q); if (!this.cur && this.gapT <= 0) this._next(); });
+    return new Promise((ok) => { const q = { key, pri: o.pri ?? 3, pos: o.pos || null, gap: o.gap ?? GAP, bark: false, t: 0, owner: o.owner || null, done: (r) => ok({ key, played: false, skipped: false, cut: false, ...r }) }; if (this.cur && this.cur.pri < q.pri && !this._heardOut(this.cur)) this._end('cut'); this.queue.push(q); if (!this.cur && this.gapT <= 0) this._next(); });
   }
   bark(key, o = {}) {
     if (Array.isArray(key)) key = this._pick(key); const pri = o.pri ?? (DEMON.test(key) ? 2 : 1), cool = o.cooldown ?? (pri > 1 ? 2 : 20), last = this.last.get(key); if (last !== undefined && this.now - last < cool) { this.stats.dropped++; return false; }
     const q = { key, pri, pos: o.pos || null, gap: 0.1, bark: true, t: 0, wait: o.wait ?? (pri > 1 ? 5 : 0), done: () => {} }, busy = this.cur || this.queue.length || this.G.cine?.playing;
-    if (!busy || (this.cur && this.cur.pri < pri && !this.queue.length)) { if (this.cur) this._end('cut'); this.gapT = 0; this.queue.unshift(q); this._next(); this.stats.barks++; return true; }
+    if (!busy || (this.cur && this.cur.pri < pri && !this.queue.length && !this._heardOut(this.cur))) { if (this.cur) this._end('cut'); this.gapT = 0; this.queue.unshift(q); this._next(); this.stats.barks++; return true; }
     if (q.wait > 0 && !this.queue.some((x) => x.key === key)) { this.queue.push(q); return true; } this.stats.dropped++; return false;
   }
+  /** Nobody is cut off in the middle of a word when he is nearly done: a demon is heard out, a remark too once it has less than two seconds to go. */
+  _heardOut(q) { return q.voiced && !(q.lead > 0) && (q.pri === 2 || (q.pri === 1 && q.dur - q.t < 2)); }
   _pick(list) { const fresh = list.filter((k) => !this.last.has(k)), pool = fresh.length ? fresh : [...list].sort((a, b) => (this.last.get(a) ?? 0) - (this.last.get(b) ?? 0)).slice(0, Math.max(1, list.length >> 1)); return pool[Math.floor((this.G.rng?.() ?? Math.random()) * pool.length)] ?? list[0]; }
   skip() { if (!this.cur) return false; this.stats.skipped++; this._end('skip'); this.gapT = 0.05; return true; }
   clear(why = 'clear') { const q = this.queue.splice(0), r = why === 'skip' ? { skipped: true } : { cut: true }; if (this.cur) this._end(why === 'skip' ? 'skip' : 'cut'); for (const x of q) x.done(r); this.gapT = 0; }
@@ -67,12 +72,14 @@ export default class Dialogue {
     const i = this.queue.reduce((b, q, n) => (b < 0 || q.pri > this.queue[b].pri ? n : b), -1); if (i < 0) return; const q = this.queue.splice(i, 1)[0], G = this.G, m = this.meta(q.key), text = this.text(q.key), speaker = this.speaker(q.key);
     if (text === null && !m && !this.noText.has(q.key)) { this.noText.add(q.key); console.info(`[dialogue] no text or voice yet for "${q.key}"`); }
     q.t = 0; q.dur = this.lineDur(q.key); q.voiced = false; q.open = false; q.text = text; q.speaker = speaker; this.cur = q; this.last.set(q.key, this.now); this.stats.lines++; this.history.push({ key: q.key, speaker, text, chapter: G.chapter || 0, t: +(G.time?.t ?? 0).toFixed(1), bark: q.bark }); if (this.history.length > 200) this.history.shift();
-    if (m && G.audio?.vo) { q.open = true; const t0 = this.now; Promise.resolve(G.audio.vo(q.key, { pos: q.pos })).then((r) => { q.open = false; q.voiced = !!r?.played; if (!q.voiced && this.now - t0 < 0.5) q.dur = Math.max(q.dur, this._read(text)); }, () => { q.open = false; }); } else q.dur = Math.max(q.dur, m ? this._read(text) : 0);
-    G.events.emit('dialogue:line', { speaker, name: `speaker.${speaker}`, key: q.key, vo: m ? q.key : null, dur: q.dur + TAIL, text, bark: q.bark, pos: q.pos });
+    q.lead = q.pri === 1 && m && G.audio?.vo ? 0.22 : 0; q.say = () => { q.say = null;
+    if (m && G.audio?.vo) { q.open = true; const t0 = this.now; const alive = () => this.cur === q, onstart = () => { q.voiced = true; const late = q.t; if (late > 0.08) { q.dur += late; G.events.emit('dialogue:voice', { key: q.key, late }); } };
+      Promise.resolve(G.audio.vo(q.key, { pos: q.pos, alive, onstart })).then((r) => { q.open = false; q.voiced = !!r?.played; if (!q.voiced && this.now - t0 < 0.5) q.dur = Math.max(q.dur, this._read(text)); else if (q.voiced && q.t > q.dur * 0.6) q.dur = Math.min(q.dur, q.t); }, () => { q.open = false; }); } else q.dur = Math.max(q.dur, m ? this._read(text) : 0);
+    G.events.emit('dialogue:line', { speaker, name: `speaker.${speaker}`, key: q.key, vo: m ? q.key : null, dur: q.dur + TAIL, text, bark: q.bark, pos: q.pos }); }; if (!(q.lead > 0)) q.say(); // a remark takes a breath first: if a story line comes in the same moment, nobody hears half a syllable
   }
   _read(s) { return s ? clamp(0.95 + s.length / (CPS[this.lang] || 14), 1.5, 14) * 0.8 : 0; }
   _end(how) {
-    const q = this.cur; if (!q) return; this.cur = null; if (how !== 'done') { if (q.open || q.voiced || this.meta(q.key)) this.G.audio?.voStop?.(0.15); if (how === 'cut') this.stats.cut++; } if (q.speaker === 'arani') this.G.player?.speak?.(0); this.gapT = q.gap;
+    const q = this.cur; if (!q) return; this.cur = null; if (q.say) { this.last.delete(q.key); this.history.pop(); this.stats.dropped++; this.gapT = 0; q.done({ cut: true }); return; } if (how !== 'done') { if (q.open || q.voiced || this.meta(q.key)) this.G.audio?.voStop?.(0.15); if (how === 'cut') this.stats.cut++; } if (q.speaker === 'arani') this.G.player?.speak?.(0); this.gapT = q.gap;
     this.G.events.emit('dialogue:end', { key: q.key, skipped: how === 'skip', cut: how === 'cut' }); q.done({ played: q.voiced, skipped: how === 'skip', cut: how === 'cut', dur: q.t });
   }
   /** The voice waits while the game is paused. The player's source simply stops turning. */
@@ -80,7 +87,7 @@ export default class Dialogue {
   update() {
     const G = this.G; if (G.paused || this.held) return; const dt = Math.min(0.1, G.realDt ?? G.time?.dt ?? 1 / 60); this.now += dt; const q = this.cur;
     if (q) {
-      q.t += dt; if (q.speaker === 'arani' && G.player?.speak) G.player.speak(this._mouth(q)); const end = q.t >= q.dur + TAIL; if (end && (!q.open || q.t > q.dur + 1.6)) { this._end('done'); return; }
+      if (q.say) { if ((q.lead -= dt) > 0) return; q.lead = 0; q.say(); return; } q.t += dt; if (q.speaker === 'arani' && G.player?.speak) G.player.speak(this._mouth(q)); const end = q.t >= q.dur + TAIL; if (end && (!q.open || q.t > q.dur + 1.6)) { this._end('done'); return; }
       const I = G.input; if (q.t > 0.35 && !q.bark && I?.pressed?.('skip') && !I.pressed('dodge') && (G.state?.current ?? 'playing') === 'playing') this.skip(); return;
     }
     if (this.gapT > 0 && (this.gapT -= dt) > 0) return; for (let i = this.queue.length - 1; i >= 0; i--) { const w = this.queue[i]; if (w.bark && (w.t += dt) > w.wait) { this.queue.splice(i, 1); this.stats.dropped++; w.done({ cut: true }); } } if (this.queue.length) this._next(); else if (this._idle !== this.stats.lines) { this._idle = this.stats.lines; G.events.emit('dialogue:idle', {}); }

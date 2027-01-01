@@ -3,7 +3,8 @@
 //   import { patch } from './patch.js';     patch(material, opts) -> the same material
 //
 // opts (all optional; numbers are strengths, 1 = as designed)
-//   surface      'default' | 'skin' | 'cloth' | 'foliage'   (shorthand: skin:true, cloth:true, foliage:true)
+//   surface      'default' | 'skin' | 'hair' | 'eye' | 'cloth' | 'foliage'   (shorthand: skin:true, cloth:true, foliage:true)
+//                hair: strands run along V of the UV map, root at v = 0 (glTF); needs tangents. Lit by its own fibre model, never by the mirror passes. skin: the blue channel of the arm map is thickness, 0 thin .. 1 solid
 //   kit          COLOR_0 is data: r baked AO, g convex edge wear, b cavity/dirt. Sets vertexColors=false. Safe on geometry without colours.
 //   ao, edgeWear, dirt, dirtColor[3]     response to that data (also: ao scales the R channel of the arm map)
 //   triplanar    world-space scale in repeats per metre (true = 0.5). Ignores UVs. World space, so not for moving objects.
@@ -24,7 +25,8 @@ import { FRAME_GLSL, COMMON, NOISE, ENV, SHADOW, BRDF, WIND } from '../glsl/comm
 
 /** Textures and frame facts shared by every patched material. Filled by the pipeline. */
 export const shared = {
-  uniforms: { tShadow: { value: null }, tShadowBlk: { value: null }, tHero: { value: null }, tNoise: { value: null }, tDetail: { value: null }, tEnv: { value: null } },
+  uniforms: { tShadow: { value: null }, tShadowBlk: { value: null }, tHero: { value: null }, tNoise: { value: null }, tDetail: { value: null }, tEnv: { value: null },
+    tSkyVis: { value: null }, uSkyMat: { value: new THREE.Matrix4() }, uSkyCfg: { value: new THREE.Vector4(0, 0.05, 0, 0) } }, // what stands under a roof: drawn by volumetric/skyvis.js, read by the wetness and snow below and by the fog
   gl: null, frame: 0, gbuffer: false, _set: true,
 };
 const LOC_COLOR = 12, LOC_PREV = 13; // fixed attribute slots. Slots 13-15 are never backed by buffers: constant values carry the previous model matrix.
@@ -167,6 +169,10 @@ varying vec3 vRel; varying vec3 vNw; varying vec2 vUvA; varying vec3 vCurC; vary
 varying vec4 vTanW;
 #endif
 uniform highp sampler2DShadow tShadow; uniform highp sampler2D tShadowBlk; uniform highp sampler2DShadow tHero; uniform sampler2D tNoise; uniform sampler2D tDetail;
+uniform highp sampler2DShadow tSkyVis; uniform mat4 uSkyMat; uniform vec4 uSkyCfg;
+#ifdef VJ_UNSTRETCH
+uniform sampler2D tUsCol, tUsNrm; uniform vec4 uUs; // colour scale, repeats per metre
+#endif
 #ifdef VJ_FORWARD
 uniform samplerCube tEnv;
 #else
@@ -194,6 +200,10 @@ uniform float alphaTest;
 #endif
 ${COMMON}${ENV}${SHADOW}${BRDF}
 float vjh12(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+
+/** 1 under the open sky, 0 with a roof at least two metres overhead. One tap of the fog's top-down depth map, its edge frayed by rag (-.5...5), gone beyond 42 m where the map ends. */
+float vjOpenSky(vec3 p, vec3 n, float dist, vec2 rag) { float k = uSkyCfg.x * smoothstep(42.0, 32.0, dist); if (k <= 0.0) return 1.0; p += n * 0.3; p.y += 2.1; p.xz += rag * 0.9; vec3 q = (uSkyMat * vec4(p, 1.0)).xyz; if (any(greaterThan(abs(q.xy - 0.5), vec2(0.495))) || q.z <= 0.0) return 1.0;
+  return mix(1.0, textureLod(tSkyVis, vec3(q.xy, min(q.z, 0.9999)), 0.0), k); }
 
 // Rendering below output size: pick the mip of the OUTPUT resolution, TAA integrates the extra detail
 #define VJ_LOD (uRes.x * uOutRes.z * 0.78)
@@ -229,15 +239,43 @@ vec2 vjDx, vjDy;
 
 // ---- shading
 vec3 sN, sNg, sV, sDif, sF0; float sA, sNV, sRough;
+#ifdef VJ_SKIN
+float sThin, sPore; // how much light comes through from behind, and how much of the gloss the pores leave
+#endif
+#ifdef VJ_EYE
+vec3 eyF; float eyI; // where the eye looks, and how much of this pixel is iris seen through the cornea
+#endif
+#ifdef VJ_HAIR
+vec3 sT, sTint; float sStr, sOcc; // strand direction towards the root, its colour, its own chance 0..1, light left between its neighbours
+float vjHg(float b, float x) { return exp(-0.5 * x * x / (b * b)) / (2.5066283 * b); }
+#endif
 vec3 vjSpec(vec3 L, float a, float nl) { vec3 H = normalize(sV + L); float nh = saturate(dot(sN, H)), vh = saturate(dot(sV, H)); return F_schlick(sF0, vh) * (D_ggx(a, nh) * V_smith(a, sNV, nl)); }
 /** E: irradiance at normal incidence, already shadowed by sh for the front side. */
 void vjLight(vec3 L, vec3 E, vec3 sh, inout vec3 od, inout vec3 os) {
   float nlr = dot(sN, L), nl = saturate(nlr), ng = dot(sNg, L);
   #if defined(VJ_SKIN)
-    // wrapped, normal-softened per channel (red scatters furthest), tinted in the terminator; two specular lobes
-    vec3 w = uMX.rgb * uMX.w * 0.55, nrgb = vec3(mix(nlr, ng, 0.72 * uMX.w), mix(nlr, ng, 0.38 * uMX.w), mix(nlr, ng, 0.15 * uMX.w));
-    vec3 d = saturate((nrgb + w) / ((1.0 + w) * (1.0 + w))); od += sDif * RECIPROCAL_PI_VJ * E * d * pow(sh, vec3(0.72, 1.0, 1.12));
-    if (nl > 0.0) os += (vjSpec(L, sq(max(sRough * 0.72, 0.09)), nl) * 0.45 + vjSpec(L, sq(min(sRough * 1.3, 1.0)), nl) * 0.55) * E * sh * nl;
+    // wrapped, normal-softened per channel (red scatters furthest), tinted in the terminator; two specular lobes broken up by the pores; down on the skin catches grazing light; ears and nostrils glow from behind
+    vec3 w = uMX.rgb * uMX.w * 0.34, nrgb = vec3(mix(nlr, ng, 0.72 * uMX.w), mix(nlr, ng, 0.38 * uMX.w), mix(nlr, ng, 0.15 * uMX.w));
+    vec3 d = saturate((nrgb + w) / ((1.0 + w) * (1.0 + w))); od += sDif * RECIPROCAL_PI_VJ * E * d * pow(sh, vec3(0.86, 1.0, 1.06));
+    od += E * sh * (pow(1.0 - sNV, 3.5) * saturate(nlr * 0.6 + 0.4) * 0.016);
+    if (sThin > 0.01) od += sDif * vec3(1.0, 0.20, 0.07) * E * sh * (sThin * saturate(0.25 - ng) * (0.35 + 0.65 * pow(saturate(dot(sV, -L)), 3.0)) * 0.55);
+    if (nl > 0.0) os += (vjSpec(L, sq(max(sRough * 0.8, 0.12)), nl) * 0.22 + vjSpec(L, sq(min(sRough * 1.32, 1.0)), nl) * 0.78) * E * sh * nl * sPore;
+  #elif defined(VJ_EYE)
+    // the iris is a shallow bowl behind a lens: light gathers on the side away from its source. The white is soft and lets red through. Over both lies water: one sharp glint
+    float ni = saturate(dot(normalize(2.0 * eyF * dot(eyF, sN) - sN + eyF * 0.35), L)), fr = saturate(dot(eyF, L)); vec3 wh = saturate((vec3(nlr) + vec3(0.42, 0.2, 0.14)) / vec3(1.42, 1.2, 1.14));
+    od += sDif * RECIPROCAL_PI_VJ * E * sh * mix(wh * 0.74, vec3(ni * (0.55 + 1.5 * sq(ni)) * smoothstep(-0.05, 0.25, fr)), eyI);
+    if (nl > 0.0) os += (vjSpec(L, 0.0121, nl) * 0.85 + vjSpec(L, 0.07, nl) * 0.15) * E * sh * nl;
+  #elif defined(VJ_HAIR)
+    // one fibre, three paths of light (Marschner's model in Karis' closed form): off the surface (white, towards the root), through (only when lit from behind), and back out after a turn inside (tinted, towards the tip), then what the rest of the head of hair scatters
+    float sl = clamp(dot(sT, L), -0.999, 0.999), sv = clamp(dot(sT, sV), -0.999, 0.999), ctd = cos(0.5 * abs(asin(sv) - asin(sl)));
+    vec3 lp = L - sl * sT, vp = sV - sv * sT; float cp = dot(lp, vp) * inversesqrt(dot(lp, lp) * dot(vp, vp) + 1e-4), chp = sqrt(saturate(0.5 + 0.5 * cp)), vl = dot(sV, L), sft = 0.045 + (sStr - 0.5) * 0.11, r2 = sRough * sRough + 0.015, x = sl + sv;
+    float fr = 1.0 - sqrt(saturate(0.5 + 0.5 * vl)); fr = 0.046 + 0.954 * sq(sq(fr)) * fr;
+    vec3 R = vec3(vjHg(r2 * 1.1 * max(chp, 0.25), x + 2.0 * sft) * 0.25 * chp * fr * 2.0);
+    float a1 = 1.0 / (1.19 / ctd + 0.36 * ctd), h1 = chp * (1.0 + a1 * (0.6 - 0.8 * cp)), f1 = 1.0 - ctd * sqrt(saturate(1.0 - h1 * h1)); f1 = 0.046 + 0.954 * sq(sq(f1)) * f1;
+    R += vjHg(r2 * 0.6 + 0.02, x - sft) * sq(1.0 - f1) * pow(sTint, vec3(0.5 * sqrt(saturate(1.0 - sq(h1 * a1))) / ctd)) * exp(-3.65 * cp - 3.98) * uMX.w;
+    float f2 = 1.0 - ctd * 0.5; f2 = 0.046 + 0.954 * sq(sq(f2)) * f2; R += vjHg(r2 * 2.0, x - 4.0 * sft) * sq(1.0 - f2) * f2 * pow(sTint, vec3(0.8 / ctd)) * exp(17.0 * cp - 16.78);
+    os += R * E * sh * (sOcc * (0.45 + 1.1 * sStr) * saturate(ng * 1.45 + 0.62)); // lamps cast no shadow: one behind her head must not shine through it
+    od += sqrt(sTint) * uMX.rgb * E * (sOcc * 0.31830989 * saturate((nlr + 0.6) / 2.56)) * sh;
   #elif defined(VJ_FOLIAGE)
     float bk = saturate(-ng), hz = pow(saturate(dot(sV, -normalize(L + sNg * 0.25))), 5.0);
     od += sDif * RECIPROCAL_PI_VJ * E * sh * (saturate((nlr + 0.35) / 1.82)); od += sDif * uMX.rgb * uMX.w * RECIPROCAL_PI_VJ * E * sh * (bk * 0.65 + hz * 1.6);
@@ -281,15 +319,39 @@ void main() {
   #endif
   vec4 diffuseColor = vec4(diffuse, opacity);
   #ifdef USE_MAP
+  #ifdef VJ_EYE
+  { // polar map, pupil in the middle. uMX: iris radius in the map, map units per metre on the iris, pupil size, depth of the iris behind the cornea (m)
+    vec2 c = vUvA - 0.5; float q = length(c); eyI = 1.0 - smoothstep(uMX.x * 0.94, uMX.x * 1.03, q); vec3 a = dFdx(vRel), b = dFdy(vRel), p = cross(b, Ng), r = cross(Ng, a); vec2 s0 = dFdx(vUvA), t0 = dFdy(vUvA); vec3 gu = p * s0.x + r * t0.x, gv = p * s0.y + r * t0.y; float k = inversesqrt(max(max(dot(gu, gu), dot(gv, gv)), 1e-30)); gu *= k; gv *= k;
+    float th = 1.75 * pow(2.0 * q, 1.613); vec3 ra = gu * c.x + gv * c.y; ra /= max(length(ra), 1e-5); eyF = normalize(Ng * cos(th) - ra * sin(th) * step(1e-4, q)); vec3 eu = normalize(gu - eyF * dot(gu, eyF) + 1e-6), ev = cross(eyF, eu); if (dot(ev, gv) < 0.0) ev = -ev;
+    vec3 rf = refract(-V, Ng, 0.749); rf *= uMX.w * saturate(1.0 - sq(q / uMX.x)) / max(dot(-eyF, rf), 0.25); vec2 i = c + vec2(dot(rf, eu), dot(rf, ev)) * uMX.y; float ri = min(length(i) / uMX.x, 1.0); i *= pow(max(ri, 1e-3), uMX.z - 1.0) * (ri >= 1.0 ? uMX.x / max(length(i), 1e-4) : 1.0);
+    diffuseColor *= textureGrad(map, 0.5 + mix(c, i, eyI), s0 * VJ_LOD, t0 * VJ_LOD); }
+  #else
   diffuseColor *= vjSample(map);
+  #endif
+  #endif
+  #ifdef VJ_UNSTRETCH
+  // a rock scanned from the front carries smeared texels on its flanks. Where one texel is drawn out to more than twice its width the rock of the mountain is laid over it, in metres, from the side it faces (one axis per pixel, by dither)
+  vec3 usN = vec3(0.0); float usK; { vec3 a = dFdx(vRel), b = dFdy(vRel), p = cross(b, Ng), q = cross(Ng, a); vec2 s = dFdx(vUvA), t = dFdy(vUvA); vec3 gu = p * s.x + q * t.x, gv = p * s.y + q * t.y; float tr = dot(gu, gu) + dot(gv, gv), d = length(cross(gu, gv)), e = sqrt(max(tr * tr - 4.0 * d * d, 0.0)); usK = 1.0 - smoothstep(0.12, 0.30, (tr - e) / max(tr + e, 1e-20));
+    if (usK > 0.0) { vec3 w = Ng * Ng; w *= w; w /= w.x + w.y + w.z; float r = ign(gl_FragCoord.xy); ivec2 ax = r < w.x ? ivec2(2, 1) : r < w.x + w.y ? ivec2(0, 2) : ivec2(0, 1); vec2 u = vec2(P[ax.x], P[ax.y]) * uUs.w, du = vec2(a[ax.x], a[ax.y]) * (uUs.w * VJ_LOD), dv = vec2(b[ax.x], b[ax.y]) * (uUs.w * VJ_LOD);
+      diffuseColor.rgb = mix(diffuseColor.rgb, textureGrad(tUsCol, u, du, dv).rgb * uUs.rgb, usK); vec2 n = textureGrad(tUsNrm, u, du, dv).xy * 2.0 - 1.0; usN[ax.x] = n.x; usN[ax.y] = n.y; } }
   #endif
   #include <color_fragment>
   #ifdef USE_ALPHATEST
-  { float aa = saturate((diffuseColor.a - alphaTest) / max(fwidth(diffuseColor.a), 1e-4) + 0.5); if (aa < 0.02 + 0.96 * ign(gl_FragCoord.xy)) discard; }
+  { float aa = saturate((diffuseColor.a - alphaTest) / max(fwidth(diffuseColor.a), 1e-4) + 0.5);
+  #ifdef VJ_HAIR
+  aa = smoothstep(alphaTest - 0.34, alphaTest + 0.3, diffuseColor.a); // strands thin out into the skin instead of ending on a cut edge; the dither moves every frame and TAA averages it
+  #endif
+  if (aa < 0.02 + 0.96 * ign(gl_FragCoord.xy)) discard; }
   #endif
   float rough = roughness, metal = metalness, ao = 1.0;
+  #ifdef VJ_SKIN
+  sThin = 0.0; sPore = 1.0;
+  #endif
   #ifdef USE_ROUGHNESSMAP
   { vec4 t = vjSample(roughnessMap); rough *= t.g;
+    #ifdef VJ_SKIN
+    sThin = saturate(1.0 - t.b * 2.4);
+    #endif
     #ifdef VJ_ARM
     metal *= t.b; ao = mix(1.0, t.r, min(uMK.x, 1.0));
     #endif
@@ -320,9 +382,23 @@ void main() {
     tn = vjSample(normalMap).xyz * 2.0 - 1.0; tn.z = sqrt(max(1.0 - dot(tn.xy, tn.xy), 0.0)); tn.xy *= normalScale;
     #endif
     float df = uMT.z * saturate(1.0 - dist / 14.0);
-    if (df > 0.01) { vec4 dt = texture2D(tDetail, vUvA * uMT.w); tn.xy += (dt.rg * 2.0 - 1.0) * df; height = dt.b; rough = saturate(rough + (dt.a - 0.12) * 0.22 * df); }
+    if (df > 0.01) { vec4 dt = texture2D(tDetail, vUvA * uMT.w); tn.xy += (dt.rg * 2.0 - 1.0) * df; height = dt.b; rough = saturate(rough + (dt.a - 0.12) * 0.22 * df);
+      #ifdef VJ_SKIN
+      sPore = mix(1.0, dt.b, min(df * 2.0, 1.0));
+      #endif
+    }
     N = normalize(T * tn.x + B * tn.y + Ng * tn.z);
+    #ifdef VJ_HAIR
+    sT = normalize(B - N * dot(B, N) * 0.5);
+    #ifdef USE_TANGENT
+    sT *= fd;
+    #endif
+    #endif
   }
+  #endif
+
+  #ifdef VJ_UNSTRETCH
+  N = normalize(mix(N, normalize(Ng + usN), usK)); rough = mix(rough, 0.86, usK);
   #endif
 
   // ---- noise that breaks repetition and drives wear and weather
@@ -351,6 +427,9 @@ void main() {
   float open = 1.0 - uMS.z, flag = uFlag; vec3 f0d = vec3(0.04 * uMS.x);
   { float d = uDust * uMW.z * open; if (d > 0.001) { float k = saturate(d * (smoothstep(0.15, 0.95, N.y) * (0.45 + 0.9 * nHi.r) + cavity * 0.6 + 0.12)); alb = mix(alb, vec3(0.36, 0.265, 0.17) * (0.8 + 0.4 * nLo.r), k * 0.85); rough = mix(rough, 0.96, k); metal *= 1.0 - k; } }
   float wet = uWetness * uMW.x * open;
+  #if !defined(USE_SKINNING) && !defined(VJ_FOLIAGE)
+  float dryK = max(uWetness - 0.2, 0.0) + uSnow; if (dryK > 0.001) { float sk = vjOpenSky(P, Ng, dist, vec2(nHi.r, nHi.g) - 0.5); wet = mix(min(wet, 0.2 * open), wet, sk); open *= sk; } // rain and snow stay outside; the damp of a cellar (up to 0.2) does not
+  #endif
   if (wet > 0.001) {
     float up = smoothstep(-0.3, 0.6, Ng.y), streak = texture2D(tNoise, vec2(nq.x * 0.9, nq.y * 0.09)).r, w = saturate(wet * mix(0.35 + 0.95 * smoothstep(0.4, 0.62, streak), 1.0, up) * (0.4 + 0.6 * ao));
     alb = pow(alb, vec3(1.0 + 0.22 * w * uMS.w)) * mix(1.0, 0.5, w * uMS.w * (1.0 - metal)); rough = mix(rough, max(0.14, rough * 0.4), w * 0.9);
@@ -365,16 +444,20 @@ void main() {
   { vec3 dx = dFdx(N), dy = dFdy(N); float v = 0.25 * (dot(dx, dx) + dot(dy, dy)); rough = clamp(rough, 0.045, 1.0); float a2 = saturate(rough * rough + min(2.0 * v, 0.16)); rough = sqrt(a2); }
   sN = N; sNg = Ng; sV = V; sNV = clamp(dot(N, V), 0.0, 1.0); if (sNV < 0.02) sNV = 0.02; sRough = rough; sA = rough * rough; alb = clamp(alb, 0.0, 0.95);
   sDif = alb * (1.0 - metal); sF0 = mix(f0d, alb, metal);
+  #ifdef VJ_HAIR
+  { float s1 = texture2D(tNoise, vec2(vUvA.x * 9.0, vUvA.y * 0.16)).r, s2 = texture2D(tNoise, vec2(vUvA.x * 31.0 + 0.3, vUvA.y * 0.35)).g; sStr = saturate(0.5 + (s1 - 0.5) * 1.5 + (s2 - 0.5) * 1.1); sOcc = mix(0.25, 1.0, smoothstep(0.35, 1.0, ao)); sTint = max(alb, vec3(0.004));
+    vec3 q = V - sT * dot(V, sT); N = normalize(mix(N, q / max(length(q), 1e-3), 0.35)); } // the side of the strand that faces us
+  #endif
   vec3 od = vec3(0.0), os = vec3(0.0); float dither = ign(gl_FragCoord.xy);
 
   // ---- key light
   { float ng = dot(Ng, uSunDir); bool doSun = uSunColor.g > 0.0;
-    #if !defined(VJ_SKIN) && !defined(VJ_FOLIAGE) && !defined(VJ_CLOTH)
+    #if !defined(VJ_SKIN) && !defined(VJ_FOLIAGE) && !defined(VJ_CLOTH) && !defined(VJ_HAIR) && !defined(VJ_EYE)
     doSun = doSun && ng > -0.05 && dot(N, uSunDir) > 0.0;
     #endif
     if (doSun) { vec3 sn = ng < 0.0 ? -Ng : Ng;
       #ifdef VJ_SKIN
-      sn = Ng;
+      if (sThin < 0.05) sn = Ng;
       #endif
       vjLight(uSunDir, uSunColor, vec3(sunShadow(P, sn, dither)), od, os); } }
   // ---- local lights (chosen by the pipeline, no shader rebuild when they change)
@@ -393,13 +476,24 @@ void main() {
   E += envDiffuse(-Ng) * uMY.rgb * uMY.w * 0.5 + E * uMX.rgb * pow(1.0 - sNV, 3.0);
   #endif
   vec3 aoc = max(vec3(ao), ((ao * (2.0404 * sDif - 0.3324) + (-4.7951 * sDif + 0.6417)) * ao + (2.7552 * sDif + 0.6903)) * ao);
+  #ifdef VJ_HAIR
+  vec3 amb; { float f = 1.0 - sNV; f = 0.046 + 0.954 * sq(sq(f)) * f * 0.5; vec3 hi = envDiffuse(normalize(reflect(-V, N) + sT * (0.3 - 0.9 * sStr))); amb = 0.31830989 * sOcc * (sqrt(sTint) * uMX.rgb * 0.8 * E + hi * f * (0.35 + 1.3 * sStr) * (1.15 - rough * 0.6) * min(1.0, uMX.w * 2.0)); }
+  #else
   vec3 amb = sDif * 0.31830989 * E * aoc;
+  #endif
   vec3 em = emissive * uMK.w;
   #ifdef USE_EMISSIVEMAP
   em *= vjSample(emissiveMap).rgb;
   #endif
   float specOcc = specOcclusion(sNV, ao, sA) * saturate(1.0 + 1.4 * dot(reflect(-V, N), Ng)); // also fades reflections that point into the surface
   vec3 sF = envBRDF(sF0, rough, sNV);
+  #ifdef VJ_SKIN
+  sF *= sPore; amb += E * (0.31830989 * pow(1.0 - sNV, 3.5) * 0.05 * ao);
+  #elif defined(VJ_EYE)
+  amb *= mix(vec3(0.88, 0.8, 0.78), vec3(1.6), eyI); { vec3 w = normalize(V + vec3(0.0, 0.62, 0.0) + uSunDir * 0.5); amb += envDiffuse(vec3(0.0, 1.0, 0.0)) * (0.08 * smoothstep(0.9885, 0.9965, dot(normalize(V + w), Ng)) * (0.25 + 0.75 * eyI)); } /* a patch of open sky always stands in the cornea: the catch light */ rough = 0.05; specOcc = max(specOcc, 0.55); sF = envBRDF(vec3(0.04), 0.05, sNV) * 1.35; // the sky in her eye
+  #elif defined(VJ_HAIR)
+  sF = vec3(0.0); rough = 0.85;
+  #endif
   if (luma(em) > 0.25 * luma(amb + od) + 0.02 && flag < 0.5) flag = 4.0;
   vec3 col = min(od + os + amb + em, vec3(30000.0));
   #ifdef VJ_FORWARD
@@ -448,29 +542,31 @@ void main() {
 const n3 = (v, d) => (v == null ? d : v.isColor ? [v.r, v.g, v.b] : typeof v === 'number' || typeof v === 'string' ? new THREE.Color(v).toArray() : v);
 const jsonSafe = (o) => { const r = {}; for (const k in o) { const v = o[k]; if (v == null || v.isTexture) continue; r[k] = v.isColor ? v.toArray() : v; } return r; };
 
-export function patch(material, opts = {}) {
-  if (Array.isArray(material)) { for (const m of material) patch(m, opts); return material; }
+export function patch(material, opts = {}, G = null) {
+  if (Array.isArray(material)) { for (const m of material) patch(m, opts, G); return material; }
   if (!material || (!material.isMeshStandardMaterial && !material.isMeshBasicMaterial)) { console.warn('[patch] cannot patch', material?.type); return material; }
   const o = { ...opts }; if (material.__vj) Object.assign(o, { ...material.__vj.opts, ...opts });
-  const skinnedDefault = o.skin || o.cloth || o.surface === 'skin' || o.surface === 'cloth';
+  const skinnedDefault = o.skin || o.cloth || ['skin', 'cloth', 'hair', 'eye'].includes(o.surface);
   const surface = o.surface || (o.skin ? 'skin' : o.cloth ? 'cloth' : o.foliage ? 'foliage' : 'default');
   const basic = material.isMeshBasicMaterial === true, arm = !basic && !!material.roughnessMap && (material.roughnessMap === material.metalnessMap) && (!material.aoMap || material.aoMap === material.roughnessMap);
   const tri = o.triplanar === true ? 0.5 : +o.triplanar || 0, V4 = (a, b, c, d) => new THREE.Vector4(a, b, c, d);
-  const aux = surface === 'skin' ? [...n3(o.scatter, [1, 0.38, 0.22]), o.scatterAmount ?? 0.8] : surface === 'cloth' ? [...n3(o.sheen, [0.05, 0.05, 0.05]), o.sheenRoughness ?? 0.4] : [...n3(o.translucency, [0.9, 1.0, 0.45]), o.translucencyAmount ?? 0.7];
+  const aux = surface === 'skin' ? [...n3(o.scatter, [1, 0.38, 0.22]), o.scatterAmount ?? 0.8] : surface === 'hair' ? [...n3(o.scatter, [0.5, 0.42, 0.36]), o.translucencyAmount ?? 0.5] : surface === 'eye' ? [0.2018, 41, 0.66, 0.0021] : surface === 'cloth' ? [...n3(o.sheen, [0.05, 0.05, 0.05]), o.sheenRoughness ?? 0.4] : [...n3(o.translucency, [0.9, 1.0, 0.45]), o.translucencyAmount ?? 0.7];
   const u = {
     uMK: { value: V4(o.ao ?? 1, o.edgeWear ?? 1, o.dirt ?? 1, o.emissiveScale ?? 1) }, uMW: { value: V4(o.wet ?? 1, o.snow ?? (skinnedDefault ? 0 : 1), o.dust ?? (skinnedDefault ? 0.3 : 1), o.puddles ?? 0) },
     uMT: { value: V4(o.macro ?? (skinnedDefault || surface === 'foliage' ? 0 : 0.3), o.macroScale ?? 0.05, o.detail ?? (skinnedDefault || surface === 'foliage' ? 0 : 0.35), o.detailScale ?? 3) },
     uMS: { value: V4(o.specular ?? (surface === 'skin' ? 0.75 : 1), o.instanceVar ?? 0.06, o.shelter ?? 0, o.porosity ?? (surface === 'skin' ? 0.15 : 0.8)) },
     uMX: { value: V4(...aux) }, uMY: { value: V4(...n3(o.translucency, [1, 1, 1]), surface === 'cloth' ? o.translucencyAmount ?? 0.15 : 0) },
-    uDirt: { value: new THREE.Color(...n3(o.dirtColor, [0.36, 0.30, 0.24])) }, uFlag: { value: o.flag ?? (surface === 'skin' ? 1 : surface === 'foliage' ? 2 : 0) }, uTri: { value: tri },
+    uDirt: { value: new THREE.Color(...n3(o.dirtColor, [0.36, 0.30, 0.24])) }, uFlag: { value: o.flag ?? (surface === 'skin' || surface === 'eye' ? 1 : surface === 'foliage' ? 2 : 0) }, uTri: { value: tri },
     uSway: { value: V4(o.sway?.amp ?? 0.12, o.sway?.freq ?? 1.6, o.sway?.flutter ?? 0.012, o.sway?.stiff ?? 1.6) }, uSwayH: { value: o.sway?.height || 1 },
   };
   if (o.detailMap?.isTexture) u.tDetail = { value: o.detailMap };
+  const rock = !basic && /^nature_cliff/.test(material.name) && G?.mat?.get?.('gneiss_cliff'); // see VJ_UNSTRETCH; the library swaps its maps when they arrive, so ask it every time
+  if (rock) { const a = G.mat.average('gneiss_cliff').color, c = material.userData.rtColor || a; u.uUs = { value: V4(c[0] / a[0], c[1] / a[1], c[2] / a[2], 1 / (G.mat.info('gneiss_cliff')?.tile || 9)) }; u.tUsCol = { get value() { return rock.map; } }; u.tUsNrm = { get value() { return rock.normalMap; } }; }
   if (o.kit) material.vertexColors = false;
   if (material.transmission) material.transmission = 0;
   if (material.shadowSide === null) material.shadowSide = material.side === THREE.DoubleSide ? THREE.DoubleSide : material.side;
   material.envMap = null; material.fog = false; material.toneMapped = false; if (material.transparent && material.side === THREE.DoubleSide) material.forceSinglePass = true;
-  const defs = [surface !== 'default' && !basic && `VJ_${surface.toUpperCase()}`, o.kit && 'VJ_KIT', arm && 'VJ_ARM', tri && 'VJ_TRIPLANAR', o.antiTile && 'VJ_ANTITILE', o.sway && 'VJ_SWAY'].filter(Boolean);
+  const defs = [surface !== 'default' && !basic && `VJ_${surface.toUpperCase()}`, o.kit && 'VJ_KIT', arm && 'VJ_ARM', tri && 'VJ_TRIPLANAR', o.antiTile && 'VJ_ANTITILE', o.sway && 'VJ_SWAY', rock && 'VJ_UNSTRETCH'].filter(Boolean);
   const info = material.__vj = { opts: o, uniforms: u, basic, sway: !!o.sway };
   material.userData.vj = jsonSafe(o);
   // read at compile time: transparent may be toggled after patching

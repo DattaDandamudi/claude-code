@@ -57,7 +57,7 @@ export const beats = [
   // ------------------------------------------------------------------ rain
   {
     id: 'ch4_release', checkpoint: { id: 'ch4_after', ...CP.after }, pos: CP.after.pos, yaw: CP.after.yaw, mood: 'ch4_release', regrow: 1, gives: {},
-    setup() { ctx.dawn?.instant(); },
+    async setup() { ctx.dawn?.instant(); await ctx.dawn?.settled?.(); },
     async run(S) {
       const G = S.G, L = [LEDGE.stand[0], LEDGE.y, LEDGE.stand[1]]; if (S.resumed) ctx.dawn?.instant(); else ctx.dawn?.begin(); S.music('release');
       S.objective('obj.ch4.rain', { at: L }); await S.reach({ pos: L, r: 3.4 });

@@ -1,6 +1,6 @@
 // Chapter 1 on paper: where everything stands. North is -Z, +X is east. The sun hangs 7 degrees over the west, so whatever should glow has the west open behind it.
 export const PI = Math.PI;
-export const ctx = { G: null, stage: null, live: [], rest: [] };
+export const ctx = { G: null, stage: null, live: [], rest: [], near: [], fish: [] };
 
 // ------------------------------------------------------------------ the ashram
 export const FIRE = { x: 0, z: 0 };
@@ -37,4 +37,4 @@ export const END = { z: -144 };
 export const inside = (x, z) => { if (Math.hypot(x, z) < RING + 0.4) return true; if (z > -38.4) return false; const at = (L) => { for (let i = 1; i < L.length; i++) if (z >= L[i][1]) { const a = L[i - 1], b = L[i], t = (z - a[1]) / (b[1] - a[1]); return a[0] + (b[0] - a[0]) * t; } return L[L.length - 1][0]; }; return x > at(WEST) - 1.6 && x < at(EAST) + 1.6; };
 
 /** Clearer air than the mood's own, so that the far side of the clearing and the far bank keep their own colours. The river has the same sun a quarter of an hour later. */
-export const AIR = { fogDensity: 0.0021, haze: 0.42 }, RIVER_AIR = { ...AIR, fogDensity: 0.0018, haze: 0.38, sunDir: { azimuth: 264, elevation: 4.6 }, sunColor: { kelvin: 2850 }, sunIntensity: 6.2 };
+export const AIR = { fogDensity: 0.0016, haze: 0.24 }, RIVER_AIR = { ...AIR, fogDensity: 0.0013, haze: 0.24, sunDir: { azimuth: 264, elevation: 4.6 }, sunColor: { kelvin: 2850 }, sunIntensity: 6.2 };
