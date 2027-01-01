@@ -1,10 +1,11 @@
 // Coarser levels for kit pieces, made while a chapter is baked. The files stop at three levels, and the third of a carved elephant is still seven thousand triangles; seen from the next chapter it covers forty pixels.
-//   await moreLods(pieces, bake)   gives every piece whose last level is heavier than it needs to be one or two more, in the baked form the instancer draws (pos nor uv col idx n). Each is made once per session.
+// The files also jump: a plinth goes from 4000 triangles to 860, so a hundred of them stay at 4000 long after nobody could tell. Levels in between are put where the jump is wide; they take nothing from what is near, and make each change smaller.
+//   await moreLods(pieces, bake)   gives every piece that is worth it up to three levels in between and two behind its last, in the baked form the instancer draws (pos nor uv col idx n). Each is made once per session.
 // Kept vertices are the piece's own, with their texture coordinates and baked shadow, so the surface looks the same. The error allowed is about one pixel at the distance where the level takes over (see K in instancer.js).
 import { MeshoptSimplifier as S } from '../../vendor/three/addons/libs/meshopt_simplifier.module.js';
 
-export const LEVELS = 5; // what a piece may have at most, its own three included
-const DONE = new WeakSet(), ENOUGH = 90, KEEP = 0.2;
+export const LEVELS = 8; // what a piece may have at most, its own three included
+const DONE = new WeakSet(), ENOUGH = 90, KEEP = 0.2, WIDE = 2.6, BETWEEN = 3, BEHIND = 2, HEAVY = 60000; // HEAVY: a part above this would take longer than a frame or two to thin
 /** One part with about `keep` of its triangles, error at most `err` metres; null when there is nothing to win. */
 export function thin(b, keep, err) {
   const n = b.n, N = new Float32Array(n * 3); for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) N[i * 3 + c] = b.nor[i * 4 + c] / 32767;
@@ -16,15 +17,23 @@ export function thin(b, keep, err) {
 }
 export const ready = () => S.ready;
 const breathe = () => new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = () => { c.port1.close(); r(); }; c.port2.postMessage(0); });
+/** A whole level thinned, or null. */
+function step(p, from, keep, err, baked) {
+  const parts = []; let tris = 0; try { for (const q of from.parts) { const b = q.baked || baked(q, p), o = thin(b, keep, err); if (!o.idx.length) continue; tris += o.idx.length / 3; parts.push({ mesh: q.mesh, material: q.material, baked: o, made: true }); } } catch (e) { console.warn('[lodgen]', p.name, e.message); return null; }
+  return parts.length ? { parts, tris, level: 0, made: true } : null;
+}
 /** pieces: the instancer's. baked(part, piece) -> the part in baked form. Works in slices, so nothing stutters while the next chapter is built in the background. */
 export async function moreLods(pieces, baked) {
   if (!S.supported) return; await ready(); let t = performance.now();
   for (const p of pieces) {
     if (!p || DONE.has(p) || p.standIn || p.lods.length < 3) continue; DONE.add(p);
-    while (p.lods.length < LEVELS) {
-      const last = p.lods[p.lods.length - 1], T = last.tris; if (T < ENOUGH) break; const err = p.radius / Math.sqrt(T) * 1.2, parts = []; let tris = 0;
-      try { for (const q of last.parts) { const b = baked(q, p), o = thin(b, KEEP, err); if (!o.idx.length) continue; tris += o.idx.length / 3; parts.push({ mesh: q.mesh, material: q.material, baked: o, made: true }); } } catch (e) { console.warn('[lodgen]', p.name, e.message); break; }
-      if (!parts.length || tris > T * 0.62) break; p.lods.push({ parts, tris, level: p.lods.length, made: true }); if (performance.now() - t > 7) { await breathe(); t = performance.now(); }
+    for (let n = 0, skip = new Set(); n < BETWEEN; ) { // the widest jump first, weighed by what it costs
+      let at = -1, best = 0; for (let i = 0; i + 1 < p.lods.length; i++) { const A = p.lods[i], q = A.tris / p.lods[i + 1].tris; if (q > WIDE && A.tris > 700 && !skip.has(A) && A.tris * q > best && A.parts.every((o) => (o.mesh.geometry.index?.count || 0) / 3 < HEAVY)) { best = A.tris * q; at = i; } } if (at < 0) break;
+      const A = p.lods[at], q = A.tris / p.lods[at + 1].tris, L = step(p, A, q > 7.5 ? 1 / Math.cbrt(q) : 1 / Math.sqrt(q), p.radius / Math.sqrt(A.tris) * 0.7, baked); if (!L || L.tris > A.tris * 0.75 || L.tris < p.lods[at + 1].tris * 1.25) { skip.add(A); continue; } p.lods.splice(at + 1, 0, L); n++; if (performance.now() - t > 7) { await breathe(); t = performance.now(); }
     }
+    for (let n = 0; n < BEHIND && p.lods.length < LEVELS; n++) {
+      const last = p.lods[p.lods.length - 1], T = last.tris; if (T < ENOUGH) break; const L = step(p, last, KEEP, p.radius / Math.sqrt(T) * 1.2, baked); if (!L || L.tris > T * 0.62) break; p.lods.push(L); if (performance.now() - t > 7) { await breathe(); t = performance.now(); }
+    }
+    p.lods.forEach((l, i) => { l.level = i; });
   }
 }

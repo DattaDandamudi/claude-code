@@ -27,7 +27,9 @@ export function mandapa(K, ctx, stage) {
 
 export function forge(K, ctx, stage) {
   const F = FORGE, y = F.y, W = K.W, G = K.G, r = K.r, hot = { tint: K.stone(0.06, 0.3) };
-  K.tag = 'tower'; K.p('shikhara_main', F.x, y - 0.02, F.z, 0, { tint: [1, 1, 1] }); K.block(-9.2, 9.2, -376.3, -358.8, y, 11.9); // it stands on the same plinth as the hall in front
+  K.tag = 'tower'; K.p('shikhara_main', F.x, y - 0.02, F.z, 0, { tint: [1, 1, 1], detail: 1.6 });
+  for (const s of [-1, 1]) { K.p('wall_niche_3', s * 1.5, y, -375.75, Math.PI, { tint: K.stone(0.06, 0.12) }); K.p('wall_3', s * 1.5, y + 4.5, -375.75, Math.PI, { tint: K.stone(0.06, 0.12) }); } // the tower is open at the back: walled up behind the great face, or one looks from the gate into an empty shell
+  K.as('within', () => K.p('shikhara_main', F.x, y - 0.02, F.z, 0, { tint: [1, 1, 1], detail: 0.14, collide: false, castShadow: false, rt: false })); /* from inside one sees its plain doorway, not its carving */ K.block(-9.2, 9.2, -376.3, -358.8, y, 11.9); // it stands on the same plinth as the hall in front
   K.tag = 'forge'; K.floor(-6.75, 6.75, -373.7, -358.4, y + 0.02, { soot: 0.3, size: 2.7 });
   // the face: as wide as the room, lit from below by what it has been staring at for twelve years
   K.p('kit_statues/tvashtr_face', 0, y - 1.25, F.face - 0.35, 0, { rot: [0.11, 0, 0], scale: [1.02, 1, 1], tint: [0.9, 0.88, 0.86] });

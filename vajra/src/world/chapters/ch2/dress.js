@@ -6,7 +6,7 @@ import { Sand } from './sand.js';
 import { makeRng } from '../../../core/rng.js';
 
 export function dress(K, ctx) {
-  const R = K.r, G = K.G, S = (s, u, d, y, len, dep, h) => { const [x, z] = at(s, u, d); R(); R(); ctx.sand.drift(x, y, z, SIDE[s], len, dep, h); };
+  const R = K.r, G = K.G, S = (s, u, d, y, len, dep, h) => { const [x, z] = at(s, u, d); R(); R(); if (s === 'S' && d > 30 && Math.abs(u) - len / 2 < 3.5) ctx.sand.blot(x, z + 0.4, 1.5, 0.7, 0.03, 0.1, ctx.top); else ctx.sand.drift(x, y, z, SIDE[s], len, dep, h); }; // the gateway has no wall to lean on
   // ---- the three pillars on the way down (the fourth stands on the floor already)
   for (const p of PILLARS) if (p.level < 6) { K.p('lamp_pillar', p.pos[0], p.pos[1] + 0.02, p.pos[2], 0, { tint: [1.0, 0.98, 0.94] }); }
   // somebody still fills three small ones at the foot of each: that is how one finds them from across the well
@@ -34,8 +34,8 @@ export function dress(K, ctx) {
   // ---- the floor: clean in the middle, silt and fallen things against the walls
   for (const [x, z, n, r, s] of [[-13.9, -171.2, 5, 0.9, 0.6], [13.8, -171.4, 4, 0.8, 0.55], [14.3, -198.6, 4, 0.7, 0.5], [-14.2, -198.9, 5, 0.8, 0.6], [-14.6, -184.4, 3, 0.5, 0.45]]) K.rubble(x, z, FLOOR, n, r, { s, collide: false }); K.p('kit_temple/broken_pillar_b', -13.9, FLOOR, -201.2, 0.12, { scale: 0.85, tint: [0.72, 0.56, 0.44] });
   // what the mouths still weep, and what the pool leaves as it sinks: black water in the hollows of the slabs, a mirror for every lamp
-  const wet = new Sand(makeRng(4111)); for (const [x, z, a, b, t] of [[-11.9, -172.4, 2.3, 1.2, 0.3], [3.6, -174.5, 2.1, 0.75, 0.05], [-4.2, -172.9, 1.7, 0.9, -0.2], [7.6, -171.6, 2.2, 1.0, 0.15], [0.6, -170.9, 1.4, 0.6, 0.1], [-11.6, -181.5, 1.1, 2.5, 0.1], [-10.6, -189.4, 0.9, 1.8, -0.1], [11.7, -179.4, 1.1, 2.2, 0.05], [10.8, -190.6, 1.2, 1.9, 0.2], [-6.2, -197.9, 2.5, 0.9, 0.05], [4.9, -196.6, 2.1, 0.85, -0.1], [-0.6, -198.9, 1.6, 0.6, 0], [-12.6, -197.5, 2.6, 0.5, 0], [12.6, -197.5, 2.6, 0.5, 0], [-12.6, -172.5, 2.6, 0.45, 0], [12.6, -172.5, 2.6, 0.5, 0]]) wet.puddle(x, z, a, b, t, FLOOR + 0.004); wet.mesh(K, 'ch2-puddles', [0.030, 0.026, 0.022], true);
-  for (const s of [-1, 1]) K.p('kit_statues/makara_head', s * 3.45, FLOOR + 0.02, -200.55, 0, { scale: 0.8, tint: [0.66, 0.6, 0.5] }); // two makaras look at the water from the foot of the pavilion
+  const wet = new Sand(makeRng(4111)); for (const [x, z, a, b, t] of [[-11.9, -172.4, 2.3, 1.2, 0.3], [3.6, -174.5, 2.1, 0.75, 0.05], [-4.2, -172.9, 1.7, 0.9, -0.2], [7.6, -171.6, 2.2, 1.0, 0.15], [0.6, -170.9, 1.4, 0.6, 0.1], [-11.6, -181.5, 1.1, 2.5, 0.1], [-10.6, -189.4, 0.9, 1.8, -0.1], [11.7, -179.4, 1.1, 2.2, 0.05], [10.8, -190.6, 1.2, 1.9, 0.2], [-6.2, -197.9, 2.5, 0.9, 0.05], [4.9, -196.6, 2.1, 0.85, -0.1], [-0.6, -198.9, 1.6, 0.6, 0], [-12.6, -197.5, 2.6, 0.5, 0], [12.6, -197.5, 2.6, 0.5, 0], [-12.6, -172.5, 2.6, 0.45, 0], [12.6, -172.5, 2.6, 0.5, 0]]) wet.puddle(x, z, a, b, t, FLOOR + 0.004); wet.mesh(K, 'ch2-puddles', [0.088, 0.066, 0.049], true);
+  for (const s of [-1, 1]) K.p('kit_statues/makara_head', s * 5.2, FLOOR + 0.02, -200.03, 0, { scale: 0.8, tint: [0.66, 0.6, 0.5] }); // two makaras look at the water from the foot of the pavilion, each against its pier: cut heads, flat behind
   // a lamp at the foot of the stairs, a lamp by the torana
   K.p('kit_statues/lotus_pedestal', -6.9, 0.04, -153.2, 0, { scale: [0.7, 0.78, 0.7], tint: RED }); rest(K, ctx, 1, [-6.9, 0.66, -153.2]); K.p('kit_statues/lotus_pedestal', 14.2, FLOOR + 0.02, -170.8, 0, { scale: [0.7, 0.78, 0.7], tint: [0.7, 0.62, 0.5] }); rest(K, ctx, 2, [14.2, FLOOR + 0.63, -170.8]);
 }

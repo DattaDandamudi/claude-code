@@ -35,7 +35,7 @@ export function avenue(K, ctx) {
   }
   // ---- the gate-tower
   K.tag = 'gate';
-  K.p('gopuram', 0, 12, -271, 0, { tint: [1, 1, 1] }); for (const s of S) { K.p('kit_statues/dvarapala_relief', s * 3.55, u.y, -264.45, 0, { scale: [1.05, 1.05, 1], tint: K.stone(0.05) }); K.lamps(s * 3.3, -263.7, u.y, 7, 0.6, 0.85); }
+  K.p('gopuram', 0, 12, -271, 0, { tint: [1, 1, 1] }); for (const s of S) { K.p('kit_statues/dvarapala_relief', s * 3.55, u.y, -264.45, 0, { scale: [1.05, 1.05, 1], tint: K.stone(0.05, 0.36) }); K.lamps(s * 3.5, -263.45, u.y, 6, 0.55, 0.5); }
   K.run(['wall_niche_3', 'wall_3'], [-37.4, -272], [-10.2, -272], 12, [0, 1]); K.run(['wall_3', 'wall_niche_3'], [10.2, -272], [37.4, -272], 12, [0, 1]); K.run('parapet_3', [-37.4, -272], [-10.2, -272], 16.5, [0, 1], { skip: (i) => i === 3 }); K.run('parapet_3', [10.2, -272], [37.4, -272], 16.5, [0, 1], { skip: (i) => i === 5 || i === 6 });
 
   K.tag = 'ave';

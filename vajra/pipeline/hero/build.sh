@@ -5,5 +5,5 @@ set -e; cd "$(dirname "$0")"; export HERO_SCRATCH="${HERO_SCRATCH:-${TMPDIR:-/tm
 [ -d "$S/mh/skins" ] || unzip -qo /opt/tools/mhassets.zip -d "$S/mh"
 [ -e "$S/node/node_modules/meshoptimizer" ] || { mkdir -p "$S/node"; (cd "$S/node" && npm init -y >/dev/null && npm i --silent meshoptimizer@1.3.0); }
 ../../tools/bl.sh "$PWD/body.py"                                   # MakeHuman base body -> base.npz
-python3 shape.py; python3 costume.py; python3 drape.py; python3 drape.py tails; python3 hair.py; python3 assemble.py; python3 textures.py; python3 export.py $1
+python3 shape.py; python3 costume.py; python3 drape.py; python3 drape.py tails; python3 hair.py; python3 assemble.py; python3 textures.py; python3 hairline.py; python3 export.py $1
 python3 vajra.py $1; python3 check.py

@@ -37,8 +37,10 @@ const UP = /* glsl */`
 uniform highp sampler2D tGz; uniform sampler2D tGn; uniform sampler2D tRaw; uniform vec4 uTr; uniform float uRad, uRange;
 void main() {
   ivec2 x = ivec2(gl_FragCoord.xy); fragColor = vec4(1.0); float d = texelFetch(tDepth, x, 0).r; if (isSky(d)) return; float z = texelFetch(tLinDepth, x, 0).r; if (z > uRange) return; vec4 nr = texelFetch(tNormalRough, x, 0); vec3 n = octDecode(nr.xy), N = viewToWorldDir(n); float nl = dot(N, uSunDir); vec4 vel = texelFetch(tVelocity, x, 0); if (nl <= 0.0 && flagOf(vel) != FLAG_SKIN) return;
-  vec3 vp = viewPosFromLinear(vUv, z); vec2 tp = gl_FragCoord.xy / uTr.zw; ivec2 c = ivec2(tp), hi = ivec2(uTr.xy) - 1; float s = 0.0, w = 0.0, m = 0.0, m2 = 0.0, k0 = 0.0;
-  for (int j = -2; j <= 2; j++) for (int i = -2; i <= 2; i++) { if (abs(i) + abs(j) > 3) continue; ivec2 q = clamp(c + ivec2(i, j), ivec2(0), hi); vec4 g = texelFetch(tGn, q, 0); if (g.w > 8.0) continue; float zq = texelFetch(tGz, q, 0).r; vec4 r = texelFetch(tRaw, q, 0); if (r.w < 0.5) continue; vec3 pq = viewPosFromLinear((floor((vec2(q) + 0.5) * uTr.zw) + 0.5) * uRes.zw, zq);
+  vec3 vp = viewPosFromLinear(vUv, z); vec2 tp = gl_FragCoord.xy / uTr.zw; ivec2 c = ivec2(tp), hi = ivec2(uTr.xy) - 1; float s = 0.0, w = 0.0, m = 0.0, m2 = 0.0, k0 = 0.0; int R = 2;
+  if (uRad > 0.5) { // contact shadows only: most of the picture has none (four bilinear reads see the 4x4 texels around), and what there is is small and wants no wide filter
+    vec2 b = tp / uTr.xy, e = 0.75 / uTr.xy; R = 1; if (min(min(textureLod(tRaw, b - e, 0.0).r, textureLod(tRaw, b + e, 0.0).r), min(textureLod(tRaw, b + vec2(e.x, -e.y), 0.0).r, textureLod(tRaw, b + vec2(-e.x, e.y), 0.0).r)) > 0.985) return; }
+  for (int j = -R; j <= R; j++) for (int i = -R; i <= R; i++) { if (abs(i) + abs(j) > 3) continue; ivec2 q = clamp(c + ivec2(i, j), ivec2(0), hi); vec4 g = texelFetch(tGn, q, 0); if (g.w > 8.0) continue; float zq = texelFetch(tGz, q, 0).r; vec4 r = texelFetch(tRaw, q, 0); if (r.w < 0.5) continue; vec3 pq = viewPosFromLinear((floor((vec2(q) + 0.5) * uTr.zw) + 0.5) * uRes.zw, zq);
     vec2 o = vec2(q) + 0.5 - tp; float e = abs(dot(pq - vp, n)) / (0.01 * z + 0.004), k = exp(-dot(o, o) * uRad - e * e * 0.7) * (0.05 + r.y); s += r.x * k; w += k; }
   if (w < 1e-4) return; float v = s / w;
   // how much of the direct light is the sun's? Albedo comes back out of the ambient term, lamps and glow keep their share

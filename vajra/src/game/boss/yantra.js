@@ -19,7 +19,7 @@ export const TUNE = {
   beat: [0.62, 0.54, 0.47], gates: [0.68, 0.34], rest: [0.35, 0.85],
   bronze: 0.3, bare: 0.42, open: 0.8, core: 1.2, coreThrow: 0.032, coreRecall: 0.009, coreTime: 5.2, throwsPerOpening: 2, strapMelee: 110, stripRest: 5, stripNear: 2.3,
   heat: { phrase: 11, blow: 1, parry: 14, fire: 24, decay: 0.5 },
-  balm: { katha: 1, kshatriya: 1.3, tapas: 0.35 }, // what an opening gives her back
+  balm: { katha: 1, kshatriya: 1.3, tapas: 0.15 }, // what an opening gives her back
   chop: { dmg: 19, poise: 72, len: 5.0, w: 0.75, lodge: 2.3 }, sweep: { dmg: 18, poise: 34 }, stomp: { dmg: 11, poise: 40, speed: 10.5, swell: 0.4, h: 0.25 /* a tapped jump tops out at 0.55 m and is above this for 0.29 s */, r1: 15, foot: 2.3, footDmg: 19 }, bash: { dmg: 17, poise: 45, r: 3.5, half: 48 },
   charge: { dmg: 21, poise: 72, speed: 13, len: 10 }, spin: { dmg: 15, poise: 34, speed: 2.5 }, chakra: { dmg: 14, poise: 32, out: 17, back: 19, far: 15 }, swat: { dmg: 16, poise: 40 }, steam: { dmg: 12, poise: 40, r: 4.6, tell: 0.62 },
 };

@@ -274,7 +274,7 @@ void vjLight(vec3 L, vec3 E, vec3 sh, inout vec3 od, inout vec3 os) {
     float a1 = 1.0 / (1.19 / ctd + 0.36 * ctd), h1 = chp * (1.0 + a1 * (0.6 - 0.8 * cp)), f1 = 1.0 - ctd * sqrt(saturate(1.0 - h1 * h1)); f1 = 0.046 + 0.954 * sq(sq(f1)) * f1;
     R += vjHg(r2 * 0.6 + 0.02, x - sft) * sq(1.0 - f1) * pow(sTint, vec3(0.5 * sqrt(saturate(1.0 - sq(h1 * a1))) / ctd)) * exp(-3.65 * cp - 3.98) * uMX.w;
     float f2 = 1.0 - ctd * 0.5; f2 = 0.046 + 0.954 * sq(sq(f2)) * f2; R += vjHg(r2 * 2.0, x - 4.0 * sft) * sq(1.0 - f2) * f2 * pow(sTint, vec3(0.8 / ctd)) * exp(17.0 * cp - 16.78);
-    os += R * E * sh * (sOcc * (0.45 + 1.1 * sStr) * saturate(ng * 1.45 + 0.62)); // lamps cast no shadow: one behind her head must not shine through it
+    os += R * E * sh * (min(1.0, uMX.w * 2.0) * sOcc * (0.45 + 1.1 * sStr) * saturate(ng * 1.45 + 0.62)); // lamps cast no shadow: one behind her head must not shine through it
     od += sqrt(sTint) * uMX.rgb * E * (sOcc * 0.31830989 * saturate((nlr + 0.6) / 2.56)) * sh;
   #elif defined(VJ_FOLIAGE)
     float bk = saturate(-ng), hz = pow(saturate(dot(sV, -normalize(L + sNg * 0.25))), 5.0);

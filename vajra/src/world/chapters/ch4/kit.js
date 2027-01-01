@@ -5,7 +5,7 @@ import { at, ctx } from './plan.js';
 
 const V3 = THREE.Vector3, UP = new V3(0, 1, 0), full = (id) => (id.includes('/') ? id : id.startsWith('cliff_') ? 'nature_cliffs/' + id : 'kit_temple/' + id), lerp = (a, b, t) => a + (b - a) * t;
 /** The stone they built with up here: cold grey, close-grained, cut by hand. */
-export const STONE = { triplanar: true, color: [2.05, 2.12, 2.25], normalScale: 1.25, macro: 0.5, detail: 0.35 };
+export const STONE = { triplanar: true, color: [2.05, 2.12, 2.25], normalScale: 1.25, macro: 0.5, detail: 0.35, dust: 0.3, dirtColor: [0.40, 0.42, 0.46] };
 export const rgb = (r, g, b) => new THREE.Color().setRGB(r, g, b);
 
 // ---------------------------------------------------------------------------------------------------------------- one dressed block: a warped box with chamfers. Topology is worked out once.
@@ -19,6 +19,7 @@ const TOPO = (() => {
   return { V, faces: faces.map((f) => ({ ...f, tris: [tri(f.q[0], f.q[1], f.q[2]), tri(f.q[0], f.q[2], f.q[3])] })), rest };
 })();
 
+const SIDES = [[[1, 0, 0], [0, 1, 0], [0, 0, 1]], [[-1, 0, 0], [0, 0, 1], [0, 1, 0]], [[0, 1, 0], [0, 0, 1], [1, 0, 0]], [[0, 0, 1], [1, 0, 0], [0, 1, 0]], [[0, 0, -1], [0, 1, 0], [1, 0, 0]]];
 /** Collects blocks, gives one mesh. Vertex colour is wear data for the kit materials: occlusion, worn edge, dirt. */
 export class Masonry {
   constructor(r) { this.r = r; this.P = []; this.N = []; this.C = []; this.I = []; this.S = []; this.n = 0; }
@@ -37,8 +38,14 @@ export class Masonry {
     for (const t of TOPO.rest) I.push(base + t[0], base + t[1], base + t[2]); this.n++;
   }
   geometry() { const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(this.P, 3)); g.setAttribute('normal', new THREE.Float32BufferAttribute(this.N, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(this.C, 4)); const uv = new Float32Array(this.P.length / 3 * 2); for (let i = 0; i < uv.length / 2; i++) { uv[i * 2] = this.P[i * 3] + this.P[i * 3 + 2]; uv[i * 2 + 1] = this.P[i * 3 + 1]; } g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(this.I); return g; }
-  /** What throws its shadow once nobody stands near enough to see a chamfer in it: a plain box for every block, ten triangles instead of fifty. */
-  plain() { const { S } = this, n = S.length / 8, P = new Float32Array(n * 24), I = new Uint32Array(n * 30), F = [0, 4, 5, 0, 5, 1, 2, 3, 7, 2, 7, 6, 0, 2, 6, 0, 6, 4, 1, 5, 7, 1, 7, 3, 4, 6, 7, 4, 7, 5]; for (let i = 0; i < n; i++) { const [x, y, z, hx, hy, hz, rx, rz] = S.slice(i * 8, i * 8 + 8); for (let c = 0; c < 8; c++) { const a = (c & 1 ? 1 : -1) * hx, b = (c & 4 ? 1 : -1) * (hy - 0.012), d = (c & 2 ? 1 : -1) * (hz - 0.012); P.set([x + a * rx - d * rz, y + b, z + a * rz + d * rx], (i * 8 + c) * 3); } for (let k = 0; k < 30; k++) I[i * 30 + k] = i * 8 + F[k]; } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.BufferAttribute(P, 3)); g.setIndex(new THREE.BufferAttribute(I, 1)); g.computeVertexNormals(); g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(n * 16), 2)); g.computeBoundingSphere(); return g; }
+  /** What stands in for the work once nobody is near enough to see a chamfer in it: a plain box for every block, ten triangles instead of fifty. */
+  plain() {
+    const { S } = this, n = S.length / 8, P = new Float32Array(n * 60), N = new Float32Array(n * 60), C = new Float32Array(n * 80), I = new Uint32Array(n * 30);
+    for (let i = 0, v = 0, t = 0; i < n; i++) { const [x, y, z, hx, hy, hz, rx, rz] = S.slice(i * 8, i * 8 + 8); for (const [A, B, D] of SIDES) { // normal, then two edges whose cross product it is
+      const nx = A[0] * rx - A[2] * rz, nz = A[0] * rz + A[2] * rx, top = A[1] > 0, b = v; for (const [p, q] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) { const a = (A[0] + B[0] * p + D[0] * q) * (hx - 0.006), h = (A[1] + B[1] * p + D[1] * q) * (hy - 0.006), d = (A[2] + B[2] * p + D[2] * q) * (hz - 0.006); P.set([x + a * rx - d * rz, y + h, z + a * rz + d * rx], v * 3); N.set([nx, A[1], nz], v * 3); C.set(top ? [0.95, 0.12, 0.14, 1] : [h < 0 ? 0.56 : 0.76, 0.35, h < 0 ? 0.32 : 0.2, 1], v * 4); v++; }
+      I.set([b, b + 1, b + 2, b, b + 2, b + 3], t); t += 6; } }
+    const g = new THREE.BufferGeometry(), uv = new Float32Array(n * 40); for (let i = 0; i < n * 20; i++) { uv[i * 2] = P[i * 3] + P[i * 3 + 2]; uv[i * 2 + 1] = P[i * 3 + 1]; } for (const [k, a, w] of [['position', P, 3], ['normal', N, 3], ['color', C, 4], ['uv', uv, 2]]) g.setAttribute(k, new THREE.BufferAttribute(a, w)); g.setIndex(new THREE.BufferAttribute(I, 1)); g.computeBoundingSphere(); return g;
+  }
 }
 
 export class Kit {
@@ -68,12 +75,12 @@ export class Kit {
   tufts(x, z, n = 4, r = 0.9, y) { const R = this.r; for (let i = 0; i < n; i++) { const a = R() * 6.283, d = r * Math.sqrt(R()); this.at('nature/' + R.pick(['grass_dry_a', 'grass_dry_b', 'grass_dry_a', 'shrub_dry_b']), x + Math.cos(a) * d, z + Math.sin(a) * d, R() * 6.283, y, { scale: 0.55 + R() * 0.6, sink: 0.02, collide: false, castShadow: false, tint: [0.72, 0.74, 0.78] }); } }
   cairn(x, z, s = 1, y) { const R = this.r; return this.at('kit_baori/cairn', x, z, R() * 6.283, y, { scale: [s * (0.9 + R() * 0.2), s * (0.9 + R() * 0.25), s * (0.9 + R() * 0.2)], sink: 0.04 }); }
   /** Clay lamps set down by hand, some of them still burning. */
-  lamps(x, z, n = 4, r = 0.4, { y, lit = 0.6, s = 1.7 } = {}) { const R = this.r; for (let i = 0; i < n; i++) { const a = i / n * 6.283 + R() * 0.9, d = r * (0.3 + 0.7 * R()); this.at('kit_temple/diya', x + Math.cos(a) * d, z + Math.sin(a) * d, R() * 6.283, y, { scale: s * (0.9 + 0.3 * R()), tint: [1, 1, 1], lamps: R() < lit, collide: false }); } }
+  lamps(x, z, n = 4, r = 0.4, { y, lit = 0.6, s = 1.7, light = true } = {}) { const R = this.r; for (let i = 0; i < n; i++) { const a = i / n * 6.283 + R() * 0.9, d = r * (0.3 + 0.7 * R()); this.at('kit_temple/diya', x + Math.cos(a) * d, z + Math.sin(a) * d, R() * 6.283, y, { scale: s * (0.9 + 0.3 * R()), tint: [1, 1, 1], lamps: R() < lit && light, collide: false }); } }
 
   // ---------------------------------------------------------------------------------------------------------- built things
   mesh(geo, mat, { name, shadow = true, rt = true, pos } = {}) { const m = new THREE.Mesh(geo, mat); m.castShadow = shadow; m.receiveShadow = true; if (name) m.name = name; if (pos) m.position.set(...pos); if (!rt) m.userData.noRT = true; this.W.add(m); return m; }
   /** Masonry as a mesh. Near by it throws its own shadow, from further off that of plain boxes (see `shades`). */
-  masonry(M, name) { const m = this.mesh(M.geometry(), this.stone, { name }), c = new THREE.Mesh(M.plain(), m.material); c.name = name + ' shade'; c.layers.set(3); c.castShadow = true; c.receiveShadow = false; c.userData.noRT = true; m.geometry.computeBoundingSphere(); this.W.add(c); (ctx.shades ||= []).push([m, c]); this.blocks += M.n; return m; }
+  masonry(M, name) { const m = this.mesh(M.geometry(), this.stone, { name }), c = new THREE.Mesh(M.plain(), m.material); c.name = name + ' shade'; c.layers.set(3); c.castShadow = c.receiveShadow = true; c.userData.noRT = true; m.geometry.computeBoundingSphere(); this.W.add(c); (ctx.shades ||= []).push([m, c]); this.blocks += M.n; return m; }
   get stone() { return this.G.mat?.get?.('granite_dark', { use: 'ch4stone', ...STONE }) || new THREE.MeshStandardMaterial({ color: 0x7c776e }); }
   solid(geo, matrix, o = {}) { return this.G.physics?.addStatic?.(geo, matrix, { surface: 'stone', chapter: 4, ...o }); }
   /** A box in a frame: s0..s1 along, u0..u1 across, y0..y1. */
@@ -101,5 +108,10 @@ export class Kit {
   }
 }
 export { lerp };
-/** Which of the two throws the shadow, decided by how near the camera is. The renderer hands out its depth material to what throws one at first sight, so the pair shares it. */
-export function shades(cam) { for (const [m, c] of ctx.shades || []) { const s = m.geometry.boundingSphere, near = s.center.distanceTo(cam.position) < s.radius + 11; if (m.castShadow === near && c.castShadow !== near) continue; m.castShadow = near; c.castShadow = !near; const d = m.customDepthMaterial || c.customDepthMaterial; if (d) m.customDepthMaterial = c.customDepthMaterial = d; } }
+/** Which of the two throws the shadow (from eleven metres on the plain one) and which is seen (from 42). The renderer hands out its depth material to what throws one at first sight, so the pair shares it. */
+export function shades(cam) {
+  for (const p of ctx.shades || []) {
+    const [m, c] = p, s = m.geometry.boundingSphere, d = s.center.distanceTo(cam.position) - s.radius, near = d < 11, far = d > (p.far ? 40 : 42); if (far !== !!p.far) { p.far = far; m.layers.set(far ? 3 : 0); c.layers.set(far ? 0 : 3); }
+    if (m.castShadow === near && c.castShadow !== near) continue; m.castShadow = near; c.castShadow = !near; const k = m.customDepthMaterial || c.customDepthMaterial; if (k) m.customDepthMaterial = c.customDepthMaterial = k;
+  }
+}

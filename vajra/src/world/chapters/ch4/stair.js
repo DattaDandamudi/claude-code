@@ -40,7 +40,7 @@ function skirt(K, i, s0, s1, u, n, { s = 1, big = 0.45, r = 1.1 } = {}) { for (l
 function foot(K) {
   flank(K, 0, 7.5, 10.2, 'cliff_c', { s: [0.95, 0.9, 1], turn: -0.25 }); flank(K, 0, 18, 10.6, 'cliff_a', { s: [1, 1.05, 1], turn: 0.12 });
   flank(K, 0, 5, -12.4, 'cliff_d', { s: [1, 0.95, 1], turn: 0.3 }); flank(K, 0, 13.8, -9.6, 'cliff_c', { s: [0.9, 0.82, 1], turn: 0.1 }); flank(K, 0, 22.5, -10.8, 'cliff_b', { s: [1, 1.2, 1], turn: -0.2 });
-  { const [x, z] = spot(0, 1.2, 4.3); K.cairn(x, z, 1.15); } { const [x, z] = spot(0, 1.0, -4.5); K.cairn(x, z, 0.8); K.lamps(x + 0.7, z + 0.5, 4, 0.35, { lit: 0.8 }); }
+  { const [x, z] = spot(0, 1.2, 4.3); K.cairn(x, z, 1.15); } { const [x, z] = spot(0, 1.0, -4.5); K.cairn(x, z, 0.8); K.lamps(x + 0.7, z + 0.5, 4, 0.35, { lit: 0.8, light: { color: { kelvin: 2650 }, intensity: 0.6 } }); /* the plain lamp colour painted the whole foot of the stair red */ }
   { const [x, z] = spot(0, 12.9, 2.9); K.cairn(x, z, 0.8, 15.0); } { const [x, z] = spot(0, 24.6, 3.0); K.cairn(x, z, 1.05, 17.7); K.lamps(x - 0.9, z + 0.3, 3, 0.25, { y: 17.71, lit: 1 }); }
   skirt(K, 0, 3, 19, 4.9, 4); skirt(K, 0, 3, 19, -4.9, 4); skirt(K, 0, -3, 1, 7.5, 2); for (const [s, u, k] of [[14, 6.0, 1], [6, -6.4, 0.9]]) { const [x, z] = spot(0, s, u); K.scree(x, z, k); }
 }

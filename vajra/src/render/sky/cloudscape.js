@@ -34,11 +34,11 @@ export const LOOKS = {
   ch2_depths: { cover: 0, type: 0.3, base: 2200, top: 3000, cirrus: 0.30, veil: 0.05, ripple: 0, under: 6.5, far: 9, glow: 1 },
   ch3_night: { at: [-283, -2449], cover: 0.42, type: 0.26, base: 2400, top: 3500, scale: 3400, weather: 15000, sigma: 0.0060, erode: 0.52, amb: 0.7, torn: 0.7, cirrus: 0.18, veil: 0.15, shadow: 0.45, drift: 5, far: 20 },
   ch3_forge: { cover: 0.60, type: 0.22, base: 2400, top: 3500, scale: 3800, weather: 15000, sigma: 0.0060, erode: 0.46, torn: 0.7, cirrus: 0.18, veil: 0.15, shadow: 0.3, drift: 4, far: 20 },
-  ch4_climb: { cover: 0.74, type: 0.7, base: 470, top: 1500, scale: 2300, weather: 9000, sigma: 0.013, erode: 0.55, torn: 0.8, vortex: 0.75, wall: 150, eye: 120, deck: 11000, spin: 3.2, drift: 0.5, cirrus: 0.1, veil: 0.2, dim: 0.55, far: 9, flash: 5, horizon: 0.5, amb: 1.4 },
-  ch4_storm: { cover: 0.93, type: 0.8, base: 440, top: 1700, scale: 2300, weather: 9000, sigma: 0.016, erode: 0.52, torn: 0.75, vortex: 1, wall: 190, eye: 110, deck: 10000, spin: 5.2, drift: 0.35, cirrus: 0, veil: 0, dim: 0.45, far: 9, flash: 16, horizon: 0.9, amb: 1.6 },
+  ch4_climb: { cover: 0.74, type: 0.7, base: 470, top: 1500, scale: 2300, weather: 9000, sigma: 0.013, erode: 0.55, torn: 0.8, vortex: 0.75, wall: 150, eye: 120, deck: 11000, spin: 3.2, drift: 0.5, cirrus: 0.1, veil: 0.2, dim: 0.30, far: 7, flash: 5, horizon: 0.5, amb: 2.2 },
+  ch4_storm: { cover: 0.93, type: 0.8, base: 440, top: 1700, scale: 2300, weather: 9000, sigma: 0.016, erode: 0.52, torn: 0.75, vortex: 1, wall: 190, eye: 110, deck: 10000, spin: 5.2, drift: 0.35, cirrus: 0, veil: 0, dim: 0.34, far: 8, flash: 16, horizon: 0.9, amb: 1.8 },
   ch4_yawn: { cover: 1.0, type: 0.85, base: 400, top: 1800, scale: 2300, weather: 9000, sigma: 0.021, erode: 0.46, torn: 0.7, vortex: 1.15, wall: 210, eye: 190, deck: 8500, spin: -7.5, drift: 0.2, cirrus: 0, veil: 0, dim: 0.35, far: 7, flash: 7, horizon: 1.4, amb: 3.0, cool: 0 },
   ch4_sandhya: { cover: 0.80, type: 0.7, base: 560, top: 1700, scale: 2500, weather: 9000, sigma: 0.022, erode: 0.58, torn: 0.75, vortex: 0.7, wall: 110, eye: 420, deck: 9000, open: 0.62, spin: 2.2, drift: 0.35, under: 6, glow: 0.85, amb: 1.2, cool: 1, cirrus: 0.45, veil: 0.1, shafts: 0.6, dim: 0.8, far: 8 },
-  ch4_release: { cover: 0.50, type: 0.64, base: 900, top: 3100, scale: 4000, weather: 17000, sigma: 0.024, erode: 0.46, torn: 0.5, drift: 2.5, cirrus: 0.2, veil: 0.2, shadow: 0.7, shafts: 1, far: 9, bow: 1 },
+  ch4_release: { cover: 0.46, type: 0.68, base: 900, top: 3300, scale: 4000, weather: 17000, sigma: 0.030, erode: 0.46, torn: 0.5, drift: 2.5, cirrus: 0.15, veil: 0.05, shadow: 0.7, shafts: 1, far: 9, bow: 1 },
   credits: { cover: 0.36, type: 0.62, base: 1300, top: 3000, scale: 4200, weather: 17000, sigma: 0.030, erode: 0.46, torn: 0.25, drift: 2.5, cirrus: 0.3, veil: 0.12, shadow: 0.7, shafts: 0.4, far: 9, bow: 0.25 },
 };
 for (const k in LOOKS) LOOKS[k] = { ...D, ...LOOKS[k] };

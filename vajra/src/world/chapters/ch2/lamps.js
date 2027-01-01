@@ -45,7 +45,7 @@ export async function lampPlan(G, ctx) {
   // the great diamond of each open wall: flights 0 / +-5 / +-10 / +-5 / 0 from the rim to the last ledge
   for (const s of ['W', 'E', 'S']) for (const [t, us] of DIA) for (const u of us) flightLamps(L, 'dia' + s, t, s, u, { top: !(s === 'S' && t === 0) });
   // the way: first flight, then a lamp wherever the road turns
-  flightLamps(L, 'way', 0, 'S', 0, { every: 4, from: 4 }); for (const a of [-1, 1]) for (let i = 0; i < 4; i++) { const x = a * (2.15 + 0.12 * (i % 2)), z = -145.6 - i * 1.25; L.add('way', x, (G.world.terrain?.heightAt?.(x, z) ?? 0) + 0.02, z, { I: 0.9, s: 2.6 }); }
+  flightLamps(L, 'way', 0, 'S', 0, { every: 4, from: 4 }); for (const a of [-1, 1]) for (let i = 0; i < 4; i++) { const x = a * (2.15 + 0.12 * (i % 2)), z = -145.6 - i * 1.25; L.add('way', x, ctx.top ? ctx.top(x, z) + 0.045 : 0.06, z, { I: 0.9, s: 2.6 }); }
   // garlands along the lips of the ledges, whole rows with the flights left open; they answer one wall at a time
   const open = (tier, s) => (u) => MODULES.some((m) => m.kind === 'F' && m.side === s && m.tier === tier && Math.abs(m.u - u) < 0.95); // where a flight of the next tier starts down
   for (const s of ['W', 'E']) for (const l of [1, 3, 5]) { const h = wallD(l) - 1.6; ledgeRow(L, 'rows' + s, l, s, -h, h, 1.62, { skip: open(l, s), glowEvery: 99 }); }

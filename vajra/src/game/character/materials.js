@@ -4,9 +4,9 @@
 import * as THREE from 'three';
 const RULES = [
   [/eye|cornea|sclera|iris/i, 'eye', { wet: 0, snow: 0, dust: 0, specular: 1.1, instanceVar: 0, macro: 0, detail: 0 }],
-  [/teeth|tooth|tongue|gum|mouth/i, 'mouth', { wet: 0, snow: 0, dust: 0, specular: 1.2, instanceVar: 0, macro: 0, detail: 0 }],
-  [/lash|brow/i, 'hair', { surface: 'hair', scatter: [0.12, 0.1, 0.08], translucencyAmount: 0.15, wet: 0.4, snow: 0, dust: 0, macro: 0, detail: 0, instanceVar: 0 }],
-  [/hair|braid|plait/i, 'hair', { surface: 'hair', scatter: [0.17, 0.135, 0.11], translucencyAmount: 0.5, wet: 1.1, snow: 0.06, dust: 0.035, macro: 0, detail: 0, instanceVar: 0 }],
+  [/teeth|tooth|tongue|gum|mouth/i, 'mouth', { wet: 0, snow: 0, dust: 0, ao: 0.3, specular: 1.2, instanceVar: 0, macro: 0, detail: 0 }],
+  [/lash|brow/i, 'hair', { surface: 'hair', scatter: [0.08, 0.065, 0.055], translucencyAmount: 0.15, wet: 0.4, snow: 0, dust: 0, macro: 0, detail: 0, instanceVar: 0 }],
+  [/hair|braid|plait/i, 'hair', { surface: 'hair', scatter: [0.17, 0.135, 0.11], translucencyAmount: 0.5, wet: 1.1, snow: 0.06, dust: 0.006, macro: 0, detail: 0, instanceVar: 0 }],
   [/skin|face|body|head|hand|foot|feet|arm(?!l)|leg/i, 'skin', { surface: 'skin', scatter: [1, 0.45, 0.3], scatterAmount: 0.62, wet: 1, dust: 0.5, snow: 0, detail: 0.55, detailScale: 15, specular: 0.72, instanceVar: 0 }],
   [/scarf|uttariya|silk/i, 'cloth', { surface: 'cloth', sheen: [0.10, 0.11, 0.16], sheenRoughness: 0.42, translucency: [0.75, 0.8, 1], translucencyAmount: 0.34, wet: 1, dust: 0.6, snow: 0.4, detail: 0.25, detailScale: 30, instanceVar: 0 }],
   [/cloth|cotton|antariya|skirt|dhoti|sash|wrap|fabric|choli|linen|weave/i, 'cloth', { surface: 'cloth', sheen: [0.11, 0.075, 0.04], sheenRoughness: 0.5, translucency: [1, 0.75, 0.45], translucencyAmount: 0.2, wet: 1, dust: 0.75, snow: 0.4, detail: 0.3, detailScale: 24, instanceVar: 0 }],
@@ -25,10 +25,13 @@ export function pores() {
   const t = (_pores = new THREE.DataTexture(d, n, n, THREE.RGBAFormat)); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.name = 'skin_pores'; t.needsUpdate = true; return t;
 }
 
+/** The mouth carries shade baked with the lips shut, far too dark for the teeth once she speaks. Lifted once per geometry. */
+function parted(g) { const c = g.attributes.color; if (!c || g.userData.parted) return; g.userData.parted = true; for (let i = 0; i < c.count; i++) c.setXYZ(i, c.getX(i) ** 0.42, c.getY(i) ** 0.46, c.getZ(i) ** 0.48); c.needsUpdate = true; }
+
 export default class CharacterMaterials {
   constructor(G, root, over = {}) {
     this.G = G; this.list = []; this.dust = 0.12; this.wet = 0; this.sweat = 0; this.t = 0; const seen = new Set();
-    root.traverse((o) => { if (!o.isMesh) return; o.castShadow = o.receiveShadow = true; for (const m of [].concat(o.material)) { if (!m || seen.has(m) || !m.isMeshStandardMaterial) continue; seen.add(m); const r = RULES.find(([q]) => q.test(m.name)) || RULES.find(([q]) => q.test(o.name)); const kind = r ? r[1] : DEFAULT[0], opts = { ...(r ? r[2] : DEFAULT[1]), ...(over[kind] || {}) }; if (kind === 'skin') opts.detailMap ||= pores(); if (kind === 'eye') { m.roughness = Math.min(m.roughness, 0.12); if (m.name === 'arani_eye') { opts.surface = 'eye'; opts.specular = 0.7; } } /* the lens shader needs her polar eye map */ if (/lash|brow/i.test(m.name) && m.map && !m.alphaTest) m.alphaTest = 0.35;
+    root.traverse((o) => { if (!o.isMesh) return; o.castShadow = o.receiveShadow = true; for (const m of [].concat(o.material)) { if (!m || seen.has(m) || !m.isMeshStandardMaterial) continue; seen.add(m); const r = RULES.find(([q]) => q.test(m.name)) || RULES.find(([q]) => q.test(o.name)); const kind = r ? r[1] : DEFAULT[0], opts = { ...(r ? r[2] : DEFAULT[1]), ...(over[kind] || {}) }; if (kind === 'skin') opts.detailMap ||= pores(); if (kind === 'mouth') parted(o.geometry); if (kind === 'eye') { m.roughness = Math.min(m.roughness, 0.12); if (m.name === 'arani_eye') { opts.surface = 'eye'; opts.specular = 0.7; } } /* the lens shader needs her polar eye map */ if (/lash|brow/i.test(m.name) && m.map && !m.alphaTest) m.alphaTest = 0.35;
       if (m.transparent && m.map && kind !== 'eye' && !/cornea|glass/i.test(m.name)) { m.transparent = false; m.alphaTest = Math.max(m.alphaTest, 0.4); m.depthWrite = true; } // cut-outs belong in the G-buffer, TAA smooths the edge
       try { G.mat?.patch?.(m, { ...(m.userData.vj || {}), ...opts }); } catch (e) { console.warn('[character] material', m.name, e.message); } this.list.push({ m, kind, dust: opts.dust ?? 0.3, wet: opts.wet ?? 1, rough: m.roughness }); } });
   }

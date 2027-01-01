@@ -19,6 +19,8 @@ class Track {
 }
 class Lying { // stands in for the spine of the fight: writes position, girth and frame of 361 stations
   constructor(track) { this.track = track; this.gone = 0; this.breath = 0; this.fresh = true; this.a = new V3(); this.b = new V3(); this.t = new V3(); this.x = new V3(); this.u = new V3(); this.m = new THREE.Matrix4(); this.q = new THREE.Quaternion(); this.pq = new THREE.Quaternion(); }
+  /** Deep in the rock: throws no shadow and is never seen. */
+  buried(s) { const q = this.gone - s; return q < -6 || q > this.track.L + 6; }
   sample(alpha, D) {
     const W = SAMPLES * 4, T = this.track; if (!this.fresh) D.copyWithin(W * 2, 0, W * 2); this.pq.identity();
     for (let i = 0; i < SAMPLES; i++) {

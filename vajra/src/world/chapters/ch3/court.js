@@ -36,7 +36,8 @@ export function court(K, ctx) {
   // ---- the two alleys beside the forge front are walled up, in a hurry, with whatever lay about
   for (const s of S) { K.run('wall_3', [s * 15.2, -338.4], [s * 21.4, -338.4], y, [0, 1], { tint: K.stone(0.1, 0.1) }); K.run('parapet_3', [s * 15.2, -338.4], [s * 21.4, -338.4], y + 4.5, [0, 1], { skip: (i) => i === (s > 0 ? 0 : 1) }); K.rubble(s * 18.6, -337.2, y, 5, 1.0, { s: 0.6 }); }
   const bowl = (x, yy, z, o = {}) => { K.p('kit_baori/lamp_pillar', x, yy, z, 0, { scale: [1.1, 0.62, 1.1], tint: [0.27, 0.58, 1.05] }); ctx.fires.push({ pos: [x, yy + 2.05, z], cell: K.tag, ...o }); };
-  bowl(-8.6, y, -335.6, { I: 24, priority: 5 }); bowl(8.6, y, -335.6, { I: 24, priority: 5 }); // these two show her where to go, so they light their wall from wherever she stands K.tag = 'court'; bowl(-12.2, y, -283.0, { I: 16, size: 1.1 });
+  bowl(-8.6, y, -335.6, { I: 24, priority: 20, cell: 'beacon' }); bowl(8.6, y, -335.6, { I: 24, priority: 20, cell: 'beacon' }); // these two show her where to go, so they light their wall from wherever she stands
+  K.tag = 'court'; bowl(-12.2, y, -283.0, { I: 16, size: 1.1 });
 }
 
 /** Slag from both halls runs along the foot of the forge front and under the great stair. Curbs are low enough to step over. */

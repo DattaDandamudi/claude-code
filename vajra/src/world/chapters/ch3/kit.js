@@ -3,13 +3,13 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { makeRng } from '../../../core/rng.js';
 
-const full = (id) => (id.includes('/') ? id : 'kit_temple/' + id), LAMP = { color: { kelvin: 2100 } }, FLOORS = ['floor_3a', 'floor_3a', 'floor_3b', 'floor_3a', 'floor_3c'];
+const full = (id) => (id.includes('/') ? id : 'kit_temple/' + id), LAMP = { color: { kelvin: 2100 } }, FAIR = [[/^(plinth|beam)/, 0.56], [/^floor/, 0.55], [/^ceiling/, 0.85], [/^(wall|roof|parapet|stair_grand|bracket|pillar_(?!yali))/, 0.74]], FLOORS = ['floor_3a', 'floor_3a', 'floor_3b', 'floor_3a', 'floor_3c'];
 export class Kit {
   /** cells, tag: which part of the temple this belongs to, see cells.js */
   constructor(G, seed, cells = null, tag = '') { this.G = G; this.W = G.world; this.T = G.world.terrain; this.r = makeRng(seed); this.cells = cells; this.tag = tag; }
   /** Stone is never one colour: +-k in value, a little in hue. soot darkens. */
   stone(k = 0.1, soot = 0) { const r = this.r, v = (1 + (r() * 2 - 1) * k) * (1 - soot), h = (r() * 2 - 1) * 0.03; return [v * (1 + h), v, v * (1 - h)]; }
-  p(id, x, y, z, rotY = 0, o = {}) { if (o.lamps === true) o = { ...o, lamps: LAMP }; const h = this.W.place(full(id), { pos: [x, y, z], rotY, tint: this.stone(), ...o }); this.cells?.add(h, this.tag); return h; }
+  p(id, x, y, z, rotY = 0, o = {}) { if (o.lamps === true) o = { ...o, lamps: LAMP }; const d = !o.detail && FAIR.find(([q]) => q.test(id)); if (d) o = { ...o, detail: d[1] }; /* masonry by the hundred: on to the next level a little sooner than a spire or a statue (see lodgen.js) */ const h = this.W.place(full(id), { pos: [x, y, z], rotY, tint: this.stone(), ...o }); this.cells?.add(h, this.tag); return h; }
   /** Everything placed in fn belongs to another cell. */
   as(tag, fn) { const t = this.tag; this.tag = tag; try { return fn(); } finally { this.tag = t; } }
   light(o) { const l = this.W.light(o); this.cells?.add(l, this.tag); return l; }

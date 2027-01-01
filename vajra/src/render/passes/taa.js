@@ -35,8 +35,8 @@ void main() {
     vec3 wp = worldPosFromLinear((vec2(cn) + 0.5) * uRes.zw, zn); float ze = -(uPrevView * vec4(wp, 1.0)).z; vec2 pp = (huv - uJitter.zw) * uRes.xy - 0.5; ivec2 ip = ivec2(floor(pp)); float zp = 0.0;
     for (int i = 0; i < 4; i++) zp = max(zp, texelFetch(tDepthPrev, clamp(ip + ivec2(i & 1, i >> 1), ivec2(0), hi), 0).r);
     float dis = saturate((ze - zp) / (ze * 0.04 + 0.05) - 0.5); if (zn > uClip.y * 0.9) dis *= 0.5; if (uReset > 0.25) dis = 0.0;
-    // variance box: roomy when still, tight in motion or when uncovered
-    float g = mix(1.7, 0.95, saturate(px * 0.5 + dis + react)); vec3 e = sd * g + 0.0015 * m1.x; vec3 lo = min(m1 - e, cur), hh = max(m1 + e, cur), cc = 0.5 * (lo + hh), he = 0.5 * (hh - lo) + 1e-5, v = hc - cc, a = abs(v / he); float ma = max(a.x, max(a.y, a.z));
+    // variance box: roomy when still, tight in fast motion or when uncovered. At a walk a line thinner than a pixel, a far stair tread, is missing from most frames: a box closed at once would cut it into dashes
+    float g = mix(1.7, 0.95, saturate(px * 0.14 + dis + react)); vec3 e = sd * g + 0.0015 * m1.x; vec3 lo = min(m1 - e, cur), hh = max(m1 + e, cur), cc = 0.5 * (lo + hh), he = 0.5 * (hh - lo) + 1e-5, v = hc - cc, a = abs(v / he); float ma = max(a.x, max(a.y, a.z));
     vec3 hcl = ma > 1.0 ? cc + v / ma : hc; float cut = saturate((ma - 1.0) * 0.6);
     N *= 1.0 - 0.85 * dis; N = mix(N, min(N, 4.0), cut * saturate(px * 0.4)); N = mix(N, min(N, 5.0), react); N = min(N, mix(uMaxN, 9.0, saturate(px / 24.0)));
     // luminance-stable blending: little weight for a sample that disagrees with a calm history

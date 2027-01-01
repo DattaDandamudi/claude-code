@@ -5,11 +5,11 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 const VERT = 'attribute float aF; varying vec4 vSandF;\n', FRAG = `varying vec4 vSandF;
 float sdH(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float sdN(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(sdH(i), sdH(i + vec2(1, 0)), f.x), mix(sdH(i + vec2(0, 1)), sdH(i + vec2(1, 1)), f.x), f.y); }
-`, CUT = ` { vec2 sq = vSandF.xz + vSandF.y * 0.7; float big = sdN(sq * 1.7) * 0.5 + sdN(sq * 5.3) * 0.3 + sdN(sq * 17.0) * 0.2, grain = mix(sdH(floor(sq * 260.0)), sdH(gl_FragCoord.xy), smoothstep(2.5, 7.0, length(vSandF.xyz - cameraPosition))); if (vSandF.w < 0.10 + 0.34 * big + 0.42 * grain * grain) discard; }\n`;
-function wrap(m) {
+`, CUT = ` { vec2 sq = vSandF.xz + vSandF.y * 0.7; float big = sdN(sq * 1.7) * 0.5 + sdN(sq * 5.3) * 0.3 + sdN(sq * 17.0) * 0.2, grain = mix(sdH(floor(sq * 260.0)), sdH(gl_FragCoord.xy), smoothstep(2.5, 7.0, length(vSandF.xyz - cameraPosition))); if (vSandF.w < 0.10 + 0.34 * big + 0.42 * grain * grain) discard; }\n`, WET = ` { vec2 sq = vSandF.xz; if (vSandF.w < 0.08 + 0.42 * sdN(sq * 1.3) + 0.22 * sdN(sq * 3.7) + 0.08 * sdN(sq * 11.0) + 0.03 * sdN(sq * 37.0)) discard; }\n`; // water ends on a line, sand does not
+function wrap(m, wet) {
   const prev = m.onBeforeCompile, key = m.customProgramCacheKey, main = /void\s+main\s*\(\s*(void)?\s*\)\s*\{/;
-  m.__sand = m.onBeforeCompile = function (sh, r) { prev?.call(m, sh, r); if (sh.vertexShader.includes('vSandF')) return; sh.vertexShader = sh.vertexShader.replace(main, (q) => VERT + q + '\n  vSandF = vec4(position, aF);\n'); sh.fragmentShader = sh.fragmentShader.replace(main, (q) => FRAG + q + '\n' + CUT); };
-  m.customProgramCacheKey = function () { return (key ? key.call(m) : '') + '|ch2sand'; }; m.needsUpdate = true;
+  m.__sand = m.onBeforeCompile = function (sh, r) { prev?.call(m, sh, r); if (sh.vertexShader.includes('vSandF')) return; sh.vertexShader = sh.vertexShader.replace(main, (q) => VERT + q + '\n  vSandF = vec4(position, aF);\n'); sh.fragmentShader = sh.fragmentShader.replace(main, (q) => FRAG + q + '\n' + (wet ? WET : CUT)); };
+  m.customProgramCacheKey = function () { return (key ? key.call(m) : '') + (wet ? '|ch2wet' : '|ch2sand'); }; m.needsUpdate = true;
 }
 const grid = (nu, nv, f) => {
   const P = [], U = [], F = [], I = [], o = {}; for (let j = 0; j <= nv; j++) for (let i = 0; i <= nu; i++) { f(i / nu, j / nv, o); P.push(o.x, o.y, o.z); U.push(o.u, o.v); F.push(o.f); }
@@ -31,7 +31,7 @@ export class Sand {
   /** Standing water in the hollows of a floor: a level sheet, so the unevenness of the slabs draws its edge, and the grains the rest. */
   puddle(x, z, rx, rz, rot, y) { return this.blot(x, z, rx, rz, 0, rot, () => y); }
   mesh(K, name, color = [0.92, 0.78, 0.66], wet = false) {
-    if (!this.parts.length) return null; const g = mergeGeometries(this.parts), M = K.G.mat, c = new THREE.Color().setRGB(...color), m = wet ? M?.patch?.(new THREE.MeshStandardMaterial({ name: name, color: c, roughness: 0.05 }), { kit: false, macro: 0, detail: 0, wet: 0, dust: 0, snow: 0, instanceVar: 0, specular: 0.55, flag: 3 }) : M?.get?.('dust_ground', { vUp: true, color: c, kit: false, unique: true }); const mat = m || new THREE.MeshStandardMaterial({ color: 0x8a6f58 }); wrap(mat);
-    const o = K.mesh(g, mat, { shadow: false }); o.name = name; o.onBeforeRender = () => { if (mat.onBeforeCompile !== mat.__sand) wrap(mat); }; g.computeBoundingSphere(); return o;
+    if (!this.parts.length) return null; const g = mergeGeometries(this.parts), M = K.G.mat, c = new THREE.Color().setRGB(...color), m = wet ? M?.patch?.(new THREE.MeshStandardMaterial({ name: name, color: c, roughness: 0.05 }), { kit: false, macro: 0, detail: 0, wet: 0, dust: 0, snow: 0, instanceVar: 0, specular: 0.55, flag: 3 }) : M?.get?.('dust_ground', { vUp: true, color: c, kit: false, unique: true }); const mat = m || new THREE.MeshStandardMaterial({ color: 0x8a6f58 }); wrap(mat, wet);
+    const o = K.mesh(g, mat, { shadow: false }); o.name = name; o.onBeforeRender = () => { if (wet) mat.roughness = K.G.render?.q?.ssr ? 0.05 : 0.42; /* without reflections of the place itself a mirror shows nothing but sky: damp stone then */ if (mat.onBeforeCompile !== mat.__sand) wrap(mat, wet); }; g.computeBoundingSphere(); return o;
   }
 }

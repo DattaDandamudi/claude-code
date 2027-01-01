@@ -19,12 +19,12 @@ export const AIR = {
   ch2_depths: a({ dust: 0.001, mist: 0.055, mistH: 1.5, mistTorn: 1.7, haze: 0.7, fwd: 0.62, indoor: 6, shaft: 3, warm: 0.2, incense: 0.5 }),
   ch3_night: a({ dust: 0.0045, dustH: 8, dustTorn: 0.6, mist: 0.010, mistH: 1.2, haze: 0.5, fwd: 0.6, mix: 0.5, indoor: 7, shaft: 10, warm: 0.15, incense: 0.9 }),
   ch3_forge: a({ dust: 0.0045, dustH: 11, dustTorn: 0.7, haze: 0.6, fwd: 0.6, mix: 0.5, indoor: 7, shaft: 10, warm: 0.3, incense: 0.6 }),
-  ch4_climb: a({ dust: 0.002, dustH: 14, dustTorn: 2.2, mist: 0.012, mistH: 5, mistTorn: 2.4, haze: 0.95, fwd: 0.7, warm: 0.2 }),
+  ch4_climb: a({ dust: 0.002, dustH: 14, dustTorn: 2.2, mist: 0.012, mistH: 5, mistTorn: 2.4, haze: 0.75, fwd: 0.7, warm: 0.2 }),
   ch4_storm: a({ dust: 0.003, dustH: 16, dustTorn: 2.4, mist: 0.010, mistH: 3, mistTorn: 2.4, haze: 1.1, fwd: 0.66, warm: 0.2 }),
   ch4_yawn: a({ dust: 0.004, dustH: 16, dustTorn: 2.4, haze: 1.3, fwd: 0.66, warm: 0.4 }),
-  ch4_sandhya: a({ dust: 0.0025, dustH: 12, mist: 0.025, mistH: 2.5, mistTorn: 2, haze: 1.1, fwd: 0.76, warm: 0.5 }),
+  ch4_sandhya: a({ dust: 0.0018, dustH: 12, mist: 0.022, mistH: 2.5, mistTorn: 2, haze: 0.7, fwd: 0.76, warm: 0.5 }),
   ch4_release: a({ dust: 0.0, mist: 0.018, mistH: 3.5, mistTorn: 1.8, haze: 0.5, fwd: 0.78, warm: 0.2 }),
-  credits: a({ dust: 0.001, mist: 0.016, mistH: 1.6, haze: 0.5, warm: 0.3 }),
+  credits: a({ dust: 0.001, mist: 0.010, mistH: 1.6, haze: 0.25, warm: 0.3 }),
 };
 const smooth = (t) => t * t * (3 - 2 * t);
 export class Air {

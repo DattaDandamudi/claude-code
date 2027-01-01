@@ -1,15 +1,19 @@
 // What the rim of the well hides is not drawn. From inside, the line of sight over the edge climbs: whatever of the neighbours (and of our own forecourt) stays under that line is out.
+// The same for the temple's courts: from the well and its rim they lie behind the edge of their terrace.
 // From outside, one sees the depths only through the opening: pieces whose line of sight meets the ground before the edge are out. Ten times a second, by bounding sphere and always on the safe side;
 // writes the visibility list of the kit batches and the draw layer of loose meshes, never anybody's `visible`.
 import * as THREE from 'three';
 import { CX, CZ } from './plan.js';
 
-const HALF = 30, SAFE = 0.8;
+const HALF = 30, SAFE = 0.8, TERRACE = { z: -268 - CZ, y: 11.7, half: 42 }; // the temple's terrace: natural ground, twelve metres over the rim from hill to hill
 export class Horizon {
   constructor(G) { this.G = G; this.t = 0; this.loose = new WeakMap(); this.off = new Set(); this.eye = new THREE.Vector3(1e9, 0, 0); this.stats = { kits: 0, loose: 0 }; }
   /** Can a sphere be seen from (ex, ey, ez)? Coordinates relative to the middle of the well. */
   sees(ex, ey, ez, x, y, z, r) {
     const dx = x - ex, dz = z - ez, D = Math.hypot(dx, dz); r += SAFE;
+    if (z + r < TERRACE.z && ez > TERRACE.z + 4 && ey < TERRACE.y) { // behind the front edge of the terrace and under the line of sight over it
+      const a = ez - TERRACE.z, n = -dz - r, k = a / n; if (y + r < ey + (TERRACE.y - ey) / k && Math.abs(ex + (dx - r) * k) < TERRACE.half && Math.abs(ex + (dx + r) * k) < TERRACE.half) return false;
+    }
     if (ey < -0.3) { // inside, below the rim
       if (Math.max(Math.abs(ex), Math.abs(ez)) >= HALF || Math.max(Math.abs(x), Math.abs(z)) - r < HALF + 1.5) return true; if (D < r + 0.1) return true;
       const tx = dx > 0 ? (HALF - ex) / dx : dx < 0 ? (-HALF - ex) / dx : 9, tz = dz > 0 ? (HALF - ez) / dz : dz < 0 ? (-HALF - ez) / dz : 9, e = Math.max(0.4, Math.min(tx, tz) * D); return y + r > ey - ey / e * Math.max(e, D - r); // the edge is e metres away

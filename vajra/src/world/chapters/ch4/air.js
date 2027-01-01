@@ -40,12 +40,14 @@ export function places(G) {
 }
 /** One place has its own sky: on the ledge the wind has torn the cloud open and blown the valley clear. Everything else is the mood as it comes. */
 export class Sky {
-  constructor(G) { this.G = G; this.t = 0; this.here = false; }
+  constructor(G) { this.G = G; this.t = 0; this.here = false; this.k = 0; try { this.eye = G.world.light({ type: 'point', pos: [TOP.x - 62, TOP.y + 84, TOP.z - 104], color: [0.62, 0.74, 1], intensity: 0, radius: 340, priority: 5, glow: 0 }); } catch { this.eye = null; } }
   leave() { this.here = false; }
+  /** The eye of the storm stands behind the horns and lights the ring from there: an edge on every stone, a path on the wet floor. In the fight he brings his own. */
+  _eye(dt) { const G = this.G, p = G.player?.pos, want = !p || ctx.released || G.boss?.active || p.z > -500 ? 0 : 1; if (!this.eye || (want === this.k && !want)) return; this.k += Math.max(-dt, Math.min(dt, want - this.k)) * 0.7; if (!want && this.k < 0.004) this.k = 0; this.s = (this.s || 0) + dt; this.eye.set({ intensity: 6800 * this.k * (0.86 + 0.14 * Math.sin(this.s * 0.9) * Math.sin(this.s * 2.3)) }); }
   update(dt) {
-    if ((this.t -= dt) > 0) return; this.t = 0.25; const G = this.G, p = G.player?.pos; if (!p || ctx.released || G.cine?.playing || G.boss?.active) return; const d = Math.hypot(p.x - LEDGE.stand[0], p.z - LEDGE.stand[1]), h = d < (this.here ? 13 : 9) && Math.abs(p.y - LEDGE.y) < 3; if (h === this.here) return; this.set(h, h ? 5 : 8);
+    if (dt > 0) this._eye(dt); if ((this.t -= dt) > 0) return; this.t = 0.25; const G = this.G, p = G.player?.pos; if (!p || ctx.released || G.cine?.playing || G.boss?.active) return; const d = Math.hypot(p.x - LEDGE.stand[0], p.z - LEDGE.stand[1]), h = d < (this.here ? 13 : 9) && Math.abs(p.y - LEDGE.y) < 3; if (h === this.here) return; this.set(h, h ? 5 : 8);
   }
-  set(h, sec) { this.here = h; const G = this.G; G.world?.mood?.('ch4_climb', sec, h ? { fogDensity: 0.0007, haze: 0.06, cloudCover: 0.6, starIntensity: 0.8, moonIntensity: 0.42, storm: 0.2 } : undefined); G.render?.fog?.set?.(h ? { mist: 0, dust: 0, haze: 0.2 } : null, sec); }
+  set(h, sec) { this.here = h; const G = this.G; G.world?.mood?.('ch4_climb', sec, h ? { fogDensity: 0.0003, haze: 0.03, cloudCover: 0.6, starIntensity: 0.8, moonIntensity: 1.6, ambientIntensity: 1.25, storm: 0.2 } : undefined); G.render?.fog?.set?.(h ? { mist: 0, dust: 0, haze: 0.2 } : null, sec); }
 }
 /** The horns behind everything. He lies round them; most of the time one only believes it. Sheet lightning behind them says it out loud. */
 export class Horns {

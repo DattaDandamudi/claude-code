@@ -10,7 +10,7 @@
 //
 // How it draws. All geometry of one material in one chapter lives in a single vertex buffer. Every view (main camera, each shadow cascade, the hero light) gets its own
 // compacted draw list from one CPU pass over the placements: frustum, distance and size culling, LOD by projected triangle density with hysteresis, and a short dithered
-// cross-fade. Shadow views drop one LOD and skip anything smaller than a shadow texel. Nothing here allocates per frame.
+// cross-fade. Shadow views drop to about a quarter of the triangles and skip anything smaller than a shadow texel. Nothing here allocates per frame.
 // The per-draw index texture carries the instance number in its low 20 bits and the cross-fade in the bits above, so the vertex format stays that of a plain mesh.
 import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
@@ -148,7 +148,7 @@ export default class Instancer {
       const s = o.scale ?? 1; if (typeof s === 'number') _s.setScalar(s); else vec(s, _s); m.compose(_v, _q, _s); }
     const L = this.G.layout, h = { id, matrix: m, chapter: o.chapter ?? this.world?.building ?? L?.chapterAt(m.elements[14]) ?? 1, opts: o, uid: this.nextId++, visible: true, slot: -1, piece: null, object: null, colliders: [], lights: [], removed: false,
       sockets: (kind) => (h.piece ? h.piece.sockets.filter((s) => !kind || s.kind === kind).map((s) => { const w = new THREE.Matrix4().multiplyMatrices(h.matrix, s.matrix), q = new THREE.Quaternion(), p = new THREE.Vector3(); w.decompose(p, q, _s); return { name: s.name, kind: s.kind, pos: p, quat: q, matrix: w }; }) : []),
-      setMatrix: (n) => { h.matrix.copy(n); this._applyMatrix(h); }, setVisible: (b) => { h.visible = b; const C = this.chapters.get(h.chapter); if (h.object) h.object.visible = b; else if (C && h.slot >= 0) C.vis[h.slot] = b ? 1 : 0; }, remove: () => this._remove(h) };
+      setMatrix: (n) => { h.matrix.copy(n); this._applyMatrix(h); }, setVisible: (b) => { h.visible = b; const C = this.chapters.get(h.chapter); if (h.object) h.object.visible = !!b; else if (C && h.slot >= 0) C.vis[h.slot] = b === 'shadow' ? 2 : b ? 1 : 0; } /* 'shadow': out of sight, still keeps the light out */, remove: () => this._remove(h) };
     this.pending.push(h); return h;
   }
   _remove(h) { if (h.removed) return; h.removed = true; h.setVisible(false); h.object?.removeFromParent(); for (const c of h.colliders) (c?.remove ? c.remove() : this.G.physics?.removeStatic?.(c)); for (const l of h.lights) l.remove?.(); h.colliders.length = 0; }
@@ -182,7 +182,7 @@ export default class Instancer {
     }
     const refB = [], refI = [], refR = []; let bi = 0; for (const b of mats.values()) b.index = bi++;
     list.forEach((h, i) => { // one instance number per batch a placement touches, with a range for each LOD
-      h.slot = i; C.lods[i] = Math.min(LEVELS, h.piece.lods.length); C.vis[i] = h.visible ? 1 : 0; C.cast[i] = h.opts.castShadow === false || h.piece.radius * h.matrix.getMaxScaleOnAxis() < .12 ? 0 : 1; this._bound(C, i, h); C.refStart[i] = refB.length; const mine = new Map();
+      h.slot = i; C.lods[i] = Math.min(LEVELS, h.piece.lods.length); C.vis[i] = h.visible === 'shadow' ? 2 : h.visible ? 1 : 0; C.cast[i] = h.opts.castShadow === false || h.piece.radius * h.matrix.getMaxScaleOnAxis() < .12 ? 0 : 1; this._bound(C, i, h); C.refStart[i] = refB.length; const mine = new Map();
       for (let l = 0; l < C.lods[i]; l++) for (const q of h.piece.lods[l].parts) { const b = mats.get(this._batchMaterial(q.material)), e = b.map.get(q); let k = mine.get(b); if (!k) { k = []; mine.set(b, k); } let slot = k.find((s) => !s.r[l]); if (!slot) { slot = { r: [], id: b.inst++ }; k.push(slot); } slot.r[l] = e; }
       for (const [b, slots] of mine) for (const s of slots) { refB.push(b.index); refI.push(s.id); for (let l = 0; l < LEVELS; l++) refR.push(s.r[l] ? s.r[l].start : 0, s.r[l] ? s.r[l].count : 0); }
       C.refCount[i] = refB.length - C.refStart[i];
@@ -247,10 +247,10 @@ export default class Instancer {
     const dd = +(this.G.settings?.get?.('graphics.drawDistance') ?? 1) || 1, K = pf * dd * this.lodBias / Math.sqrt(this.pxPerTri) * 1.77, minPx = this.minPx / dd, texel = ortho ? 2 / Math.abs(camera.projectionMatrix.elements[0]) / 1024 : 0, dt = Math.min(.1, this.G.realDt || 1 / 60);
     const jump = main && ((ex - this.eye.x) ** 2 + (ey - this.eye.y) ** 2 + (ez - this.eye.z) ** 2 > 36); if (main) this.eye.set(ex, ey, ez); const fr = this.frame; let vis = 0;
     for (const C of this.chapters.values()) {
-      const B = C.batches; for (let b = 0; b < B.length; b++) { const v = B[b]._view(k); v.n = 0; v.tris = 0; } if (!C.group.visible) continue;
+      const B = C.batches; for (let b = 0; b < B.length; b++) { const v = B[b]._view(k); v.n = 0; v.tris = 0; } if (!C.group.visible || C.unseen) continue; // unseen: a neighbour that no line of sight reaches, set by the chapter she is in
       const { x, y, z, r, sw, lods, lod, prev, fade, seen, vis: on, cast, refStart, refCount, refBatch, refInst, refRange } = C;
       for (let i = 0; i < C.n; i++) {
-        if (!on[i]) continue; const R = r[i], X = x[i], Y = y[i], Z = z[i]; if (!main && (!cast[i] || R < texel * 1.2)) continue; let out = false; for (let p = 0; p < 24; p += 4) if (P[p] * X + P[p + 1] * Y + P[p + 2] * Z + P[p + 3] < -R) { out = true; break; } if (out) continue;
+        if (!on[i] || (main && on[i] === 2)) continue; const R = r[i], X = x[i], Y = y[i], Z = z[i]; if (!main && (!cast[i] || R < texel * 1.2)) continue; let out = false; for (let p = 0; p < 24; p += 4) if (P[p] * X + P[p + 1] * Y + P[p + 2] * Z + P[p + 3] < -R) { out = true; break; } if (out || (R > 5 && boxOut(P, C.list[i], X, Y, Z))) continue;
         const d = Math.sqrt((X - ex) * (X - ex) + (Y - ey) * (Y - ey) + (Z - ez) * (Z - ez)), px = 2 * R * pf / Math.max(.1, d - R * .5); if (px < (main ? minPx : minPx * 2.5)) continue;
         const nl = lods[i], de = Math.max(.05, d - R * .6); let want = 0; while (want < nl - 1 && de > sw[i * LEVELS + want] * K) want++;
         let l = lod[i], pl = 255, fd = 1;
@@ -258,7 +258,7 @@ export default class Instancer {
           if (l === 255 || jump || fr - seen[i] > 30) { l = want; fade[i] = 1; } // first sight: no fade
           else if (want !== l && fade[i] >= 1) { const edge = sw[i * LEVELS + Math.min(want, l)] * K; if (want > l ? de > edge * 1.05 : de < edge * .95) { prev[i] = l; l = want; fade[i] = 0; } }
           if (fade[i] < 1) { fade[i] = Math.min(1, fade[i] + dt / FADE_TIME); if (fade[i] < 1) { pl = prev[i]; fd = fade[i]; } } lod[i] = l; seen[i] = fr; vis++;
-        } else { l = Math.min(nl - 1, (fr - seen[i] <= 30 && l !== 255 ? l : want) + 1); while (l < nl - 1 && sw[i * LEVELS + l] < texel * 1.25) l++; } // a far cascade cannot tell a level from the next while they differ by less than its texel
+        } else { const l0 = fr - seen[i] <= 30 && l !== 255 ? l : want, s0 = sw[i * LEVELS + l0] * 1.9; l = Math.min(nl - 1, l0 + 1); while (l < nl - 1 && (sw[i * LEVELS + l] < s0 || sw[i * LEVELS + l] < texel * 1.25)) l++; } // a far cascade cannot tell a level from the next while they differ by less than its texel
         const fk = pl === 255 ? 0 : 1 + Math.min(509, (fd * 510) | 0); // 0 solid, 1..510 fading in, 512..1021 fading out with the opposite dither
         for (let c = refStart[i], ce = c + refCount[i]; c < ce; c++) { const bt = B[refBatch[c]], v = bt._view(k), ps = bt.bytesPer; let q = (c * LEVELS + l) * 2; if (refRange[q + 1]) { v.starts[v.n] = refRange[q] * ps; v.counts[v.n] = refRange[q + 1]; v.ids[v.n++] = (refInst[c] | (fk << IDBITS)) >>> 0; v.tris += refRange[q + 1] / 3; } if (pl !== 255) { q = (c * LEVELS + pl) * 2; if (refRange[q + 1]) { v.starts[v.n] = refRange[q] * ps; v.counts[v.n] = refRange[q + 1]; v.ids[v.n++] = (refInst[c] | ((fk + 511) << IDBITS)) >>> 0; v.tris += refRange[q + 1] / 3; } } }
       }
@@ -270,6 +270,11 @@ export default class Instancer {
 
 /** Put the fade on top of whatever compiles this material, once. Patching the material again drops it, so batches check before drawing. */
 function wrapFade(m) { const prev = m.onBeforeCompile, key = m.customProgramCacheKey; m.__kitFade = m.onBeforeCompile = function (sh, r) { prev?.call(m, sh, r); injectFade(sh); }; m.customProgramCacheKey = function () { return (key ? key.call(m) : '') + '|kitfade'; }; m.needsUpdate = true; }
+
+/** The ball round a tower reaches far past its walls: large pieces are asked again with their box. */
+function boxOut(P, h, X, Y, Z) {
+  const e = h.matrix.elements, s = h.piece.size, a = s.x / 2, b = s.y / 2, c = s.z / 2; for (let p = 0; p < 24; p += 4) { const nx = P[p], ny = P[p + 1], nz = P[p + 2]; if (nx * X + ny * Y + nz * Z + P[p + 3] < -(Math.abs(nx * e[0] + ny * e[1] + nz * e[2]) * a + Math.abs(nx * e[4] + ny * e[5] + nz * e[6]) * b + Math.abs(nx * e[8] + ny * e[9] + nz * e[10]) * c)) return true; } return false;
+}
 
 /** Six normalised planes from a view-projection matrix (Gribb-Hartmann): left right bottom top near far, inside positive. A light's near plane is dropped: casters in front of it
  *  still matter and the renderer clamps their depth. */

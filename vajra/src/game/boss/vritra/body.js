@@ -139,7 +139,7 @@ export default class Body {
     const cam = camera || this.G.camera; _m.multiplyMatrices(cam.projectionMatrix, _m.copy(cam.matrixWorld).invert()); _f.setFromProjectionMatrix(_m); const cp = _p.setFromMatrixPosition(cam.matrixWorld), n = LODS.length, cnt = this.cnt ||= [0, 0, 0], bias = this.G.render?.q?.lodBias ?? 1; cnt.fill(0); let shn = 0, tris = 0;
     for (let i = 0; i < NT; i++) {
       const s0 = i * TILE, len = Math.min(TILE, LEN - s0), c = Math.min(SAMPLES - 1, Math.round((s0 + len / 2) / DS)) * 4, x = D[c] + RING.x, y = D[c + 1] + RING.y, z = D[c + 2] + RING.z; if (len <= 0.01) break; let w = -1; for (let k = 0; k < NW; k++) { const q = this.wounds[k]; if (q.on && q.s > s0 - 3.6 && q.s < s0 + len + 3.6) { w = k; break; } }
-      const sh = this.shadow.geometry.attributes.aTile.array, so = shn * 4; sh[so] = s0; sh[so + 1] = len; sh[so + 2] = 0; sh[so + 3] = -1; shn++;
+      if (S.buried?.(s0 + len / 2)) continue; const sh = this.shadow.geometry.attributes.aTile.array, so = shn * 4; sh[so] = s0; sh[so + 1] = len; sh[so + 2] = 0; sh[so + 3] = -1; shn++;
       if (this.rings) continue; _s.center.set(x, y, z); _s.radius = 6.2; if (!_f.intersectsSphere(_s)) continue; const d = Math.max(0, Math.hypot(x - cp.x, y - cp.y, z - cp.z) - 3); let l = 0; while (l < n - 1 && d > LODS[l].far * bias) l++;
       const a = this.meshes[l].geometry.attributes.aTile.array, o = cnt[l]++ * 4; a[o] = s0; a[o + 1] = len; a[o + 2] = (i * 0.618034) % 1; a[o + 3] = w;
     }

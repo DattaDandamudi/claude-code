@@ -30,13 +30,14 @@ export class Strings {
     return out;
   }
 }
-const DYE = { madder: [0.40, 0.045, 0.030], indigo: [0.030, 0.055, 0.19], turmeric: [0.62, 0.30, 0.045], bone: [0.56, 0.50, 0.40] };
+const DYE = { madder: [0.34, 0.050, 0.034], indigo: [0.030, 0.042, 0.090], turmeric: [0.40, 0.20, 0.045], bone: [0.34, 0.285, 0.21] }; // many summers old
 /** A length of cotton thrown over a rail: w wide, its front hangs `len`, a hand's breadth behind. Worn thin at the foot. */
 export function cloths(K, name, list) {
-  const R = K.r, by = {}; for (const { x, y, z, w, len, dye, rot = 0 } of list) {
-    const nu = 8, nv = 12, P = [], U = [], I = [], a = R() * 9, f = 2.2 + R() * 1.4; for (let j = 0; j <= nv; j++) { const t = j / nv; for (let i = 0; i <= nu; i++) { const u = i / nu * 2 - 1, back = j === 0, s = back ? 0 : (j - 1) / (nv - 1), nar = 1 - 0.10 * Math.sin(s * 2.6) - 0.05 * s, fold = (0.012 + 0.05 * s) * Math.sin(u * f * 2.4 + a + s * 1.3) + 0.018 * s * Math.sin(u * 9 + a * 2); P.push(u * w / 2 * nar, back ? -0.28 : 0.012 - s * len * (1 + 0.025 * Math.sin(u * 3 + a)) - (j === nv ? 0.05 * R() : 0), back ? -0.24 : 0.07 + fold); U.push(u * w / 2, t * (len + 0.5)); } }
+  const R = K.r, by = {}; for (const { x, y, z, w, len, dye, half, out = 0, rot = 0 } of list) {
+    // over the rail: up its back, across the top, then down in folds that open towards the hem
+    const nu = 10, nv = 14, P = [], U = [], I = [], a = R() * 9, f = 2.2 + R() * 1.4; for (let j = 0; j <= nv; j++) { const t = j / nv; for (let i = 0; i <= nu; i++) { const u = i / nu * 2 - 1, s = Math.max(0, (j - 2) / (nv - 2)), nar = 1 - 0.10 * Math.sin(s * 2.6) - 0.05 * s, fold = (0.006 + 0.055 * s) * (1 + Math.sin(u * f * 2.4 + a + s * 1.3)) * 0.8 + 0.018 * s * Math.sin(u * 9 + a * 2); P.push(u * w / 2 * nar, j === 0 ? -0.24 - 0.05 * Math.sin(u * 2 + a) : 0.008 - s * len * (1 + 0.025 * Math.sin(u * 3 + a)) - (j === nv ? 0.05 * R() : 0), j === 0 ? -half - 0.03 : j === 1 ? -half - 0.006 : half + 0.01 + (j === 2 ? 0 : fold + out * Math.min(1, s * 2.6))); U.push(u * w / 2, t * (len + 0.4)); } }
     for (let j = 0; j < nv; j++) for (let i = 0; i < nu; i++) { const k = j * (nu + 1) + i; I.push(k, k + nu + 1, k + 1, k + 1, k + nu + 1, k + nu + 2); } const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2)); g.setIndex(I); g.computeVertexNormals(); g.rotateY(rot); g.translate(x, y, z); (by[dye] ||= []).push(g); }
-  for (const d in by) { const c = DYE[d], m = K.G.mat?.get?.('cloth_cotton', { use: 'ch2cloth-' + d, color: new THREE.Color().setRGB(...c).multiplyScalar(1.7), side: THREE.DoubleSide, vUp: true, kit: false }) || new THREE.MeshStandardMaterial({ side: THREE.DoubleSide }), o = K.mesh(mergeGeometries(by[d]), m, { shadow: true }); o.name = 'ch2-' + name + '-' + d; o.geometry.computeBoundingSphere(); }
+  for (const d in by) { const c = DYE[d], m = K.G.mat?.get?.('cloth_cotton', { use: 'ch2cloth-' + d, color: new THREE.Color().setRGB(...c).multiplyScalar(1.25), side: THREE.DoubleSide, vUp: true, kit: false }) || new THREE.MeshStandardMaterial({ side: THREE.DoubleSide }), o = K.mesh(mergeGeometries(by[d]), m, { shadow: true }); o.name = 'ch2-' + name + '-' + d; o.geometry.computeBoundingSphere(); }
 }
 /** What has fallen from the strings: petals, and here and there a whole head. spots [[x, z, radius, petals, heads, y | (x, z) => y]] */
 function fallen(K, spots) {
@@ -49,7 +50,7 @@ function fallen(K, spots) {
   I.name = 'ch2-petals'; I.castShadow = false; I.receiveShadow = true; I.userData.rt = false; I.userData.noRT = true; I.computeBoundingSphere(); K.W.add(I); h.build();
 }
 /** Front of the pavilion: pillars every 24/7 m, a balustrade between them at 1 m, the oriels a metre further out. */
-const BAY = 24 / 7, RAIL = 1.02, FRONT = -201.14, ORIEL = -200.2;
+const BAY = 24 / 7, FRONT = { y: 0.922, z: -201.25, half: 0.085, out: 0 }, ORIEL = { y: 0.861, z: -200.3, half: 0.065, out: 0.11 }; // the rails: top over the floor, middle, half their depth
 export function adorn(K, ctx) {
   // the gate: one string across the opening with strands hanging from it, one over each pillar
   const z = GATE.z - 1.3 + 0.4, g = new Strings(K, 'gate'); g.swag([-1.5, 4.5, z], [1.5, 4.5, z], 0.3, 0.056, { drop: 0.34, every: 0.3, leaves: true }); for (const s of [-1, 1]) { g.swag([s * 1.5, 4.5, z], [s * 2.92, 4.52, z], 0.2, 0.056, { drop: 0.42, every: 0.34, leaves: true }); g.fall(s * 1.5, 4.48, z + 0.02, 1.25, 0.056); g.fall(s * 2.92, 4.5, z + 0.02, 0.85, 0.056); } g.build();
@@ -58,8 +59,12 @@ export function adorn(K, ctx) {
   // the gallery: over the five open bays, seen from inside against the well and from the well against her fire
   const h = new Strings(K, 'gallery', { detail: 0 }); for (const i of [-3, -1, 0, 1, 3]) h.swag([(i - 0.5) * BAY + 0.16, -9.22, -200.98], [(i + 0.5) * BAY - 0.16, -9.22, -200.98], 0.3, 0.062, { old: 0.5, every: 0.62, drop: 0.3 }); h.build();
   // cotton, dyed in the three colours the country has
-  cloths(K, 'cloth', [[-3, -8, 1, 'madder', 1.5, 1.7], [0, -8, 1, 'indigo', 1.9, 1.35], [2, -8, 0, 'bone', 1.0, 1.2], [-2, -12, 1, 'turmeric', 1.4, 1.5], [3, -12, 0, 'madder', 1.1, 1.2], [0, -16, 1, 'madder', 1.7, 1.6], [-3, -16, 0, 'indigo', 1.0, 1.3], [2, -20, 1, 'bone', 1.5, 1.25], [1, -20, 0, 'turmeric', 0.9, 1.1]].map(([b, y, oriel, dye, w, len]) => ({ x: b * BAY + (K.r() - 0.5) * (oriel ? 0.5 : 0.9), y: y + RAIL, z: oriel ? ORIEL : FRONT, w, len, dye })));
+  cloths(K, 'cloth', [[-3, -8, 1, 'madder', 0.84, 1.7], [0, -8, 1, 'indigo', 0.84, 1.35], [2, -8, 0, 'bone', 1.7, 1.2], [-2, -12, 1, 'turmeric', 0.84, 1.5], [3, -12, 0, 'madder', 1.5, 1.2], [0, -16, 1, 'madder', 0.84, 1.6], [-3, -16, 0, 'indigo', 1.8, 1.3], [2, -20, 1, 'bone', 0.84, 1.25], [1, -20, 0, 'turmeric', 1.3, 1.1]].map(([b, y, oriel, dye, w, len]) => { const q = oriel ? ORIEL : FRONT, j = K.r() - 0.5; return { x: b * BAY + (oriel ? 0 : j * 0.8), y: y + q.y, z: q.z, half: q.half, out: q.out, w, len, dye }; }));
   // the way in, the first lamps, the steps of the pool, the serpent's feet: where hands let go of them
   const F = FLOOR + 0.012, L1 = -3.985, edge = (x, z) => { const q = Math.max(Math.abs(x), Math.abs(z - CZ)) - POOL.half; return q < 0 ? -40 : q < 0.52 ? FLOOR + 0.502 : q < 0.84 ? FLOOR + 0.282 : F; };
   fallen(K, [[0, -151.9, 1.5, 70, 9, ctx.top], [0.3, -148.6, 2.2, 40, 3, ctx.top], [-0.4, -153.9, 1.3, 26, 2, ctx.top], [-6.9, -153.9, 0.9, 22, 3, ctx.top], [-5.9, -157.5, 1.0, 20, 2, L1], [-24.6, -158.0, 1.2, 26, 3, L1], [0, -208.0, 2.2, 46, 6, -11.975], [0.4, -176.2, 2.0, 46, 5, edge], [-7.2, -176.6, 1.4, 30, 3, edge], [8.1, -185.5, 1.3, 26, 2, edge], [-8.2, -190.6, 1.4, 26, 3, edge], [3.0, -193.6, 1.7, 34, 4, edge], [14.1, -171.5, 1.0, 24, 3, F], [0.6, -171.6, 2.6, 34, 2, F], [0, -211.6, 2.4, 40, 4, -3.975], [0, -217.2, 1.6, 30, 3, ctx.top]]);
+  // the arcade at the bottom: the carriers' pots, still standing in line for water
+  for (const [id, x, z, r, k = 1] of [['pots_a', -9.7, -204.2, 0.3], ['pots_b', -6.6, -204.25, 2.9, 0.92], ['water_trough_dry', -3.1, -204.3, 0.04], ['pots_a', 2.7, -204.25, 3.5, 0.95], ['pots_b', 6.2, -204.2, 0.5], ['firewood', 9.9, -204.1, 0.2, 0.9]]) K.p('kit_ashram/' + id, x, FLOOR + 0.02, z, r, { scale: k, tint: [0.96, 0.9, 0.86] });
+  K.rubble(-11.2, -202.0, FLOOR + 0.02, 3, 0.5, { s: 0.35, collide: false }); K.weeds(11.3, -204.4, FLOOR + 0.02, 3, 0.35, ['nature/fern_a']);
 }
+
