@@ -45,6 +45,8 @@ export default class Pipeline {
     const r = this.renderer = new THREE.WebGLRenderer({ canvas: G.canvas, antialias: false, alpha: false, depth: false, stencil: false, powerPreference: 'high-performance', preserveDrawingBuffer: false });
     r.toneMapping = THREE.NoToneMapping; r.outputColorSpace = THREE.SRGBColorSpace; r.autoClear = false; r.info.autoReset = false; r.setClearColor(BLACK, 0); r.sortObjects = true; r.debug.checkShaderErrors = G.harness || G.params.has('gldebug');
     const gl = this.gl = r.getContext(); if (!gl.getExtension('EXT_color_buffer_float')) console.warn('[render] EXT_color_buffer_float missing: half-float targets only'); gl.getExtension('OES_texture_float_linear');
+    // three leaves its pack buffer bound while an asynchronous read waits, and until then every direct read (photo mode's focus) fails with INVALID_OPERATION. It binds it again itself when the data is there.
+    const later = r.readRenderTargetPixelsAsync; r.readRenderTargetPixelsAsync = (...a) => { const p = later.apply(r, a); gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null); return p; };
     this.stats = { calls: 0, triangles: 0, shadowCalls: 0, shadowTriangles: 0, cpuMs: 0 }; this.vram = { shadow: 0 }; this.rts = new Map(); this.passes = []; this.stage = {}; for (const s of STAGES) this.stage[s] = []; this.provides = { sky: false, fog: false };
     this.ubo = new FrameUBO(); this.ubo.init(gl); initAttribDefaults(gl); this.fsq = new FullScreen(r); this.env = new Env(this); this.drs = new DynamicRes(r);
     this.lights = []; this.scores = new Float32Array(256); this.heroLight = null; this.heroIndex = 0; this.off = new Set((G.params.get('off') || '').split(',').filter(Boolean)); this.view = G.params.get('view') || null; this.warned = new Set();

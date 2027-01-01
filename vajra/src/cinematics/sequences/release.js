@@ -1,5 +1,5 @@
 // He lets go. The water does not fall on the world, it comes home to it: over the ring, over the rim, down the stair of wind, out to the plain and a brown dot of an ashram that turns green. And then somebody smells rain.
-const PI = Math.PI, Y = 60, C0 = [0, -560], AIR = { haze: 0.42, fogDensity: 0.0028, sunIntensity: 9, rain: 0.5 }; // from up there the rain has to be thinner, or there is no world below it
+const PI = Math.PI, Y = 60, C0 = [0, -560], AIR = { haze: 0.06, fogDensity: 0.0004, sunIntensity: 13, rain: 0.18, exposureBias: -0.25 }; // from up there the air and the rain have to be thinner, or there is no world below them
 
 export default {
   id: 'release', dur: 47, out: 2,
