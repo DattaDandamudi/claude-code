@@ -16,7 +16,8 @@ import * as THREE from 'three';
 import { fsMaterial } from '../fullscreen.js';
 import { warm } from '../post/util.js';
 import { LENS } from '../passes/dof.js';
-import { gather, GRID } from './gather.js';
+import { PRESETS } from '../quality.js';
+import { gather } from './gather.js';
 import { buildTree, TEX_W } from './bvh.js';
 import { TRACE, TRACE_HEAD, COPY, SPLAT, GUIDE, DN_INIT, ATROUS, DN_DONE, MEAN, BLIT } from './glsl.js';
 
@@ -31,6 +32,8 @@ export class PhotoSession {
     this.done = new Promise((ok, no) => { this._ok = ok; this._no = no; }); this.done.catch(() => {});
   }
   get total() { return this.o.samples; }
+  /** how often the graphics were lost while rendering: later sessions take smaller bites */
+  static losses = 0;
   change() { try { this.o.onChange?.(this); } catch (e) { console.error('[photo]', e); } }
   set(state) { this.state = state; this.progress = 0; this.change(); }
 
@@ -40,17 +43,19 @@ export class PhotoSession {
     this.keep = { off: new Set(p.off), q: p.q, comp: null, fit: G.canvas.style.objectFit, gen: p.env?.src?.texture?.generateMipmaps }; G.canvas.style.objectFit = 'contain';
     const k = o.scale || Math.min(1, Math.max(0.5, (o.method === 'pt' ? 1200 : 1440) / o.height)); this.rw = Math.max(16, Math.round(o.width * k / 2) * 2); this.rh = Math.max(16, Math.round(o.height * k / 2) * 2);
     for (const id of o.method === 'pt' ? OFF_PT : OFF_RASTER) p.off.add(id);
-    p.q = p.ctx.q = { ...p.q, points: 16, spots: 2, shadowTaps: Math.max(24, p.q.shadowTaps || 0), dynamicRes: false, sharpen: p.q.sharpen > 0 ? 0.12 : 0, lodBias: Math.max(1, p.q.lodBias || 1) };
+    const q = p.q, U = PRESETS.ultra, up = { shadowTaps: Math.max(24, q.shadowTaps || 0), shadowStagger: false, points: 16, spots: Math.max(2, q.spots || 0), dynamicRes: false, sharpen: q.sharpen > 0 ? 0.12 : 0 }; // never what decides how many leaves or sparks there are: the picture must show what the player saw
+    if (!/low|medium/.test(q.name)) { Object.assign(up, { volumeRes: U.volumeRes, cloudSteps: Math.max(q.cloudSteps, U.cloudSteps), cloudScale: Math.max(q.cloudScale, U.cloudScale || 0.5), aoScale: 1, ssrScale: 1, rtScale: 1 }); if (o.method === 'raster' && q.rt) up.rt = Math.max(q.rt, 2); } this.quality({ ...q, ...up });
     p.computeSize = () => { const s = p.size; if (s.w === this.rw && s.h === this.rh && s.W === o.width && s.H === o.height) return false; if (s.W !== o.width || s.H !== o.height) p.renderer.setSize(o.width, o.height, false); s.w = this.rw; s.h = this.rh; s.W = o.width; s.H = o.height; p.ctx.res.set(s.w, s.h); p.ctx.outRes.set(s.W, s.H); return true; };
-    p.render = (real) => this.frame(real); this.P = Object.getPrototypeOf(p); this.offs = [G.events.on('gl:lost', () => this.fail(new PhotoError('failed', 'context lost')))];
-    this.job = this.prepare(); this.set('prepare'); this.t0 = performance.now(); return this;
+    p.render = (real) => this.frame(real); this.P = Object.getPrototypeOf(p); this.offs = [G.events.on('gl:lost', () => { PhotoSession.losses++; this.fail(new PhotoError('failed', 'context lost')); })];
+    p.needSize = true; this.job = this.prepare(); this.set('prepare'); this.t0 = performance.now(); return this;
   }
+  quality(q) { const p = this.p, old = p.q; p.q = p.ctx.q = q; for (const x of p.passes) p.safe(x, 'quality', q, old); }
   pause() { this.paused = true; this.change(); } resume() { this.paused = false; this.last = 0; this.change(); }
   finish() { if (this.state === 'render' && this.n > 0) { this.wantEnd = true; this.paused = false; } }
   fail(e) { if (this.state === 'failed' || this.state === 'done' || this.state === 'gone') return; this.error = e; console.warn('[photo]', e?.stack || e); this.set('failed'); this._no(e); }
   dispose() {
     if (this.state === 'gone') return; const p = this.p, was = this.state; this.state = 'gone'; if (was !== 'done' && was !== 'failed') this._no(new PhotoError('cancelled')); if (!this.keep) return; this.offs?.forEach((f) => f?.());
-    for (const k of ['computeSize', 'render', 'beginFrame', 'runStage', 'drawScene']) delete p[k]; p.off.clear(); for (const k of this.keep.off) p.off.add(k); p.q = p.ctx.q = this.keep.q; this.G.canvas.style.objectFit = this.keep.fit; p.ctx.color = p.gb.textures[0]; p.needQuality = true; p.needSize = true; p.requestCut?.();
+    for (const k of ['computeSize', 'render', 'beginFrame', 'runStage', 'drawScene']) delete p[k]; p.off.clear(); for (const k of this.keep.off) p.off.add(k); this.quality(this.keep.q); this.G.canvas.style.objectFit = this.keep.fit; p.ctx.color = p.gb.textures[0]; p.needQuality = true; p.needSize = true; p.requestCut?.();
     this.free(); for (const k in this.mats) this.mats[k].dispose(); this.mats = {};
   }
   free() { for (const r of this.rts) r.dispose(); this.rts.length = 0; for (const t of this.tex || []) t.dispose(); this.tex = []; }
@@ -65,15 +70,19 @@ export class PhotoSession {
   // ---------------------------------------------------------------- getting ready: a generator, a few milliseconds per frame
   *prepare() {
     const p = this.p, G = this.G, o = this.o, gl = p.gl, W = o.width, H = o.height, pt = o.method === 'pt', F = pt ? 0.9 : 0.3, say = (v) => { this.progress = v; };
-    for (let i = 0; i < 6 && gl.getError(); i++); this.place(0); G.camera.updateMatrixWorld(); G.scene.updateMatrixWorld(); p.env.refreshNow?.(); yield;
+    for (let i = 0; i < 6 && gl.getError(); i++);
+    // the next chapter may still be building: nothing must enter the picture between two samples
+    let busy = !!G.world?._chain; if (busy) { const end = () => { busy = false; }, t0 = performance.now(); G.world._chain.then(end, end); this.idle = true; while (busy && performance.now() - t0 < 60000) yield; this.idle = false; }
+    this.place(0); G.camera.updateMatrixWorld(); G.scene.updateMatrixWorld(); p.env.refreshNow?.(); yield;
     const blend = !!(gl.getExtension('EXT_color_buffer_float') && gl.getExtension('EXT_float_blend')); this.blend = blend;
     // targets at picture size first: if they do not fit there is no point in the rest
     this.sum = this.rt(W, H, ['32', 'rg32']); if (!blend) this.sumB = this.rt(W, H, ['32', 'rg32']); this.mean = this.rt(W, H, ['16'], { minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter }); for (const r of this.rts) this.clear(r); this.check('sums'); if (pt) { this.guide = this.rt(W, H, ['16', '16']); this.clear(this.guide); this.lit = this.rt(this.rw, this.rh, ['16', '16']); this.clear(this.lit); this.check('guides'); } yield;
     const M = this.mats, v4 = () => ({ value: new THREE.Vector4() }), add = (m) => { m.blending = THREE.CustomBlending; m.blendEquation = THREE.AddEquation; m.blendSrc = m.blendDst = m.blendSrcAlpha = m.blendDstAlpha = THREE.OneFactor; m.transparent = true; return m; };
     this.uSub = v4(); M.splat = fsMaterial({ name: 'photo-splat', outputs: 2, frag: SPLAT, defines: { DEMOD: pt, LERP: !blend }, uniforms: { tSrc: { value: null }, tSun: { value: null }, uSub: this.uSub, tSum: { value: null }, tSq: { value: null } } }); if (blend) add(M.splat); M.mean = fsMaterial({ name: 'photo-mean', frag: MEAN, uniforms: { tSum: { value: this.sum.textures[0] } } });
     if (pt) {
-      // the world
-      let r; const budget = o.tris || 900000, g = gather(G, G.camera, { budget, hide: o.hide }, (v) => say(v * 0.35 * F)); while (!(r = g.next()).done) yield; const { soup, mats, lights, stats } = r.value; this.stats = stats; if (!soup.n) throw new PhotoError('failed', 'nothing to trace');
+      // the world, in the levels of detail the camera draws at this size: let the instancer choose anew, without its cross-fade
+      const K = G.world?.kits; K?.eye?.set?.(1e6, 1e6, 1e6); this.primary(); yield; G.camera.updateMatrixWorld();
+      let r; const budget = o.tris || 1000000, g = gather(G, G.camera, { budget, hide: o.hide }, (v) => say(v * 0.35 * F)); while (!(r = g.next()).done) yield; const { soup, mats, lights, stats } = r.value; this.stats = stats; if (!soup.n) throw new PhotoError('failed', 'nothing to trace');
       const b = buildTree(soup, (v) => say((0.35 + 0.45 * v) * F)); while (!(r = b.next()).done) yield; const tree = r.value; Object.assign(stats, { nodes: tree.nNodes, depth: tree.depth, MB: Math.round((tree.nodes.byteLength + tree.tris.byteLength) / 1e6) }); soup.V = soup.N = soup.A = null; yield;
       const int = (d) => { const t = new THREE.DataTexture(d, TEX_W, d.length / 4 / TEX_W, THREE.RGBAIntegerFormat, THREE.UnsignedIntType); t.internalFormat = 'RGBA32UI'; t.minFilter = t.magFilter = THREE.NearestFilter; t.generateMipmaps = false; t.needsUpdate = true; return t; };
       const tNode = int(tree.nodes), tTri = int(tree.tris), table = mats.table(); this.tex = [tNode, tTri, table, lights.table, lights.cells]; for (const t of this.tex) { p.renderer.initTexture(t); yield; } this.check('tree'); say(0.84 * F);
@@ -106,16 +115,16 @@ export class PhotoSession {
   frame(real) {
     const p = this.p; if (p.gl.isContextLost() || this.state === 'failed' || this.paused) return; if (this.state === 'done') { if (this.G.harness) this.show(this.final?.texture); return; }
     try {
-      if (this.state === 'prepare') { const t = performance.now(), slice = this.G.harness ? 400 : 9; do { const r = this.job.next(); if (r.done) { this.t.prep = performance.now() - this.t0; this.t1 = performance.now(); this.set('render'); break; } } while (performance.now() - t < slice && !this.idle); this.change(); return; }
+      if (this.state === 'prepare') { const t = performance.now(), slice = this.G.harness ? 400 : 22; do { const r = this.job.next(); if (r.done) { this.t.prep = performance.now() - this.t0; this.t1 = performance.now(); this.set('render'); break; } } while (performance.now() - t < slice && !this.idle); this.change(); return; }
       if (!this.pace()) return;
       if (this.state === 'render') { const t = performance.now(); this.o.method === 'pt' ? this.stepPT() : this.stepRaster(); this.t.cpu = performance.now() - t; } else if (this.state === 'denoise') this.stepDenoise();
       this.mark();
     } catch (e) { for (const k of ['beginFrame', 'runStage', 'drawScene']) delete p[k]; p.renderer.setRenderTarget(null); this.fail(e); }
   }
-  /** One batch of GPU work at a time. Its size follows how many frames the last one took: two is the aim (about 30 ms), so the page stays alive and no driver watchdog wakes. */
+  /** One batch of GPU work at a time. Its size follows how many frames the last one took: two is the aim (about 30 ms), so the page stays alive and no driver watchdog wakes. Never more than a sixth of the picture, because sky is cheap and the tile after it may not be. */
   pace() {
     const gl = this.p.gl; if (!this.fence) return true; const s = gl.clientWaitSync(this.fence, 0, 0); this.waited++; if (s === gl.TIMEOUT_EXPIRED && this.waited < 600) return false; if (s === gl.WAIT_FAILED) this.check('wait'); gl.deleteSync(this.fence); this.fence = null;
-    if (this.tiled) this.batch = Math.max(32 * 32, Math.min(this.rw * this.rh, this.waited <= 1 ? this.batch * 1.35 : this.waited === 2 ? this.batch : this.batch * Math.max(0.35, 2 / this.waited))); return true;
+    if (this.tiled) this.batch = Math.max(32 * 32, Math.min(Math.max(1 << 16, this.rw * this.rh / 6) / (1 + PhotoSession.losses * 3), this.waited <= 1 ? this.batch * 1.35 : this.waited === 2 ? this.batch : this.batch * Math.max(0.35, 2 / this.waited))); return true;
   }
   mark() { const gl = this.p.gl; this.fence = gl.fenceSync(gl.SYNC_GPU_COMMANDS_COMPLETE, 0); gl.flush(); this.waited = 0; if (this.G.harness) this.batch = Math.max(this.batch, this.rw * this.rh); }
 
@@ -129,21 +138,24 @@ export class PhotoSession {
   stepPT() {
     const p = this.p, c = p.ctx, U = this.U; this.tiled = false; this.phase ||= 'begin';
     if (this.phase === 'begin') { this.beginPT(); this.phase = 'trace'; if (!this.G.harness) return; }
-    if (this.phase === 'trace') { U.uRun.value.z = 0; U.tOld.value = null; if (!this.tile(this.mats.trace, this.lit, this.rw, this.rh)) return; this.phase = this.water() ? 'mirror' : 'end'; if (!this.G.harness) return; }
-    if (this.phase === 'mirror') { U.uRun.value.z = 1; U.tOld.value = this.lit.textures[0]; if (!this.tile(this.mats.trace, this.lit2, this.rw, this.rh)) return; this.phase = 'end'; if (!this.G.harness) return; }
+    if (this.phase === 'trace') { U.uRun.value.z = 0; U.tOld.value = null; if (!this.tile(this.mats.trace, this.lit, this.rw, this.rh)) return; this.phase = (this.wetNow = this.water()) ? 'mirror' : 'end'; if (!this.G.harness) return; }
+    if (this.phase === 'mirror') { U.uRun.value.z = 1; U.tOld.value = this.p.sceneZ.texture; if (!this.tile(this.mats.trace, this.lit2, this.rw, this.rh)) return; this.phase = 'end'; if (!this.G.harness) return; }
     this.endPT(c); this.phase = 'begin'; this.sampled();
   }
-  beginPT() {
-    const p = this.p, P = this.P, U = p.ubo, D = U.data, a = U.at, k = { sun: null }; this.place(this.n); this.hookBegin();
+  /** The G-buffer under a white sky without a lamp: what the materials draw then is their own colour. */
+  primary() {
+    const p = this.p, P = this.P, U = p.ubo, D = U.data, a = U.at, k = {}; this.place(this.n); this.hookBegin();
     p.runStage = (n) => {
       if (n === 'opaque') { D.set(k.sun, a.uSunColor); D.set(k.n, a.uLightN); D.set(k.sh, a.uSH); U.upload(); } // the real light back, before anything else reads it
       if (n === 'pre' || n === 'shadow' || n === 'opaque') P.runStage.call(p, n);
-      if (n === 'shadow') { k.sun = D.slice(a.uSunColor, a.uSunColor + 3); k.n = D.slice(a.uLightN, a.uLightN + 4); k.sh = D.slice(a.uSH, a.uSH + 36); D.fill(0, a.uSunColor, a.uSunColor + 3); D.fill(0, a.uLightN, a.uLightN + 4); D.fill(0, a.uSH, a.uSH + 36); D[a.uSH] = D[a.uSH + 1] = D[a.uSH + 2] = Math.PI; } // white room: what the materials draw is their own colour
+      if (n === 'shadow') { k.sun = D.slice(a.uSunColor, a.uSunColor + 3); k.n = D.slice(a.uLightN, a.uLightN + 4); k.sh = D.slice(a.uSH, a.uSH + 36); D.fill(0, a.uSunColor, a.uSunColor + 3); D.fill(0, a.uLightN, a.uLightN + 4); D.fill(0, a.uSH, a.uSH + 36); D[a.uSH] = D[a.uSH + 1] = D[a.uSH + 2] = Math.PI; }
     };
     p.drawScene = (l) => { if (l === 0) P.drawScene.call(p, l); };
     try { P.render.call(p, 1 / 60); } finally { delete p.runStage; delete p.drawScene; delete p.beginFrame; }
-    const e = p.env.uPre?.uTint?.value, ex = Math.max(1e-6, p.ctx.exposureEstimate || 1), v = this.U; v.uRun.value.x = this.n; v.uLim.value.x = 60 / ex; v.uLim.value.y = 12 / ex; if (e) v.uEnvK.value.set(e.r, e.g, e.b); else v.uEnvK.value.set(1, 1, 1);
-    if (this.n < GUIDES) { this.p.ctx.fs ? p.ctx.fs(this.mats.guide, this.guide) : p.fs(this.mats.guide, this.guide); }
+  }
+  beginPT() {
+    const p = this.p; this.primary(); const e = p.env.uPre?.uTint?.value, ex = Math.max(1e-6, p.ctx.exposureEstimate || 1), v = this.U; v.uRun.value.x = this.n; v.uLim.value.x = 60 / ex; v.uLim.value.y = 12 / ex; if (e) v.uEnvK.value.set(e.r, e.g, e.b); else v.uEnvK.value.set(1, 1, 1);
+    if (this.n < GUIDES) p.fs(this.mats.guide, this.guide);
   }
   /** Draw into the first attachment of the G-buffer only. */
   paint(mat) { const p = this.p, gl = p.gl, r = p.renderer, a = mat.__auto; if (a) for (const [u, f] of a) u.value = f(p.ctx); r.setRenderTarget(p.gb); const N = gl.NONE, A = gl.COLOR_ATTACHMENT0; gl.drawBuffers([A, N, N, N]); p.fsq.mesh.material = mat; r.render(p.fsq.scene, p.fsq.cam); gl.drawBuffers([A, A + 1, A + 2, A + 3]); }
@@ -153,10 +165,10 @@ export class PhotoSession {
     if (!this.lit2) { this.lit2 = this.rt(this.rw, this.rh, ['16', '16']); this.check('water'); } this.place(this.n); this.mats.copy.uniforms.tSrc.value = this.lit.textures[0]; this.paint(this.mats.copy); p.copied = -1; p.renderer.setRenderTarget(p.gb); this.P.runStage.call(p, 'water'); p.fs(p.mLin, p.lin[p.li]); this.clear(this.lit2); return (p.get('water')?.stats?.drawn ?? 1) > 0;
   }
   endPT(c) {
-    const p = this.p, P = this.P, M = this.mats; this.place(this.n);
-    if (this.wet === undefined) { M.join = fsMaterial({ name: 'photo-join', frag: 'uniform highp sampler2D tLit, tLit2; uniform float uWet; void main() { ivec2 q = ivec2(gl_FragCoord.xy); vec4 a = texelFetch(tLit, q, 0); if (uWet > 0.5 && texelFetch(tLinDepth, q, 0).r < a.a - 0.0005) a.rgb = texelFetch(tColor, q, 0).rgb + texelFetch(tLit2, q, 0).rgb; fragColor = vec4(a.rgb, 0.0); }', uniforms: { tLit: { value: this.lit.textures[0] }, tLit2: { value: null }, uWet: { value: 0 } } }); this.wet = 0; }
-    M.join.uniforms.tLit2.value = this.lit2?.textures[0] || this.lit.textures[0]; M.join.uniforms.uWet.value = this.lit2 ? 1 : 0; c.color = p.gb.textures[0]; p.fs(M.join, c.hdrTarget); p.swap();
-    c.color = this.lit.textures[1]; try { this.finishScene(); } finally { c.color = p.gb.textures[0]; } this.splat(c.hdr, this.lit.textures[1]); void P;
+    const p = this.p, M = this.mats; this.place(this.n);
+    if (this.wet === undefined) { M.join = fsMaterial({ name: 'photo-join', frag: 'uniform highp sampler2D tLit, tLit2, tDry; uniform float uWet; void main() { ivec2 q = ivec2(gl_FragCoord.xy); vec4 a = texelFetch(tLit, q, 0); if (uWet > 0.5 && texelFetch(tLinDepth, q, 0).r < texelFetch(tDry, q, 0).r - 0.0002) a.rgb = texelFetch(tColor, q, 0).rgb + texelFetch(tLit2, q, 0).rgb; fragColor = vec4(a.rgb, 0.0); }', uniforms: { tLit: { value: this.lit.textures[0] }, tLit2: { value: null }, tDry: { value: null }, uWet: { value: 0 } } }); this.wet = 0; }
+    M.join.uniforms.tLit2.value = this.lit2?.textures[0] || this.lit.textures[0]; M.join.uniforms.tDry.value = this.wetNow ? p.sceneZ.texture : null; M.join.uniforms.uWet.value = this.wetNow ? 1 : 0; c.color = p.gb.textures[0]; p.fs(M.join, c.hdrTarget); p.swap();
+    c.color = this.lit.textures[1]; try { this.finishScene(); } finally { c.color = p.gb.textures[0]; } this.splat(c.hdr, this.lit.textures[1]);
   }
   /** What pipeline.render() does between lighting and anti-aliasing. */
   finishScene() { const p = this.p, c = p.ctx, P = this.P; P.runStage.call(p, 'atmosphere'); p.depthTo(c.hdrRT, true); const sc = this.G.scene, au = sc.matrixWorldAutoUpdate; sc.matrixWorldAutoUpdate = false; P.drawScene.call(p, 1); sc.matrixWorldAutoUpdate = au; P.runStage.call(p, 'transparent'); p.depthTo(c.hdrRT, false); }
@@ -164,7 +176,7 @@ export class PhotoSession {
   // ---------------------------------------------------------------- raster sample
   stepRaster() {
     const p = this.p, P = this.P; this.tiled = false; this.place(this.n); this.hookBegin(); p.runStage = (n) => { if (n !== 'taa' && n !== 'post') P.runStage.call(p, n); };
-    try { P.render.call(p, 1 / 60); } finally { delete p.runStage; delete p.beginFrame; } if (this.n === 0 && !this.warmed) { this.warmed = 8; } if (this.warmed > 0) { this.warmed--; return; } // ambient occlusion and bounce light settle over a few frames first
+    try { P.render.call(p, 1 / 60); } finally { delete p.runStage; delete p.beginFrame; } this.settle ??= 8; if (this.settle > 0) { this.settle--; return; } // ambient occlusion and bounce light settle over a few frames first
     this.splat(p.ctx.hdr, null); this.sampled();
   }
 
@@ -185,7 +197,7 @@ export class PhotoSession {
   }
   stepDenoise() {
     const M = this.mats, o = this.o, W = o.width, H = o.height, LV = 5;
-    if (!M.init) { const g = { tG0: { value: this.guide.textures[0] }, tG1: { value: this.guide.textures[1] } }; M.init = fsMaterial({ name: 'photo-dn0', frag: DN_INIT, uniforms: { tSum: { value: this.sum.textures[0] }, tSq: { value: this.sum.textures[1] }, ...g } }); M.atrous = fsMaterial({ name: 'photo-dn', frag: ATROUS, uniforms: { tIn: { value: null }, uStep: { value: 1 }, uK: { value: 3 }, ...g } }); M.out = fsMaterial({ name: 'photo-dn1', frag: DN_DONE, uniforms: { tIn: { value: null }, ...g } }); this.ping = [this.rt(W, H, ['16']), this.mean]; for (const m of [M.init, M.atrous, M.out]) for (const k in m.uniforms) void k; }
+    if (!M.init) { const g = { tG0: { value: this.guide.textures[0] }, tG1: { value: this.guide.textures[1] } }; M.init = fsMaterial({ name: 'photo-dn0', frag: DN_INIT, uniforms: { tSum: { value: this.sum.textures[0] }, tSq: { value: this.sum.textures[1] }, ...g } }); M.atrous = fsMaterial({ name: 'photo-dn', frag: ATROUS, uniforms: { tIn: { value: null }, uStep: { value: 1 }, uK: { value: 3 }, ...g } }); M.out = fsMaterial({ name: 'photo-dn1', frag: DN_DONE, uniforms: { tIn: { value: null }, ...g } }); this.ping = [this.rt(W, H, ['16']), this.mean]; }
     const B = this.batch; this.batch = Math.max(this.batch, W * 64); const k = this.dn, A = this.ping; let ok;
     if (k === 0) ok = this.tile(M.init, A[0], W, H); else if (k <= LV) { M.atrous.uniforms.tIn.value = A[(k + 1) & 1].texture; M.atrous.uniforms.uStep.value = 1 << (k - 1); ok = this.tile(M.atrous, A[k & 1], W, H); } else { M.out.uniforms.tIn.value = A[LV & 1].texture; ok = this.tile(M.out, A[(LV + 1) & 1], W, H); }
     if (this.batch < B) this.batch = B; if (!ok) return; this.dn++; this.progress = this.dn / (LV + 2); if (k > LV) { this.final = A[(LV + 1) & 1]; this.show(this.final.texture); this.check('denoise'); this.end(); } else this.change();
@@ -195,4 +207,3 @@ export class PhotoSession {
   grab(fn) { this.show(this.final?.texture); return fn(this.G.canvas); }
   info() { return { state: this.state, n: this.n, size: `${this.o.width}x${this.o.height}`, render: `${this.rw}x${this.rh}`, batch: this.batch | 0, ...this.stats, prepMs: Math.round(this.t.prep), renderMs: Math.round(this.t.render) }; }
 }
-void GRID;

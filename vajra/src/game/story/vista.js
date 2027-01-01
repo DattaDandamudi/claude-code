@@ -26,7 +26,7 @@ export const TITLE = {
 };
 const river = (u0, u1, h, sec, fov = [44, 40]) => { const a = pathPoint('riverbed', u0), b = pathPoint('riverbed', u1), c = pathPoint('riverbed', Math.max(0, u1 - 0.22)); return { sec, along: [u0, u1], h, pos: [[a.x, a.y + h[0], a.z], [b.x, b.y + h[1], b.z]], look: [[b.x, b.y + 1.5, b.z], [c.x, c.y + 1.2, c.z]], fov }; };
 export const CREDITS = [ // the river finds the ashram
-  { ch: 4, sec: 20, pos: [[26, 70, -528], [34, 82, -520]], look: [[-6, 62, -566], [-10, 62, -570]], fov: [50, 44] },
+  { ch: 4, sec: 20, pos: [[11, 71, -513], [17, 83, -500]], look: [[-6, 62, -562], [-7, 62, -566]], fov: [50, 44] },
   { ch: 4, sec: 16, pos: [[20, 34, -432], [13, 28, -415]], look: [[-20, 16, -330], [-26, 10, -290]], fov: [52, 48] },
   { ch: 1, sec: 22, ...river(0.98, 0.62, [2.2, 2.8], 22) }, { ch: 1, ...river(0.6, 0.2, [3.4, 2.6], 24) },
   { ch: 1, sec: 30, pos: [[8, 2.2, -38], [4.5, 1.7, -24]], look: [[-2, 1.4, 4], [-1, 1.6, 10]], fov: [42, 36] },

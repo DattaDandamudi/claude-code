@@ -170,7 +170,7 @@ export default class Water {
 
 /** Path of a free fall from a lip: pos, dir, width (full), height, speed. */
 function jet(w) { const p = w.pos, x = p.x ?? p[0], y = p.y ?? p[1], z = p.z ?? p[2], d = w.dir || [0, 1], dx = d.x ?? d[0], dz = d.z ?? d[d.length - 1], l = Math.hypot(dx, dz) || 1, v = w.speed || 3, W = (w.width || 2) / 2, H = w.height || 3, T = Math.sqrt(2 * H / 9.81), n = Math.max(8, Math.ceil(T * 14)), P = [];
-  P.push({ x: x - dx / l * 0.8, y: y + 0.02, z: z - dz / l * 0.8, w: W, sp: v, steep: 0.1 }); for (let i = 0; i <= n; i++) { const t = (i / n) * T, h = 4.905 * t * t, s = v * t; P.push({ x: x + dx / l * s, y: y - h, z: z + dz / l * s, w: W * (1 + 0.16 * (i / n)), sp: Math.hypot(v, 9.81 * t), steep: Math.min(1, 0.25 + i / n * 2.2) }); } return P; }
+  P.push({ x: x - dx / l * 0.8, y: y + 0.02, z: z - dz / l * 0.8, w: W, sp: v, steep: 0.1 }); for (let i = 0; i <= n; i++) { const t = (i / n) * T, h = 4.905 * t * t, s = v * t; P.push({ x: x + dx / l * s, y: y - h, z: z + dz / l * s, w: W * (1 + 0.16 * (i / n)), sp: Math.hypot(v, 9.81 * t), steep: Math.min(w.steep ?? 1, 0.25 + i / n * 2.2) }); } return P; } // steep below 1 keeps a short spout glassy; at 1 it is torn white
 
 // ---- lotus, leaf, boat -------------------------------------------------------------------------------------------------------------------------------------------------
 function leafMaterial() { const m = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5, metalness: 0, side: THREE.DoubleSide }); m.name = 'lotus'; return m; }

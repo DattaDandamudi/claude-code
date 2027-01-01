@@ -6,7 +6,7 @@ const PI = Math.PI, T = TERRACE;
 /** Play a sequence; if there is none of that name, tell it in place. */
 async function cine(S, id, told) { const C = S.G.cine, has = C?.play && (C.has ? C.has(id) : true), r = has ? await S.cine(id) : null; if (!has || r?.missing) await told?.(); return !!has && !r?.missing; }
 const sp = (type, s, u, turn = 0) => { const [x, z] = at(T, s, u); return { type, pos: [x, T.y + 0.02, z], yaw: T.face + PI + turn }; };
-const climb = (on) => { ctx.released = false; ctx.gusts?.on(on !== false); ctx.horns?.show(true); ctx.dawn?.grow?.(0); };
+const climb = (on) => { ctx.released = false; ctx.dawn?.dry?.(); ctx.gusts?.on(on !== false); ctx.horns?.show(true); ctx.dawn?.grow?.(0); };
 
 export const beats = [
   // ------------------------------------------------------------------ the stair of wind
@@ -32,7 +32,7 @@ export const beats = [
       if (!past('ch4_ledge')) { S.objective('obj.ch4.ledge', { at: [LEDGE.stand[0], LEDGE.y, LEDGE.stand[1]] }); await S.reach('ch4.ledge'); S.checkpoint('ch4_ledge', CP.ledge); }
       // everything she has walked through, in one look. The goal is already the next one: nobody is made to stay
       const a = at(5, 21); S.objective('obj.ch4.summit', { at: [a[0], 60, a[1]] }); S.spawnTask(async () => {
-        if (S.flag('ch4.view')) return; S.flag('ch4.view', true); S.music('silence'); await S.wait(1.2); await S.say('ch4.ara.02'); const here = () => { const p = G.player?.pos; return !!p && Math.hypot(p.x - LEDGE.stand[0], p.z - LEDGE.stand[1]) < 7; }; if (here()) { await S.wait(5); if (here()) { await S.say('ch4.ara.03'); await S.wait(3); } } S.music('explore');
+        if (S.flag('ch4.view')) return; S.flag('ch4.view', true); S.music('silence'); G.cam?.frame?.({ id: 'ch4.view', subject: new G.THREE.Vector3(0, 6, -60), distance: 4.3, height: 1.75, side: 0.8, fov: 46, weight: 0.6, ttl: 7 }); await S.wait(1.2); await S.say('ch4.ara.02'); const here = () => { const p = G.player?.pos; return !!p && Math.hypot(p.x - LEDGE.stand[0], p.z - LEDGE.stand[1]) < 7; }; if (here()) { await S.wait(5); if (here()) { await S.say('ch4.ara.03'); await S.wait(3); } } S.music('explore');
       });
       S.spawnTask(async () => { await S.reach('ch4.crest.mid'); ctx.horns?.strike(1.6); G.coil?.stir?.(1, 7); });
       await S.reach('ch4.summit');
@@ -55,7 +55,7 @@ export const beats = [
   },
   // ------------------------------------------------------------------ rain
   {
-    id: 'ch4_release', checkpoint: { id: 'ch4_after', ...CP.after }, pos: CP.after.pos, yaw: CP.after.yaw, mood: 'ch4_release', gives: {},
+    id: 'ch4_release', checkpoint: { id: 'ch4_after', ...CP.after }, pos: CP.after.pos, yaw: CP.after.yaw, mood: 'ch4_release', regrow: 1, gives: {},
     setup() { ctx.dawn?.instant(); },
     async run(S) {
       const G = S.G, L = [LEDGE.stand[0], LEDGE.y, LEDGE.stand[1]]; if (S.resumed) ctx.dawn?.instant(); else ctx.dawn?.begin(); S.music('release');

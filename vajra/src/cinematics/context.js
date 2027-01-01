@@ -5,7 +5,7 @@
 //   hero      C.hero.mark(pos, yaw)  .clip(name, o) -> handle  .rest(fade)  .walk(pos, {speed, yaw}) -> handle  .turn(yaw | point, sec)  .look(point | null)  .face(name, k, sec)  .head(out) .hand(out, 'R'|'L') .chest(out)  .show(bool)
 //   words     C.line(key) -> handle   C.len(key) seconds in the language that is spoken
 //   sound     C.sfx(id, {pos, gain, rate, delay})   C.loop(id, {pos, gain, fade}) -> {stop}   C.music(state, o)   C.sting(id)
-//   world     C.fx(id, o)  C.attach(id, at, o) -> handle   C.light(o) -> handle   C.mood(name, sec, extra)   C.env(state, sec)   C.shake(amp, dur)   C.flash(rgb, k, sec)   C.add(object3D)
+//   world     C.fx(id, o)  C.attach(id, at, o) -> handle   C.light(o) -> handle, {shot: true} burns until the next cut   C.mood(name, sec, extra)   C.env(state, sec)   C.shake(amp, dur)   C.flash(rgb, k, sec)   C.add(object3D)
 //   time      C.tween(sec, fn(k), ease) -> handle   C.after(sec, fn)   C.spawn(generatorFn) -> handle   C.defer(fn) undo at the end, always     C.t seconds since the start   C.still_ reduced motion
 import * as THREE from 'three';
 import { read } from './camera.js';
@@ -54,7 +54,8 @@ export class Context {
   fx(id, o = {}) { return this.G.fx?.burst?.(id, { ...o, pos: o.pos ? read(o.pos, new V3()) : undefined }); }
   attach(id, at, o = {}) { const h = this.G.fx?.attach?.(id, Array.isArray(at) ? new V3(...at) : at, o); if (!h) return NO; let on = true; const s = { stop: (f) => { if (on) { on = false; h.stop?.(f); } }, set: (q) => h.set?.(q) }; this.defer(() => s.stop(0.6)); return s; }
   /** A lamp of the film crew: gone when the sequence is. fade out over `out` seconds. */
-  light(o) { const h = this.G.world?.light?.({ priority: 2.5, glow: 0, flame: false, ...o, pos: Array.isArray(o.pos) ? o.pos : read(o.pos, new V3()).toArray() }); if (!h) return { set() {}, remove() {}, pos: new V3() }; let on = true; const rm = () => { if (on) { on = false; h.remove?.(); } }; this.defer(rm); return { set: (q) => on && h.set?.(q), remove: rm, get pos() { return h.pos; } }; }
+  light(o) { const h = this.G.world?.light?.({ priority: 2.5, glow: 0, flame: false, ...o, pos: Array.isArray(o.pos) ? o.pos : read(o.pos, new V3()).toArray() }); if (!h) return { set() {}, remove() {}, pos: new V3() }; let on = true, off = null; const rm = () => { if (on) { on = false; off?.(); h.remove?.(); } }; this.defer(rm); if (o.shot) { const n = this.rig.cutN; off = this.every(() => { if (this.rig.cutN !== n) rm(); }); } return { set: (q) => on && h.set?.(q), remove: rm, get pos() { return h.pos; } }; }
+  // {shot: true}: a lamp that goes out with the picture it was set for. Call it after C.shot()
   mood(n, sec = 0, extra) { this.G.world?.mood?.(n, sec, extra); } env(s, sec = 0) { this.G.render?.env?.set?.(s, sec); }
   shake(amp, dur = 1, freq = 9, pos) { if (!this.still_) this.G.events.emit('shake', { amp, dur, freq, ...(pos ? { pos } : {}) }); }
   flash(color = [0.75, 0.88, 1], k = 0.4, sec = 0.4) { this.G.events.emit('flash', { color, intensity: this.G.settings?.get?.('accessibility.flashLimit') ? Math.min(k, 0.12) : k, dur: sec }); }
@@ -62,7 +63,7 @@ export class Context {
   /** The actor of a boss fight, standing ready or already fighting. */
   boss(id) { const B = this.G.boss; let b = null; try { b = B?.get?.(id) || (B?.active?.id === id ? B.active : null) || B?.standing?.get?.(id) || null; } catch { /* none */ } return b && !b.disposed ? b : null; }
   /** Where she stands when it is over. She is only moved if a skip or an early end left her somewhere else. */
-  settle(pos, yaw, tol = 0.6) { const P = this.G.player; if (!P?.pos || P.alive === false) return; if (Math.hypot(P.pos.x - pos[0], P.pos.z - pos[2]) > tol) { const y = this.ground(pos[0], pos[2], (pos[1] ?? P.pos.y) + 0.6); P.teleport(new V3(pos[0], y, pos[2]), yaw); } else P.yaw = yaw; }
+  settle(pos, yaw, tol = this.skipped ? 0.03 : 0.6) { const P = this.G.player; if (!P?.pos || P.alive === false) return; if (Math.hypot(P.pos.x - pos[0], P.pos.z - pos[2]) > tol) { const y = this.ground(pos[0], pos[2], (pos[1] ?? P.pos.y) + 0.6); P.teleport(new V3(pos[0], y, pos[2]), yaw); } else P.yaw = yaw; }
   ground(x, z, y) { const g = this.G.physics?.ground?.(x, z, y); if (g && Number.isFinite(g.y)) return g.y; const T = this.G.world?.terrain; return T?.heightAt && !T.holeAt?.(x, z) ? T.heightAt(x, z) : y ?? 0; }
 }
 
@@ -82,6 +83,8 @@ class Hero {
   _bone(n, out, y) { const b = this.p?.animator?.bone?.(n); if (b) return out.setFromMatrixPosition(b.matrixWorld); return out.copy(this.p?.view?.pos || this.p?.pos || out).setY((this.p?.pos?.y || 0) + y); }
   /** Keys for shots and focus: pass them as functions, they follow her. Eyes sit a hand's breadth over and before the head bone. */
   head(out = new V3()) { this._bone('DEF-head', out, 1.45); out.y += 0.07; const y = this.p?.view?.yaw ?? 0; out.x += Math.sin(y) * 0.06; out.z += Math.cos(y) * 0.06; return out; }
+  /** The look of a close shot: her eyes stand in the upper third, above the words. */
+  frame(d = 0.11) { return (o) => { this.head(o); o.y -= d; return o; }; }
   chest(out = new V3()) { return this._bone('DEF-spine003', out, 1.2); }
   hand(out = new V3(), s = 'R') { return this._bone('DEF-hand' + s, out, 0.9); }
   /** A point given in her own axes: right, up, forward from her feet. For cameras that keep company with her. */

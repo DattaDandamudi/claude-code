@@ -43,7 +43,7 @@ export default class Cine {
 
   _finish(skipped) {
     const C = this.cur, G = this.G, q = C.seq; this.cur = null; if (skipped) { try { C.main?.stop(); } catch { /* already */ } if (!q.passive) G.dialogue?.clear?.('skip'); }
-    C._clean(); try { q.end?.(C, { skipped, fast: !!C.opts.fast }); } catch (e) { console.error('[cine] end', C.id, e); } this.last = { id: C.id, skipped, t: +C.t.toFixed(2) };
+    C.skipped = skipped; C._clean(); try { q.end?.(C, { skipped, fast: !!C.opts.fast }); } catch (e) { console.error('[cine] end', C.id, e); } this.last = { id: C.id, skipped, t: +C.t.toFixed(2) };
     const seen = skipped && C.t > 0.05 && !q.passive; if (seen && !q.hold) { this.setBlack(1); this.out = { t: 0, d: 0.5 }; } // a skip lands in the dark and opens on the world as it is now
     this._home(C, skipped ? 0 : q.out ?? 1.2, !!q.hold || seen); C.resolve({ id: C.id, skipped });
   }

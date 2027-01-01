@@ -2,7 +2,7 @@
 import { LEG, TERRACE, LEDGE, TOP, at, ctx } from './plan.js';
 import { createDistantCoil } from '../../../game/boss/vritra/distant.js';
 
-const V = (G, x, y, z) => new G.THREE.Vector3(x, y, z), CLOUD = [0.78, 0.80, 0.95];
+const V = (G, x, y, z) => new G.THREE.Vector3(x, y, z), CLOUD = [0.78, 0.80, 0.95], FLAME = [1, 0.48, 0.19];
 export function air(G) {
   const F = G.render?.fog; if (!F?.addBox) return; const box = (f, s, u, y, size, o) => { const [x, z] = at(f, s, u); return F.addBox({ pos: [x, y, z], size, rotY: f.yaw, color: CLOUD, falloff: 0.6, noise: 1.7, scale: 8, ...o }); };
   box(LEG[0], 12, 0, 15.5, [26, 5, 30], { density: 0.005 }); box(LEG[1], 30, 0, 28.2, [26, 3.6, 16], { density: 0.007, scale: 5 }); box(LEG[3], 14, 0, 42.5, [20, 5, 26], { density: 0.007, scale: 5 });
@@ -16,8 +16,8 @@ export function sounds(G) {
 }
 /** Everything that burns with a purpose: a light at each place the eye should go to next. */
 export function fires(G, K) {
-  const W = G.world, lamp = (x, y, z, o = {}) => W.light({ type: 'fire', pos: [x, y, z], intensity: 15, size: 0.55, radius: 17, priority: 1, ...o }), bowl = (i, s, u, y, o = {}) => { const [x, z] = at(i, s, u); K.p('kit_baori/lamp_pillar', x, y, z, LEG[typeof i === 'number' ? i : 0].yaw + s, { scale: [0.62, 0.5, 0.62], tint: [0.34, 0.60, 0.98] }); return lamp(x, y + 1.72, z, o); };
-  ctx.fires = [bowl(0, 20.4, -3.1, 17.7), bowl(1, 27.0, 4.3, 27.1), bowl(TERRACE, 6.2, 3.4, 36.8, { intensity: 20 }), bowl(3, 26.2, 3.7, 45.05), bowl(4, 23.2, -3.2, 53.9), bowl(5, 21.6, 3.9, 60.03), bowl(5, 21.6, -3.9, 60.03)];
+  const W = G.world, lamp = (x, y, z, o = {}) => W.light({ type: 'fire', pos: [x, y, z], color: FLAME, intensity: 10, size: 0.55, radius: 17, priority: 1, lift: 0.22, glow: 0.6, ...o }), bowl = (i, s, u, y, o = {}) => { const [x, z] = at(i, s, u); K.p('kit_baori/lamp_pillar', x, y, z, LEG[typeof i === 'number' ? i : 0].yaw + s, { scale: [0.62, 0.5, 0.62], tint: [0.34, 0.60, 0.98] }); return lamp(x, y + 1.72, z, o); };
+  ctx.fires = [bowl(0, 20.4, -3.1, 17.7), bowl(1, 27.0, 4.3, 27.1), bowl(TERRACE, 6.2, 3.4, 36.8, { intensity: 15 }), bowl(TERRACE, TERRACE.v0 + 0.8, 4.9, 36.8), bowl(TERRACE, TERRACE.v0 + 0.8, -4.9, 36.8), bowl(TERRACE, 4.5, 7.5, 36.8, { intensity: 13 }), bowl(3, 26.2, 3.7, 45.05), bowl(4, 23.2, -3.2, 53.9), bowl(5, 21.6, 3.9, 60.03), bowl(5, 21.6, -3.9, 60.03)];
   { const [x, z] = ctx.shrine || at(1, 32, 7), [a, b] = at(1, 32.2, 5.4); void x; void z; ctx.shrineLight = W.light({ type: 'diya', pos: [a, 27.1 + 0.95, b], intensity: 4.5, radius: 9, size: 0.13, priority: 1.2 }); }
 }
 /** Somewhere to sit down: the ledge, and the shrine on the first terrace. */
@@ -31,6 +31,15 @@ export function places(G) {
   B('foot', 0, 3, 0, 12.3, [12, 6, 3]); B('slope', 1, 10, 0, 20.8, [10, 6, 3]); B('first', 1, 29, 0, 27.1, [11, 6, 4]); B('steep', 2, 10.2, 0, 30.3, [9, 6, 3]);
   B('terrace', TERRACE, -5.6, 0, 36.8, [17, 5, 2.6]); B('crack', 3, 12, 0, 39.5, [9, 6, 2.6]); B('corner', 3, 27, 0, 45, [10, 6, 4]); B('ledge', LEDGE, 8.6, 0, LEDGE.y, [8, 5, 5.4]); B('ledge.on', LEDGE, 7.5, 0, LEDGE.y, [8, 5, 9], { once: false });
   B('crest', 4, 4, 0, 45.5, [11, 6, 2.6]); B('crest.mid', 4, 13, 0, 49, [11, 6, 3]); B('last', 5, 10, 0, 56.9, [11, 6, 4]); B('summit', 5, 20.8, 0, 60, [12, 6, 3]); B('down', 3, 20.5, 0, 42.3, [9, 6, 3], { once: false });
+}
+/** One place has its own sky: on the ledge the wind has torn the cloud open and blown the valley clear. Everything else is the mood as it comes. */
+export class Sky {
+  constructor(G) { this.G = G; this.t = 0; this.here = false; }
+  leave() { this.here = false; }
+  update(dt) {
+    if ((this.t -= dt) > 0) return; this.t = 0.25; const G = this.G, p = G.player?.pos; if (!p || ctx.released || G.cine?.playing || G.boss?.active) return; const d = Math.hypot(p.x - LEDGE.stand[0], p.z - LEDGE.stand[1]), h = d < (this.here ? 13 : 9) && Math.abs(p.y - LEDGE.y) < 3; if (h === this.here) return; this.set(h, h ? 5 : 8);
+  }
+  set(h, sec) { this.here = h; const G = this.G; G.world?.mood?.('ch4_climb', sec, h ? { fogDensity: 0.0007, haze: 0.06, cloudCover: 0.6, starIntensity: 0.8, moonIntensity: 0.42, storm: 0.2 } : undefined); G.render?.fog?.set?.(h ? { mist: 0, dust: 0, haze: 0.2 } : null, sec); }
 }
 /** The horns behind everything. He lies round them; most of the time one only believes it. Sheet lightning behind them says it out loud. */
 export class Horns {

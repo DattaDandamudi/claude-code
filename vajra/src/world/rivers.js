@@ -58,7 +58,7 @@ export async function sevenRivers(G, o = {}) {
     surfaceLine(S, H, { depth: (u) => 0.28 + 0.25 * u, width: (u) => wid[i][0] + (wid[i][1] - wid[i][0]) * Math.pow(u, 0.7), start: C.y + 1.02, speed: 3.2, endLevel: end }); lines[i] = S;
     B.courses[i] = W({ kind: 'river', path: S, speed: 3.2, look: 'river', front: 0, ground: H, foam: 0.9, white: 1.1, depth: 0.6, wave: [0.07, 0.07], segments: 10, course: i });
     for (let k = 0; k < S.length; k++) if (S[k].air) { let j = k; while (j < S.length - 1 && S[j].air) j++; const h = S[Math.max(0, k - 1)].y - S[j].y; if (h > 1.6) R.falls.push({ top: new THREE.Vector3(S[k].x, S[k].y, S[k].z), foot: new THREE.Vector3(S[j].x, S[j].y, S[j].z), height: h, width: S[j].w * 2, course: i, v: 0 }); k = j; }
-    const d = new THREE.Vector3(-ca, 0, -sa), p = new THREE.Vector3(C.x + ca * (r - 3.5), C.y + 1.5, C.z + sa * (r - 3.5)); /* over the lower teeth */ R.mouths.push({ pos: p, dir: d }); B.jets[i] = W({ kind: 'fall', pos: p, dir: [d.x, d.z], width: 2.6, height: 1.6, speed: 5.4, front: 0, foam: 0.9 });
+    const d = new THREE.Vector3(-ca, 0, -sa), p = new THREE.Vector3(C.x + ca * (r - 3.5), C.y + 1.5, C.z + sa * (r - 3.5)); /* over the lower teeth */ R.mouths.push({ pos: p, dir: d }); B.jets[i] = W({ kind: 'fall', pos: p, dir: [d.x, d.z], width: 2.3, height: 1.6, speed: 5.4, front: 0, foam: 0.9, steep: 0.42 });
   }
   for (const f of R.falls) { let best = 1e9; for (const q of B.courses[f.course].samples) { const d = (q.x - f.foot.x) ** 2 + (q.z - f.foot.z) ** 2; if (d < best) { best = d; f.v = q.v; } } }
   B.ring = W({ kind: 'pool', pos: [C.x, C.y - 0.35, C.z], radius: 32.0, level: C.y - 0.35, depth: 0.4, look: 'clear', wave: [0.02, 0.022], edgeFoam: 0.1, wet: 0.08, caustics: 0.5 }); B.ring.hidden = true;

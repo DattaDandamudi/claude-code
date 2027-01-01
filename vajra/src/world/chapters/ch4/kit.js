@@ -50,7 +50,7 @@ export class Kit {
 
   // ---------------------------------------------------------------------------------------------------------- rock
   /** A piece of cliff. face: where its good side looks. It stands as deep as the lowest ground under it asks for. */
-  cliff(id, x, z, face, { s = 1, sink = 0.5, tint = [0.60, 0.60, 0.64], tilt = [0, 0], top, ...o } = {}) {
+  cliff(id, x, z, face, { s = 1, sink = 0.5, tint = [0.50, 0.58, 0.68], tilt = [0, 0], top, ...o } = {}) {
     const k = Array.isArray(s) ? s : [s, s, s], c = Math.cos(face), n = Math.sin(face), w = 4.6 * k[0], d = 2.6 * k[2]; let y = 1e9; for (const [a, b] of [[-w, d], [0, d], [w, d], [-w, -d], [w, -d]]) y = Math.min(y, this.y(x + a * c + b * n, z - a * n + b * c)); const H = { cliff_a: 8.25, cliff_b: 7.36, cliff_c: 12.2, cliff_d: 6.6 }[id] * k[1]; y -= sink; if (top !== undefined) y = Math.min(y, top - H);
     return this.W.place(full(id), { pos: [x, y, z], rot: [tilt[0], face, tilt[1]], scale: k, tint: this.tone(0.1, tint), ...o });
   }
@@ -73,7 +73,7 @@ export class Kit {
   /** A box in a frame: s0..s1 along, u0..u1 across, y0..y1. */
   box(F, s0, s1, u0, u1, y0, y1, o) { const [x, z] = at(F, (s0 + s1) / 2, (u0 + u1) / 2); return this.solid(new THREE.BoxGeometry(u1 - u0, y1 - y0, s1 - s0), new THREE.Matrix4().makeRotationY(F.yaw).setPosition(x, (y0 + y1) / 2, z), o); }
   /** One flight of the wind stair. */
-  flight(F, s, run, y0, y1, wide = 1.2) { const [x, z] = at(F, s, 0); return this.p('kit_baori/stair_wind_5', x, y0, z, F.yaw, { scale: [wide, (y1 - y0) / 3, run / 5.4], tint: this.tone(0.07) }); }
+  flight(F, s, run, y0, y1, wide = 1.2) { const [x, z] = at(F, s + run / 2, 0); return this.p('kit_baori/stair_wind_5', x, y0, z, F.yaw, { scale: [wide, (y1 - y0) / 3, run / 5.4], tint: this.tone(0.07) }); }
   /** Courses of stone down the line a-b, facing n, from top(t) to below the ground. */
   wall(M, a, b, n, top, { depth = 0.34, batter = 0.035, lip = 0.07, low } = {}) {
     const R = this.r, L = Math.hypot(b[0] - a[0], b[1] - a[1]), t = [(b[0] - a[0]) / L, (b[1] - a[1]) / L], topAt = typeof top === 'function' ? top : () => top, foot = low || ((x, z) => Math.min(this.y(x, z), this.y(x + n[0] * 0.5, z + n[1] * 0.5)) - 0.45); let y = 0, k = 0; const rx = n[1], rz = -n[0]; // right hand for somebody whose back is the outward face: back = (-rz, rx) = n

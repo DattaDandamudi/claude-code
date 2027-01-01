@@ -14,7 +14,7 @@ export const ZONES4 = [
   { id: 'last', leg: 5, s0: 3.2, s1: 18.0, dir: FROM_WEST, v: 2.9, rest: [4.2, 6.6], warn: 1.6, blow: 1.6 },
 ];
 /** leg, s, half span, height of the floor there, height of the rope, zone */
-const ROPES = [[1, 2.2, 4.1, 17.72, 3.5, 0], [4, 2.5, 4.5, 45.08, 3.5, 1], [4, 15.9, 4.0, 50.95, 3.4, 1], [5, 2.6, 4.1, 53.93, 3.5, 2]];
+const ROPES = [[1, 2.2, 4.1, 17.72, 4.5, 0], [4, 2.5, 4.5, 45.08, 4.6, 1], [4, 15.9, 4.0, 50.95, 4.5, 1], [5, 2.6, 4.1, 53.93, 4.5, 2]];
 const SWAY = { amp: 0.17, freq: 2.3, flutter: 0.03, stiff: 1.3, height: -0.62 };
 
 export class Gusts {
@@ -45,7 +45,7 @@ export class Gusts {
     const z = this.zone; if (this.stage === 'warn') { if (this.t <= 0) this._blow(z); return; }
     const u = 1 - this.t / z.blow; if (this.t <= 0) { this.stage = 'rest'; this.t = z.rest[0] + (z.rest[1] - z.rest[0]) * this.rng(); this.k = 0; G.events?.emit('ch4:gust', { zone: z.id, stage: 'over' }); return; }
     this.k = Math.min(1, u * 6) * Math.min(1, (1 - u) * 2.6); if (!Z || P.alive === false) return; if ((this.leeT = (this.leeT || 0) - h) <= 0) { this.leeT = 0.08; this.lee = this.sheltered(p); } if (this.lee) return;
-    const D = G.settings?.get?.('difficulty') || G.settings?.get?.('game.difficulty'), hard = D === 'katha' ? 0.6 : D === 'tapas' ? 1.2 : 1, lean = P.guarding || P.state === 'guard' ? 0.25 : P.onGround === false ? 1.25 : P.state === 'dodge' || P.state === 'roll' ? 0.6 : 1, v = z.v * this.k * hard * lean * h; p.x += z.dir[0] * v; p.z += z.dir[1] * v;
+    const D = G.settings?.get?.('gameplay.difficulty'), hard = D === 'katha' ? 0.6 : D === 'tapas' ? 1.2 : 1, lean = P.guarding || P.state === 'guard' ? 0.25 : P.onGround === false ? 1.25 : P.state === 'dodge' || P.state === 'roll' ? 0.6 : 1, v = z.v * this.k * hard * lean * h; p.x += z.dir[0] * v; p.z += z.dir[1] * v;
   }
   /** Is there stone between her and the wind? */
   sheltered(p) { const Ph = this.G.physics, d = this.zone.dir; if (!Ph?.blocked) return false; for (const y of [0.75, 1.15]) { _a.set(p.x, p.y + y, p.z); _b.set(p.x - d[0] * 3.4, p.y + y + 0.25, p.z - d[1] * 3.4); if (!Ph.blocked(_a, _b)) return false; } return true; }

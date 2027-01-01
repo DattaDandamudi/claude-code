@@ -16,6 +16,7 @@ uniform vec4 uLim;    // brightest single contribution: first surface, later one
 uniform vec3 uEnvK;   // tint and strength of the ambient light
 uniform vec4 uGridO;  // corner of the lamp grid, lamp count
 const uint LEAF = 0x80000000u;
+float gTol = 0.0; // a ray that leaves a drawn surface may start just inside the traced copy, which can be another level of detail: back faces nearer than this do not stop it
 struct Hit { float t; int tri; vec2 bc; };
 struct Surf { vec3 p, n, ng, alb, f0; float rough; int type; };
 
@@ -42,7 +43,7 @@ bool walk(vec3 ro, vec3 rd, float tMax, bool first, out Hit h) {
       for (int k = 0; k < 4; k++) { if (k >= c) break;
         int i = (f + k) * 4; uvec4 A = texelFetch(tTri, at(i), 0), B = texelFetch(tTri, at(i + 1), 0), C = texelFetch(tTri, at(i + 2), 0); vec3 v = uintBitsToFloat(A.xyz), a = uintBitsToFloat(B.xyz), b = uintBitsToFloat(C.xyz);
         vec3 p = cross(rd, b); float det = dot(a, p); if (abs(det) < 1e-14) continue; float id = 1.0 / det; vec3 o = ro - v, q = cross(o, a); vec2 w = vec2(dot(o, p), dot(rd, q)) * id; float t = dot(b, q) * id;
-        if (w.x < 0.0 || w.y < 0.0 || w.x + w.y > 1.0 || t <= 0.0 || t >= h.t) continue;
+        if (w.x < 0.0 || w.y < 0.0 || w.x + w.y > 1.0 || t <= 0.0 || t >= h.t || (det < 0.0 && t < gTol)) continue;
         if ((A.w & 2048u) != 0u && uRun.w == 1) { uint u2 = texelFetch(tTri, at(i + 3), 0).w; vec4 m = mat4x(int(A.w & 2047u), 2); if (textureLod(tTex, vec3(unpackHalf2x16(B.w) * (1.0 - w.x - w.y) + unpackHalf2x16(C.w) * w.x + unpackHalf2x16(u2) * w.y, m.x), 0.5).a < m.y) continue; }
         h.t = t; h.tri = f + k; h.bc = w; if (first) return true; }
     } else {
@@ -104,13 +105,14 @@ void main() {
   { vec4 r = s.rough * vec4(-1.0, -0.0275, -0.572, 0.022) + vec4(1.0, 0.0425, 1.04, -0.04); float a = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y; vec2 ab = vec2(-1.04, 1.04) * a + r.zw; s.f0 = clamp((sf.rgb - ab.y * min(1.0, sf.g * 30.0)) / max(ab.x, 0.05), 0.0, 1.0); } // undo envBRDF: the G-buffer keeps the product
   float ao = vel.z, micro = 1.0; int first = 0;
   if (uRun.z == 1) { // the water's own light and refraction are in the image; what it mirrors is missing
-    if (z > texelFetch(tOld, px, 0).a - 0.0005) discard; thr = sf.rgb * sf.a; if (luma(thr) < 1e-4) discard; mat3 b = rtBasis(s.n); vec3 h = b * rtVNDF(V * b, rtAlpha(s.rough), rnd2(), 0.9); rd = reflect(-V, h); rd.y = abs(rd.y) + 0.002; ro = s.p + vec3(0.0, 0.004, 0.0); first = 1; spread += s.rough * s.rough; L = vec3(0.0);
+    if (z > texelFetch(tOld, px, 0).r - 0.0002) discard; thr = sf.rgb * sf.a; if (luma(thr) < 1e-4) discard; mat3 b = rtBasis(s.n); vec3 h = b * rtVNDF(V * b, rtAlpha(s.rough), rnd2(), 0.9); rd = reflect(-V, h); rd.y = abs(rd.y) + 0.002; ro = s.p + vec3(0.0, 0.004, 0.0); first = 1; spread += s.rough * s.rough; L = vec3(0.0);
   } else {
     vec3 amb = c.rgb * c.a; L = max(c.rgb - amb, vec3(0.0)); if (flag == FLAG_EMISSIVE && c.a < 0.02) amb = vec3(0.0); s.alb = amb; // the G-buffer was drawn under a white sky of radiance 1 and no lamp: what is left is surface colour x occlusion, plus glow
     for (int i = 0; i < 3; i++) s.alb = amb / max(max(vec3(ao), ((ao * (2.0404 * s.alb - 0.3324) + (-4.7951 * s.alb + 0.6417)) * ao + (2.7552 * s.alb + 0.6903)) * ao), vec3(0.08)); s.alb = clamp(s.alb, 0.0, 0.95); micro = mix(1.0, ao, s.type == FLAG_FOLIAGE ? 0.8 : 0.45); // the small creases no ray can see
   }
   fragColor1.a = clamp(luma(s.alb) + 0.5 * luma(s.f0), 0.02, 0.9); if (flag == FLAG_EMISSIVE && maxc(s.alb) < 1e-3) { fragColor = vec4(L, z); return; }
   if (s.type == FLAG_SKIN) { vec2 u = vec2(hashed(), hashed()); mat3 b = rtBasis(s.ng); float r = 0.0035 * sqrt(u.x); s.p += b * vec3(r * cos(6.2831853 * u.y), r * sin(6.2831853 * u.y), 0.0); eps += 0.002; }
+  gTol = s.type == FLAG_SKIN ? 0.004 : 0.03 + min(dist * 0.006, 0.22) + 300.0 * smoothstep(90.0, 160.0, dist); // far hills are traced on a wide grid: no hill may shade itself from below
   for (int b = 0; b <= uRun.y; b++) {
     if (b >= first) {
       if (b > 0) V = -rd;
@@ -128,7 +130,7 @@ void main() {
       micro = 1.0; if (b > 1) { float q = clamp(maxc(thr), 0.05, 1.0); if (hashed() > q) break; thr /= q; } if (!(maxc(thr) > 1e-4)) break; ro = lift(s, rd, eps);
     }
     Hit h; if (!walk(ro, rd, 8000.0, false, h)) { L += cap(thr * textureLod(tCube, rd, clamp(log2(spread * 90.0), 0.0, 5.0)).rgb * uEnvK, uLim.y * (b == 0 && sharp ? 4.0 : 1.0)); break; }
-    width += h.t * spread; vec3 em; bool lamp; surface(ro, rd, h, width, s, em, lamp); eps = 0.0015 + h.t * 2e-5; if (!lamp || sharp) L += cap(thr * em, uLim.y * (sharp ? 4.0 : 1.0));
+    gTol = 0.0; width += h.t * spread; vec3 em; bool lamp; surface(ro, rd, h, width, s, em, lamp); eps = 0.0015 + h.t * 2e-5; if (!lamp || sharp) L += cap(thr * em, uLim.y * (sharp ? 4.0 : 1.0));
   }
   if (!(luma(L) >= 0.0)) L = vec3(0.0); fragColor = vec4(min(L, vec3(30000.0)), z); fragColor1.rgb = min(sun / (1.0 - fragColor1.a), vec3(30000.0));
 }`;

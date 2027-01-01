@@ -31,13 +31,15 @@ export default class BossSystem {
     const gen = ++this._gen, C = await this._class(id); const old = this.standing.get(id); if (old && !opts.fresh && old.state === 'dormant') { Object.assign(old.opts, opts); return old; } if (old) { old.dispose?.(); this.standing.delete(id); }
     const b = new C(this.G, opts); await b.load(); if (gen !== this._gen) { b.dispose?.(); throw abortError('replaced'); } return b;
   }
-  async prepare(id, opts = {}) { const b = await this._make(id, { ...opts }); this.standing.set(id, b); if (opts.pos) { b.pos.set(opts.pos[0] ?? opts.pos.x, opts.pos[1] ?? opts.pos.y, opts.pos[2] ?? opts.pos.z); b.stand?.(b.pos, opts.yaw ?? b.yaw); } return b; }
+  prepare(id, opts = {}) { const p = this._prepare(id, opts), L = { id, p }; this._loading = L; const end = () => { if (this._loading === L) this._loading = null; }; p.then(end, end); return p; }
+  async _prepare(id, opts) { const b = await this._make(id, { ...opts }); this.standing.set(id, b); if (opts.pos) { b.pos.set(opts.pos[0] ?? opts.pos.x, opts.pos[1] ?? opts.pos.y, opts.pos[2] ?? opts.pos.z); b.stand?.(b.pos, opts.yaw ?? b.yaw); } return b; }
   fight(id, opts = {}) {
     if (this.job) this._reject('replaced'); if (this.active) { this.active.dispose?.(); this.active = null; }
     const job = { id, done: false }; const promise = new Promise((resolve, reject) => { job.resolve = resolve; job.reject = reject; }); promise.catch(() => { /* a fight nobody waits for may be aborted quietly */ }); this.job = job; this._run(job, id, opts).catch((e) => { if (e.name !== 'Abort') console.error('[boss]', e); if (this.job === job) this.job = null; if (!job.done) { job.done = true; job.reject(e); } }); return promise;
   }
   async _run(job, id, opts) {
     let hard = 'kshatriya'; try { hard = this.G.settings?.get('gameplay.difficulty') || hard; } catch { /* no key */ } const back = hard === 'tapas' ? 1 : this.reached[id] || 1, phase = opts.phase || back, retry = phase > 1 || (this.reached[id] || 0) > 0;
+    if (this._loading?.id === id) await this._loading.p.catch(() => {}); // a cutscene that was skipped is still loading him: take that body, do not throw it away half compiled
     const b = await this._make(id, { ...opts, intro: opts.intro ?? !retry }); if (job.done || this.job !== job) { b.dispose?.(); throw abortError('replaced'); }
     this.standing.delete(id); for (const [k, s] of this.standing) { s.dispose?.(); this.standing.delete(k); } this.active = b; b.onDone = (r) => { if (job.done) return; job.done = true; if (this.job === job) this.job = null; delete this.reached[id]; job.resolve(r || { id }); }; b.start(phase); this._watch = 0;
   }

@@ -8,7 +8,7 @@ import { RING, SAMPLES, DS, LEN, girth } from '../../../game/boss/vritra/spine.j
 
 const V3 = THREE.Vector3, clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 /** s along the terrace, u to its right, height of the axis over the terrace floor. */
-const LINE = [[-25, 27.5, -19], [-21, 24.8, -9.5], [-16, 20.8, -2.9], [-10.5, 16.6, -0.4], [-4.8, 13.7, 0.5], [0.4, 12.65, 1.0], [5.6, 13.6, 1.9], [11, 16.6, 2.8], [16.2, 21.2, 1.6], [20.5, 25.5, -5], [24, 28.5, -14]];
+const LINE = [[-25, 27.5, -19], [-21, 24.8, -8.5], [-16, 20.8, -1.2], [-10.5, 16.6, 1.2], [-4.8, 13.75, 2.0], [0.4, 12.75, 2.4], [5.6, 13.7, 3.2], [11, 16.6, 3.8], [16.2, 21.2, 2.2], [20.5, 25.5, -5], [24, 28.5, -14]];
 
 /** A line with even stations; beyond its ends it goes straight down. */
 class Track {
@@ -32,11 +32,11 @@ class Lying { // stands in for the spine of the fight: writes position, girth an
 export class CloseCoil {
   constructor(G) {
     this.G = G; const pts = LINE.map(([s, u, y]) => { const [x, z] = at(TERRACE, s, u); return new V3(x, TERRACE.y + y, z); }); this.track = new Track(pts); this.spine = new Lying(this.track); this.speed = 0; this.want = 0; this.acc = 1; this.present = false; this.leaving = false; this.sfxT = 0; this.grindT = 0;
-    { const [x, z] = at(TERRACE, 0.4, 9.4); this.near = new V3(x, TERRACE.y + 1.2, z); } { const [x, z] = at(TERRACE, -9, 15.6); this.out = new V3(x, TERRACE.y - 2.4, z); } { const [x, z] = at(TERRACE, 9.5, 15.4); this.into = new V3(x, TERRACE.y - 0.4, z); } this.start = this.track.L + 14;
+    { const [x, z] = at(TERRACE, 0.4, 9.4); this.near = new V3(x, TERRACE.y + 1.2, z); } { const [x, z] = at(TERRACE, -9, 15.6); this.out = new V3(x, TERRACE.y - 1.2, z); } { const [x, z] = at(TERRACE, 9.5, 15.4); this.into = new V3(x, TERRACE.y + 0.8, z); } this.start = this.track.L + 14;
   }
   async load() { const G = this.G; try { this.body = new Body(G, this.spine); await this.body.load(); this.body.tint?.(0.9); } catch (e) { console.warn('[ch4] coil', e.message); this.body = null; return; } const g = this.body.group; g.name = 'ch4 coil'; g.visible = false; G.world.add(g);
     // something to lean on, and for the vajra to ring against
-    const P = G.physics; if (P?.addStatic) { const c = new THREE.CatmullRomCurve3(this.track.p.filter((_, i) => i % 8 === 0 && i * this.track.step > 12 && i * this.track.step < this.track.L - 12)), t = new THREE.TubeGeometry(c, 16, 3.15, 9); P.addStatic(t, new THREE.Matrix4(), { surface: 'scale', id: 'ch4.coil', chapter: 4 }); } this.reset(true); }
+    const P = G.physics; if (P?.addStatic) { const c = new THREE.CatmullRomCurve3(this.track.p.filter((_, i) => i % 8 === 0 && i * this.track.step > 12 && i * this.track.step < this.track.L - 12)), t = new THREE.TubeGeometry(c, 16, 3.15, 9); P.addStatic(t, new THREE.Matrix4(), { surface: 'scale', id: 'ch4.coil', chapter: 4 }); } this.reset(false); }
   reset(present = true) { this.spine.gone = this.start; this.spine.fresh = true; this.speed = this.want = 0; this.leaving = false; this._show(present); }
   _show(on) { this.present = on; if (this.body) this.body.group.visible = on; this.G.physics?.setEnabled?.('ch4.coil', on); this._sound(on ? this.speed : 0); }
   slide(speed = 2, sec = 2) { this.want = speed; this.acc = Math.abs(speed - this.speed) / Math.max(0.05, sec); if (speed > 0.3) this.G.events?.emit('shake', { amp: 0.16, freq: 9, dur: 1.2, pos: this.near }); }

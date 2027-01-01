@@ -12,7 +12,7 @@ export const frame = (x, z, dx, dz) => { const L = Math.hypot(dx, dz), d = [dx /
 
 /** leg, s at the foot, run, height at the foot, height at the head */
 export const FLIGHTS = [
-  [0, 2.5, 5.4, 12.5, 15.0], [0, 14.2, 5.4, 15.0, 17.7],
+  [0, 4.6, 5.5, 12.85, 15.0], [0, 14.2, 5.4, 15.0, 17.7],
   [1, 2.6, 5.2, 17.7, 20.8], [1, 11.6, 5.4, 20.8, 23.95], [1, 20.6, 5.4, 23.95, 27.1],
   [2, 4.0, 5.4, 27.1, 30.33], [2, 11.1, 5.4, 30.33, 33.57], [2, 18.2, 5.4, 33.57, 36.8],
   [3, 6.0, 5.2, 36.8, 39.55], [3, 12.95, 5.2, 39.55, 42.3], [3, 19.9, 5.2, 42.3, 45.05],
@@ -35,8 +35,14 @@ export const CP = {
   start: { pos: [0, 12.02, -384], yaw: Math.PI }, terrace: { pos: [...at(2, 1.2)].flatMap((v, i) => (i ? [27.13, v] : [v])), yaw: LEG[2].face }, held: { pos: [at(TERRACE, 3)[0], 36.82, at(TERRACE, 3)[1]], yaw: LEG[3].face },
   ledge: { pos: [at(LEDGE, 2)[0], 45.08, at(LEDGE, 2)[1]], yaw: LEDGE.face }, summit: { pos: [0, 60.05, -531], yaw: Math.PI }, after: { pos: [0, 60.1, -540], yaw: 0 }, rain: { pos: [0, 60.05, -527], yaw: 0 },
 };
+/** On a flight the side stones are the edge; between flights it is the landing and a little of the slope beside it. Otherwise one climbs over the stones and sits in a hole behind them. */
+const HALF = [5.4, 4.6, 4.4, 4.4, 4.2, 5.0], ENDS = [[-6, 24], [-2, 33], [-4, 26], [0, 32], [-2, 27], [-2, 26]];
+const NECK = { 1: [1.2, 1.7], 2: [1.3, 0.6], 3: [1.1, 0] }; // on these legs the stones at a flight's head and foot leave pockets behind them: metres after a head and before a foot where the landing is no wider than the stair
+const WAY = LEG.flatMap((_, i) => { const out = [], F = FLIGHTS.filter((f) => f[0] === i), [na, nb] = NECK[i] || [0, 0]; let s = ENDS[i][0], head = false;
+  for (const [, a, run] of F) { const s1 = head ? s + na : s, e = a + 0.35, e1 = head ? e - 0.35 - nb : e; if (s1 > s) out.push([i, s, s1, 3.5]); if (e1 > s1 - 0.1) out.push([i, s1 - 0.1, e1, head && na ? 3.85 : HALF[i]]); if (e1 < e) out.push([i, Math.min(e1, s1) - 0.1, e, 3.5]); out.push([i, a, a + run, 2.95]); s = a + run - 0.15; head = true; }
+  out.push([i, s, ENDS[i][1], HALF[i]]); return out; });
 /** Ground where she may walk: capsules along the legs [leg, half width from s0 to s1], boxes in a frame [frame, s0, s1, half], and the ring. Rocks and walls say it to the eye; rails.js keeps her honest. */
 export const WALK = {
-  legs: [[0, -6, 24, 5.4], [1, -2, 33, 4.6], [2, -4, 26, 4.4], [3, 0, 32, 4.4], [4, -2, 27, 4.2], [5, -2, 26, 5.0]],
+  legs: WAY,
   boxes: [[TERRACE, -8.3, 9, 8.7], [LEDGE, -4, 11.9, 3.6]], ring: [TOP.x, TOP.z, 33.5], court: [-40, 40, -388.5],
 };

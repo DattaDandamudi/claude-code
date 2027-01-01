@@ -1,13 +1,13 @@
 // The prologue's pictures: palm-leaf drawings, cut with a hot stylus. Every line starts as an ember, runs along its curve and cools to ink. No image files: all of it is drawn here, once, from curves.
 //
-//   const L = new Leaf(seed);      design space 1760 x 990, the picture shows 1600 x 900 of it
+//   const L = new Leaf(seed);      design space 1760 x 1230, the picture shows 1600 x 900 of it
 //   L.line(points, {t, d, w, layer, close, taper, smooth, col})     a stroke that takes d seconds from t. points [[x,y],...]
 //   L.fill(points, {t, d, col, k, layer, smooth})      a wash of colour that soaks in under the strokes that come later. col 'leaf' covers what was drawn before (something stands in front)
 //   L.layer(name, (t) => ({k, x, y, s}))      strokes of this name fade, move or grow together
 //   L.glow(x, y, r, (t) => k, rgb)     firelight behind the lines
 //   L.draw(g, w, h, t, {x, y, z, k})       t may only go forward. x,y centre of the view, z zoom, k brightness
 
-export const W = 1760, H = 990;
+export const W = 1760, H = 1230;
 const clamp = (x, a = 0, b = 1) => (x < a ? a : x > b ? b : x), sm = (x) => { x = clamp(x); return x * x * (3 - 2 * x); }, mix = (a, b, k) => a + (b - a) * k;
 export const rand = (s) => () => { s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
@@ -22,14 +22,14 @@ export function curve(P, step = 5, close = false, smooth = true) {
 
 let LEAF = null; // the empty manuscript, shared by all pictures
 function leaf() {
-  if (LEAF) return LEAF; const c = (LEAF = canvas(W, H)), g = c.getContext('2d'), r = rand(7), N = 6, h = H / N; g.fillStyle = '#2a180c'; g.fillRect(0, 0, W, H);
+  if (LEAF) return LEAF; const c = (LEAF = canvas(W, H)), g = c.getContext('2d'), r = rand(7), N = 7, h = H / N; g.fillStyle = '#2a180c'; g.fillRect(0, 0, W, H);
   for (let i = 0; i < N; i++) { // leaves lie one under the other, threaded on two cords
     const y = i * h + 1, hh = h - 2, tone = 0.9 + 0.16 * r(), G = g.createLinearGradient(0, y, 0, y + hh), C = (k) => `rgb(${204 * k * tone | 0},${164 * k * tone | 0},${104 * k * tone | 0})`; G.addColorStop(0, C(0.72)); G.addColorStop(0.1, C(0.98)); G.addColorStop(0.46, C(1.03)); G.addColorStop(0.5, C(0.9)); G.addColorStop(0.54, C(1)); G.addColorStop(0.92, C(0.94)); G.addColorStop(1, C(0.62)); g.fillStyle = G; g.beginPath(); g.moveTo(-5, y + 2 * r()); for (let x = 0; x <= W; x += 40) g.lineTo(x, y + 2.5 * r()); g.lineTo(W + 5, y + hh); for (let x = W; x >= 0; x -= 40) g.lineTo(x, y + hh - 2.5 * r()); g.fill();
     for (let k = 0; k < 150; k++) { const yy = y + 2 + r() * (hh - 4), x = r() * W - 200, l = 120 + r() * 900, d = r() < 0.55; g.strokeStyle = d ? `rgba(70,40,14,${0.05 + 0.13 * r()})` : `rgba(255,222,160,${0.04 + 0.1 * r()})`; g.lineWidth = 0.5 + r() * 1.3; g.beginPath(); g.moveTo(x, yy); g.quadraticCurveTo(x + l / 2, yy + 3 * (r() - 0.5), x + l, yy + 2 * (r() - 0.5)); g.stroke(); }
     for (let k = 0; k < 26; k++) { const x = r() * W, yy = y + r() * hh, q = 2 + r() * r() * 34, S = g.createRadialGradient(x, yy, 0, x, yy, q); S.addColorStop(0, `rgba(60,30,8,${0.1 + 0.16 * r()})`); S.addColorStop(1, 'rgba(60,30,8,0)'); g.fillStyle = S; g.fillRect(x - q, yy - q, 2 * q, 2 * q); }
     for (const x of [W * 0.2, W * 0.8]) { g.fillStyle = 'rgba(48,26,10,.2)'; g.beginPath(); g.arc(x, y + hh / 2, 13, 0, 7); g.fill(); g.fillStyle = '#2c180c'; g.beginPath(); g.arc(x, y + hh / 2, 6, 0, 7); g.fill(); g.strokeStyle = 'rgba(255,225,165,.35)'; g.lineWidth = 1.4; g.beginPath(); g.arc(x, y + hh / 2 + 1, 8.6, 0.3, 2.8); g.stroke(); }
   }
-  for (const x of [W * 0.2, W * 0.8]) { g.strokeStyle = 'rgba(122,40,22,.9)'; g.lineWidth = 3.2; for (let i = 1; i < N; i++) { g.beginPath(); g.moveTo(x, i * h - h / 2 + 7); g.stroke(); g.beginPath(); g.moveTo(x - 1, i * h - 5); g.lineTo(x + 1, i * h + 5); g.stroke(); } } return c;
+  for (const x of [W * 0.2, W * 0.8]) for (let i = 1; i < N; i++) { const a = i * h - h / 2 + 2, b = i * h + h / 2 - 2; for (const [w, c, o] of [[7, 'rgba(40,18,8,.4)', 2.5], [5, '#6e2214', 0], [1.3, 'rgba(226,128,78,.6)', -1]]) { g.strokeStyle = c; g.lineWidth = w; g.beginPath(); g.moveTo(x + o, a); g.quadraticCurveTo(x + o + 9 * (r() - 0.5), (a + b) / 2, x + o, b); g.stroke(); } for (let y = a + 4; y < b; y += 7) { g.strokeStyle = 'rgba(38,10,6,.55)'; g.lineWidth = 1.2; g.beginPath(); g.moveTo(x - 2.5, y); g.lineTo(x + 2.5, y + 4); g.stroke(); } } return c;
 }
 let VIG = null; function vignette() { if (VIG) return VIG; const c = (VIG = canvas(400, 225)), g = c.getContext('2d'), R = g.createRadialGradient(200, 130, 20, 200, 120, 245); R.addColorStop(0, 'rgb(255,236,206)'); R.addColorStop(0.45, 'rgb(214,160,106)'); R.addColorStop(0.75, 'rgb(104,58,32)'); R.addColorStop(1, 'rgb(24,12,10)'); g.fillStyle = R; g.fillRect(0, 0, 400, 225); return c; }
 
@@ -62,7 +62,7 @@ export class Leaf {
     if (e < n || age - s.d < 0.5) { const i = Math.min(n, Math.round(e)), k = e < n ? 1 : 1 - (age - s.d) / 0.5; this.tips.push(s.X[i], s.Y[i], k, s.layer); }
   }
   draw(g, w, h, t, { x = W / 2, y = H / 2, z = 1, k = 1 } = {}) {
-    if (!this.sorted) { this.sorted = true; this.S.sort((a, b) => a.t - b.t); } const q = (w / 1600) * z; this.tips = []; g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.fillStyle = '#05060a'; g.fillRect(0, 0, w, h); g.setTransform(q, 0, 0, q, w / 2 - x * q, h / 2 - y * q); g.imageSmoothingQuality = 'high'; g.drawImage(leaf(), 0, 0);
+    if (!this.sorted) { this.sorted = true; this.S.sort((a, b) => a.t - b.t); } x = clamp(x, 800 / z, W - 800 / z); y = clamp(y, 450 / z, H - 450 / z); const q = (w / 1600) * z; this.tips = []; g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; g.fillStyle = '#05060a'; g.fillRect(0, 0, w, h); g.setTransform(q, 0, 0, q, w / 2 - x * q, h / 2 - y * q); g.imageSmoothingQuality = 'high'; g.drawImage(leaf(), 0, 0);
     while (this.i < this.S.length && this.S[this.i].t <= t) this.live.push(this.S[this.i++]); // in the order in which they were cut
     while (this.live.length) { const s = this.live[0]; if (t < s.t + s.d + (s.k ? 0.05 : COOL)) break; this._bake(this.live.shift()); }
     for (const G of this.glows) { const a = G.f(t); if (a > 0.01) { const R = g.createRadialGradient(G.x, G.y, 0, G.x, G.y, G.r), c = G.rgb.join(','); R.addColorStop(0, `rgba(${c},${0.55 * a})`); R.addColorStop(0.4, `rgba(${c},${0.24 * a})`); R.addColorStop(1, `rgba(${c},0)`); g.globalCompositeOperation = 'lighter'; g.fillStyle = R; g.fillRect(G.x - G.r, G.y - G.r, 2 * G.r, 2 * G.r); g.globalCompositeOperation = 'source-over'; } }

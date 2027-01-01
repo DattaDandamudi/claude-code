@@ -75,7 +75,7 @@ class Materials {
 }
 
 function* ground(S, T, mats, cx, cz) {
-  const rings = [[0.5, 44], [2, 176], [8, 704], [40, 4000]], mat = mats.flat('ground', [1, 1, 1], 0.92), V = S; let inner = 0, x0 = 0, z0 = 0;
+  const rings = [[0.5, 30], [2, 124], [8, 496], [64, 4032]], mat = mats.flat('ground', [1, 1, 1], 0.92), V = S; let inner = 0, x0 = 0, z0 = 0;
   const put = (ax, ay, az, bx, by, bz, qx, qy, qz, c) => { if (V.n >= V.cap) return; const n = V.n++; V.V.set([ax, ay, az, bx, by, bz, qx, qy, qz], n * 9); const ux = bx - ax, uy = by - ay, uz = bz - az, vx = qx - ax, vy = qy - ay, vz = qz - az, x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx, l = Math.hypot(x, y, z) || 1, N = oct(x / l, y / l, z / l); V.N[n * 3] = V.N[n * 3 + 1] = V.N[n * 3 + 2] = N; V.A[n * 4] = (mat.index | pack(c[0], c[1], c[2])) >>> 0; V.A[n * 4 + 1] = V.A[n * 4 + 2] = V.A[n * 4 + 3] = 0; };
   for (const [cell, R] of rings) {
     const gx = Math.round(cx / cell) * cell - R, gz = Math.round(cz / cell) * cell - R, n = Math.round(2 * R / cell); S.need(n * n * 2); const H = new Float32Array((n + 1) * (n + 1));
@@ -89,34 +89,44 @@ function* ground(S, T, mats, cx, cz) {
   }
 }
 
-/** kits: pick levels so that the total stays inside the budget; what is big on the picture keeps its detail longest. */
-function choose(I, cam, budget) {
-  const L = [], e = cam.matrixWorld.elements, cx = e[12], cy = e[13], cz = e[14]; _f.setFromProjectionMatrix(_m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); let total = 0;
+/** How much of the near picture a ball of radius r can keep the sun or moon from: 0 for things not between the two, up to 1. Rocks and roofs behind the camera throw the largest shadows. */
+function shades(G, cam) {
+  const d = G.render.env?.sun?.dir, l = Array.isArray(d) ? d : d ? [d.x, d.y, d.z] : null, e = cam.matrixWorld.elements; if (!l) return () => 0; const n = Math.hypot(...l) || 1, [X, Y, Z] = l.map((v) => v / n);
+  return (x, y, z, r) => { let best = 0; for (const a of [1, 4, 10, 25]) { const dx = x - e[12] + e[8] * a, dy = y - e[13] + e[9] * a, dz = z - e[14] + e[10] * a, t = dx * X + dy * Y + dz * Z; if (t < -r || t > 300) continue; const q = Math.sqrt(Math.max(0, dx * dx + dy * dy + dz * dz - t * t)), w = a * 0.6 + 1; if (q < r + w) best = Math.max(best, Math.min(1, r / w)); } return best; };
+}
+
+/** kits: the level the camera draws for everything that looks large; what is small on the picture gives way first, a level at a time and then altogether, until the total fits. */
+function choose(I, cam, budget, shade) {
+  const L = [], e = cam.matrixWorld.elements, cx = e[12], cy = e[13], cz = e[14]; _f.setFromProjectionMatrix(_m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
   for (const C of I.chapters.values()) { if (C.group?.visible === false) continue;
-    for (let i = 0; i < C.n; i++) { const h = C.list[i]; if (!h || h.removed || h.visible === false || (C.vis && !C.vis[i])) continue; const x = C.x[i], y = C.y[i], z = C.z[i], r = C.r[i], d = Math.max(0.3, Math.hypot(x - cx, y - cy, z - cz) - r * 0.7), w = r / d; if (d > 420 || w < 0.004) continue;
-      const nl = C.lods[i], seen = _f.intersectsSphere(_s.set(_v.set(x, y, z), r)); if (!seen && w < 0.012) continue; let l = seen && C.lod[i] !== 255 ? C.lod[i] : d < 6 ? 0 : d < 20 ? 1 : 2; l = Math.min(nl - 1, l); const tr = h.piece.lods.map((q) => q.tris); L.push({ h, l, nl, w: seen ? w * 4 : w, tr }); total += tr[l]; } }
-  L.sort((a, b) => a.w - b.w);
-  for (let pass = 0; pass < 3 && total > budget; pass++) for (const q of L) { if (total <= budget) break; if (q.l < q.nl - 1) { total += q.tr[q.l + 1] - q.tr[q.l]; q.l++; } }
-  let drop = 0; while (total > budget && drop < L.length) { total -= L[drop].tr[L[drop].l]; L[drop++].l = -1; } return { L: L.slice(drop).reverse(), total, dropped: drop };
+    for (let i = 0; i < C.n; i++) { const h = C.list[i]; if (!h || h.removed || h.visible === false || (C.vis && !C.vis[i])) continue; const x = C.x[i], y = C.y[i], z = C.z[i], r = C.r[i], far = Math.hypot(x - cx, y - cy, z - cz), d = Math.max(0.3, far - r * 0.7), w = r / d; if (d > 420 || w < 0.003) continue;
+      const nl = C.lods[i], seen = _f.intersectsSphere(_s.set(_v.set(x, y, z), r)), l = seen && C.lod[i] !== 255 ? C.lod[i] : d < 4 ? 0 : d < 14 ? 1 : 2; L.push({ h, l: Math.min(nl - 1, l), nl, w: seen ? w * 3 : Math.max(d < 12 ? w : w * 0.4, 0.5 * shade(x, y, z, r)), tr: h.piece.lods.map((q) => q.tris) }); } }
+  const level = (q, s) => { const k = q.w / s; return k > 0.16 ? q.l : k > 0.06 ? Math.min(q.nl - 1, q.l + 1) : k > 0.018 ? q.nl - 1 : -1; }, sum = (s) => { let t = 0; for (const q of L) { const l = level(q, s); if (l >= 0) t += q.tr[l]; } return t; };
+  let s = 0.15, total = sum(s); while (total > budget && s < 200) { s *= 1.12; total = sum(s); } let drop = 0; for (const q of L) { q.l = level(q, s); if (q.l < 0) drop++; } return { L: L.filter((q) => q.l >= 0).sort((a, b) => b.w - a.w), total, dropped: drop, coarse: +s.toFixed(2) };
 }
 
 /** opts: {budget, hide: Set of objects left out}. Returns { soup, mats, lights, grid, stats }. */
-export function* gather(G, cam, { budget = 900000, hide = null } = {}, progress = () => {}) {
+export function* gather(G, cam, { budget = 900000, hide = null, spans = null } = {}, progress = () => {}) {
   const p = G.render, W = G.world, e = cam.matrixWorld.elements, c = [e[12], e[13], e[14]], rt = p.get?.('rtscene'), mats = new Materials(G, rt), S = new Soup(budget + 400000), ONE = [1, 1, 1], stats = {}; mats.flat('none', [0.35, 0.3, 0.25], 0.9);
   // the living first: they matter most and must never be cut by the budget
   const skip = new Set([W?.kits?.group, W?.terrain?.group, W?.terrain?.mesh, W?.terrain?.farMesh].filter(Boolean)), meshes = [];
   const walk = (o) => { if (!o.visible || skip.has(o) || hide?.has(o)) return; if (o.isMesh && (o.layers.mask & 1) && !o.userData.noPT && !o.isBatchedMesh && !(o.geometry?.isInstancedBufferGeometry && !o.isInstancedMesh)) { const m = Array.isArray(o.material) ? o.material[0] : o.material; if (m && !m.transparent && m.colorWrite !== false && (m.isMeshStandardMaterial || m.isMeshBasicMaterial) && !/^grass/.test(o.name)) meshes.push(o); } for (const k of o.children) walk(k); }; walk(G.scene);
-  const far = (o) => { const g = o.geometry; if (!g.boundingSphere) g.computeBoundingSphere(); _s.copy(g.boundingSphere).applyMatrix4(o.matrixWorld); const d = Math.hypot(_s.center.x - c[0], _s.center.y - c[1], _s.center.z - c[2]) - _s.radius; return d > 30 && _s.radius / d < 0.006; };
-  for (const o of meshes) {
-    if (!o.geometry?.attributes?.position || (!o.isInstancedMesh && !o.isSkinnedMesh && far(o))) continue; const geo = plain(o), M = o.matrixWorld.elements; yield;
+  // what matters first: people and things that look large, then the rest until this share of the budget is used. Neighbouring chapters may already stand around, out of sight
+  _f.setFromProjectionMatrix(_m.multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse)); const rank = [], shade = shades(G, cam), share = budget * 0.4; let used = 0, cut = 0;
+  for (const o of meshes) { const g = o.geometry; if (!g?.attributes?.position) continue; if (o.isInstancedMesh) { rank.push([o, 0.5, 0]); continue; } if (!g.boundingSphere) g.computeBoundingSphere(); _s.copy(g.boundingSphere).applyMatrix4(o.matrixWorld); const d = Math.max(0.3, Math.hypot(_s.center.x - c[0], _s.center.y - c[1], _s.center.z - c[2]) - _s.radius * 0.7), seen = _f.intersectsSphere(_s), dark = shade(_s.center.x, _s.center.y, _s.center.z, _s.radius), w = Math.max(_s.radius / d, dark * 1.2); if (d > 20 && w < (seen ? 0.005 : 0.03)) continue; rank.push([o, (o.isSkinnedMesh && d < 40 ? 100 : 1) * (seen ? w * 4 : w), (g.index ? g.index.count : g.attributes.position.count) / 3]); }
+  rank.sort((a, b) => b[1] - a[1]);
+  for (const [o, w, tris] of rank) {
+    if (w < 50 && used + tris > (w > 1 ? share : share * 0.55)) { cut++; continue; } used += tris; if (spans) spans.push([S.n, o.name || o.parent?.name, 0, 1]); const geo = plain(o), M = o.matrixWorld.elements, n0 = S.n, br = o.isInstancedMesh ? (o.geometry.boundingSphere || (o.geometry.computeBoundingSphere(), o.geometry.boundingSphere)).radius : 0; yield;
     const parts = Array.isArray(o.material) && o.geometry.groups.length ? o.geometry.groups.map((g) => [o.material[g.materialIndex], g.start, g.count]) : [[Array.isArray(o.material) ? o.material[0] : o.material, 0, Infinity]];
-    for (const [m, s, k] of parts) { if (!m) continue; const r = mats.get(m, o); if (o.isInstancedMesh) for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, _m2); const I = _m2.premultiply(o.matrixWorld).elements.slice(); if (Math.hypot(I[12] - c[0], I[13] - c[1], I[14] - c[2]) > 120) continue; yield* addMesh(S, geo, I, r, ONE, s, k); } else yield* addMesh(S, geo, M, r, ONE, s, k); }
+    for (const [m, s, k] of parts) { if (!m) continue; const r = mats.get(m, o); if (o.isInstancedMesh) for (let i = 0; i < o.count; i++) { o.getMatrixAt(i, _m2); const I = _m2.premultiply(o.matrixWorld).elements.slice(); const d = Math.hypot(I[12] - c[0], I[13] - c[1], I[14] - c[2]); if (d > 120 || br * Math.hypot(I[0], I[1], I[2]) / d < 0.006 || S.n - n0 > budget * 0.12) continue; yield* addMesh(S, geo, I, r, ONE, s, k); } else yield* addMesh(S, geo, M, r, ONE, s, k); }
+    if (S.n - n0 > 8000) (stats.big ||= []).push(`${o.name || o.parent?.name}:${S.n - n0}`);
   }
-  stats.meshes = S.n; progress(0.15);
+  stats.meshes = S.n; stats.cut = cut; progress(0.15);
   if (W?.terrain?.heightAt) yield* ground(S, W.terrain, mats, c[0], c[2]); stats.ground = S.n - stats.meshes; progress(0.3);
   const I = W?.kits; if (I?.chapters) {
-    const { L, total, dropped } = choose(I, cam, Math.max(60000, budget - S.n)); stats.kits = total; stats.dropped = dropped; let k = 0;
+    const { L, total, dropped, coarse } = choose(I, cam, Math.max(60000, budget - S.n), shade); stats.kits = total; stats.dropped = dropped; stats.coarse = coarse; let k = 0;
     for (const q of L) { const t = q.h.opts?.tint, tint = Array.isArray(t) ? t : t !== undefined && t !== null ? new THREE.Color(t).toArray() : ONE;
+      if (spans) spans.push([S.n, q.h.id, q.l, q.nl]);
       for (const part of q.h.piece.lods[q.l].parts) { const b = part.baked; if (!b) continue; yield* addMesh(S, { ...b, ns: 4 }, q.h.matrix.elements, mats.get(I._mats?.get(part.material) || part.material), tint); } if ((++k & 31) === 0) { progress(0.3 + 0.7 * k / L.length); yield; } }
   }
   const lights = lamps(G, cam); stats.tris = S.n; stats.mats = mats.list.length; stats.layers = mats.layers.length; stats.lights = lights.n; progress(1);
