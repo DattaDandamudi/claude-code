@@ -1,0 +1,19 @@
+{
+"en/pro.dad.02": {"pace": 0.95},
+"hi/pro.dad.02": {"pace": 0.94},
+"hi/pro.dad.06": {"pace": 0.99},
+"hi/ch2.dad.01": {"pace": 1.06, "stop": 0.45},
+"hi/ch3.tva.04": {"pace": 1.03},
+"hi/ch3.tva.06": {"pace": 0.94},
+"en/yantra.weigh": {"split": true},
+"hi/yantra.weigh": {"pace": 0.72},
+"en/vritra.sandhya": {"pace": 0.92, "stop": 0.55},
+"hi/vritra.sandhya": {"pace": 1.02, "stop": 0.5},
+"en/vritra.who": {"pace": 0.84, "stop": 0.6},
+"hi/vritra.who": {"pace": 0.86, "stop": 0.6},
+"en/bark.ara.clear.1": {"split": true, "pace": 0.9},
+"hi/bark.ara.fight.1": {"pace": 1.0},
+"hi/bark.ara.catch.1": {"pace": 1.0},
+"hi/bark.ara.clear.1": {"split": true, "pace": 1.0},
+"hi/ch1.ara.03": {"pace": 1.0}
+}

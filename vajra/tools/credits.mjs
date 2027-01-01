@@ -1,0 +1,30 @@
+// node tools/credits.mjs  ->  assets/credits.json, which the credits roll reads at run time. Run it after any change in docs/credits/*.md.
+// Reads two forms: tables with a Licence column, and paragraphs that begin "**Name** by Author. https://... Licence: X."
+//   {made, sections:[{id, items:[{name, author, licence, host, url, tool}]}], groups:[{host, licence, url, by:[{author, works:[...]}]}]}
+// groups gathers the big libraries (Poly Haven, freesound.org) by author, so the roll thanks people and does not list files. Everything there is left out of sections.
+import fs from 'node:fs'; import path from 'node:path'; import { fileURLToPath } from 'node:url';
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..'), dir = path.join(root, 'docs/credits'), LIB = { 'polyhaven.com': 'Poly Haven', 'freesound.org': 'freesound.org' };
+const plain = (s) => String(s || '').replace(/\[([^\]]+)\]\([^)]*\)/g, '$1').replace(/[`*]{1,2}|(?<!\w)_(?=\w)|(?<=\w)_(?!\w)/g, '').replace(/\s+/g, ' ').trim(), url1 = (s) => (String(s).match(/https?:\/\/[^\s|)>,]+[^\s|)>,.]/) || [''])[0], host = (u) => { try { return new URL(u).host.replace(/^www\./, ''); } catch { return ''; } };
+const cells = (l) => l.replace(/^\s*\||\|\s*$/g, '').split(/(?<!\\)\|/).map((c) => c.trim()), isTool = (s) => /tool|workbench|not shipped|none of which ship|build only/i.test(s);
+const CANON = [[/^three\.js/i, 'three.js'], [/makehuman/i, 'MakeHuman base mesh, shape targets and rig'], [/^universal animation/i, 'Universal Animation Library'], [/^CGI Moon/i, 'CGI Moon Kit'], [/^deep star maps/i, 'Deep Star Maps'], [/^kokoro-82m/i, 'Kokoro-82M, the voices'], [/^traditional text/i, 'Rig Veda 1.32, the hymn of Indra and Vritra'], [/^bright star/i, 'Bright Star Catalogue, 5th revised edition'], [/^basis universal/i, 'Basis Universal transcoder'], [/^sonic pi/i, 'Sonic Pi bundled tabla samples'], [/^numpy/i, 'NumPy'], [/^writing on the palm/i, 'Rig Veda 1.32, the hymn of Indra and Vritra'], [/^letterforms used/i, 'GNU FreeSerif, letterforms on the palm-leaf books']];
+const sections = [], groups = new Map(), seen = new Set();
+for (const f of fs.readdirSync(dir).filter((x) => x.endsWith('.md')).sort()) {
+  const lines = fs.readFileSync(path.join(dir, f), 'utf8').split('\n'), items = []; let head = '', cols = null; const prose = lines.filter((l) => !/^\s*\|/.test(l)).join(' '), usual = /\bCC0\b/.test(prose) ? 'CC0 1.0' : '';
+  const add = (it, tool) => {
+    it.name = plain(it.name).replace(/,?\s*https?:\/\/\S+/g, '').replace(/\s*\((Poly Haven|inside [^)]*|`[^)]*`|[a-z0-9_]+)\)$/i, '').slice(0, 150); it.author = plain(it.author).replace(/,?\s*https?:\/\/\S+/g, '').slice(0, 160); it.licence = plain(it.licence).replace(/\s*\(.*$/, '').replace(/^the\s/i, '').slice(0, 60); it.host = host(it.url); for (const [r, n] of CANON) if (r.test(it.name)) { it.name = n; break; }
+    if (!it.name || !it.licence || /^(project|own|none|paper|talk|-)\b/i.test(it.licence) || /^(own|project|this project)/i.test(it.author || '') || /see the/i.test(it.licence)) return;
+    if (LIB[it.host]) { const k = LIB[it.host] + '|' + it.licence, g = groups.get(k) || { host: LIB[it.host], licence: it.licence, url: 'https://' + it.host, by: new Map() }; groups.set(k, g); const a = (it.author || '').replace(/\s*\(Poly Haven\)/, '') || LIB[it.host]; if (!g.by.has(a)) g.by.set(a, new Set()); g.by.get(a).add(it.name.replace(/\.(wav|flac|aiff?|mp3|ogg)$/i, '').replace(/_/g, ' ')); return; }
+    if (tool) it.tool = true; else delete it.tool; const key = it.name.toLowerCase(); if (seen.has(key)) { const was = sections.concat([{ items }]).flatMap((x) => x.items).find((x) => x.name.toLowerCase() === key); if (was?.tool && !tool) { delete was.tool; if (it.author) was.author = it.author; } return; } seen.add(key); items.push(it);
+  };
+  for (let i = 0; i < lines.length; i++) {
+    const l = lines[i]; if (/^#/.test(l)) { head = l.replace(/^#+\s*/, ''); cols = null; continue; }
+    if (/^\s*\|/.test(l)) {
+      const c = cells(l); if (!cols) { const q = c.map((x) => x.toLowerCase()), at = (...n) => { for (const k of n) { const j = q.findIndex((x) => x.startsWith(k)); if (j >= 0) return j; } return -1; }; const lic = at('licen'), author = at('author'), url = at('url', 'page'); let name = at('item', 'title', 'scan', 'name', 'tool'); if (name < 0) name = author >= 0 ? at('made from', 'source', 'what') : -1; cols = { lic: name < 0 || /method/i.test(head) || (lic < 0 && !(usual && at('scan') >= 0)) ? -1 : lic < 0 ? 99 : lic, name, author, url: url >= 0 ? url : at('source') }; i++; continue; }
+      if (cols.lic >= 0 && (cols.lic === 99 || c.length > cols.lic)) add({ name: c[cols.name], author: cols.author >= 0 ? c[cols.author] : '', url: url1(cols.url >= 0 ? c[cols.url] : '') || url1(l), licence: cols.lic === 99 ? usual : c[cols.lic] }, isTool(head) || isTool(l)); continue;
+    }
+    cols = null; const m = l.match(/^(?:- )?\*\*([^*]+)\*\*,?\s*(?:by\s+)?([^.]*)\./); if (m && !/^every|^all/i.test(m[1])) { let p = l; for (let k = i + 1; k < lines.length && lines[k].trim() && !/^#|^\|/.test(lines[k]); k++) p += ' ' + lines[k]; const li = p.match(/Licen[cs]e:\s*([^.;]*(?:\.\d)?[^.;]*)/i) || p.match(/\b(CC0(?: 1\.0)?|MIT|Apache-2\.0|OFL 1\.1)\b/); add({ name: m[1], author: m[2].replace(/,?\s*https?.*$/, ''), url: url1(p), licence: li ? li[1] : /mocap\.cs\.cmu/.test(p) ? 'Free for research and commercial use' : '' }, isTool(head)); }
+  }
+  if (items.length) sections.push({ id: f.replace(/\.md$/, ''), items });
+}
+const out = { made: 'tools/credits.mjs', sections, groups: [...groups.values()].map((g) => ({ ...g, by: [...g.by].map(([author, w]) => ({ author, works: [...w].sort() })).sort((a, b) => a.author.localeCompare(b.author)) })).sort((a, b) => b.by.length - a.by.length) };
+fs.writeFileSync(path.join(root, 'assets/credits.json'), JSON.stringify(out)); console.log(`assets/credits.json: ${sections.reduce((n, s) => n + s.items.length, 0)} items, ${out.groups.map((g) => `${g.host} ${g.licence}: ${g.by.length} authors, ${g.by.reduce((n, a) => n + a.works.length, 0)} works`).join('; ')}`);

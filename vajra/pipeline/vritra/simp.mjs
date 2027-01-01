@@ -1,0 +1,8 @@
+// node simp.mjs base tris:err[:flags] ...     flags: l lock borders, p prune, s sloppy.  Reads base.{v,i}.bin and, if there, base.a.bin (k floats a vertex, weights in base.a.json); writes base.<k>.i.bin over the same vertices.
+import fs from 'node:fs'; import path from 'node:path'; import { createRequire } from 'node:module'; import { pathToFileURL } from 'node:url';
+const req = createRequire(path.join(process.env.VRITRA_NODE, 'x.js')); const { MeshoptSimplifier: S } = await import(pathToFileURL(req.resolve('meshoptimizer')).href); await S.ready; S.useExperimentalFeatures = true;
+const [, , b, ...rs] = process.argv, f = (k) => { const q = fs.readFileSync(`${b}.${k}.bin`); return q.buffer.slice(q.byteOffset, q.byteOffset + q.byteLength); }; const v = new Float32Array(f('v')), i = new Uint32Array(f('i')); let a = null, w = [];
+if (fs.existsSync(`${b}.a.json`)) { w = JSON.parse(fs.readFileSync(`${b}.a.json`)); a = new Float32Array(f('a')); }
+const out = [path.basename(b), i.length / 3]; let src = i;
+rs.forEach((r, k) => { const [c, err, fl = ''] = r.split(':'), F = []; if (fl.includes('l')) F.push('LockBorder'); if (fl.includes('p')) F.push('Prune'); let q = src, e = 0; if (src.length / 3 > +c) [q, e] = fl.includes('s') ? S.simplifySloppy(src, v, 3, null, c * 3, +err) : a ? S.simplifyWithAttributes(src, v, 3, a, w.length, w, null, c * 3, +err, F) : S.simplify(src, v, 3, c * 3, +err, F); fs.writeFileSync(`${b}.${k}.i.bin`, Buffer.from(q.buffer, q.byteOffset, q.byteLength)); out.push(q.length / 3 + '@' + e.toFixed(4)); if (fl.includes('c')) src = q; });
+console.log(out.join(' '));

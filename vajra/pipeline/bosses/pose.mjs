@@ -1,0 +1,13 @@
+// node pose.mjs <boss> rig.json out.json POSE[,t] .. : poses of the boss code (read from src/game/boss) solved on the exported skeleton. out: {pose: {bone matrices (bind -> posed), weapon, shield}}
+import * as THREE from 'three'; import fs from 'node:fs'; import path from 'node:path'; import { pathToFileURL, fileURLToPath } from 'node:url';
+const R = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../..'), C = await import(pathToFileURL(`${R}/src/game/boss/common.js`)); const [, , boss, rj, out, ...want] = process.argv, J = JSON.parse(fs.readFileSync(rj));
+const text = fs.readFileSync(`${R}/src/game/boss/${boss}.js`, 'utf8'), lines = text.split('\n').filter((l) => /^const [A-Z_0-9]+ = (pose|two|[A-Z_0-9]+\.map)/.test(l) || /^const two = /.test(l)); const names = lines.map((l) => l.match(/^const (\w+)/)[1]); const P = new Function('pose', 'mix', lines.join('\n') + `\nreturn {${names.join(',')}}`)(C.pose, C.mix);
+const res = { names: names }; for (const w of want) {
+  const two = w.endsWith('2'), nm = w.replace(/2$/, ''); let p = P[nm]; if (!p) { console.log('no pose', nm, names.join(' ')); continue; } if (Array.isArray(p)) p = p[two ? 1 : 0];
+  const root = new THREE.Group(), B = J.names.map((n, i) => { const b = new THREE.Bone(); b.name = n.replace(/\./g, ''); b.position.fromArray(J.t[i]); b.quaternion.fromArray(J.q[i]); return b; }); J.par.forEach((p, i) => (p < 0 ? root : B[p]).add(B[i])); root.updateMatrixWorld(true); const inv = B.map((b) => b.matrixWorld.clone().invert());
+  const r = new C.Rig(root, { speed: 4, stepTime: [.6, .36], stepLift: .13 }); const W = boss === 'yantra' ? new THREE.Group() : null; if (W) { root.add(W); r.weapon = W; } r.set(p); const O = new THREE.Vector3(); for (let i = 0; i < 90; i++) { r.to?.(p, .01); r.step(1 / 60, O, 0); } r.solve(1); root.updateMatrixWorld(true);
+  const q = { m: B.map((b, i) => b.matrixWorld.clone().multiply(inv[i]).transpose().elements.slice(0, 12)) }; if (W) { q.weapon = W.matrixWorld.clone().transpose().elements.slice(0, 12);
+    const f = r.b.faL, h = r.b.haL, ch = r.b.s3, a = new THREE.Vector3().subVectors(h.p, f.p).normalize(), b = new THREE.Vector3(.15, .05, 1).applyQuaternion(ch.D).multiplyScalar(.9).add(new THREE.Vector3().subVectors(h.p, r.b.uaL.p).normalize().multiplyScalar(.6)); b.addScaledVector(a, -.75 * b.dot(a)).normalize(); const c = new THREE.Vector3(0, 1, 0).addScaledVector(b, -b.y).normalize(), d = new THREE.Vector3().crossVectors(c, b), m = new THREE.Matrix4().makeBasis(d, c, b); m.setPosition(new THREE.Vector3().lerpVectors(f.p, h.p, .75).addScaledVector(b, .3)); q.shield = m.transpose().elements.slice(0, 12); }
+  res[w] = q;
+}
+fs.writeFileSync(out, JSON.stringify(res)); console.log(Object.keys(res).join(' '));

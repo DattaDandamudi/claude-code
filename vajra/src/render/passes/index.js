@@ -3,4 +3,9 @@
 // static provides = ['sky'] and/or ['fog'] switches the built-in fallback off while that pass is enabled.  See docs/ARCHITECTURE.md and render/pipeline.js.
 export const PASSES = [
   ['shadow', './shadow.js'], ['composite', './composite.js'], ['basicsky', './basicsky.js'], ['taa', './taa.js'], ['output', './output.js'],
+  ['water', './water.js'],
+  ['volumetrics', './volumetrics.js'], ['localfog', './localfog.js'],
+  ['rtscene', './../rt/scene.js'], ['rtprobe', './../rt/probes.js'], ['gtao', './gtao.js'], ['rtshadow', './rtshadow.js'], ['rtgi', './rtgi.js'], ['ssr', './ssr.js'], ['rtreflect', './rtreflect.js'],
+  ['clouds', './clouds.js'], ['sky', './sky.js'],
+  ['exposure', './exposure.js'], ['dof', './dof.js'], ['motionblur', './motionblur.js'], ['heat', './heat.js'], ['bloom', './bloom.js'], ['flare', './flare.js'], ['sharpen', './sharpen.js'], ['grade', './grade.js'],
 ];

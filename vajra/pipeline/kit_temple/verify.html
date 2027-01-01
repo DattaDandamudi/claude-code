@@ -1,0 +1,15 @@
+<!doctype html><meta charset="utf-8"><title>kit_temple check</title><style>body{margin:0;background:#9ab}canvas{display:block}</style>
+<script type="importmap">{"imports":{"three":"/vendor/three/three.module.js","three/addons/":"/vendor/three/addons/"}}</script>
+<script type="module">
+// Loads the shipped GLB the way the game does and reports names, sizes, triangles, attributes. ?piece=a,b draws those pieces.
+import * as THREE from 'three'; import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'; import { MeshoptDecoder } from 'three/addons/libs/meshopt_decoder.module.js';
+const q = new URLSearchParams(location.search), l = new GLTFLoader(); l.setMeshoptDecoder(MeshoptDecoder); const g = await l.loadAsync('/assets/models/kit_temple.glb'); g.scene.updateMatrixWorld(true); const nm = (o) => o.userData?.name || o.name, out = {};
+const tri = (o) => { let n = 0; o.traverse((m) => { if (m.isMesh) n += (m.geometry.index ? m.geometry.index.count : m.geometry.attributes.position.count) / 3; }); return n; };
+for (const r of g.scene.children) { const e = { kids: {}, empties: [], mats: new Set(), bad: [] }; out[nm(r)] = e;
+  for (const c of r.children) { const n = nm(c); if (!c.isMesh && !c.children.length) { e.empties.push([n, ...c.position.toArray().map((v) => +v.toFixed(3))]); continue; }
+    const b = new THREE.Box3().setFromObject(c, true); e.kids[n] = { tris: tri(c), min: b.min.toArray().map((v) => +v.toFixed(3)), max: b.max.toArray().map((v) => +v.toFixed(3)), pos: c.position.toArray(), scl: c.scale.toArray() };
+    c.traverse((m) => { if (!m.isMesh) return; e.mats.add(m.material.name); const a = m.geometry.attributes; if (/_COL$/.test(n)) return; if (!a.color) e.bad.push(n + ' no colour'); if (!a.normal) e.bad.push(n + ' no normal'); if (!a.uv) e.bad.push(n + ' no uv'); else { if (!(a.uv.array instanceof Float32Array)) e.bad.push(n + ' uv ' + a.uv.array.constructor.name); let M = 0, nan = 0, vl = 9, vh = -9; for (let i = 0; i < a.uv.count; i++) { const u = a.uv.getX(i), v = a.uv.getY(i); if (!(u === u && v === v)) nan++; M = Math.max(M, Math.abs(u), Math.abs(v)); vl = Math.min(vl, v); vh = Math.max(vh, v); } if (nan) e.bad.push(n + ' uv nan'); if (/trim/.test(m.material.name) && (vl < -.001 || vh > 1.001)) e.bad.push(`${n} trim v ${vl.toFixed(3)}..${vh.toFixed(3)}`); e.uvmax = Math.max(e.uvmax || 0, +M.toFixed(1)); }
+      if (a.color) { let lo = 1, hi = 0, w = 0; for (let i = 0; i < a.color.count; i++) { const r_ = a.color.getX(i); lo = Math.min(lo, r_); hi = Math.max(hi, r_); w = Math.max(w, a.color.getY(i)); } (e.ao ||= []).push([+lo.toFixed(2), +hi.toFixed(2), +w.toFixed(2)]); } }); }
+  e.mats = [...e.mats]; }
+window.report = out; window.names = g.scene.children.map((c) => c.name); window.done = true;
+</script>

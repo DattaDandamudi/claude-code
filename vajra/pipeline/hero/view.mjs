@@ -1,0 +1,5 @@
+// node view.mjs [s=700x900] out.png "clip=Sprint_Loop&t=.2&cam=..." [out2.png "..."]... : pictures of the shipped GLBs in the game's own three.js
+import { open } from '../../tools/browser.mjs'; import fs from 'node:fs'; const a = process.argv.slice(2), size = a[0]?.startsWith('s=') ? a.shift().slice(2) : '700x900', [width, height] = size.split('x').map(Number);
+const { page, logs, url, close } = await open('?' + (a[1] || ''), { width, height, file: 'pipeline/hero/view.html' });
+for (let i = 0; i < a.length; i += 2) try { if (i) await page.goto(url + 'pipeline/hero/view.html?' + (a[i + 1] || '')); const r = await page.evaluate(() => window.__ready); console.log(a[i], JSON.stringify(r).slice(0, 900)); fs.writeFileSync(a[i], Buffer.from(await page.evaluate(() => document.getElementById('c').toDataURL('image/png').split(',')[1]), 'base64')); } catch (e) { console.log('FAILED', a[i], e.message); }
+const u = [...new Set(logs)].filter((l) => !/GPU stall|favicon/.test(l)); if (u.length) console.log(u.slice(0, 12).join('\n')); await close(); process.exit(0);

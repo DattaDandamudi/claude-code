@@ -1,0 +1,82 @@
+"""The husks of the drought, the clay brute, the viper-spitter. Hollow, dry, more sad than wicked."""
+from kit import *
+F = dict(bank='foes', ref=4, max=42, rv=.08, gv=2, pri=5, lim=3, rvb=.6, occ=1)
+def rattle(dur=.5, m=9, f=(700, 1500), dens=1.6): # finger bones on a string
+    y = zeros(dur); ts = np.sort(rng.beta(1.2, dens + .6, m)) * dur * .8
+    for t in ts: y = at(y, bone(lu(*f), .09, .035), t, lu(.25, 1))
+    return nrm(y)
+def hollow(dur, f0, V, rough=.5, air=1.1, q=7): # a voice with nobody in it: mostly air through a clay throat
+    n = N(dur); v = throat(dur, f0, V, rough, air, q, .5, .035, .25, 1800); pot = modes(v * .05, np.array([176, 420, 690]), [.12, .07, .05], [.6, .5, .3]); return nrm(v) + nrm(pot) * .5
+V_A = [(420, 1050, 2300, 3300), (640, 1250, 2450, 3400)]; V_O = [(520, 900, 2250, 3200), (340, 720, 2200, 3100)]; V_E = [(380, 1500, 2400, 3300), (560, 1300, 2400, 3300)]
+
+@sound('husk_wake', 2, F, lufs=-19, max=55)
+def _(i): # ash shivers, bones find each other, a long breath goes in
+    d = 1.9; n = N(d); inh = hollow(1.3, env(N(1.3), [(0, 62), (1, [96, 84][i])], True), V_A, .5, 1.6) * bump(N(1.3), .8, 1.6, 1); return mix((dust(1.3, 900, 900, 6000), .5), (rattle(1.2, 22), .5, .1), (chunks(1.2, 26, (500, 2400), (.01, .04), 1), .3, .1), (inh, .55, .45), (grind(.9, (300, 1300), 22), .22, .1))
+@sound('husk_rattle', 4, F, lufs=-25, pk=-5, pri=2, lim=2, cool=.4)
+def _(i): return mix((rattle(.55, 8 + i), .8), (nrm(hp(top(249319, .5, i, 6, hp_=800), 700)), .25), (dust(.4, 250), .2))
+@sound('husk_rasp', 4, F, lufs=-23, pk=-4, pri=3, lim=2, cool=.5)
+def _(i): d = [.9, 1.1, .8, 1.2][i]; n = N(d); return mix((hollow(d, env(n, [(0, [88, 74, 96, 68][i]), (.4, [104, 86, 90, 80][i]), (1, 60)], True), [V_A, V_O, V_E, V_O][i], .6, 1.5) * bump(n, .35, 1, 1.4), .8), (rattle(d * .8, 6), .25, .1))
+@sound('husk_attack', 4, F, lufs=-18, pri=6, cool=.15)
+def _(i): d = [.55, .62, .5, .66][i]; n = N(d); return mix((hollow(d, env(n, [(0, 90), (.25, [165, 140, 182, 128][i]), (1, 82)], True), [V_A, V_E, V_A, V_O][i], .55, 1.2) * bump(n, .28, .8, 1.3), .9), (beast(437937, d, 1.3 + .1 * i, i, 4, 1.), .22), (whoosh(.3, 400, 1300, 500), .35, .16), (rattle(.35, 6), .3, .05))
+@sound('husk_hurt', 4, F, lufs=-19, pri=5, cool=.12)
+def _(i): d = [.34, .4, .3, .38][i]; n = N(d); return mix((hollow(d, env(n, [(0, [190, 160, 205, 172][i]), (1, 84)], True), [V_E, V_A, V_E, V_O][i], .5, 1.3) * env(n, [(0, 0), (.04, 1), (.4, .6), (1, 0)]), .8), (rattle(.3, 6, (800, 1900)), .4), (dust(.25, 500), .25))
+@sound('husk_die', 3, F, lufs=-18, pri=6, lim=2)
+def _(i): # the breath leaves it: relief
+    d = [1.3, 1.5, 1.2][i]; n = N(d); return mix((hollow(d, env(n, [(0, [128, 110, 140][i]), (1, 48)], True), [V_A, V_O, V_E][i], .6, 2.2) * bump(n, .12, .8, 1.7), .8), (breath(d, (480, 1100, 2300), .25, 1, 2), .5, .15))
+@sound('crumble', 4, F, hit=False, lufs=-17, pri=5, max=50)
+def _(i): # a fired-clay figure falls into itself
+    s = [lambda: rec(675897, .0, 1.2), lambda: rec(675897, 12.6, 14.4), lambda: rec(554367, 6.4, 8.), lambda: rec(186363, 2.7, 4.4)][i](); s = lp(speed(nrm(hp(s, 200)), .72), 5200); return mix((thud(.3, 84, 1.8, .18, 1.1), .8), (s * dec(len(s), 2.2), .55), (chunks(1.5, 46, (420, 2600), (.008, .035), 2.2), .6, .02), (dust(1.7, 1400, 700, 5600), .7, .05), (rattle(.9, 12), .22, .1))
+@sound('crumble_big', 2, F, lufs=-15, pri=7, lim=1, max=75)
+def _(i): s = nrm(rec([655368, 381645][i], [1.4, 18.2][i], [4.2, 21.][i])); s = speed(s, .8); return mix((boom(1.2, 42, 2.4), .8), (s * dec(len(s), 3.2, .01), .6), (chunks(2.4, 40, (220, 1700), (.015, .08), 2), .6, .04), (dust(2.6, 1700, 500, 4800), .8, .08))
+@sound('clatter', 6, F, hit=True, lufs=-22, pk=-4, pri=2, lim=4, cool=.04, max=28)
+def _(i): return mix((modes(np.r_[np.hanning(22), np.zeros(N(.12))], lu(420, 1500) * np.array([1, 1.71, 2.83, 4.1]), [.05, .04, .025, .015], [.3, .22, .15, .1]), 1), (bone(lu(600, 1700), .08, .03), .6, u(.03, .07)), (dust(.18, 300), .2))
+@sound('bone_creak', 4, F, lufs=-25, pk=-5, pri=2, lim=2, cool=.25, max=24)
+def _(i): n = N(.5); ph = np.cumsum(env(n, [(0, 26), (.5, [60, 44, 72, 52][i]), (1, 30)])) / SR; e = np.diff(np.floor(ph), prepend=0) * (1 + .5 * rng.standard_normal(n)); return nrm(modes(e, np.array([640, 1180, 1930, 3050]) * u(.85, 1.15), [.025, .02, .014, .01], [1, .8, .5, .3])) * bump(n, .4, 1, 1.5)
+@sound('drag_dry', 3, F, lufs=-24, pk=-5, pri=2, lim=2, cool=.25, max=24)
+def _(i): n = N(.6); return mix((grind(.6, (500, 2200), 34, 3) * bump(n, .4, 1, 1.5), .5), (dust(.6, 900, 900, 6500) , .6))
+@sound('husk_step', 6, F, hit=True, lufs=-25, pk=-5, pri=1, lim=4, cool=.05, max=24)
+def _(i): return mix((thud(.12, 120, 1.5, .06, .8), .7), (bone(lu(700, 1300), .07, .025), .35, .004), (dust(.2, 500, 1000, 6000), .5, .006))
+
+B = dict(F, max=65, ref=6, lim=2)
+@sound('brute_step', 4, B, hit=True, lufs=-18, pri=4)
+def _(i): return mix((thud(.4, 52, 1.9, .26, 1), 1), (thud(.2, 96, 1.5, .1, 1), .5, .012), (chunks(.5, 34, (300, 1800), (.01, .05), 3), .35, .02), (dust(.6, 900, 600, 5000), .5, .02))
+@sound('brute_breath', 3, B, lufs=-22, pk=-4, pri=3, cool=.8)
+def _(i): d = 1.2; n = N(d); return mix((beast([437111, 479792, 437111][i], d, .55, [1, 3, 3][i], 4, 2., hp_=200, hi=3800), .6), (hollow(d, 52 + 4 * i, V_O, .7, 1.8, 5) * bump(n, .35, 1, 1.5), .5))
+@sound('brute_growl', 3, B, lufs=-19, pk=-3, pri=5, cool=.6)
+def _(i): d = [1.3, 1.1, 1.5][i]; n = N(d); return mix((beast(675503, d, .8, i * 2, 6, hi=3500), .7), (hollow(d, env(n, [(0, 46), (.4, 62), (1, 42)]), V_O, .8, 1., 6) * bump(n, .4, 1, 1.4), .7), (rattle(d * .7, 7, (350, 800)), .18, .1))
+@sound('brute_roar', 2, B, lufs=-15, pri=8, lim=1, max=90)
+def _(i): d = 1.8; n = N(d); return mix((beast(437980, d, .62, [0, 3][i], 5, 0, 40, hi=4200), .7), (beast(519594, d, .7, i, 2, hi=3000), .45, .05), (hollow(d, env(n, [(0, 58), (.25, 96), (1, 50)], True), V_A, .8, .9, 5.5) * bump(n, .25, .7, 1.4), .7), (rumble(d, 90) * bump(n, .3, 1, 1.5), .5))
+@sound('brute_attack', 3, B, lufs=-17, pri=7, cool=.3)
+def _(i): d = .8; n = N(d); return mix((beast(519594, d, .62, i, 3, hi=3200), .6), (hollow(d, env(n, [(0, 60), (.3, [98, 88, 106][i]), (1, 52)], True), V_A, .75, .8, 6) * bump(n, .35, 1, 1.2), .7), (whoosh(.6, 120, 480, 180, .8, .55), .6, .2))
+@sound('brute_hurt', 3, B, lufs=-18, pri=6, cool=.2)
+def _(i): d = .55; n = N(d); return mix((beast(519594, d, .8, i, 3, hi=3600) * env(n, [(0, .3), (.08, 1), (1, 0)]), .6), (hollow(d, env(n, [(0, 110), (1, 58)], True), V_E, .7, .9, 6) * env(n, [(0, 0), (.05, 1), (1, 0)]), .7), (chunks(.4, 30, (300, 1600), (.01, .05)), .35))
+@sound('brute_die', 2, B, lufs=-16, pri=8, lim=1, max=80)
+def _(i): d = 2.3; n = N(d); return mix((beast(519594, d, .42, i, 2, hi=2400) * bump(n, .2, .8, 1.5), .6), (hollow(d, env(n, [(0, 88), (.3, 74), (1, 34)], True), V_O, .8, 1.5, 6) * bump(n, .15, .8, 1.6), .8), (breath(d, (300, 800, 1900), .5, 1, 1.5), .4, .3))
+@sound('brute_slam', 3, B, hit=True, lufs=-13, pk=-1.5, pri=8, lim=1, max=95)
+def _(i): return mix((boom(1.3, [40, 44, 37][i], 2.8), 1), (thud(.4, 74, 2, .2, 1.4), .8), (drive(bp(white(N(.18)), 90, 1500) * dec(N(.18), .1), 2), .7), (chunks(1.5, 44, (260, 2200), (.012, .06), 2.4), .55, .03), (dust(1.6, 1500, 600, 5200), .6, .04), (lp(nrm(rec([853281, 636624, 539968][i], 0, 2.2)), 1800), .35))
+@sound('hoof_scrape', 2, B, lufs=-20, pri=4)
+def _(i): n = N(.8); return mix((grind(.8, (220, 1400), 26, 3) * bump(n, .45, 1, 1.5), .7), (dust(.8, 1200, 700, 5500), .7), (rumble(.8, 120) * bump(n, .4), .3))
+@sound('body_fall_heavy', 2, B, hit=True, lufs=-15, pri=7)
+def _(i): return mix((thud(.5, 46, 2, .32, 1), 1), (thud(.4, 64, 1.7, .22, 1), .7, .11), (chunks(1.2, 40, (260, 1900), (.012, .06), 2.4), .5, .03), (dust(1.4, 1500, 600, 5000), .6, .03))
+
+@sound('spitter_hiss', 3, F, lufs=-20, pk=-3, pri=5, cool=.4)
+def _(i): d = [1., .8, 1.2][i]; n = N(d); return mix((nrm(hp(top(706977, d, i, 3, .5, 7, hp_=800), 900)) * bump(n, .4, 1, 1.5), .6), (svf(white(n), env(n, [(0, 3800), (.5, 6800), (1, 3000)], True), 1.1) * bump(n, .35, .8, 1.5) * 2, .5), (nrm(hp(top(268580, d, i, 7, hp_=3000), 2500)) * bump(n, .4), .3))
+@sound('spitter_charge', 2, F, lufs=-20, pk=-3, pri=6)
+def _(i): n = N(.9); g = svf(noise(n, -2), env(n, [(0, 240), (1, 900)], True), 5) * (.5 + .5 * np.sin(2 * np.pi * np.cumsum(np.linspace(14, 34, n)) / SR)) ** 2 * 3; return mix((g * bump(n, .9, 1.6, 1), .7), (hp(noise(n, 0), 4000) * bump(n, .9, 2, 1), .3))
+@sound('spitter_spit', 3, F, hit=True, lufs=-18, pri=6)
+def _(i): n = N(.35); return mix((svf(noise(n, -1), env(n, [(0, 2600), (.3, 900), (1, 500)], True), 1.6) * dec(n, .22, .002) * 2.5, .9), (thud(.14, 150, 2, .07, .8), .5), *[(drop_(lu(500, 1500)), .3, u(.01, .12)) for _ in range(4)])
+def drop_(f0, dur=.07): n = N(dur); return np.sin(2 * np.pi * np.cumsum(f0 * (1 + .9 * T(n) / dur)) / SR) * dec(n, dur * .6, .002)
+@sound('spitter_splat', 4, F, hit=True, lufs=-19, pri=4, cool=.05)
+def _(i): s = nrm(hp(h(573937, i + 2, 9, .35, a=0, b=70, thr=.3, gap=.5, hp_=900), 300)); n = N(1.1); return mix((s, .7), (thud(.14, 110, 1.6, .07, .8), .5), (grains(1.1, lambda t: 300 * (1 - t) + 5, lambda t: tick(.005, 3000, 12000, .003) * lu(.06, .6)), .5, .04), (hp(white(n), 4200) * env(n, [(0, 0), (.05, 1), (1, 0)]) ** 2, .2, .03))
+@sound('spitter_hurt', 3, F, lufs=-19, pri=5, cool=.15)
+def _(i): n = N(.35); return mix((svf(white(n), env(n, [(0, 7200), (1, 2400)], True), 1.2) * env(n, [(0, 0), (.05, 1), (1, 0)]) * 2, .7), (hollow(.35, env(n, [(0, 320), (1, 150)], True), V_E, .6, 1.2) * env(n, [(0, 0), (.05, 1), (1, 0)]), .5), (rattle(.25, 5, (900, 2200)), .3))
+@sound('spitter_die', 2, F, lufs=-18, pri=6)
+def _(i): n = N(1.3); return mix((svf(white(n), env(n, [(0, 6500), (1, 900)], True), 1.) * bump(n, .1, .7, 1.8) * 2, .7), (hollow(1.3, env(n, [(0, 210), (1, 60)], True), V_O, .7, 1.8) * bump(n, .1, .7, 1.8), .5), (dust(1.2, 900), .5, .2))
+@sound('burrow', 2, F, lufs=-19, pri=4)
+def _(i): n = N(1.2); return mix((dust(1.2, 2600, 500, 5000), .9), (rumble(1.2, 140, 12) * bump(n, [.3, .7][i], 1, 1), .8), (chunks(1., 30, (300, 1800), (.01, .04), 1.5), .4, .1))
+@sound('tell', 2, F, lufs=-22, pk=-4, pri=8, lim=2, cool=.1, max=40)
+def _(i): # the warning before a blow: a short dry scrape that rises
+    n = N(.3); return mix((svf(noise(n, -1), env(n, [(0, 700), (1, [2600, 2900][i])], True), 6) * bump(n, .85, 1.4, 1) * 2.4, .8), (bone(980, .08, .03), .4, .25))
+@sound('tell_heavy', 2, F, hit=False, lufs=-18, pk=-3, pri=9, lim=1, cool=.2, max=60)
+def _(i): # unblockable: a low cracked bronze growl, felt before it is heard
+    n = N(.75); g = plate(92, .75, .8, 20, 1.4, 1600, .003); return mix((nrm(g) * bump(n, .5, 1, 1.4), .6), (drive(osc(env(n, [(0, 58), (1, 87)], True), 'saw'), 1.6) * bump(n, .7, 1.6, 1.2), .3), (sub(.7, 70, 48, .5, .1), .6))

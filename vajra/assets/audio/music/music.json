@@ -1,0 +1,1932 @@
+{
+ "version": 1,
+ "sampleRate": 48000,
+ "tonicHz": 146.832,
+ "pre": 0.25,
+ "note": "Loop points are in samples at sampleRate, *Sec the same in seconds (decodeAudioData resamples: use seconds). Each loop file carries about 0.25 s of wrapped sound before loopStart and after loopEnd, so it loops cleanly even when a decoder keeps the MP3 delay. Start all layers of a cue at one currentTime, at offset loopStartSec. Layers of one cue may have different lengths, always whole bars. Each layer fades in by intensity from on[0] to on[1]; -1 is always. Change cues on a bar line (barSec): everything shares one Sa (D), so crossfades never clash. layers and stems describe the same files.",
+ "cues": [
+  {
+   "id": "title",
+   "title": "The river theme, in drought",
+   "kind": "explore",
+   "chapter": 0,
+   "file": "mus_title.mp3",
+   "raga": "puriya",
+   "bpm": 75.0,
+   "matra": 0.8,
+   "beatsPerBar": 7,
+   "barSec": 5.6,
+   "bars": 16,
+   "len": 89.6,
+   "loop": true,
+   "gainDb": 0,
+   "gain": 1.0,
+   "lufs": -16.0,
+   "truePeakDb": -1.57,
+   "loopStart": 12449,
+   "loopEnd": 4313249,
+   "pre": 0.2593542,
+   "layers": [
+    {
+     "id": "full",
+     "file": "mus_title.mp3",
+     "on": [
+      -1,
+      0
+     ],
+     "bars": 16.0,
+     "len": 89.6,
+     "loopStart": 12449,
+     "loopEnd": 4313249,
+     "loopStartSec": 0.2593542,
+     "loopEndSec": 89.8593542,
+     "pre": 0.2593542
+    }
+   ],
+   "stems": {
+    "full": {
+     "file": "mus_title.mp3",
+     "len": 89.6,
+     "pre": 0.2593542,
+     "on": [
+      -1,
+      0
+     ]
+    }
+   }
+  },
+  {
+   "id": "ch1_explore",
+   "title": "Naimisha, the ashram at dusk",
+   "kind": "explore",
+   "chapter": 1,
+   "file": "mus_ch1_explore_bed.mp3",
+   "raga": "marwa",
+   "bpm": 75.0,
+   "matra": 0.8,
+   "beatsPerBar": 7,
+   "barSec": 5.6,
+   "bars": 10,
+   "len": 56.0,
+   "loop": true,
+   "gainDb": -3,
+   "gain": 0.7079,
+   "lufs": -16.0,
+   "truePeakDb": -1.31,
+   "loopStart": 11544,
+   "loopEnd": 2699544,
+   "pre": 0.2405,
+   "layers": [
+    {
+     "id": "bed",
+     "file": "mus_ch1_explore_bed.mp3",
+     "on": [
+      -1,
+      0
+     ],
+     "bars": 5.0,
+     "len": 28.0,
+     "loopStart": 11544,
+     "loopEnd": 1355544,
+     "loopStartSec": 0.2405,
+     "loopEndSec": 28.2405,
+     "pre": 0.2405
+    },
+    {
+     "id": "lead",
+     "file": "mus_ch1_explore_lead.mp3",
+     "on": [
+      -1,
+      0
+     ],
+     "bars": 10.0,
+     "len": 56.0,
+     "loopStart": 11544,
+     "loopEnd": 2699544,
+     "loopStartSec": 0.2405,
+     "loopEndSec": 56.2405,
+     "pre": 0.2405
+    },
+    {
+     "id": "pulse",
+     "file": "mus_ch1_explore_pulse.mp3",
+     "on": [
+      -1,
+      0
+     ],
+     "bars": 5.0,
+     "len": 28.0,
+     "loopStart": 11544,
+     "loopEnd": 1355544,
+     "loopStartSec": 0.2405,
+     "loopEndSec": 28.2405,
+     "pre": 0.2405
+    }
+   ],
+   "stems": {
+    "bed": {
+     "file": "mus_ch1_explore_bed.mp3",
+     "len": 28.0,
+     "pre": 0.2405,
+     "on": [
+      -1,
+      0
+     ]
+    },
+    "lead": {
+     "file": "mus_ch1_explore_lead.mp3",
+     "len": 56.0,
+     "pre": 0.2405,
+     "on": [
+      -1,
+      0
+     ]
+    },
+    "pulse": {
+     "file": "mus_ch1_explore_pulse.mp3",
+     "len": 28.0,
+     "pre": 0.2405,
+     "on": [
+      -1,
+      0
+     ]
+    }
+   }
+  },
+  {
+   "id": "ch1_combat",
+   "title": "Husks in the ashes",
+   "kind": "combat",
+   "chapter": 1,
+   "file": "mus_ch1_combat_drums.mp3",
+   "raga": "marwa",
+   "bpm": 300.0,
+   "matra": 0.2,
+   "beatsPerBar": 7,
+   "barSec": 1.4,
+   "bars": 32,
+   "len": 44.8,
+   "loop": true,
+   "gainDb": 0,
+   "gain": 1.0,
+   "lufs": -16.0,
+   "truePeakDb": -2.88,
+   "loopStart": 11649,
+   "loopEnd": 2162049,
+   "pre": 0.2426875,
+   "layers": [
+    {
+     "id": "drums",
+     "file": "mus_ch1_combat_drums.mp3",
+     "on": [
+      -1,
+      0
+     ],
+     "bars": 16.0,
+     "len": 22.4,
+     "loopStart": 11649,
+     "loopEnd": 1086849,
+     "loopStartSec": 0.2426875,
+     "loopEndSec": 22.6426875,
+     "pre": 0.2426875
+    },
+    {
+     "id": "orch",
+     "file": "mus_ch1_combat_orch.mp3",
+     "on": [
+      0.1,
+      0.4
+     ],
+     "bars": 32.0,
+     "len": 44.8,
+     "loopStart": 11649,
+     "loopEnd": 2162049,
+     "loopStartSec": 0.2426875,
+     "loopEndSec": 45.0426875,
+     "pre": 0.2426875
+    },
+    {
+     "id": "high",
+     "file": "mus_ch1_combat_high.mp3",
+     "on": [
+      0.55,
+      0.85
+     ],
+     "bars": 16.0,
+     "len": 22.4,
+     "loopStart": 11649,
+     "loopEnd": 1086849,
+     "loopStartSec": 0.2426875,
+     "loopEndSec": 22.6426875,
+     "pre": 0.2426875
+    }
+   ],
+   "stems": {
+    "drums": {
+     "file": "mus_ch1_combat_drums.mp3",
+     "len": 22.4,
+     "pre": 0.2426875,
+     "on": [
+      -1,
+      0
+     ]
+    },
+    "orch": {
+     "file": "mus_ch1_combat_orch.mp3",
+     "len": 44.8,
+     "pre": 0.2426875,
+     "on": [
+      0.1,
+      0.4
+     ]
+    },
+    "high": {
+     "file": "mus_ch1_combat_high.mp3",
+     "len": 22.4,
+     "pre": 0.2426875,
+     "on": [
+      0.55,
+      0.85
+     ]
+    }
+   }
+  },
+  {
+   "id": "ch2_explore",
+   "title": "The stepwell at blue hour",
+   "kind": "explore",
+   "chapter": 2,
+   "file": "mus_ch2_explore_bed.mp3",
+   "raga": "puriya",
+   "bpm": 62.5,
+   "matra": 0.96,
+   "beatsPerBar": 7,
+   "barSec": 6.72,
+   "bars": 8,
+   "len": 53.76,
+   "loop": true,
+   "gainDb": -3,
+   "gain": 0.7079,
+   "lufs": -16.0,
+   "truePeakDb": -1.09,
+   "loopStart": 11530,
+   "loopEnd": 2592010,
+   "pre": 0.2402083,
+   "layers": [
+    {
+     "id": "bed",
+     "file": "mus_ch2_explore_bed.mp3",
+     "on": [
+      -1,
+      0
+     ],
+     "bars": 4.0,
+     "len": 26.88,
+     "loopStart": 11530,
+     "loopEnd": 1301770,
+     "loopStartSec": 0.2402083,
+     "loopEndSec": 27.1202083,
+     "pre": 0.2402083
+    },
+    {
+     "id": "lead",
+     "file": "mus_ch2_explore_lead.mp3",
+     "on": [
+      -1,
+      0
+     ],
+     "bars": 8.0,
+     "len": 53.76,
+     "loopStart": 11530,
+     "loopEnd": 2592010,
+     "loopStartSec": 0.2402083,
+     "loopEndSec": 54.0002083,
+     "pre": 0.2402083
+    },
+    {
+     "id": "pulse",
+     "file": "mus_ch2_explore_pulse.mp3",
+     "on": [
+      -1,
+      0
+     ],
+     "bars": 4.0,
+     "len": 26.88,
+     "loopStart": 11530,
+     "loopEnd": 1301770,
+     "loopStartSec": 0.2402083,
+     "loopEndSec": 27.1202083,
+     "pre": 0.2402083
+    }
+   ],
+   "stems": {
+    "bed": {
+     "file": "mus_ch2_explore_bed.mp3",
+     "len": 26.88,
+     "pre": 0.2402083,
+     "on": [
+      -1,
+      0
+     ]
+    },
+    "lead": {
+     "file": "mus_ch2_explore_lead.mp3",
+     "len": 53.76,
+     "pre": 0.2402083,
+     "on": [
+      -1,
+      0
+     ]
+    },
+    "pulse": {
+     "file": "mus_ch2_explore_pulse.mp3",
+     "len": 26.88,
+     "pre": 0.2402083,
+     "on": [
+      -1,
+      0
+     ]
+    }
+   }
+  },
+  {
+   "id": "ch2_combat",
+   "title": "Shushna, the Parcher",
+   "kind": "boss",
+   "chapter": 2,
+   "file": "mus_ch2_combat_drums.mp3",
+   "raga": "puriya",
+   "bpm": 250.0,
+   "matra": 0.24,
+   "beatsPerBar": 7,
+   "barSec": 1.68,
+   "bars": 24,
+   "len": 40.32,
+   "loop": true,
+   "gainDb": 0,
+   "gain": 1.0,
+   "lufs": -16.0,
+   "truePeakDb": -1.05,
+   "loopStart": 11702,
+   "loopEnd": 1947062,
+   "pre": 0.2437917,
+   "layers": [
+    {
+     "id": "drums",
+     "file": "mus_ch2_combat_drums.mp3",
+     "on": [
+      -1,
+      0
+     ],
+     "bars": 12.0,
+     "len": 20.16,
+     "loopStart": 11702,
+     "loopEnd": 979382,
+     "loopStartSec": 0.2437917,
+     "loopEndSec": 20.4037917,
+     "pre": 0.2437917
+    },
+    {
+     "id": "orch",
+     "file": "mus_ch2_combat_orch.mp3",
+     "on": [
+      0.1,
+      0.4
+     ],
+     "bars": 24.0,
+     "len": 40.32,
+     "loopStart": 11702,
+     "loopEnd": 1947062,
+     "loopStartSec": 0.2437917,
+     "loopEndSec": 40.5637917,
+     "pre": 0.2437917
+    },
+    {
+     "id": "high",
+     "file": "mus_ch2_combat_high.mp3",
+     "on": [
+      0.55,
+      0.85
+     ],
+     "bars": 12.0,
+     "len": 20.16,
+     "loopStart": 11702,
+     "loopEnd": 979382,
+     "loopStartSec": 0.2437917,
+     "loopEndSec": 20.4037917,
+     "pre": 0.2437917
+    }
+   ],
+   "stems": {
+    "drums": {
+     "file": "mus_ch2_combat_drums.mp3",
+     "len": 20.16,
+     "pre": 0.2437917,
+     "on": [
+      -1,
+      0
+     ]
+    },
+    "orch": {
+     "file": "mus_ch2_combat_orch.mp3",
+     "len": 40.32,
+     "pre": 0.2437917,
+     "on": [
+      0.1,
+      0.4
+     ]
+    },
+    "high": {
+     "file": "mus_ch2_combat_high.mp3",
+     "len": 20.16,
+     "pre": 0.2437917,
+     "on": [
+      0.55,
+      0.85
+     ]
+    }
+   }
+  },
+  {
+   "id": "ch3_explore",
+   "title": "The forge-temple at night",
+   "kind": "explore",
+   "chapter": 3,
+   "file": "mus_ch3_explore_bed.mp3",
+   "raga": "darbari",
+   "bpm": 68.182,
+   "matra": 0.88,
+   "beatsPerBar": 16,
+   "barSec": 14.08,
+   "bars": 4,
+   "len": 56.32,
+   "loop": true,
+   "gainDb": -3,
+   "gain": 0.7079,
+   "lufs": -16.0,
+   "truePeakDb": -1.23,
+   "loopStart": 11546,
+   "loopEnd": 2714906,
+   "pre": 0.2405417,
+   "layers": [
+    {
+     "id": "bed",
+     "file": "mus_ch3_explore_bed.mp3",
+     "on": [
+      -1,
+      0
+     ],
+     "bars": 2.0,
+     "len": 28.16,
+     "loopStart": 11546,
+     "loopEnd": 1363226,
+     "loopStartSec": 0.2405417,
+     "loopEndSec": 28.4005417,
+     "pre": 0.2405417
+    },
+    {
+     "id": "lead",
+     "file": "mus_ch3_explore_lead.mp3",
+     "on": [
+      -1,
+      0
+     ],
+     "bars": 4.0,
+     "len": 56.32,
+     "loopStart": 11546,
+     "loopEnd": 2714906,
+     "loopStartSec": 0.2405417,
+     "loopEndSec": 56.5605417,
+     "pre": 0.2405417
+    }
+   ],
+   "stems": {
+    "bed": {
+     "file": "mus_ch3_explore_bed.mp3",
+     "len": 28.16,
+     "pre": 0.2405417,
+     "on": [
+      -1,
+      0
+     ]
+    },
+    "lead": {
+     "file": "mus_ch3_explore_lead.mp3",
+     "len": 56.32,
+     "pre": 0.2405417,
+     "on": [
+      -1,
+      0
+     ]
+    }
+   }
+  },
+  {
+   "id": "ch3_combat",
+   "title": "Yantra-dvarapala, the bronze guardian",
+   "kind": "boss",
+   "chapter": 3,
+   "file": "mus_ch3_combat_drums.mp3",
+   "raga": "malkauns",
+   "bpm": 272.727,
+   "matra": 0.22,
+   "beatsPerBar": 7,
+   "barSec": 1.54,
+   "bars": 28,
+   "len": 43.12,
+   "loop": true,
+   "gainDb": 0,
+   "gain": 1.0,
+   "lufs": -16.1,
+   "truePeakDb": -1.59,
+   "loopStart": 11742,
+   "loopEnd": 2081502,
+   "pre": 0.244625,
+   "layers": [
+    {
+     "id": "drums",
+     "file": "mus_ch3_combat_drums.mp3",
+     "on": [
+      -1,
+      0
+     ],
+     "bars": 14.0,
+     "len": 21.56,
+     "loopStart": 11742,
+     "loopEnd": 1046622,
+     "loopStartSec": 0.244625,
+     "loopEndSec": 21.804625,
+     "pre": 0.244625
+    },
+    {
+     "id": "orch",
+     "file": "mus_ch3_combat_orch.mp3",
+     "on": [
+      0.1,
+      0.4
+     ],
+     "bars": 28.0,
+     "len": 43.12,
+     "loopStart": 11742,
+     "loopEnd": 2081502,
+     "loopStartSec": 0.244625,
+     "loopEndSec": 43.364625,
+     "pre": 0.244625
+    },
+    {
+     "id": "high",
+     "file": "mus_ch3_combat_high.mp3",
+     "on": [
+      0.55,
+      0.85
+     ],
+     "bars": 14.0,
+     "len": 21.56,
+     "loopStart": 11742,
+     "loopEnd": 1046622,
+     "loopStartSec": 0.244625,
+     "loopEndSec": 21.804625,
+     "pre": 0.244625
+    }
+   ],
+   "stems": {
+    "drums": {
+     "file": "mus_ch3_combat_drums.mp3",
+     "len": 21.56,
+     "pre": 0.244625,
+     "on": [
+      -1,
+      0
+     ]
+    },
+    "orch": {
+     "file": "mus_ch3_combat_orch.mp3",
+     "len": 43.12,
+     "pre": 0.244625,
+     "on": [
+      0.1,
+      0.4
+     ]
+    },
+    "high": {
+     "file": "mus_ch3_combat_high.mp3",
+     "len": 21.56,
+     "pre": 0.244625,
+     "on": [
+      0.55,
+      0.85
+     ]
+    }
+   }
+  },
+  {
+   "id": "forge",
+   "title": "The reforging: hammers in Teentaal",
+   "kind": "scene",
+   "chapter": 3,
+   "file": "mus_forge_hammer.mp3",
+   "raga": "darbari",
+   "bpm": 68.182,
+   "matra": 0.88,
+   "beatsPerBar": 16,
+   "barSec": 14.08,
+   "bars": 3,
+   "len": 42.24,
+   "loop": true,
+   "gainDb": -1,
+   "gain": 0.8913,
+   "lufs": -16.0,
+   "truePeakDb": -1.73,
+   "loopStart": 11777,
+   "loopEnd": 2039297,
+   "pre": 0.2453542,
+   "layers": [
+    {
+     "id": "hammer",
+     "file": "mus_forge_hammer.mp3",
+     "on": [
+      -1,
+      0
+     ],
+     "bars": 1.0,
+     "len": 14.08,
+     "loopStart": 11777,
+     "loopEnd": 687617,
+     "loopStartSec": 0.2453542,
+     "loopEndSec": 14.3253542,
+     "pre": 0.2453542
+    },
+    {
+     "id": "rite",
+     "file": "mus_forge_rite.mp3",
+     "on": [
+      -1,
+      0
+     ],
+     "bars": 3.0,
+     "len": 42.24,
+     "loopStart": 11777,
+     "loopEnd": 2039297,
+     "loopStartSec": 0.2453542,
+     "loopEndSec": 42.4853542,
+     "pre": 0.2453542
+    }
+   ],
+   "stems": {
+    "hammer": {
+     "file": "mus_forge_hammer.mp3",
+     "len": 14.08,
+     "pre": 0.2453542,
+     "on": [
+      -1,
+      0
+     ]
+    },
+    "rite": {
+     "file": "mus_forge_rite.mp3",
+     "len": 42.24,
+     "pre": 0.2453542,
+     "on": [
+      -1,
+      0
+     ]
+    }
+   }
+  },
+  {
+   "id": "ch4_climb",
+   "title": "The stair of wind",
+   "kind": "explore",
+   "chapter": 4,
+   "file": "mus_ch4_climb_bed.mp3",
+   "raga": "bhairav",
+   "bpm": 83.333,
+   "matra": 0.72,
+   "beatsPerBar": 7,
+   "barSec": 5.04,
+   "bars": 10,
+   "len": 50.4,
+   "loop": true,
+   "gainDb": -2,
+   "gain": 0.7943,
+   "lufs": -16.3,
+   "truePeakDb": -1.57,
+   "loopStart": 11917,
+   "loopEnd": 2431117,
+   "pre": 0.2482708,
+   "layers": [
+    {
+     "id": "bed",
+     "file": "mus_ch4_climb_bed.mp3",
+     "on": [
+      -1,
+      0
+     ],
+     "bars": 5.0,
+     "len": 25.2,
+     "loopStart": 11917,
+     "loopEnd": 1221517,
+     "loopStartSec": 0.2482708,
+     "loopEndSec": 25.4482708,
+     "pre": 0.2482708
+    },
+    {
+     "id": "lead",
+     "file": "mus_ch4_climb_lead.mp3",
+     "on": [
+      -1,
+      0
+     ],
+     "bars": 10.0,
+     "len": 50.4,
+     "loopStart": 11917,
+     "loopEnd": 2431117,
+     "loopStartSec": 0.2482708,
+     "loopEndSec": 50.6482708,
+     "pre": 0.2482708
+    },
+    {
+     "id": "pulse",
+     "file": "mus_ch4_climb_pulse.mp3",
+     "on": [
+      -1,
+      0
+     ],
+     "bars": 5.0,
+     "len": 25.2,
+     "loopStart": 11917,
+     "loopEnd": 1221517,
+     "loopStartSec": 0.2482708,
+     "loopEndSec": 25.4482708,
+     "pre": 0.2482708
+    }
+   ],
+   "stems": {
+    "bed": {
+     "file": "mus_ch4_climb_bed.mp3",
+     "len": 25.2,
+     "pre": 0.2482708,
+     "on": [
+      -1,
+      0
+     ]
+    },
+    "lead": {
+     "file": "mus_ch4_climb_lead.mp3",
+     "len": 50.4,
+     "pre": 0.2482708,
+     "on": [
+      -1,
+      0
+     ]
+    },
+    "pulse": {
+     "file": "mus_ch4_climb_pulse.mp3",
+     "len": 25.2,
+     "pre": 0.2482708,
+     "on": [
+      -1,
+      0
+     ]
+    }
+   }
+  },
+  {
+   "id": "vritra_p1",
+   "title": "Vritra: the coils",
+   "kind": "boss",
+   "chapter": 4,
+   "file": "mus_vritra_p1_drums.mp3",
+   "raga": "bhairav",
+   "bpm": 333.333,
+   "matra": 0.18,
+   "beatsPerBar": 7,
+   "barSec": 1.26,
+   "bars": 32,
+   "len": 40.32,
+   "loop": true,
+   "gainDb": 0,
+   "gain": 1.0,
+   "lufs": -16.0,
+   "truePeakDb": -1.44,
+   "loopStart": 11834,
+   "loopEnd": 1947194,
+   "pre": 0.2465417,
+   "layers": [
+    {
+     "id": "drums",
+     "file": "mus_vritra_p1_drums.mp3",
+     "on": [
+      -1,
+      0
+     ],
+     "bars": 16.0,
+     "len": 20.16,
+     "loopStart": 11834,
+     "loopEnd": 979514,
+     "loopStartSec": 0.2465417,
+     "loopEndSec": 20.4065417,
+     "pre": 0.2465417
+    },
+    {
+     "id": "orch",
+     "file": "mus_vritra_p1_orch.mp3",
+     "on": [
+      0.1,
+      0.4
+     ],
+     "bars": 32.0,
+     "len": 40.32,
+     "loopStart": 11834,
+     "loopEnd": 1947194,
+     "loopStartSec": 0.2465417,
+     "loopEndSec": 40.5665417,
+     "pre": 0.2465417
+    },
+    {
+     "id": "high",
+     "file": "mus_vritra_p1_high.mp3",
+     "on": [
+      0.55,
+      0.85
+     ],
+     "bars": 16.0,
+     "len": 20.16,
+     "loopStart": 11834,
+     "loopEnd": 979514,
+     "loopStartSec": 0.2465417,
+     "loopEndSec": 20.4065417,
+     "pre": 0.2465417
+    }
+   ],
+   "stems": {
+    "drums": {
+     "file": "mus_vritra_p1_drums.mp3",
+     "len": 20.16,
+     "pre": 0.2465417,
+     "on": [
+      -1,
+      0
+     ]
+    },
+    "orch": {
+     "file": "mus_vritra_p1_orch.mp3",
+     "len": 40.32,
+     "pre": 0.2465417,
+     "on": [
+      0.1,
+      0.4
+     ]
+    },
+    "high": {
+     "file": "mus_vritra_p1_high.mp3",
+     "len": 20.16,
+     "pre": 0.2465417,
+     "on": [
+      0.55,
+      0.85
+     ]
+    }
+   }
+  },
+  {
+   "id": "vritra_p2",
+   "title": "Vritra: jrimbhika, the yawn",
+   "kind": "boss",
+   "chapter": 4,
+   "file": "mus_vritra_p2_base.mp3",
+   "raga": "bhairav",
+   "bpm": 250.0,
+   "matra": 0.24,
+   "beatsPerBar": 7,
+   "barSec": 1.68,
+   "bars": 24,
+   "len": 40.32,
+   "loop": true,
+   "gainDb": 0,
+   "gain": 1.0,
+   "lufs": -16.0,
+   "truePeakDb": -2.09,
+   "loopStart": 12473,
+   "loopEnd": 1947833,
+   "pre": 0.2598542,
+   "layers": [
+    {
+     "id": "base",
+     "file": "mus_vritra_p2_base.mp3",
+     "on": [
+      -1,
+      0
+     ],
+     "bars": 24.0,
+     "len": 40.32,
+     "loopStart": 12473,
+     "loopEnd": 1947833,
+     "loopStartSec": 0.2598542,
+     "loopEndSec": 40.5798542,
+     "pre": 0.2598542
+    },
+    {
+     "id": "high",
+     "file": "mus_vritra_p2_high.mp3",
+     "on": [
+      0.55,
+      0.85
+     ],
+     "bars": 12.0,
+     "len": 20.16,
+     "loopStart": 12473,
+     "loopEnd": 980153,
+     "loopStartSec": 0.2598542,
+     "loopEndSec": 20.4198542,
+     "pre": 0.2598542
+    }
+   ],
+   "stems": {
+    "base": {
+     "file": "mus_vritra_p2_base.mp3",
+     "len": 40.32,
+     "pre": 0.2598542,
+     "on": [
+      -1,
+      0
+     ]
+    },
+    "high": {
+     "file": "mus_vritra_p2_high.mp3",
+     "len": 20.16,
+     "pre": 0.2598542,
+     "on": [
+      0.55,
+      0.85
+     ]
+    }
+   }
+  },
+  {
+   "id": "vritra_p3",
+   "title": "Vritra: sandhya, the hour that is neither",
+   "kind": "boss",
+   "chapter": 4,
+   "file": "mus_vritra_p3_drums.mp3",
+   "raga": "bhairav",
+   "bpm": 333.333,
+   "matra": 0.18,
+   "beatsPerBar": 7,
+   "barSec": 1.26,
+   "bars": 32,
+   "len": 40.32,
+   "loop": true,
+   "gainDb": 0,
+   "gain": 1.0,
+   "lufs": -16.0,
+   "truePeakDb": -1.42,
+   "loopStart": 11841,
+   "loopEnd": 1947201,
+   "pre": 0.2466875,
+   "layers": [
+    {
+     "id": "drums",
+     "file": "mus_vritra_p3_drums.mp3",
+     "on": [
+      -1,
+      0
+     ],
+     "bars": 16.0,
+     "len": 20.16,
+     "loopStart": 11841,
+     "loopEnd": 979521,
+     "loopStartSec": 0.2466875,
+     "loopEndSec": 20.4066875,
+     "pre": 0.2466875
+    },
+    {
+     "id": "orch",
+     "file": "mus_vritra_p3_orch.mp3",
+     "on": [
+      0.1,
+      0.4
+     ],
+     "bars": 32.0,
+     "len": 40.32,
+     "loopStart": 11841,
+     "loopEnd": 1947201,
+     "loopStartSec": 0.2466875,
+     "loopEndSec": 40.5666875,
+     "pre": 0.2466875
+    },
+    {
+     "id": "high",
+     "file": "mus_vritra_p3_high.mp3",
+     "on": [
+      0.55,
+      0.85
+     ],
+     "bars": 32.0,
+     "len": 40.32,
+     "loopStart": 11841,
+     "loopEnd": 1947201,
+     "loopStartSec": 0.2466875,
+     "loopEndSec": 40.5666875,
+     "pre": 0.2466875
+    }
+   ],
+   "stems": {
+    "drums": {
+     "file": "mus_vritra_p3_drums.mp3",
+     "len": 20.16,
+     "pre": 0.2466875,
+     "on": [
+      -1,
+      0
+     ]
+    },
+    "orch": {
+     "file": "mus_vritra_p3_orch.mp3",
+     "len": 40.32,
+     "pre": 0.2466875,
+     "on": [
+      0.1,
+      0.4
+     ]
+    },
+    "high": {
+     "file": "mus_vritra_p3_high.mp3",
+     "len": 40.32,
+     "pre": 0.2466875,
+     "on": [
+      0.55,
+      0.85
+     ]
+    }
+   }
+  },
+  {
+   "id": "release",
+   "title": "The rain",
+   "kind": "scene",
+   "chapter": 4,
+   "file": "mus_release.mp3",
+   "raga": "miyan",
+   "bpm": 75.0,
+   "matra": 0.8,
+   "beatsPerBar": 7,
+   "barSec": 5.6,
+   "bars": 18,
+   "len": 107.005167,
+   "loop": false,
+   "gainDb": 0,
+   "gain": 1.0,
+   "lufs": -16.0,
+   "truePeakDb": -1.15,
+   "layers": [
+    {
+     "id": "full",
+     "file": "mus_release.mp3",
+     "on": [
+      -1,
+      0
+     ],
+     "bars": 19.1081,
+     "len": 107.005167
+    }
+   ],
+   "stems": {
+    "full": {
+     "file": "mus_release.mp3",
+     "len": 107.005167,
+     "on": [
+      -1,
+      0
+     ]
+    }
+   }
+  },
+  {
+   "id": "credits",
+   "title": "The river finds the ashram",
+   "kind": "scene",
+   "chapter": 0,
+   "file": "mus_credits.mp3",
+   "raga": "megh",
+   "bpm": 100.0,
+   "matra": 0.6,
+   "beatsPerBar": 16,
+   "barSec": 9.6,
+   "bars": 10,
+   "len": 96.0,
+   "loop": true,
+   "gainDb": -1,
+   "gain": 0.8913,
+   "lufs": -16.0,
+   "truePeakDb": -2.93,
+   "loopStart": 12269,
+   "loopEnd": 4620269,
+   "pre": 0.2556042,
+   "layers": [
+    {
+     "id": "full",
+     "file": "mus_credits.mp3",
+     "on": [
+      -1,
+      0
+     ],
+     "bars": 10.0,
+     "len": 96.0,
+     "loopStart": 12269,
+     "loopEnd": 4620269,
+     "loopStartSec": 0.2556042,
+     "loopEndSec": 96.2556042,
+     "pre": 0.2556042
+    }
+   ],
+   "stems": {
+    "full": {
+     "file": "mus_credits.mp3",
+     "len": 96.0,
+     "pre": 0.2556042,
+     "on": [
+      -1,
+      0
+     ]
+    }
+   }
+  },
+  {
+   "id": "ch4_explore",
+   "title": "The stair of wind",
+   "kind": "explore",
+   "chapter": 4,
+   "file": "mus_ch4_climb_bed.mp3",
+   "raga": "bhairav",
+   "bpm": 83.333,
+   "matra": 0.72,
+   "beatsPerBar": 7,
+   "barSec": 5.04,
+   "bars": 10,
+   "len": 50.4,
+   "loop": true,
+   "gainDb": -2,
+   "gain": 0.7943,
+   "lufs": -16.3,
+   "truePeakDb": -1.57,
+   "loopStart": 11917,
+   "loopEnd": 2431117,
+   "pre": 0.2482708,
+   "layers": [
+    {
+     "id": "bed",
+     "file": "mus_ch4_climb_bed.mp3",
+     "on": [
+      -1,
+      0
+     ],
+     "bars": 5.0,
+     "len": 25.2,
+     "loopStart": 11917,
+     "loopEnd": 1221517,
+     "loopStartSec": 0.2482708,
+     "loopEndSec": 25.4482708,
+     "pre": 0.2482708
+    },
+    {
+     "id": "lead",
+     "file": "mus_ch4_climb_lead.mp3",
+     "on": [
+      -1,
+      0
+     ],
+     "bars": 10.0,
+     "len": 50.4,
+     "loopStart": 11917,
+     "loopEnd": 2431117,
+     "loopStartSec": 0.2482708,
+     "loopEndSec": 50.6482708,
+     "pre": 0.2482708
+    },
+    {
+     "id": "pulse",
+     "file": "mus_ch4_climb_pulse.mp3",
+     "on": [
+      -1,
+      0
+     ],
+     "bars": 5.0,
+     "len": 25.2,
+     "loopStart": 11917,
+     "loopEnd": 1221517,
+     "loopStartSec": 0.2482708,
+     "loopEndSec": 25.4482708,
+     "pre": 0.2482708
+    }
+   ],
+   "stems": {
+    "bed": {
+     "file": "mus_ch4_climb_bed.mp3",
+     "len": 25.2,
+     "pre": 0.2482708,
+     "on": [
+      -1,
+      0
+     ]
+    },
+    "lead": {
+     "file": "mus_ch4_climb_lead.mp3",
+     "len": 50.4,
+     "pre": 0.2482708,
+     "on": [
+      -1,
+      0
+     ]
+    },
+    "pulse": {
+     "file": "mus_ch4_climb_pulse.mp3",
+     "len": 25.2,
+     "pre": 0.2482708,
+     "on": [
+      -1,
+      0
+     ]
+    }
+   },
+   "alias": "ch4_climb"
+  },
+  {
+   "id": "ch4_combat",
+   "title": "Vritra: the coils",
+   "kind": "boss",
+   "chapter": 4,
+   "file": "mus_vritra_p1_drums.mp3",
+   "raga": "bhairav",
+   "bpm": 333.333,
+   "matra": 0.18,
+   "beatsPerBar": 7,
+   "barSec": 1.26,
+   "bars": 32,
+   "len": 40.32,
+   "loop": true,
+   "gainDb": 0,
+   "gain": 1.0,
+   "lufs": -16.0,
+   "truePeakDb": -1.44,
+   "loopStart": 11834,
+   "loopEnd": 1947194,
+   "pre": 0.2465417,
+   "layers": [
+    {
+     "id": "drums",
+     "file": "mus_vritra_p1_drums.mp3",
+     "on": [
+      -1,
+      0
+     ],
+     "bars": 16.0,
+     "len": 20.16,
+     "loopStart": 11834,
+     "loopEnd": 979514,
+     "loopStartSec": 0.2465417,
+     "loopEndSec": 20.4065417,
+     "pre": 0.2465417
+    },
+    {
+     "id": "orch",
+     "file": "mus_vritra_p1_orch.mp3",
+     "on": [
+      0.1,
+      0.4
+     ],
+     "bars": 32.0,
+     "len": 40.32,
+     "loopStart": 11834,
+     "loopEnd": 1947194,
+     "loopStartSec": 0.2465417,
+     "loopEndSec": 40.5665417,
+     "pre": 0.2465417
+    },
+    {
+     "id": "high",
+     "file": "mus_vritra_p1_high.mp3",
+     "on": [
+      0.55,
+      0.85
+     ],
+     "bars": 16.0,
+     "len": 20.16,
+     "loopStart": 11834,
+     "loopEnd": 979514,
+     "loopStartSec": 0.2465417,
+     "loopEndSec": 20.4065417,
+     "pre": 0.2465417
+    }
+   ],
+   "stems": {
+    "drums": {
+     "file": "mus_vritra_p1_drums.mp3",
+     "len": 20.16,
+     "pre": 0.2465417,
+     "on": [
+      -1,
+      0
+     ]
+    },
+    "orch": {
+     "file": "mus_vritra_p1_orch.mp3",
+     "len": 40.32,
+     "pre": 0.2465417,
+     "on": [
+      0.1,
+      0.4
+     ]
+    },
+    "high": {
+     "file": "mus_vritra_p1_high.mp3",
+     "len": 20.16,
+     "pre": 0.2465417,
+     "on": [
+      0.55,
+      0.85
+     ]
+    }
+   },
+   "alias": "vritra_p1"
+  },
+  {
+   "id": "ch4_boss",
+   "title": "Vritra: the coils",
+   "kind": "boss",
+   "chapter": 4,
+   "file": "mus_vritra_p1_drums.mp3",
+   "raga": "bhairav",
+   "bpm": 333.333,
+   "matra": 0.18,
+   "beatsPerBar": 7,
+   "barSec": 1.26,
+   "bars": 32,
+   "len": 40.32,
+   "loop": true,
+   "gainDb": 0,
+   "gain": 1.0,
+   "lufs": -16.0,
+   "truePeakDb": -1.44,
+   "loopStart": 11834,
+   "loopEnd": 1947194,
+   "pre": 0.2465417,
+   "layers": [
+    {
+     "id": "drums",
+     "file": "mus_vritra_p1_drums.mp3",
+     "on": [
+      -1,
+      0
+     ],
+     "bars": 16.0,
+     "len": 20.16,
+     "loopStart": 11834,
+     "loopEnd": 979514,
+     "loopStartSec": 0.2465417,
+     "loopEndSec": 20.4065417,
+     "pre": 0.2465417
+    },
+    {
+     "id": "orch",
+     "file": "mus_vritra_p1_orch.mp3",
+     "on": [
+      0.1,
+      0.4
+     ],
+     "bars": 32.0,
+     "len": 40.32,
+     "loopStart": 11834,
+     "loopEnd": 1947194,
+     "loopStartSec": 0.2465417,
+     "loopEndSec": 40.5665417,
+     "pre": 0.2465417
+    },
+    {
+     "id": "high",
+     "file": "mus_vritra_p1_high.mp3",
+     "on": [
+      0.55,
+      0.85
+     ],
+     "bars": 16.0,
+     "len": 20.16,
+     "loopStart": 11834,
+     "loopEnd": 979514,
+     "loopStartSec": 0.2465417,
+     "loopEndSec": 20.4065417,
+     "pre": 0.2465417
+    }
+   ],
+   "stems": {
+    "drums": {
+     "file": "mus_vritra_p1_drums.mp3",
+     "len": 20.16,
+     "pre": 0.2465417,
+     "on": [
+      -1,
+      0
+     ]
+    },
+    "orch": {
+     "file": "mus_vritra_p1_orch.mp3",
+     "len": 40.32,
+     "pre": 0.2465417,
+     "on": [
+      0.1,
+      0.4
+     ]
+    },
+    "high": {
+     "file": "mus_vritra_p1_high.mp3",
+     "len": 20.16,
+     "pre": 0.2465417,
+     "on": [
+      0.55,
+      0.85
+     ]
+    }
+   },
+   "alias": "vritra_p1"
+  },
+  {
+   "id": "ch4_sandhya",
+   "title": "Vritra: sandhya, the hour that is neither",
+   "kind": "boss",
+   "chapter": 4,
+   "file": "mus_vritra_p3_drums.mp3",
+   "raga": "bhairav",
+   "bpm": 333.333,
+   "matra": 0.18,
+   "beatsPerBar": 7,
+   "barSec": 1.26,
+   "bars": 32,
+   "len": 40.32,
+   "loop": true,
+   "gainDb": 0,
+   "gain": 1.0,
+   "lufs": -16.0,
+   "truePeakDb": -1.42,
+   "loopStart": 11841,
+   "loopEnd": 1947201,
+   "pre": 0.2466875,
+   "layers": [
+    {
+     "id": "drums",
+     "file": "mus_vritra_p3_drums.mp3",
+     "on": [
+      -1,
+      0
+     ],
+     "bars": 16.0,
+     "len": 20.16,
+     "loopStart": 11841,
+     "loopEnd": 979521,
+     "loopStartSec": 0.2466875,
+     "loopEndSec": 20.4066875,
+     "pre": 0.2466875
+    },
+    {
+     "id": "orch",
+     "file": "mus_vritra_p3_orch.mp3",
+     "on": [
+      0.1,
+      0.4
+     ],
+     "bars": 32.0,
+     "len": 40.32,
+     "loopStart": 11841,
+     "loopEnd": 1947201,
+     "loopStartSec": 0.2466875,
+     "loopEndSec": 40.5666875,
+     "pre": 0.2466875
+    },
+    {
+     "id": "high",
+     "file": "mus_vritra_p3_high.mp3",
+     "on": [
+      0.55,
+      0.85
+     ],
+     "bars": 32.0,
+     "len": 40.32,
+     "loopStart": 11841,
+     "loopEnd": 1947201,
+     "loopStartSec": 0.2466875,
+     "loopEndSec": 40.5666875,
+     "pre": 0.2466875
+    }
+   ],
+   "stems": {
+    "drums": {
+     "file": "mus_vritra_p3_drums.mp3",
+     "len": 20.16,
+     "pre": 0.2466875,
+     "on": [
+      -1,
+      0
+     ]
+    },
+    "orch": {
+     "file": "mus_vritra_p3_orch.mp3",
+     "len": 40.32,
+     "pre": 0.2466875,
+     "on": [
+      0.1,
+      0.4
+     ]
+    },
+    "high": {
+     "file": "mus_vritra_p3_high.mp3",
+     "len": 40.32,
+     "pre": 0.2466875,
+     "on": [
+      0.55,
+      0.85
+     ]
+    }
+   },
+   "alias": "vritra_p3"
+  }
+ ],
+ "stingers": [
+  {
+   "id": "st_discovery",
+   "title": "Something found",
+   "kind": "stinger",
+   "chapter": 0,
+   "file": "mus_st_discovery.mp3",
+   "raga": "megh",
+   "bpm": 240.0,
+   "matra": 0.25,
+   "beatsPerBar": 1,
+   "barSec": 0.25,
+   "bars": 12,
+   "len": 5.85625,
+   "loop": false,
+   "gainDb": 0,
+   "gain": 1.0,
+   "lufs": -17.0,
+   "truePeakDb": -6.9,
+   "tail": 2.856,
+   "layers": [
+    {
+     "id": "full",
+     "file": "mus_st_discovery.mp3",
+     "on": [
+      -1,
+      0
+     ],
+     "bars": 23.425,
+     "len": 5.85625
+    }
+   ],
+   "stems": {
+    "full": {
+     "file": "mus_st_discovery.mp3",
+     "len": 5.85625,
+     "on": [
+      -1,
+      0
+     ]
+    }
+   }
+  },
+  {
+   "id": "st_checkpoint",
+   "title": "A lamp is lit",
+   "kind": "stinger",
+   "chapter": 0,
+   "file": "mus_st_checkpoint.mp3",
+   "raga": "megh",
+   "bpm": 240.0,
+   "matra": 0.25,
+   "beatsPerBar": 1,
+   "barSec": 0.25,
+   "bars": 7,
+   "len": 4.396146,
+   "loop": false,
+   "gainDb": 0,
+   "gain": 1.0,
+   "lufs": -18.0,
+   "truePeakDb": -7.68,
+   "tail": 2.646,
+   "layers": [
+    {
+     "id": "full",
+     "file": "mus_st_checkpoint.mp3",
+     "on": [
+      -1,
+      0
+     ],
+     "bars": 17.5846,
+     "len": 4.396146
+    }
+   ],
+   "stems": {
+    "full": {
+     "file": "mus_st_checkpoint.mp3",
+     "len": 4.396146,
+     "on": [
+      -1,
+      0
+     ]
+    }
+   }
+  },
+  {
+   "id": "st_death",
+   "title": "The breath goes out",
+   "kind": "stinger",
+   "chapter": 0,
+   "file": "mus_st_death.mp3",
+   "raga": "bhairav",
+   "bpm": 120.0,
+   "matra": 0.5,
+   "beatsPerBar": 1,
+   "barSec": 0.5,
+   "bars": 12,
+   "len": 11.0,
+   "loop": false,
+   "gainDb": 0,
+   "gain": 1.0,
+   "lufs": -17.0,
+   "truePeakDb": -4.06,
+   "tail": 5.0,
+   "layers": [
+    {
+     "id": "full",
+     "file": "mus_st_death.mp3",
+     "on": [
+      -1,
+      0
+     ],
+     "bars": 22.0,
+     "len": 11.0
+    }
+   ],
+   "stems": {
+    "full": {
+     "file": "mus_st_death.mp3",
+     "len": 11.0,
+     "on": [
+      -1,
+      0
+     ]
+    }
+   }
+  },
+  {
+   "id": "st_victory",
+   "title": "Dust settles",
+   "kind": "stinger",
+   "chapter": 0,
+   "file": "mus_st_victory.mp3",
+   "raga": "megh",
+   "bpm": 300.0,
+   "matra": 0.2,
+   "beatsPerBar": 1,
+   "barSec": 0.2,
+   "bars": 35,
+   "len": 12.0,
+   "loop": false,
+   "gainDb": 0,
+   "gain": 1.0,
+   "lufs": -15.0,
+   "truePeakDb": -2.13,
+   "tail": 5.0,
+   "layers": [
+    {
+     "id": "full",
+     "file": "mus_st_victory.mp3",
+     "on": [
+      -1,
+      0
+     ],
+     "bars": 60.0,
+     "len": 12.0
+    }
+   ],
+   "stems": {
+    "full": {
+     "file": "mus_st_victory.mp3",
+     "len": 12.0,
+     "on": [
+      -1,
+      0
+     ]
+    }
+   }
+  },
+  {
+   "id": "st_perfect_recall",
+   "title": "Caught",
+   "kind": "stinger",
+   "chapter": 0,
+   "file": "mus_st_perfect_recall.mp3",
+   "raga": "megh",
+   "bpm": 600.0,
+   "matra": 0.1,
+   "beatsPerBar": 1,
+   "barSec": 0.1,
+   "bars": 6,
+   "len": 2.2,
+   "loop": false,
+   "gainDb": 0,
+   "gain": 1.0,
+   "lufs": -15.3,
+   "truePeakDb": -1.69,
+   "tail": 1.6,
+   "layers": [
+    {
+     "id": "full",
+     "file": "mus_st_perfect_recall.mp3",
+     "on": [
+      -1,
+      0
+     ],
+     "bars": 22.0,
+     "len": 2.2
+    }
+   ],
+   "stems": {
+    "full": {
+     "file": "mus_st_perfect_recall.mp3",
+     "len": 2.2,
+     "on": [
+      -1,
+      0
+     ]
+    }
+   }
+  },
+  {
+   "id": "st_card1",
+   "title": "Chapter I: Naimisha",
+   "kind": "stinger",
+   "chapter": 0,
+   "file": "mus_st_card1.mp3",
+   "raga": "marwa",
+   "bpm": 75.0,
+   "matra": 0.8,
+   "beatsPerBar": 1,
+   "barSec": 0.8,
+   "bars": 7,
+   "len": 10.1,
+   "loop": false,
+   "gainDb": 0,
+   "gain": 1.0,
+   "lufs": -17.0,
+   "truePeakDb": -4.84,
+   "tail": 4.5,
+   "layers": [
+    {
+     "id": "full",
+     "file": "mus_st_card1.mp3",
+     "on": [
+      -1,
+      0
+     ],
+     "bars": 12.625,
+     "len": 10.1
+    }
+   ],
+   "stems": {
+    "full": {
+     "file": "mus_st_card1.mp3",
+     "len": 10.1,
+     "on": [
+      -1,
+      0
+     ]
+    }
+   }
+  },
+  {
+   "id": "st_card2",
+   "title": "Chapter II: The stepwell",
+   "kind": "stinger",
+   "chapter": 0,
+   "file": "mus_st_card2.mp3",
+   "raga": "puriya",
+   "bpm": 75.0,
+   "matra": 0.8,
+   "beatsPerBar": 1,
+   "barSec": 0.8,
+   "bars": 7,
+   "len": 10.1,
+   "loop": false,
+   "gainDb": 0,
+   "gain": 1.0,
+   "lufs": -17.0,
+   "truePeakDb": -5.07,
+   "tail": 4.5,
+   "layers": [
+    {
+     "id": "full",
+     "file": "mus_st_card2.mp3",
+     "on": [
+      -1,
+      0
+     ],
+     "bars": 12.625,
+     "len": 10.1
+    }
+   ],
+   "stems": {
+    "full": {
+     "file": "mus_st_card2.mp3",
+     "len": 10.1,
+     "on": [
+      -1,
+      0
+     ]
+    }
+   }
+  },
+  {
+   "id": "st_card3",
+   "title": "Chapter III: The forge-temple",
+   "kind": "stinger",
+   "chapter": 0,
+   "file": "mus_st_card3.mp3",
+   "raga": "darbari",
+   "bpm": 75.0,
+   "matra": 0.8,
+   "beatsPerBar": 1,
+   "barSec": 0.8,
+   "bars": 7,
+   "len": 9.357958,
+   "loop": false,
+   "gainDb": 0,
+   "gain": 1.0,
+   "lufs": -17.0,
+   "truePeakDb": -4.09,
+   "tail": 3.758,
+   "layers": [
+    {
+     "id": "full",
+     "file": "mus_st_card3.mp3",
+     "on": [
+      -1,
+      0
+     ],
+     "bars": 11.6974,
+     "len": 9.357958
+    }
+   ],
+   "stems": {
+    "full": {
+     "file": "mus_st_card3.mp3",
+     "len": 9.357958,
+     "on": [
+      -1,
+      0
+     ]
+    }
+   }
+  },
+  {
+   "id": "st_card4",
+   "title": "Chapter IV: Trikakud",
+   "kind": "stinger",
+   "chapter": 0,
+   "file": "mus_st_card4.mp3",
+   "raga": "bhairav",
+   "bpm": 75.0,
+   "matra": 0.8,
+   "beatsPerBar": 1,
+   "barSec": 0.8,
+   "bars": 7,
+   "len": 9.725021,
+   "loop": false,
+   "gainDb": 0,
+   "gain": 1.0,
+   "lufs": -17.0,
+   "truePeakDb": -5.37,
+   "tail": 4.125,
+   "layers": [
+    {
+     "id": "full",
+     "file": "mus_st_card4.mp3",
+     "on": [
+      -1,
+      0
+     ],
+     "bars": 12.1563,
+     "len": 9.725021
+    }
+   ],
+   "stems": {
+    "full": {
+     "file": "mus_st_card4.mp3",
+     "len": 9.725021,
+     "on": [
+      -1,
+      0
+     ]
+    }
+   }
+  }
+ ]
+}

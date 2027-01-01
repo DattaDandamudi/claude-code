@@ -1,0 +1,7 @@
+// node view.mjs shots.json   [{out,file(s),items,cam,opts}]   Headless look at the packed pieces with stock three (GLTFLoader + KTX2 + meshopt).
+import { S, HERE } from './deps.mjs'; import fs from 'node:fs'; import path from 'node:path'; import { serve } from '../../tools/serve.mjs'; import { open } from '../../tools/browser.mjs';
+const J = JSON.parse(fs.readFileSync(process.argv[2])), W = J.width || 1280, H = J.height || 720, www = path.join(S, 'www'); fs.mkdirSync(www, { recursive: true }); fs.copyFileSync(path.join(HERE, 'view.html'), path.join(www, 'view.html')); if (!fs.existsSync(path.join(www, 'three'))) fs.symlinkSync(path.join(S, 'node/node_modules/three'), path.join(www, 'three'));
+const { srv, url } = await serve(0, www), { page, logs, close } = await open('', { width: W, height: H, file: 'package.json' });
+try { await page.goto(url + 'view.html'); await page.waitForFunction(() => window.ready); for (const f of J.files) { const r = await page.evaluate((f) => load(f), f); if (J.list) for (const p of r) console.log(p.name, JSON.stringify(p.ex).slice(0, 300)); }
+  for (const s of J.shots) { const i = await page.evaluate((s) => show(s.items, s.cam, s.opts || {}), s); fs.writeFileSync(path.join(S, 'shots', s.out), Buffer.from(await page.evaluate(() => png()), 'base64')); console.log(s.out, JSON.stringify(i)); } } catch (e) { console.log('FAILED', e.message); }
+const u = [...new Set(logs)].filter((l) => !/GPU stall|favicon/.test(l)); if (u.length) console.log(u.slice(0, 20).join('\n')); await close(); srv.close(); process.exit(0);

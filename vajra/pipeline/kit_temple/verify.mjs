@@ -1,0 +1,7 @@
+// node pipeline/kit_temple/verify.mjs : loads assets/models/kit_temple.glb with three's GLTFLoader in the headless browser and prints a table; exits 1 on a fault.
+import { open } from '../../tools/browser.mjs'; import fs from 'node:fs';
+const b = await open('', { file: 'pipeline/kit_temple/verify.html', width: 320, height: 200 }); let r;
+try { await b.page.waitForFunction('window.done===true', null, { timeout: 120000 }); r = await b.page.evaluate('window.report'); } catch (e) { console.log('FAILED', e.message, b.logs.join('\n')); }
+await b.close(); if (!r) process.exit(1); let bad = 0; const out = process.argv[2]; if (out) fs.writeFileSync(out, JSON.stringify(r, null, 1));
+for (const [n, e] of Object.entries(r)) { const L = [0, 1, 2].map((i) => e.kids[`${n}_LOD${i}`]), c = e.kids[`${n}_COL`]; if (L.some((x) => !x) || !c) { console.log(n, 'MISSING NODES', Object.keys(e.kids)); bad++; continue; } const s = L[0].max.map((v, i) => +(v - L[0].min[i]).toFixed(2)); console.log(n.padEnd(20), s.join('x').padEnd(18), L.map((x) => String(x.tris).padStart(7)).join(''), String(c.tris).padStart(6), ` y0 ${L[0].min[1]}  e${e.empties.length}  uv<${e.uvmax}  id:${L.every((x) => x.pos.every((v) => v === 0) && x.scl.every((v) => v === 1)) ? 'yes' : 'NO'}  ${e.mats.map((m) => m.replace('M_', '')).join(' ')} ${e.bad.join('; ')}`); bad += e.bad.length; }
+console.log(Object.keys(r).length, 'pieces,', bad, 'faults'); process.exit(bad ? 1 : 0);

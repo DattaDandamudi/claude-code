@@ -28,7 +28,7 @@ export const TEMPLE = {
 export const SUMMIT = { ringInner: 14, ringOuter: 32, mouthRadius: 36, mouths: 7, mouthAngles: [0, 1, 2, 3, 4, 5, 6].map((i) => -Math.PI * 0.5 + (i - 3) * (Math.PI * 1.55 / 6)), coilRadius: 58, sunAzimuth: Math.PI * 0.5 };
 
 export const SPAWNS = {
-  1: { pos: [0, 0, 34], yaw: Math.PI }, 2: { pos: [0, 0, -146], yaw: Math.PI }, 3: { pos: [0, 5.5, -248], yaw: Math.PI }, 4: { pos: [0, 12, -384], yaw: Math.PI },
+  1: { pos: [0, 0, 34], yaw: Math.PI }, 2: { pos: [0, 0, -146], yaw: Math.PI }, 3: { pos: [0, 1.5, -226.2], yaw: Math.PI }, 4: { pos: [0, 12, -384], yaw: Math.PI },
   baoriFloor: { pos: [0, -24, -174], yaw: Math.PI }, templeCourt: { pos: [0, 12, -286], yaw: Math.PI }, forge: { pos: [0, 13.5, -358], yaw: Math.PI }, summit: { pos: [0, 60, -531], yaw: Math.PI },
 }; // yaw: rotation about +Y of a model whose front is +Z, so PI faces north (-Z)
 
