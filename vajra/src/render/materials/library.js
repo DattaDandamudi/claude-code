@@ -130,7 +130,7 @@ export default class MaterialLibrary {
   assign(set, user) {
     const { m, u, key, basic } = user, view = (which) => {
       const t = set.current(which), vs = (t.__views ||= new Map()); let v = vs.get(key);
-      if (!v) { v = vs.size ? t.clone() : t; v.repeat.set(u.rep, u.repV); v.offset.set(u.off[0], u.off[1]); v.rotation = u.rot; if (v !== t && t.isDataTexture) v.needsUpdate = true; vs.set(key, v); } // clones share the GPU texture
+      if (!v) { const sv = t.source.version; v = vs.size ? t.clone() : t; t.source.version = sv; v.repeat.set(u.rep, u.repV); v.offset.set(u.off[0], u.off[1]); v.rotation = u.rot; if (v !== t && t.isDataTexture) v.needsUpdate = true; vs.set(key, v); } // clones share the GPU texture
       return v;
     };
     m.map = view('col'); if (basic) return;

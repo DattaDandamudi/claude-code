@@ -1,0 +1,43 @@
+// What hangs in the air on Trikakud, what burns against the wind, what can be heard standing still, the lightning that shows him lying round the horns, and the volumes the story listens to.
+import { LEG, TERRACE, LEDGE, TOP, at, ctx } from './plan.js';
+import { createDistantCoil } from '../../../game/boss/vritra/distant.js';
+
+const V = (G, x, y, z) => new G.THREE.Vector3(x, y, z), CLOUD = [0.78, 0.80, 0.95];
+export function air(G) {
+  const F = G.render?.fog; if (!F?.addBox) return; const box = (f, s, u, y, size, o) => { const [x, z] = at(f, s, u); return F.addBox({ pos: [x, y, z], size, rotY: f.yaw, color: CLOUD, falloff: 0.6, noise: 1.7, scale: 8, ...o }); };
+  box(LEG[0], 12, 0, 15.5, [26, 5, 30], { density: 0.005 }); box(LEG[1], 30, 0, 28.2, [26, 3.6, 16], { density: 0.007, scale: 5 }); box(LEG[3], 14, 0, 42.5, [20, 5, 26], { density: 0.007, scale: 5 });
+  box(LEG[4], 13, 21, 41, [30, 10, 52], { density: 0.016, scale: 11, rise: 0.05 }); box(LEG[4], 12, -22, 40, [24, 8, 46], { density: 0.010, scale: 10 }); // cloud lies in the gullies on both sides of the crest, so that there is nothing down there
+  F.addBox({ pos: [TOP.x, 60.9, TOP.z], size: [96, 3.0, 96], density: 0.0032, color: CLOUD, falloff: 0.7, noise: 1.8, scale: 9 }); { const [x, z] = ctx.shrine || at(1, 32, 7); F.addPlume?.({ pos: [x - 1.2, 27.5, z + 1.6], height: 2.2, radius: 0.08, density: 0.9, color: [0.95, 0.93, 0.9], rise: 0.35 }); }
+}
+/** Loops that run while she is here. */
+export function sounds(G) {
+  const A = G.audio, out = [], L = (id, p, gain) => { try { const h = A?.loop?.(id, { ...(p ? { pos: V(G, ...p) } : {}), gain }); if (h) out.push(h); } catch { /* not in the bank */ } }; const s = ctx.shrine || at(1, 32, 7), c = at(4, 13, 6);
+  L('amb_height', null, 0.5); L('amb_coil', [TERRACE.o[0], TERRACE.y, TERRACE.o[1]], 0.5); L('amb_height', [c[0], 49, c[1]], 0.6); L('fire_loop', [s[0], 28, s[1]], 0.15); return out;
+}
+/** Everything that burns with a purpose: a light at each place the eye should go to next. */
+export function fires(G, K) {
+  const W = G.world, lamp = (x, y, z, o = {}) => W.light({ type: 'fire', pos: [x, y, z], intensity: 15, size: 0.55, radius: 17, priority: 1, ...o }), bowl = (i, s, u, y, o = {}) => { const [x, z] = at(i, s, u); K.p('kit_baori/lamp_pillar', x, y, z, LEG[typeof i === 'number' ? i : 0].yaw + s, { scale: [0.62, 0.5, 0.62], tint: [0.34, 0.60, 0.98] }); return lamp(x, y + 1.72, z, o); };
+  ctx.fires = [bowl(0, 20.4, -3.1, 17.7), bowl(1, 27.0, 4.3, 27.1), bowl(TERRACE, 6.2, 3.4, 36.8, { intensity: 20 }), bowl(3, 26.2, 3.7, 45.05), bowl(4, 23.2, -3.2, 53.9), bowl(5, 21.6, 3.9, 60.03), bowl(5, 21.6, -3.9, 60.03)];
+  { const [x, z] = ctx.shrine || at(1, 32, 7), [a, b] = at(1, 32.2, 5.4); void x; void z; ctx.shrineLight = W.light({ type: 'diya', pos: [a, 27.1 + 0.95, b], intensity: 4.5, radius: 9, size: 0.13, priority: 1.2 }); }
+}
+/** Somewhere to sit down: the ledge, and the shrine on the first terrace. */
+export function rests(G, K) {
+  const W = G.world; ctx.rest = []; const add = (i, x, y, z) => { K.p('kit_temple/diya', x, y, z, i * 2, { scale: 3.2, collide: false }); const l = W.light({ type: 'diya', pos: [x, y + 0.13, z], intensity: 2.8, radius: 9, size: 0.13, priority: 1.1 }), p = V(G, x, y, z);
+    W.interact({ id: 'ch4.rest.' + i, pos: [x, y, z], radius: 2.0, key: 'act.rest', once: false, facing: false, onUse: () => { G.player?.heal?.(999); l.set?.({ intensity: 6.5 }); ctx.later?.(1.6, () => l.set?.({ intensity: 2.8 })); G.audio?.play?.('bell_small', { pos: p, gain: 0.5 }); } }); ctx.rest.push(l); };
+  { const [x, z] = at(1, 30.6, 4.2); add(0, x, 27.13, z); } { const [x, z] = at(LEDGE, 8.9, -2.5); add(1, x, LEDGE.y + 0.42, z); } { const [x, z] = at(5, 22.4, 2.9); add(2, x, 60.05, z); }
+}
+export function places(G) {
+  const W = G.world, B = (id, f, s, u, y, size, o = {}) => { const F = typeof f === 'number' ? LEG[f] : f, [x, z] = at(F, s, u); return W.trigger({ id: 'ch4.' + id, shape: { type: 'box', pos: [x, y - 0.6, z], size, rotY: F.yaw }, ...o }); };
+  B('foot', 0, 3, 0, 12.3, [12, 6, 3]); B('slope', 1, 10, 0, 20.8, [10, 6, 3]); B('first', 1, 29, 0, 27.1, [11, 6, 4]); B('steep', 2, 10.2, 0, 30.3, [9, 6, 3]);
+  B('terrace', TERRACE, -5.6, 0, 36.8, [17, 5, 2.6]); B('crack', 3, 12, 0, 39.5, [9, 6, 2.6]); B('corner', 3, 27, 0, 45, [10, 6, 4]); B('ledge', LEDGE, 8.6, 0, LEDGE.y, [8, 5, 5.4]); B('ledge.on', LEDGE, 7.5, 0, LEDGE.y, [8, 5, 9], { once: false });
+  B('crest', 4, 4, 0, 45.5, [11, 6, 2.6]); B('crest.mid', 4, 13, 0, 49, [11, 6, 3]); B('last', 5, 10, 0, 56.9, [11, 6, 4]); B('summit', 5, 20.8, 0, 60, [12, 6, 3]); B('down', 3, 20.5, 0, 42.3, [9, 6, 3], { once: false });
+}
+/** The horns behind everything. He lies round them; most of the time one only believes it. Sheet lightning behind them says it out loud. */
+export class Horns {
+  constructor(G) { this.G = G; this.t = 7; this.on = false; }
+  enter() { const G = this.G; this.on = true; if (!this.coil || this.coil.dead) { if (G.coil && !G.coil.dead) { this.coil = G.coil; this.own = false; } else try { this.coil = createDistantCoil(G, { radius: 7.5, speed: 1.1 }); this.own = true; } catch (e) { console.warn('[ch4] horns', e.message); } } this.show(!this.hidden); if (this.coil) this.coil.speed = 1.3; }
+  show(b) { this.hidden = !b; if (this.coil) this.coil.visible = b && this.on; }
+  leave() { this.on = false; if (!this.coil) return; if (this.own) { this.coil.dispose(); this.coil = null; } else this.coil.visible = this.G.chapter <= 3; }
+  strike(k = 1) { const x = (this.G.rng?.() ?? 0.5) * 260 - 130; try { this.G.weather?.strike?.(V(this.G, x, 250, -860), { intensity: 1.1 * k, far: true, sheet: true }); } catch { /* no weather */ } this.coil?.stir?.(0.5 * k, 5); }
+  update(dt) { if (!this.on || this.hidden) return; this.coil?.update(dt); if (!(dt > 0) || this.G.cine?.playing || ctx.released) return; if ((this.t -= dt) < 0) { this.t = 9 + 9 * (this.G.rng?.() ?? 0.5); this.strike(0.9); } }
+}

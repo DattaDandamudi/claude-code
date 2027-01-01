@@ -7,7 +7,7 @@ const V = (p) => new THREE.Vector3(p[0], p[1], p[2]), WALL = { sw: ['diaW', 'row
 export class Stage {
   constructor(G, ctx) {
     this.G = G; this.ctx = ctx; this.timers = []; this.t = 0; this.props = []; this.flame = 0; this.gallery = false;
-    const fire = (p, o) => { const h = G.world.light({ type: 'fire', pos: p, size: 0.85, intensity: 30, radius: 24, priority: 2, on: false, ...o }); return h; };
+    const fire = (p, o) => { const h = G.world.light({ type: 'fire', pos: p, color: [1, 0.46, 0.17], size: 0.85, intensity: 26, radius: 24, priority: 2, on: false, ...o }); return h; };
     this.floor = FLOOR_LAMPS.map(([x, z]) => ({ pos: [x, FLOOR + 3.36, z], handle: fire([x, FLOOR + 3.36, z]) }));
     this.pillars = PILLARS.map((p, k) => { const own = p.level < 6 ? fire([p.pos[0], p.pos[1] + 3.38, p.pos[2]]) : this.floor[3].handle, twin = p.twin ? this.floor.find((f) => Math.hypot(f.pos[0] - p.twin[0], f.pos[2] - p.twin[1]) < 0.5) : null; own.lightable = true; return { ...p, k, fire: own, twin, lit: false, top: [p.pos[0], p.pos[1] + 3.3, p.pos[2]] }; });
   }
@@ -37,9 +37,9 @@ export class Stage {
   _carry(dt) {
     const J = this.G.vajra, flying = J?.state === 'flight' || J?.state === 'recall'; if (!flying) { this.flame = 0; this.trail?.stop?.(0.3); this.trail = null; this.last = null; return; } const p = J.pos, a = (this.last ||= p.clone()); if (this.flame > 0) this.flame -= dt;
     const dx = p.x - a.x, dy = p.y - a.y, dz = p.z - a.z, l2 = dx * dx + dy * dy + dz * dz || 1e-6; for (const h of this.G.world.lights.list) { if (!h.on || !h.flame || h.k < 0.3) continue; const r = h.type === 'fire' ? 0.9 : 0.55, q = h.pos; if (Math.abs(q.x - p.x) > 3 || Math.abs(q.z - p.z) > 3 || Math.abs(q.y - p.y) > 3) continue; const u = Math.min(1, Math.max(0, ((q.x - a.x) * dx + (q.y - a.y) * dy + (q.z - a.z) * dz) / l2)), ex = a.x + dx * u - q.x, ey = a.y + dy * u - q.y - 0.1, ez = a.z + dz * u - q.z; if (ex * ex + ey * ey + ez * ez < r * r) { if (this.flame <= 0) { this.G.audio?.play?.('diya_light', { pos: p, gain: 0.8 }); this.trail ||= this.G.fx?.attach?.('burn_loop', () => J.pos, { scale: 0.5 }) || null; } this.flame = 1.5; break; } }
-    if (this.flame > 0) for (const k of this.pillars) if (!k.lit) { const t = k.top; if (Math.hypot(p.x - t[0], p.z - t[2]) < 1.1 && p.y > t[1] - 2.9 && p.y < t[1] + 1.4) this.light(k.id); } a.copy(p);
+    if (this.flame > 0) for (const k of this.pillars) if (!k.lit) { const t = k.top; if (Math.hypot(p.x - t[0], p.z - t[2]) < 1.1 && p.y > t[1] - 3.5 && p.y < t[1] + 1.4) this.light(k.id); } a.copy(p);
   }
-  update(dt) { this.t += dt; for (let i = this.timers.length - 1; i >= 0; i--) if (this.timers[i].at <= this.t) { const [q] = this.timers.splice(i, 1); try { q.fn(); } catch (e) { console.error('[ch2]', e); } } this._carry(dt); this.ctx.brass?.forEach((h, i) => { void h; void i; }); }
+  update(dt) { this.t += dt; for (let i = this.timers.length - 1; i >= 0; i--) if (this.timers[i].at <= this.t) { const [q] = this.timers.splice(i, 1); try { q.fn(); } catch (e) { console.error('[ch2]', e); } } this._carry(dt); }
   debugState() { return { lit: this.pillars.map((p) => (p.lit ? 1 : 0)).join(''), gallery: this.gallery, water: +(this.ctx.pool?.level ?? 0).toFixed(2), lamps: this.ctx.lamps.count() }; }
 }
 // Where she can go: walls and parapets say it to the eye, this keeps her from hopping over one and being lost on the plain. Only the player is held; a thrown bone flies on.

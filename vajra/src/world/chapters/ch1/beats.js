@@ -1,24 +1,24 @@
 // What happens in chapter 1. Lines and goals are keys from docs/SCRIPT.md. Every beat sets state instead of switching it, so it can run again after a death and can be started cold.
 // The cinematics belong to src/cinematics. Where one is missing the beat tells it in place, so the story is never silent.
-import { PI, FIRE, THROW, ARENA, GATE, START, REVEAL, NICHE, A1, A2, LAMPS, ctx } from './plan.js';
+import { PI, FIRE, THROW, ARENA, GATE, START, REVEAL, NICHE, A1, A2, LAMPS, AIR, RIVER_AIR, ctx } from './plan.js';
 
 const stage = () => ctx.stage, Y = (G, x, z) => G.world?.terrain?.heightAt?.(x, z) ?? 0, at = (G, x, z, up = 0) => [x, Y(G, x, z) + up, z], go = (p) => `go:${p.map((v) => (+v).toFixed(2))}`;
 const dist = (G, x, z) => { const p = G.player?.pos; return p ? Math.hypot(p.x - x, p.z - z) : 0; };
 const use = (G, id, on) => G.world?.triggers?.uses?.get(id)?.enable?.(on);
 /** Play a sequence; if there is none of that name yet, tell it in place. */
 async function cine(S, id, told) { const C = S.G.cine, has = C?.play && (C.has ? C.has(id) : C.sequences ? !!C.sequences[id] || !!C.sequences.get?.(id) : true), r = has ? await S.cine(id) : null; if (!has || r?.missing) await told?.(); return !!has && !r?.missing; }
-/** The river has the same sun a quarter of an hour later. */
-const RIVER = { sunDir: { azimuth: 264, elevation: 4.6 }, sunColor: { kelvin: 2850 }, sunIntensity: 6.2 }, dusk = (S, sec) => S.G.world?.mood?.('ch1_dusk', S.fast ? 0 : sec, RIVER);
+/** The chapter's three lights: the clearing at dusk, the moment Agni answers (the sun already where the river will have it), the river. */
+const mood = (S, name, sec, o) => S.G.world?.mood?.(name, S.fast ? 0 : sec, o), evening = (S) => mood(S, 'ch1_dusk', 0, AIR), ritual = (S, sec) => mood(S, 'ch1_ritual', sec, { sunDir: RIVER_AIR.sunDir }), dusk = (S, sec) => mood(S, 'ch1_dusk', sec, RIVER_AIR);
 /** Turn her head (and, unhurried, the camera) to something worth seeing. */
 const regard = (G, p, pitch = 0) => { const P = G.player?.pos; if (!P) return; const yaw = Math.atan2(p[0] - P.x, p[2] - P.z); G.player.lookAt?.(new G.THREE.Vector3(...p)); G.cam?.look?.(yaw, pitch, 1.6); };
 
 export const beats = [
   // ------------------------------------------------------------------ the clearing: walk to him
   {
-    id: 'ch1_wake', checkpoint: { id: 'ch1_start', pos: START.pos, yaw: START.yaw }, pos: START.pos, yaw: START.yaw, mood: 'ch1_dusk', gives: {},
+    id: 'ch1_wake', checkpoint: { id: 'ch1_start', pos: START.pos, yaw: START.yaw }, pos: START.pos, yaw: START.yaw, mood: 'ch1_dusk', gives: { form: 'asthi' },
     setup(S) { stage()?.set({}); S.G.vajra?.setForm?.('none'); },
     async run(S) {
-      const G = S.G, st = stage(); S.mood('ch1_dusk', 0); S.music('explore'); use(G, 'ch1.fire', false); use(G, 'ch1.diya', false); use(G, 'ch1.rest', false);
+      const G = S.G, st = stage(); evening(S); S.music('explore'); use(G, 'ch1.fire', false); use(G, 'ch1.diya', false); use(G, 'ch1.rest', false);
       if (!S.resumed) { await cine(S, 'prologue'); G.cam?.look?.(PI, 0.04); } const from = G.player?.pos?.clone?.() || { x: 0, z: 34 }, walked = () => { const p = G.player?.pos; return !p || Math.hypot(p.x - from.x, p.z - from.z) > 4; };
       S.objective('obj.ch1.fire', { at: [FIRE.x, 1, FIRE.z] });
       S.spawnTask(async () => { await S.wait(1.2); await S.tutorial('tut.move', walked, { action: 'move', max: 14 }); });
@@ -28,7 +28,7 @@ export const beats = [
       const told = await cine(S, 'bone_wakes', async () => {
         S.control(false); G.player?.faceTo?.(Math.atan2(FIRE.x - (G.player?.pos?.x ?? 0), FIRE.z - (G.player?.pos?.z ?? 1))); G.player?.action?.('Kneel_Take', {}); st.fire(0.5, 5); G.fx?.burst?.('ember_drift', { pos: st.fireAt });
         await S.say('ch1.dad.04'); if (st.bone) st.bone.visible = false; S.give('asthi'); S.sfx('vajra_ring', { pos: st.fireAt }); await S.say('ch1.ara.02'); await S.say('ch1.dad.05'); S.control(true);
-      }); void told; if (st.bone) st.bone.visible = false; st.fire(0.3, 6); S.control(true); S.give('asthi'); S.music('explore');
+      }); void told; if (st.bone) st.bone.visible = false; st.fire(0.35, 6); S.control(true); S.give('asthi'); S.music('explore');
     },
   },
   // ------------------------------------------------------------------ three bells in the tree: throw him, trust him
@@ -36,12 +36,12 @@ export const beats = [
     id: 'ch1_bells', checkpoint: { id: 'ch1_bone', pos: [0.6, 0, 3.6], yaw: PI }, pos: [0.6, 0, 3.6], yaw: PI, mood: 'ch1_dusk', gives: { form: 'asthi' },
     setup(S) { stage()?.set({ bone: true }); use(S.G, 'ch1.fire', false); },
     async run(S) {
-      const G = S.G, st = stage(), stand = at(G, THROW.x, THROW.z); S.music('explore'); G.enemies?.prepare?.({ husk: 4 }); S.objective('obj.ch1.bells', { at: stand });
+      const G = S.G, st = stage(), stand = at(G, THROW.x, THROW.z); evening(S); S.music('explore'); G.enemies?.prepare?.({ husk: 4 }); S.objective('obj.ch1.bells', { at: stand });
       await S.until(() => dist(G, THROW.x - 1, THROW.z) < 6.5 || st.rung() > 0, { at: stand, hint: go(stand) }); let thrown = 0, caught = 0; S.on('vajra:throw', () => thrown++); S.on('vajra:catch', () => { if (thrown) caught++; });
       regard(G, [st.bells[0].pos.x, st.bells[0].pos.y, st.bells[0].pos.z], 0.14);
       S.spawnTask(async () => { await S.say('ch1.dad.06'); }); S.spawnTask(async () => { await S.wait(2.5); await S.tutorial('tut.aim', () => G.vajra?.state === 'aim' || thrown > 0, { action: 'aim', max: 12 }); await S.tutorial('tut.throw', () => thrown > 0, { action: 'throw', max: 20 }); });
-      S.spawnTask(async () => { await S.until(() => thrown > 0, { hint: 'wait' }); await S.wait(2); if (!caught) { await S.say('ch1.dad.07'); await S.tutorial('tut.recall', () => caught > 0, { action: 'recall', max: 20 }); } });
-      const back = S.spawnTask(async () => { await S.until(() => caught > 0, { hint: 'wait' }); await S.say('ch1.ara.03'); await S.say('ch1.dad.08'); });
+      S.spawnTask(async () => { await S.until(() => thrown > 0); await S.wait(2); if (!caught) { await S.say('ch1.dad.07'); await S.tutorial('tut.recall', () => caught > 0, { action: 'recall', max: 20 }); } });
+      const back = S.spawnTask(async () => { await S.until(() => caught > 0); await S.say('ch1.ara.03'); await S.say('ch1.dad.08'); });
       while (st.rung() < 3 && !S.done) {
         const n = st.rung(), B = st.bells.find((b) => !b.rung), c = [B.pos.x, B.pos.y + 0.45 * B.k, B.pos.z]; S.objective('obj.ch1.bells.n', { at: c, n, total: 3 }); if (S.fast) { st.ring(B.i); await S.wait(0.05); continue; }
         await S.until(() => st.rung() > n, { at: c, hint: dist(G, THROW.x, THROW.z) > 2.2 && G.vajra?.state === 'hand' ? go(stand) : `aim:${c.map((v) => v.toFixed(2))}`, max: 7 });
@@ -54,13 +54,13 @@ export const beats = [
     id: 'ch1_husks', checkpoint: { id: 'ch1_field', pos: [THROW.x, 0, THROW.z + 1], yaw: PI / 2 + 0.25 }, pos: [THROW.x, 0, THROW.z + 1], yaw: PI / 2 + 0.25, mood: 'ch1_dusk', gives: { form: 'asthi' },
     setup(S) { stage()?.set({ bone: true, bells: true }); use(S.G, 'ch1.fire', false); },
     async run(S) {
-      const G = S.G, H = (x, z, yaw) => ({ type: 'husk', pos: at(G, x, z), yaw }); S.music('silence'); S.objective('obj.ch1.husks', { at: [ARENA.x + 4, 0.5, ARENA.z] });
+      const G = S.G, H = (x, z, yaw) => ({ type: 'husk', pos: at(G, x, z), yaw }); evening(S); S.music('silence'); S.objective('obj.ch1.husks', { at: [ARENA.x + 4, 0.5, ARENA.z] });
       if (dist(G, ARENA.x, ARENA.z) > ARENA.r - 1.5) await S.until(() => dist(G, ARENA.x, ARENA.z) < ARENA.r - 1.5, { at: at(G, 3, -9), hint: go(at(G, 3, -9)) });
       let hurt = 0, parry = false, wave2 = false; S.on('player:hurt', () => hurt++); S.on('enemy:telegraph', (e) => { if (wave2 && !e.ranged) parry = true; });
       S.spawnTask(async () => { await S.say('ch1.dad.09'); await S.wait(1.5); await S.say('ch1.dad.10'); await S.tutorial('tut.light', () => (G.combat?.stats?.hits ?? 1) > 0, { action: 'light', max: 12 }); await S.tutorial('tut.lock', () => !!G.combat?.lockTarget, { action: 'lockOn', max: 8 }); });
-      S.spawnTask(async () => { await S.until(() => parry, { hint: 'wait' }); await S.say('ch1.dad.11'); await S.tutorial('tut.parry', () => (G.combat?.stats?.parries ?? 0) > 0, { action: 'guard', max: 14 }); });
-      S.spawnTask(async () => { await S.until(() => hurt >= 2, { hint: 'wait' }); await S.say('ch1.dad.12'); await S.tutorial('tut.dodge', () => G.player?.state === 'dodge', { action: 'dodge', max: 10 }); });
-      await S.wait(0.8); S.spawnTask(async () => { await S.until(() => (G.enemies?.enc?.w ?? 0) > 1 || (G.enemies?.encounter && G.enemies.list?.filter?.((e) => e.alive).length > 3), { hint: 'wait' }); wave2 = true; });
+      S.spawnTask(async () => { await S.until(() => parry); await S.say('ch1.dad.11'); await S.tutorial('tut.parry', () => (G.combat?.stats?.parries ?? 0) > 0, { action: 'guard', max: 14 }); });
+      S.spawnTask(async () => { await S.until(() => hurt >= 2); await S.say('ch1.dad.12'); await S.tutorial('tut.dodge', () => G.player?.state === 'dodge', { action: 'dodge', max: 10 }); });
+      await S.wait(0.8); S.spawnTask(async () => { await S.until(() => (G.enemies?.enc?.w ?? 0) > 1 || (G.enemies?.encounter && G.enemies.list?.filter?.((e) => e.alive).length > 3)); wave2 = true; });
       await S.encounter({ id: 'ch1.husks', arena: { ...ARENA }, seal: true, waves: [
         { at: 'start', spawns: [H(14.2, -9.4, -PI / 2), H(17.4, -15.2, -PI / 2), H(13.4, -19.6, -1.2)] },
         { at: 'cleared', spawns: [H(19.6, -11.2, -PI / 2), H(21, -17.4, -PI / 2), H(10.4, -22.4, -0.4), H(8.2, -3.2, -2.4)] },
@@ -70,16 +70,16 @@ export const beats = [
   },
   // ------------------------------------------------------------------ Agni answers
   {
-    id: 'ch1_agni', checkpoint: { id: 'ch1_fire', pos: [5, 0, -6], yaw: -2.45 }, pos: [5, 0, -6], yaw: -2.45, mood: 'ch1_dusk', gives: { form: 'asthi' },
-    setup(S) { stage()?.set({ bone: true, bells: true, fire: 0.3, gate: false }); use(S.G, 'ch1.fire', false); if (S.resumed === 'ch1_agneya') { stage()?.fire(0.8, 0); S.unlock('agni'); } },
+    id: 'ch1_agni', checkpoint: { id: 'ch1_fire', pos: [5, 0, -6], yaw: -2.45 }, pos: [5, 0, -6], yaw: -2.45, mood: 'ch1_dusk', gives: { form: 'asthi', unlock: ['agni'] },
+    setup(S) { stage()?.set({ bone: true, bells: true, fire: 0.35, gate: false }); use(S.G, 'ch1.fire', false); if (S.resumed === 'ch1_agneya') { stage()?.fire(0.8, 0); S.unlock('agni'); } },
     async run(S) {
       const G = S.G, st = stage(), I = G.world?.triggers?.uses?.get('ch1.fire'); if (S.resumed !== 'ch1_agneya') {
-        S.objective('obj.ch1.agni', { at: [FIRE.x, 1, FIRE.z] }); if (I) I.key = 'act.fire'; use(G, 'ch1.fire', true); await S.interact('ch1.fire'); use(G, 'ch1.fire', false); S.mood('ch1_ritual', 14); S.music('silence'); S.control(false);
+        evening(S); S.objective('obj.ch1.agni', { at: [FIRE.x, 1, FIRE.z] }); if (I) I.key = 'act.fire'; use(G, 'ch1.fire', true); await S.interact('ch1.fire'); use(G, 'ch1.fire', false); ritual(S, 14); S.music('silence'); S.control(false);
         G.player?.faceTo?.(Math.atan2(FIRE.x - (G.player?.pos?.x ?? 0), FIRE.z - (G.player?.pos?.z ?? 1))); S.spawnTask(async () => { await S.wait(1.4); st.fire(1, 2.2); await S.wait(1.2); G.player?.action?.('Cast_Agni', {}); G.fx?.burst?.('mantra_agni', { pos: st.fireAt.clone().setY(1.6), scale: 1.2 }); S.sfx('agni_cast', { pos: st.fireAt }); G.events?.emit?.('camera:shake', { amp: 0.14, dur: 0.8 }); });
         await S.say('ch1.dad.13'); S.control(true); S.unlock('agni'); G.player?.heal?.(999); G.player?.addTejas?.(100); S.music('explore'); S.checkpoint('ch1_agneya', { pos: [1.6, 0, -4], yaw: PI });
-      } else S.mood('ch1_ritual', 0);
+      } else ritual(S, 0);
       const lamp = [GATE.lamp[0], GATE.lamp[1], GATE.lamp[2]], stand = at(G, GATE.x + 0.9, GATE.z + 4.2), near = () => dist(G, lamp[0], lamp[2]) < 7; S.objective('obj.ch1.leave', { at: lamp });
-      S.spawnTask(async () => { let cast = 0; S.on('astra:cast', () => cast++); await S.until(near, { hint: 'wait' }); G.player?.addTejas?.(60); await S.tutorial('tut.agni', () => cast > 0 || st.lit.gate, { action: 'astra1', max: 25 }); });
+      S.spawnTask(async () => { let cast = 0; S.on('astra:cast', () => cast++); await S.until(near); G.player?.addTejas?.(60); await S.tutorial('tut.agni', () => cast > 0 || st.lit.gate, { action: 'astra1', max: 25 }); });
       while (!st.lit.gate && !S.done) { if (S.fast) { st.lightGate(); break; } const through = () => (G.player?.pos?.z ?? 0) < GATE.z - 9; await S.until(() => st.lit.gate || through(), { at: lamp, hint: near() ? { act: 'astra', id: 'agni', pos: lamp } : go(stand), max: 5 }); if (through()) break; } // she may also walk on in the dark
       st.fire(0.55, 20); if (st.lit.gate) { st.play('bell_small', GATE.lamp, 0.4, 0.9); await S.wait(0.8); } await S.say('ch1.dad.14');
     },

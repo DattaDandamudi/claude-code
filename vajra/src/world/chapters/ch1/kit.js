@@ -7,6 +7,8 @@ const V3 = THREE.Vector3, clamp = (v, a, b) => (v < a ? a : v > b ? b : v), lerp
 const h2 = (x, y, s) => { let v = Math.imul(x, 374761393) + Math.imul(y, 668265263) + Math.imul(s, 1274126177); v = Math.imul(v ^ (v >>> 13), 1274126177); return ((v ^ (v >>> 16)) >>> 0) / 4294967296; };
 export const noise = (x, y, s = 1) => { const i = Math.floor(x), j = Math.floor(y), f = x - i, g = y - j, u = f * f * (3 - 2 * f), v = g * g * (3 - 2 * g); return (h2(i, j, s) * (1 - u) + h2(i + 1, j, s) * u) * (1 - v) + (h2(i, j + 1, s) * (1 - u) + h2(i + 1, j + 1, s) * u) * v; };
 const fbm = (x, y, s) => noise(x, y, s) * 0.55 + noise(x * 2.1, y * 2.1, s + 7) * 0.28 + noise(x * 4.3, y * 4.3, s + 13) * 0.17;
+/** Library materials take a THREE.Color; an array would be read as white. */
+export const rgb = (r, g, b) => new THREE.Color().setRGB(r, g, b);
 const full = (id) => (id.includes('/') ? id : 'kit_ashram/' + id);
 
 export class Kit {
@@ -36,33 +38,38 @@ const curve = (pts) => new THREE.CatmullRomCurve3(pts.map((p) => new V3(p[0], p[
  * A cut bank. pts [x, z, height]; side +1: the steep face looks to the right of the walking direction, -1: to the left. Strata and rills are in the mesh, the crevices go into COLOR_0 as occlusion.
  * soft: an earth bund instead of a cut face.
  */
-export function bank(K, pts, { side = 1, step = 0.55, seed = 1, soft = false, top = 2.6, rough = 1, back = 2.4 } = {}) {
-  const c = curve(pts), L = c.getLength(), n = Math.max(4, Math.round(L / step)), P = c.getSpacedPoints(n), M = soft ? 9 : 17, pos = [], col = [], idx = [], lip = [], t = new V3();
+export function bank(K, pts, { side = 1, step = 0.46, seed = 1, soft = false, top = 2.6, rough = 1, back = 2.4 } = {}) {
+  const c = curve(pts), L = c.getLength(), n = Math.max(4, Math.round(L / step)), P = c.getSpacedPoints(n), F = 23, M = soft ? 15 : F + 6, pos = [], col = [], idx = [], lip = [], t = new V3();
   for (let i = 0; i <= n; i++) {
     const p = P[i], a = P[Math.max(0, i - 1)], b = P[Math.min(n, i + 1)]; t.subVectors(b, a).setY(0).normalize(); const nx = -t.z * side, nz = t.x * side, s = i / n * L; // n points at the river
-    const H0 = p.y * (0.62 + 0.72 * fbm(s * 0.11, 3, seed)) * (soft ? 1 : 1 - 0.55 * smooth(0.66, 0.8, noise(s * 0.085, 6, seed + 8))) + (soft ? 0 : 0.35 * (noise(s * 0.5, 1, seed + 2) - 0.5) * Math.min(1, p.y)), H = Math.max(0.05, H0), y0 = K.y(p.x + nx * 0.5, p.z + nz * 0.5), W = top * (0.6 + 0.9 * noise(s * 0.19, 9, seed));
-    const rill = Math.abs(noise(s * 0.42, 5, seed + 3) - 0.5) * 2, bay = (fbm(s * 0.13, 7, seed + 5) - 0.5) * 2.2 * Math.min(1, H / 2.5) * rough;
+    const H0 = p.y * (0.62 + 0.72 * fbm(s * 0.11, 3, seed)) * (soft ? 1 : 1 - 0.55 * smooth(0.66, 0.8, noise(s * 0.085, 6, seed + 8))) + (soft ? 0 : 0.35 * (noise(s * 0.5, 1, seed + 2) - 0.5) * Math.min(1, p.y)), H = Math.max(soft ? 0.05 : Math.min(p.y, 1.6), H0), y0 = K.y(p.x + nx * 0.5, p.z + nz * 0.5), W = top * (0.6 + 0.9 * noise(s * 0.19, 9, seed));
+    const rill = Math.abs(noise(s * 0.42, 5, seed + 3) - 0.5) * 2, gut = (1 - rill) ** 3, bay = (fbm(s * 0.13, 7, seed + 5) - 0.5) * 2.2 * Math.min(1, H / 2.5) * rough, dip = 0.9 * noise(s * 0.06, 4, seed) + 0.16 * noise(s * 0.7, 2, seed + 1), big = Math.min(1, H / 1.6);
     for (let j = 0; j < M; j++) {
       let u, v, ao = 1, edge = 0, dirt = 0; // u: metres towards the river, v: metres above the bed
-      if (soft) { const k = j / (M - 1), q = k * 2 - 1, W2 = H * 3.6 + 0.9; u = -q * W2; const e = Math.max(0, 1 - q * q); v = H * e * e * (0.85 + 0.3 * noise(s * 0.9, k * 3, seed)) - (Math.abs(q) > 0.97 ? 0.25 : 0); ao = 0.85 + 0.15 * e; dirt = 0.3; }
-      else if (j === 0) { u = 0.9 + 0.5 * noise(s * 0.6, 2, seed); v = -0.35; ao = 0.6; dirt = 0.7; }
-      else if (j < 12) {
-        const k = (j - 1) / 10, f = fbm(s * 0.75, k * H * 1.5, seed + 9), lay = k * H * 2.3 + 0.35 * noise(s * 0.2, 4, seed), led = (lay - Math.floor(lay)) ** 2.2, talus = Math.max(0, 1 - k * 3.2);
-        u = -H * 0.20 * k - led * 0.16 * Math.min(1, H) + (f - 0.5) * 0.55 * rough * (0.3 + 0.7 * Math.sin(k * 3.1416)) - (1 - rill) ** 3 * 0.7 * Math.min(1, H / 2) * (0.35 + 0.65 * k) + talus * talus * 0.75 - (k > 0.74 && k < 0.96 ? 0.13 : 0); v = H * (k ** 0.94);
-        ao = clamp(0.58 + 0.42 * k + (f - 0.5) * 0.7 - (1 - rill) ** 3 * 0.45 - (led > 0.75 ? 0.14 : 0), 0.25, 1); edge = k > 0.95 ? 0.9 : led < 0.1 ? 0.25 : 0; dirt = clamp(talus * 0.9 + (k > 0.9 ? 0.5 : 0), 0, 1);
-      } else if (j < 15) { const k = (j - 12 + 0.6) / 3; u = -H * 0.20 - 0.1 - W * k; v = H * (1 + 0.03 * Math.sin(k * 5)) + 0.25 * (noise(s * 0.7, k * 4, seed + 4) - 0.35) * Math.min(1, H); ao = 1; dirt = 0.6; }
-      else { const k = j - 14, D = H * back + 2; u = -H * 0.20 - W - D * (k === 1 ? 0.5 : 1); v = k === 1 ? H * 0.42 : -0.4; ao = 0.95; dirt = 0.5; }
-      u += bay; const x = p.x + nx * u, z = p.z + nz * u, yg = j >= 15 || soft || j === 0 ? K.y(x, z) : j >= 12 ? y0 : lerp(K.y(x, z), y0, clamp(v / 0.8, 0, 1)); pos.push(x, yg + v, z); col.push(ao, edge, dirt, 1); if (j === (soft ? 4 : 11)) lip.push([x, yg + v, z, nx, nz, H]);
+      if (soft) { const k = j / (M - 1), q = k * 2 - 1, W2 = H * 3.6 + 0.9; u = -q * W2; const e = Math.max(0, 1 - q * q); v = H * e * e * (0.85 + 0.3 * noise(s * 0.9, k * 3, seed)) - 0.03 * (1 - e) - (Math.abs(q) > 0.98 ? 0.04 : 0); ao = 0.9 + 0.1 * e; dirt = 0.3; }
+      else if (j === 0) { u = 1.1 + 0.6 * noise(s * 0.6, 2, seed); v = -0.35; ao = 0.7; dirt = 0.5; }
+      else if (j <= F) { // floods laid it down in beds a hand or two thick: hard ones stand out, soft ones have been eaten away
+        const k = (j - 1) / (F - 1), h = H * k, f = fbm(s * 0.8, h * 1.5, seed + 9), g = noise(s * 2.6, h * 2.9, seed + 12), lay = h * 2.5 + dip, li = Math.floor(lay), fr = lay - li, hard = h2(li, 0, seed + 20), bed = hard * (1 - Math.abs(fr * 2 - 1) ** 4), under = h2(li + 1, 0, seed + 20) > 0.6 && hard < 0.55 && fr > 0.55 ? 1 : 0, talus = Math.max(0, 1 - h / (0.55 + 0.5 * noise(s * 0.3, 8, seed)));
+        u = -H * 0.20 * k + big * ((bed - 0.45) * 0.36 * rough * (1 - gut) + (f - 0.5) * 0.7 * rough + (g - 0.5) * 0.14 - gut * 0.85 * (0.3 + 0.7 * k)) + talus * talus * 0.85 - (k > 0.80 && k < 0.95 ? 0.15 * big : 0); v = h;
+        ao = clamp(0.62 + 0.3 * k + (f - 0.5) * 0.5 + (bed - 0.45) * 0.45 - gut * 0.5 - under * 0.22, 0.2, 1); edge = k > 0.96 ? 0.7 : hard > 0.6 && fr > 0.7 ? 0.35 : 0; dirt = clamp((0.62 - hard) * 1.1 + gut * 0.5 + (k > 0.92 ? 0.4 : 0) - talus * 0.6, 0, 0.9);
+      } else if (j < F + 4) { const k = (j - F - 0.4) / 3; u = -H * 0.20 - 0.1 - W * k; v = H * (1 + 0.03 * Math.sin(k * 5)) + 0.25 * (noise(s * 0.7, k * 4, seed + 4) - 0.35) * Math.min(1, H); ao = 1; dirt = 0.3; }
+      else { const k = j - F - 3, D = H * back + 2; u = -H * 0.20 - W - D * (k === 1 ? 0.5 : 1); v = k === 1 ? H * 0.42 : -0.4; ao = 0.95; dirt = 0.3; }
+      u += bay; const x = p.x + nx * u, z = p.z + nz * u, yg = j >= F + 4 || soft || j === 0 ? K.y(x, z) : j > F ? y0 : lerp(K.y(x, z), y0, clamp(v / 0.8, 0, 1)); pos.push(x, yg + v, z); col.push(ao, edge, dirt, 1); if (j === (soft ? 7 : F)) lip.push([x, yg + v, z, nx, nz, H]);
     }
     if (i < n) for (let j = 0; j < M - 1; j++) { const q = i * M + j, w = q + M; if (side > 0) idx.push(q, q + 1, w, w, q + 1, w + 1); else idx.push(q, w, q + 1, w, w + 1, q + 1); }
   }
-  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4)); g.setIndex(idx); upright(g, lip.length >> 1, soft ? 4 : 13, M); const uv = new Float32Array(pos.length / 3 * 2); for (let i = 0; i < uv.length / 2; i++) { uv[i * 2] = pos[i * 3]; uv[i * 2 + 1] = pos[i * 3 + 2]; } g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.computeBoundingSphere(); g.userData = { lip }; return g;
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4)); g.setIndex(idx); upright(g, lip.length >> 1, soft ? 7 : F + 2, M); const uv = new Float32Array(pos.length / 3 * 2); for (let i = 0; i < uv.length / 2; i++) { uv[i * 2] = pos[i * 3]; uv[i * 2 + 1] = pos[i * 3 + 2]; } g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.computeBoundingSphere(); g.userData = { lip }; return g;
+}
+
+/** What the body meets at the edge of a bank: an upright ribbon along the lip, a little higher than the earth, so that no slump or root ever becomes a way out. */
+export function rail(lip, over = 0.75, least = 2.2) {
+  const pos = [], idx = []; lip.forEach(([x, y, z, nx, nz, H], i) => { const X = x + nx * 0.06, Z = z + nz * 0.06, bed = y - H; pos.push(X, bed - 0.8, Z, X, bed + Math.max(H + over, least), Z); if (i) { const o = i * 2; idx.push(o - 2, o - 1, o, o, o - 1, o + 1); } }); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setIndex(idx); return g;
 }
 
 /** Dust the wind has laid down against something: a long low heap with a feathered rim. Merge many into one mesh. */
 export function drift(K, x, z, len, w, h, yaw = 0, seed = 1) {
   const A = 20, R = 6, pos = [x, K.y(x, z) + h * (0.9 + 0.2 * noise(x, z, seed)), z], col = [1, 0, 0.2, 1], idx = [], c = Math.cos(yaw), s = Math.sin(yaw);
-  for (let r = 1; r <= R; r++) for (let a = 0; a < A; a++) { const k = r / R, q = a / A * 6.283, wob = 1 + 0.3 * (noise(Math.cos(q) * 1.6 + x, Math.sin(q) * 1.6 + z, seed) - 0.5) * 2, lx = Math.cos(q) * len * 0.5 * k * wob + (1 - k) * len * 0.07, lz = Math.sin(q) * w * 0.5 * k * wob, X = x + lx * c + lz * s, Z = z - lx * s + lz * c, e = 1 - k * k; pos.push(X, K.y(X, Z) + h * e * e * (0.85 + 0.35 * noise(X * 1.3, Z * 1.3, seed + 1)) - (r === R ? 0.07 : 0.004), Z); col.push(1, 0, 0.2, 1); const o = (r - 1) * A + a + 1, o2 = (r - 1) * A + (a + 1) % A + 1; if (r === 1) idx.push(0, o2, o); else { const i = o - A, i2 = o2 - A; idx.push(i, i2, o, o, i2, o2); } }
+  for (let r = 1; r <= R; r++) for (let a = 0; a < A; a++) { const k = r / R, q = a / A * 6.283, wob = 1 + 0.5 * (noise(Math.cos(q) * 1.6 + x, Math.sin(q) * 1.6 + z, seed) - 0.5) * 2, lx = Math.cos(q) * len * 0.5 * k * wob + (1 - k) * len * 0.07, lz = Math.sin(q) * w * 0.5 * k * wob, X = x + lx * c + lz * s, Z = z - lx * s + lz * c, e = 1 - k * k; pos.push(X, K.y(X, Z) + h * e * e * (0.85 + 0.35 * noise(X * 1.3, Z * 1.3, seed + 1)) - (r === R ? 0.07 : 0.004), Z); col.push(1, 0, 0.2, 1); const o = (r - 1) * A + a + 1, o2 = (r - 1) * A + (a + 1) % A + 1; if (r === 1) idx.push(0, o2, o); else { const i = o - A, i2 = o2 - A; idx.push(i, i2, o, o, i2, o2); } }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 4)); const uv = new Float32Array(pos.length / 3 * 2); for (let i = 0; i < uv.length / 2; i++) { uv[i * 2] = pos[i * 3]; uv[i * 2 + 1] = pos[i * 3 + 2]; } g.setAttribute('uv', new THREE.BufferAttribute(uv, 2)); g.setIndex(idx); upright(g, 0, 0, 1); return g;
 }
 

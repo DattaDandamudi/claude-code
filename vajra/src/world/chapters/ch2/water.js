@@ -12,7 +12,7 @@ export class Pool {
   }
   get level() { return this.body.level; }
   /** 'low' | 'high' | 'rising' at once, for restarts. */
-  set(s) { this.rising = s === 'rising'; this.body.setLevel(s === 'high' ? POOL.top : s === 'rising' ? Math.max(this.level, FLOOR + 0.1) : POOL.level); if (s === 'low') this._drop(); this._plate(); for (let i = 0; i < 2; i++) this._lift(this.level, true); }
+  set(s) { this.rising = s === 'rising'; this.body.setLevel(s === 'high' ? POOL.top : s === 'rising' ? Math.max(this.level, FLOOR + 0.1) : POOL.level); if (s !== 'rising') this.gush = false; if (s === 'low') this._drop(); this._plate(); for (let i = 0; i < 2; i++) this._lift(this.level, true); }
   start() { this.rising = true; this.body.agitate = 0.6; }
   get done() { return this.level >= POOL.top - 0.02; }
   _plate() { const on = this.level > FLOOR + 0.15; if (!this.plate || (!on && this._down)) return; this._down = !on; this._m.makeTranslation(0, on ? this.level - WADE : -400, CZ); this.plate.set(this._m); }
@@ -20,13 +20,20 @@ export class Pool {
   /** Before the player moves. */
   fixed(h) {
     if (this.rising && !this.done) {
-      const p = this.G.player?.pos, cine = !!this.G.cine?.playing; let v = 0.34; if (p) { const gap = p.y - 0.75 - this.level; v += clamp(gap * 0.16, 0, 1.15); if (gap < 1 && (this._rt = (this._rt || 0) - h) <= 0) { this._rt = 0.25; this._ro = this._roof(p); } if (!cine && gap < 0.2 && this._ro) v = 0; } if (cine) v = 0.4; this.v = (this.v || 0) + (v - (this.v || 0)) * Math.min(1, h * 1.5);
+      const p = this.G.player?.pos, cine = !!this.G.cine?.playing; let v = 0.34; if (p) { const gap = p.y - 0.75 - this.level; v += clamp(gap * 0.16, 0, 1.15); if (gap < 1 && (this._rt = (this._rt || 0) - h) <= 0) { this._rt = 0.25; this._ro = this._roof(p); } if (!cine && gap < 0.2 && this._ro) v = 0; } if (cine) v = 0.4; if (this.level < FLOOR + 0.9) v = Math.min(v, 0.24); // the floor fills first, under the running mouths
+      this.v = (this.v || 0) + (v - (this.v || 0)) * Math.min(1, h * 1.5);
       const y = Math.min(POOL.top, this.level + this.v * h); this.body.level = this.body.prevLevel = y; this.body.setLevel(y); this.body.agitate = Math.max(this.body.agitate || 0, 0.25 + 0.3 * this.v);
     }
     this._plate();
     // the dry pool is a hole she cannot climb out of: its lip turns her back, and if something threw her in it gives her back
     const P = this.G.player, p = P?.pos; if (!p || this.level > FLOOR - 0.3 || this.G.cine?.playing || this.G.boss?.fighting) return; const H = POOL.half + 0.42, x = p.x, z = p.z - CZ; if (Math.abs(x) > H || Math.abs(z) > H || p.y > FLOOR + 2.2) { this.in = 0; return; }
     if (p.y > FLOOR - 0.4) { const ax = H - Math.abs(x), az = H - Math.abs(z), v = P.vel; if (Math.min(ax, az) > 1.5) return; if (ax < az) { p.x = Math.sign(x) * H; if (v && v.x * Math.sign(x) < 0) v.x = 0; } else { p.z = CZ + Math.sign(z) * H; if (v && v.z * Math.sign(z) < 0) v.z = 0; } } else if ((this.in = (this.in || 0) + h) > 0.8) { this.in = 0; const k = (H + 0.5) / Math.max(Math.abs(x), Math.abs(z), 0.01); this.G.fx?.burst?.('wet_splash', { pos: p.clone(), scale: 1.4 }); P.teleport?.(new THREE.Vector3(x * k, FLOOR + 0.05, CZ + z * k), P.yaw); }
+  }
+  /** The four stone mouths of the floor run until the water has closed them; lotus opens on what is left when it stands still. */
+  _mouths() {
+    const W = this.G.world, y = this.level; if (!this.falls) { this.falls = []; const v = new THREE.Vector3(); for (const h of this.ctx.spouts || []) { v.set(0, 0.98, 0.56).applyMatrix4(h.matrix); const e = h.matrix.elements; try { const w = W.water({ kind: 'fall', pos: [v.x, v.y, v.z], dir: [e[8], e[10]], width: 0.42, height: v.y - FLOOR, speed: 1.5, foam: 0.5 }); w.hidden = true; w.visible = false; this.falls.push({ w, v: v.clone(), on: false, snd: null }); } catch (x) { console.warn('[ch2] fall', x.message); } } }
+    for (const f of this.falls) { const on = (this.rising || this.gush) && y < f.v.y - 0.08; if (on === f.on) continue; f.on = on; f.w.hidden = !on; if (on) { f.w.front = 0; f.w.fill?.(1, 0.9); f.snd = this.G.audio?.loop?.('water_loop', { pos: f.v, gain: 0.5 }) || null; f.fx = this.G.fx?.attach?.('waterfall_mist', new THREE.Vector3(f.v.x, FLOOR + 0.2, f.v.z), { scale: 0.35 }) || null; } else { f.snd?.stop?.(1.5); f.fx?.stop?.(0.5); } }
+    const bloom = y > POOL.top - 1.2; if (bloom && !this.lotus) { this.lotus = []; for (const r of [[-11, -199.6, 11, -193.5], [-25, -208, -14.5, -196], [14.5, -208, 25, -196]]) { const l = this.G.water?.lotus?.({ body: this.body, n: 7, pads: 8, seed: 21 + this.lotus.length, rect: r, chapter: 2 }); if (l) this.lotus.push(l); } } else if (!bloom && this.lotus) { for (const l of this.lotus) l.remove?.(); this.lotus = null; }
   }
   // ---- lamps that the water takes
   async build() {
@@ -42,11 +49,11 @@ export class Pool {
   }
   _drop() { for (const g of this.ctx.lamps.groups.values()) for (const i of g.items) if (i.float) { i.float = i.sunk = false; i.fl = null; i.dish?.setVisible(true); i.h.set({ pos: [i.x, i.y + 0.08, i.z] }); } this.floaters.length = 0; for (const m of this.meshes || []) { m.count = 0; m.visible = false; } }
   update(dt) {
-    this.t += dt; const y = this.level; if (this.rising || y > FLOOR) this._lift(y); const F = this.floaters, n = F.length; if (!n) return; const m = this._m, q = (this._q ||= new THREE.Quaternion()), v = (this._v ||= new THREE.Vector3()), s = (this._s ||= new THREE.Vector3()), e = (this._e ||= new THREE.Euler()), t = this.t, W = this.G.water, half = Math.min(27, 30 - 2.5 * 0.5 + (y > -4 ? 0 : 0)); void half;
+    this.t += dt; const y = this.level; this._mouths(); if (this.rising || y > FLOOR) this._lift(y); const F = this.floaters, n = F.length; if (!n) return; const m = this._m, q = (this._q ||= new THREE.Quaternion()), v = (this._v ||= new THREE.Vector3()), s = (this._s ||= new THREE.Vector3()), e = (this._e ||= new THREE.Euler()), t = this.t;
     for (let k = 0; k < n; k++) { const f = F[k], u = t - f.t0, c = 1 - Math.exp(-u * 0.09), lim = wallD(Math.min(5, Math.max(0, Math.ceil(-y / 4 - 0.02)))) - 0.35; let x = f.x + (f.tx - f.x) * c + 0.22 * Math.sin(t * 0.13 + f.ph), z = f.z + (f.tz - f.z) * c + 0.22 * Math.cos(t * 0.11 + f.ph * 2); if (y < FLOOR + 4) { x = clamp(x, -lim, lim); z = clamp(z, CZ - lim, CZ + lim); }
       const b = y + 0.006 * Math.sin(t * 1.3 + f.ph) + 0.004 * Math.sin(t * 2.1 + x * 2); v.set(x, b - 0.012 * f.s, z); q.setFromEuler(e.set(0.05 * Math.sin(t * 1.1 + f.ph), f.a + t * 0.03 * (f.ph > 3 ? 1 : -1), 0.05 * Math.cos(t * 0.9 + f.ph))); s.setScalar(f.s); m.compose(v, q, s); for (const M of this.meshes || []) M.setMatrixAt(k, m);
       const h = f.i.h; if ((k + this.G.time.frame) % 45 === 0) h.set({ pos: [x, b + 0.035 * f.s, z] }); else h.pos.set(x, b + 0.035 * f.s, z); }
-    for (const M of this.meshes || []) { M.count = n; M.visible = true; M.instanceMatrix.needsUpdate = true; } void W;
+    for (const M of this.meshes || []) { M.count = n; M.visible = true; M.instanceMatrix.needsUpdate = true; }
   }
-  dispose() { this.plate?.remove?.(); }
+  dispose() { this.plate?.remove?.(); for (const l of this.lotus || []) l.remove?.(); for (const f of this.falls || []) f.snd?.stop?.(0.2); }
 }

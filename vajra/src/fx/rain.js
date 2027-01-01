@@ -7,11 +7,14 @@
 //
 // COVER  One depth map looking straight down (the shadow pass's own plumbing, people left out), redrawn when the camera has walked 9 m. Streaks end on it, splashes stand on it, roofs keep the floor dry,
 //        and the script reads it back once to find edges to drip from. Exists only while something falls.
-// DRAWN  'rain-wet'  stage water, before the water: spots and rivulets go into the G-buffer, so they are lit and reflect like the stone they are on.
-//        'rain'      stage post, after motion blur, before bloom: far curtains and rain haze in the same full-screen draw that carries the picture over, then one instanced draw each for streaks, splashes, drips, grains.
-//                    After TAA on purpose: a drop is in a different place every frame, and temporal filtering would average it away.
-// COST on 'high' in full rain: 26 k streaks, 1.9 k splashes, 190 drips (0.11 M triangles, two to six pixels wide, no texture read per pixel but depth); full-screen 1 + 1 + 3 + 2 reads at output size;
-//        wet pass 5 depth + 5 noise reads per ground pixel inside 70 m while there are spots or running water. All of it is switched off when nothing falls.
+// DRAWN  'rain-wet'    stage water, before the water: spots and rivulets go into the G-buffer, so they are lit and reflect like the stone they are on.
+//        'rain-haze'   stage atmosphere, after the fog: what hangs in the air (rain haze with its front, blown dust in billows, dust devils, ribbons of sand or snow over the ground). Before TAA, so silhouettes stay clean.
+//        'rain-storm'  the same draw behind the fx puffs instead of in front of them, when the dust is thick. Never both.
+//        'rain'        stage post, after motion blur, before bloom: far curtains of streaks in the full-screen draw that carries the picture over, then one instanced draw each for streaks, splashes, drips, grains.
+//                      After TAA on purpose: a drop is in a different place every frame, and temporal filtering would average it away.
+// COST on 'high' in full rain: 26 k streaks, 1.9 k splashes, 190 drips (0.11 M triangles, two to six pixels wide, no texture read per pixel but depth); 'rain' 10 reads per output pixel (4 depth, 2 noise, 3 streaks, 1 image);
+//        'rain-haze' 4 reads per render pixel, +3 in dust, +9 on ground with ribbons, +3 inside the silhouette of a devil; 'rain-wet' 5 depth + 5 noise reads per ground pixel inside 70 m while there are spots or running water.
+//        All of it is switched off when nothing falls or flies.
 import * as THREE from 'three';
 import { fsMaterial } from '../render/fullscreen.js';
 import { fxMaterial, spriteGeometry, U } from './library/glsl.js';
@@ -118,39 +121,62 @@ void main() {
   vec3 p = vec3(x.x, free > 0.5 ? uCamPos.y + h - 2.5 : H + h, x.y); p += vec3(sin(a), 0.5 * sin(a * 1.3 + 2.0), cos(a * 0.9)) * (0.03 + 0.05 * h); if (p.y < H) return; vec3 w0 = windField(p), vel = vec3(w0.x * v * 1.1, w0.y + 0.6 * cos(a * 1.3), w0.z * v * 1.1);
   float z = -(uView * vec4(p, 1.0)).z; vec2 b = abs(x - c) / R; float fade = (1.0 - smoothstep(0.8, 1.0, max(b.x, b.y))) * smoothstep(0.35, 1.3, z); if (z < 0.35 || fade < 0.01) return; vec3 cam = (uCamPos - uPrevCamPos) / max(uDt, 0.004); cam *= min(1.0, 30.0 / max(length(cam), 1e-3)); vec3 rel = vel - cam, e = uCamPos - p; float sp = max(length(rel), 0.01), d = length(e); e /= d; vec3 ax = rel / sp, s = cross(ax, e); s /= max(length(s), 1e-3);
   float len = sp * uVel.w, pix = z * uClip.w * 2.0 * uOutRes.w, r = uG.y * (0.5 + 1.1 * rn(i, 8u) * rn(i, 9u) * 2.0), hw = max(r, pix * 0.55); vec3 w = p - ax * len * (0.5 - 0.5 * position.y) + s * position.x * hw * 1.7; vec4 cp = uProj * (uView * vec4(w, 1.0)); gl_Position = cp; vZ = cp.w;
-  float tw = pow(0.5 + 0.5 * sin(a * 3.7), 14.0) * uG.w; vec3 Lg = lightIso(p, -e, sunShadowFast(p)) * uCol * (1.0 + 5.0 * tw); vec4 f = fogAt(cp.xy / cp.w * 0.5 + 0.5, z); vC = vec4(Lg * f.a + f.rgb, fade * min(1.0, r / hw) * min(1.0, 2.2 * r / max(len * 0.5, r)) * uG.x);
+  float tw = pow(0.5 + 0.5 * sin(a * 3.7), 14.0) * uG.w; vec3 Lg = lightIso(p, -e, sunShadowFast(p)) * uCol * (1.0 + 5.0 * tw); vec4 f = fogAt(cp.xy / cp.w * 0.5 + 0.5, z); vC = vec4(Lg * f.a + f.rgb, fade * pow(min(1.0, r / hw), 0.6) * min(1.0, 4.5 * sqrt(r / max(len, r))) * uG.x);
 }`;
 const GRIT_FS = /* glsl */`
 in vec2 vUv; in float vZ; flat in vec4 vC; ${DEPTH_FS}
 void main() { float x = vUv.x * 1.7, a = exp(-x * x * 1.5) * (1.0 - vUv.y * vUv.y) * vC.a; if (a < 0.003) discard; a *= seen(0.08); outColor = vec4(vC.rgb * a, a); }`;
 
 // ------------------------------------------------------------------------------------------------------------------------------------------------------ the curtain
-const VEIL = COVER + /* glsl */`
-uniform sampler2D tRain; uniform vec4 uFallA, uFallB, uV, uT, uMed, uStr, uStrT; uniform vec3 uMedC; // uV: rain 0..1, haze, sheet contrast, streak brightness   uT: torn sheet travel x z, sheet height phase, how deep the edge of the front is (m)
+const VEIL = /* glsl */`
+uniform sampler2D tRain; uniform vec4 uFallA, uFallB, uV, uT, uMed, uStr, uStrT, uDv[4]; uniform vec3 uMedC; // uV: rain 0..1, haze, sheet contrast, streak brightness   uT: torn sheet travel x z, sheet height phase, how deep the edge of the front is (m). The shafts lean: higher up the front is further along
 // uMed: dust in the air: extinction 1/m, scale height, base y, how billowed   uStr: ribbons over the ground: amount, layer height, 0, 0   uStrT: how far they have run (m), wind dir x z, 0
-float H1(float u, float w) { return u <= 0.0 ? 0.0 : u < w ? u * u / (2.0 * w) : u - 0.5 * w; } // integral of a ramp 0..1 over w
-vec3 posAt(ivec2 p, ivec2 n) { p = clamp(p, ivec2(0), n - 1); return worldPosFromLinear((vec2(p) + 0.5) / vec2(n), texelFetch(tLinDepth, p, 0).r); }
+float H1(float u, float w) { return u <= 0.0 ? 0.0 : u < w ? u * u / (2.0 * w) : u - 0.5 * w; } // integral of a ramp 0..1 over w`;
+// Everything that hangs in the air goes into the image before the antialiasing, so that silhouettes against it stay clean; what falls is drawn after it, sharp
+const HAZE = COVER + VEIL + /* glsl */`
+// Dust devils: axis foot xyz, height | radius, seed, strength, time. Two shells of a leaning, turning column, integrated where the ray passes its axis
+vec3 devil(vec3 o, vec4 A, vec4 B, vec3 rd, vec2 h, float hl, float d) {
+  vec2 e = A.xz - uCamPos.xz, sd = vec2(-h.y, h.x); float tx = dot(e, h); if (B.z <= 0.0 || tx < 1.0 || abs(dot(e, sd)) > A.w * 0.5 || tx / hl > d + 6.0) return o;
+  float y = (uCamPos.y + rd.y * tx / hl - A.y) / A.w; if (y < -0.02 || y > 1.0) return o; y = max(y, 0.0); vec2 bend = B.x * vec2(sin(y * 4.1 + B.w * 0.9 + B.y), cos(y * 3.3 - B.w * 0.7 + B.y * 2.0)) * (0.25 + 1.7 * y); e += bend; tx = max(dot(e, h), 0.5); float t = tx / hl;
+  float fat = texture(tNoise, vec2(y * 0.55 - B.w * 0.10, B.y)).r - 0.45, R = B.x * (0.34 + 1.25 * pow(y, 0.75) + 1.3 * exp(-y * 20.0)) * (1.0 + 1.3 * fat), u = -dot(e, sd) / R, a = abs(u); if (a >= 1.0) return o; float c = sqrt(1.0 - u * u), as = asin(u) * 0.159155, v = y * A.w, w = B.w * (1.05 - 0.45 * y);
+  float n1 = texture(tNoise, vec2(as * 2.0 - w * 0.9 + v * 0.055 + B.y, v * 0.045 - B.w * 0.22)).r, n2 = texture(tNoise, vec2((0.5 - as) * 2.0 - w * 0.9 + v * 0.055 + B.y, v * 0.045 - B.w * 0.22 + 0.31)).r, n3 = texture(tNoise, vec2(as * 3.0 - w * 1.5 + v * 0.09, v * 0.19 - B.w * 0.5)).r;
+  float wall = (smoothstep(0.24, 0.72, n1 * 0.55 + n3 * 0.45) + 0.8 * smoothstep(0.24, 0.72, n2 * 0.6 + n3 * 0.4)) * (0.55 + 0.45 * a), ends = smoothstep(1.0, 0.45, y + (n1 - 0.45) * 0.5) * (1.0 - 0.45 * smoothstep(0.02, 0.2, y)), tau = B.z * 1.5 * (wall + 0.18 * c) * smoothstep(1.0, 0.35, a + (n3 * 0.5 + n1 * 0.5 - 0.45) * 1.1) * ends * smoothstep(-R, R, d - t) * smoothstep(1.0, 4.0, t);
+  float T = 1.0 - (1.0 - exp(-tau)) * exp(-uMed.x * min(t, 200.0) * 0.9), lit = 0.55 + 0.45 * dot(normalize(vec3(sd.x * u - h.x * c, 0.25, sd.y * u - h.y * c)), uSunDir), sh = sunShadowFast(vec3(uCamPos.x + e.x, A.y + v, uCamPos.z + e.y)); vec3 L = envDiffuse(vec3(0.0, 1.0, 0.0)) * 0.20 + envDiffuse(-rd) * 0.09 + uSunColor * sh * (0.20 * lit * lit + hgPhase(dot(rd, uSunDir), 0.55) * 0.8);
+  return o * T + L * vec3(0.60, 0.465, 0.32) * (0.8 + 0.4 * n3) * (1.0 - T);
+}
 void main() {
-  vec3 bg = texture(tHdrOut, vUv).rgb; vec3 ray = mat3(uInvView) * vec3((vUv * 2.0 - 1.0) * uClip.zw, -1.0); float rl = length(ray); vec3 rd = ray / rl; float hl = max(length(rd.xz), 1e-3); vec2 h = rd.xz / hl;
+  vec4 px = texelFetch(tHdr, ivec2(gl_FragCoord.xy), 0); vec3 bg = px.rgb; vec3 ray = mat3(uInvView) * vec3((vUv * 2.0 - 1.0) * uClip.zw, -1.0); float rl = length(ray); vec3 rd = ray / rl; float hl = max(length(rd.xz), 1e-3); vec2 h = rd.xz / hl; float d = min(texelFetch(tLinDepth, ivec2(gl_FragCoord.xy), 0).r * rl, 2400.0);
+  // how much of this ray runs through rain: a half space with a deep ragged edge that walks towards us
+  float D = min(d, 900.0), u0 = uFront.z - dot(uCamPos.xz, uFront.xy), du = -dot(rd.xz, uFront.xy) + (uFront.z < 9e5 ? 0.38 * rd.y : 0.0), az = atan(h.x, -h.y), rag = texture(tNoise, vec2(az * 0.9 + uT.z * 0.6, rd.y * 0.42 + az * 0.2 + uT.z)).r - 0.45, wd = uT.w; if (uFront.z < 9e5) u0 += rag * 120.0 * smoothstep(-5.0, -70.0, u0);
+  float len = abs(du) < 1e-3 ? D * clamp(u0 / wd, 0.0, 1.0) : max((H1(u0 + du * D, wd) - H1(u0, wd)) / du, 0.0);
+  float c = dot(rd, uSunDir), fw = hgPhase(c, 0.55) * 0.42 + 0.012; vec3 amb = mix(envDiffuse(normalize(vec3(rd.x, 0.35, rd.z))), uSH[0].rgb, 0.4) * 0.3, sun = uSunColor * fw;
+  if (uStr.x > 0.01 && d < 90.0) { // ribbons of sand or snow that snake over the ground
+    vec3 w = uCamPos + rd * d, nn = mat3(uInvView) * octDecode(texture(tNormalRough, vUv).xy); float Hc = coverAt(w.xz), up = Hc > -9e4 ? exp(-max(w.y - Hc, 0.0) * 5.0) * smoothstep(-0.9, -0.2, w.y - Hc) : 1.0; up *= smoothstep(0.55, 0.92, nn.y); vec2 sdw = vec2(-uStrT.z, uStrT.y); float al = dot(w.xz, uStrT.yz), ac = dot(w.xz, sdw); ac += 0.5 * sin(al * 0.21 - uStrT.x * 0.13) + 0.16 * sin(al * 0.83 - uStrT.x * 0.5); float a = texture(tNoise, vec2(al * 0.021 - uStrT.x * 0.021, ac * 0.13)).r, b = texture(tNoise, vec2(al * 0.06 - uStrT.x * 0.078, ac * 0.37 + 0.3)).r, g = texture(tNoise, vec2(al * 0.006 - uStrT.x * 0.0075, ac * 0.008)).r, r = smoothstep(0.46, 0.80, a * 0.62 + b * 0.38 + (g - 0.45) * 0.9) * up;
+    float Ts = exp(-r * uStr.x * uStr.y * 1.1 / max(abs(rd.y), 0.11)); Ts = mix(1.0, max(Ts, 0.42), smoothstep(90.0, 45.0, d)); float lit = mix(sunShadowFast(w + vec3(0.0, 0.15, 0.0)), 0.8, smoothstep(25.0, 70.0, d) * 0.6); vec3 L = envDiffuse(vec3(0.0, 1.0, 0.0)) * 0.30 + uSunColor * lit * (hgPhase(c, 0.55) * 0.8 + 0.07); bg = bg * Ts + L * uMedC * (1.0 - Ts); }
+  amb = mix(amb, dot(amb, vec3(0.30, 0.55, 0.15)) * vec3(0.74, 0.97, 1.28), 0.75); // water has no colour of its own: the curtain is slate where the sun is not behind it
+  float sheet = smoothstep(0.28, 0.72, texture(tNoise, (uCamPos.xz + rd.xz * min(70.0, max(d, 4.0))) * 0.0031 - uT.xy).r);
+  float ext = uV.y * mix(1.0, 0.35 + 1.3 * sheet, uV.z), T = exp(-ext * len), cap = mix(0.62, 0.90, smoothstep(40.0, 500.0, len)); T = 1.0 - (1.0 - T) * cap;
+  vec3 o = bg * T + (amb * 0.80 + sun * 0.55) * (1.0 - T);
+  if (uMed.x > 1e-5) { // blown dust: thicker near the ground, in billows that travel
+    float dc = min(d, 400.0), q = clamp(rd.y / uMed.y, -2.0, 2.0), kq = q * dc, I = abs(kq) < 1e-3 ? dc : (1.0 - exp(-clamp(kq, -8.0, 30.0))) / q; I *= exp(-max(uCamPos.y - uMed.z, 0.0) / uMed.y); vec2 sdw = vec2(-uStrT.z, uStrT.y); float bl = 0.0; for (int i = 0; i < 3; i++) { float f = float(i), sc = 0.019 / (1.0 + f * 1.1); vec3 p = uCamPos + rd * min(8.0 * exp2(f * 1.7), dc); bl += texture(tNoise, vec2((dot(p.xz, uStrT.yz) - uStrT.x) * sc, p.y * sc * 1.6 + dot(p.xz, sdw) * sc * 1.1 - uT.z * 0.7 + f * 0.37)).r * 0.3333; } bl = smoothstep(0.30, 0.62, bl);
+    float Td = exp(-uMed.x * I * mix(1.0, 0.28 + 1.6 * bl, uMed.w)); vec3 L = envDiffuse(vec3(0.0, 1.0, 0.0)) * 0.22 + envDiffuse(rd) * 0.10 + uSunColor * (hgPhase(c, 0.6) * 0.9 + 0.045); o = o * Td + L * uMedC * (mix(1.0, 0.62 + 0.62 * bl, uMed.w) * (1.0 - Td)); }
+  for (int i = 0; i < 2; i++) o = devil(o, uDv[i * 2], uDv[i * 2 + 1], rd, h, hl, d);
+  fragColor = vec4(o, px.a);
+}`;
+const SHEETS = COVER + VEIL + /* glsl */`
+void main() {
+  vec3 o = texture(tHdrOut, vUv).rgb; if (uV.x <= 0.0) { fragColor = vec4(o, 1.0); return; } vec3 ray = mat3(uInvView) * vec3((vUv * 2.0 - 1.0) * uClip.zw, -1.0); float rl = length(ray); vec3 rd = ray / rl; float hl = max(length(rd.xz), 1e-3); vec2 h = rd.xz / hl;
   // distance, averaged as haze would be: the depth buffer is coarser than the picture when resolution scaling is on
   ivec2 zn = textureSize(tLinDepth, 0); vec2 zp = vUv * vec2(zn) - 0.5, zf = fract(zp); ivec2 zi = ivec2(floor(zp)), zm = zn - 1; vec4 zz = vec4(texelFetch(tLinDepth, clamp(zi, ivec2(0), zm), 0).r, texelFetch(tLinDepth, clamp(zi + ivec2(1, 0), ivec2(0), zm), 0).r, texelFetch(tLinDepth, clamp(zi + ivec2(0, 1), ivec2(0), zm), 0).r, texelFetch(tLinDepth, clamp(zi + 1, ivec2(0), zm), 0).r);
   vec4 ze = exp(-min(zz * rl, 2400.0) * 0.005); float d = -200.0 * log(mix(mix(ze.x, ze.y, zf.x), mix(ze.z, ze.w, zf.x), zf.y));
-  // how much of this ray runs through rain: a half space with a deep ragged edge that walks towards us
-  float D = min(d, 900.0), u0 = uFront.z - dot(uCamPos.xz, uFront.xy), du = -dot(rd.xz, uFront.xy), az = atan(h.x, -h.y), rag = texture(tNoise, vec2(az * 0.9 + uT.z * 0.6, rd.y * 0.10 + uT.z)).r - 0.45, wd = uT.w; if (uFront.z < 9e5) u0 += rag * 130.0 * smoothstep(-5.0, -70.0, u0);
-  float len = abs(du) < 1e-3 ? D * clamp(u0 / wd, 0.0, 1.0) : max((H1(u0 + du * D, wd) - H1(u0, wd)) / du, 0.0);
-  float c = dot(rd, uSunDir), fw = hgPhase(c, 0.55) * 0.42 + 0.012; vec3 amb = mix(envDiffuse(normalize(vec3(rd.x, 0.35, rd.z))), uSH[0].rgb, 0.4) * vec3(0.27, 0.292, 0.318), sun = uSunColor * fw;
-  float sheet = smoothstep(0.28, 0.72, texture(tNoise, (uCamPos.xz + rd.xz * min(70.0, max(d, 4.0))) * 0.0031 - uT.xy).r), ext = uV.y * mix(1.0, 0.35 + 1.3 * sheet, uV.z), T = exp(-ext * len), cap = mix(0.62, 0.90, smoothstep(40.0, 500.0, len)); T = 1.0 - (1.0 - T) * cap;
-  vec3 o = bg * T + (amb * 0.80 + sun * 0.55) * (1.0 - T);
+  float D = min(d, 900.0), u0 = uFront.z - dot(uCamPos.xz, uFront.xy), du = -dot(rd.xz, uFront.xy) + (uFront.z < 9e5 ? 0.38 * rd.y : 0.0), az = atan(h.x, -h.y), rag = texture(tNoise, vec2(az * 0.9 + uT.z * 0.6, rd.y * 0.42 + az * 0.2 + uT.z)).r - 0.45, wd = uT.w; if (uFront.z < 9e5) u0 += rag * 120.0 * smoothstep(-5.0, -70.0, u0);
+  float c = dot(rd, uSunDir), fw = hgPhase(c, 0.55) * 0.42 + 0.012; vec3 amb = mix(envDiffuse(normalize(vec3(rd.x, 0.35, rd.z))), uSH[0].rgb, 0.4) * 0.3, sun = uSunColor * fw;
+  amb = mix(amb, dot(amb, vec3(0.30, 0.55, 0.15)) * vec3(0.74, 0.97, 1.28), 0.75); // water has no colour of its own: the curtain is slate where the sun is not behind it
+  float sheet = smoothstep(0.28, 0.72, texture(tNoise, (uCamPos.xz + rd.xz * min(70.0, max(d, 4.0))) * 0.0031 - uT.xy).r);
   // three sheets of streaks on cylinders around the eye, beyond the reach of the single drops
   float up = smoothstep(0.92, 0.55, abs(rd.y)), tl = rd.y / hl, slant = dot(uFallB.xz, vec2(-h.y, h.x)) / uFallB.y, s = 0.0;
   for (int i = 0; i < 3; i++) { float f = float(i), R = 20.0 * exp2(f * 1.05), tw = 3.4 * exp2(f * 0.55), in1 = smoothstep(R * 0.8, R * 1.25, d) * clamp((u0 + du * R) / (wd * 0.5), 0.0, 1.0); if (in1 <= 0.0) continue; float n = floor(6.28319 * R / tw), y = tl * R + uCamPos.y; vec2 q = vec2(az * 0.159155 * n + y * slant / tw + f * 0.37, y / (tw * 2.0) - uFallA.y / (tw * 2.0) * (1.0 + 0.1 * f) + f * 0.61); vec2 gx = dFdx(q), gy = dFdy(q); if (abs(gx.x) > 0.5) gx.x = 0.0; if (abs(gy.x) > 0.5) gy.x = 0.0; vec4 r = textureGrad(tRain, q, gx * 0.8, gy * 0.8); s += (i == 0 ? r.r : i == 1 ? r.g : r.b) * in1 * (1.0 - 0.18 * f); }
   s *= up * uV.x * (0.30 + 1.15 * sheet); o += (amb * 1.35 + uSunColor * (0.03 + 1.6 * fw)) * (s * uV.w) - o * min(s * uV.w * 0.35, 0.5);
-  if (uMed.x > 1e-5) { // blown dust: thicker near the ground, in billows that travel
-    float dc = min(d, 400.0), q = clamp(rd.y / uMed.y, -2.0, 2.0), kq = q * dc, I = abs(kq) < 1e-3 ? dc : (1.0 - exp(-clamp(kq, -8.0, 30.0))) / q; I *= exp(-max(uCamPos.y - uMed.z, 0.0) / uMed.y); vec2 sdw = vec2(-uStrT.z, uStrT.y); float bl = 0.0; for (int i = 0; i < 2; i++) { vec3 p = uCamPos + rd * min(i == 0 ? 9.0 : 34.0, dc); bl += texture(tNoise, vec2(dot(p.xz, uStrT.yz) * 0.011 - uStrT.x * 0.011, p.y * 0.021 + dot(p.xz, sdw) * 0.013 + float(i) * 0.4)).r * 0.5; }
-    float Td = exp(-uMed.x * I * mix(1.0, 0.15 + 3.4 * bl * bl, uMed.w)); vec3 L = envDiffuse(vec3(0.0, 1.0, 0.0)) * 0.22 + envDiffuse(rd) * 0.10 + uSunColor * (hgPhase(c, 0.6) * 0.9 + 0.045); o = o * Td + L * uMedC * (1.0 - Td); }
-  if (uStr.x > 0.01 && d < 90.0) { // ribbons of sand or snow that snake over the ground
-    ivec2 pi = ivec2(vUv * vec2(zn)); vec3 w = uCamPos + rd * d, w0 = posAt(pi, zn), nn = cross(posAt(pi + ivec2(1, 0), zn) - w0, posAt(pi + ivec2(0, 1), zn) - w0); float up = smoothstep(0.55, 0.85, abs(nn.y) / max(length(nn), 1e-9)); vec2 sdw = vec2(-uStrT.z, uStrT.y); float al = dot(w.xz, uStrT.yz), ac = dot(w.xz, sdw); ac += 0.5 * sin(al * 0.21 - uStrT.x * 0.13) + 0.16 * sin(al * 0.83 - uStrT.x * 0.5); float a = texture(tNoise, vec2(al * 0.021 - uStrT.x * 0.021, ac * 0.13)).r, b = texture(tNoise, vec2(al * 0.06 - uStrT.x * 0.078, ac * 0.37 + 0.3)).r, g = texture(tNoise, vec2(al * 0.006 - uStrT.x * 0.0075, ac * 0.008)).r, r = smoothstep(0.46, 0.80, a * 0.62 + b * 0.38 + (g - 0.45) * 0.9) * up;
-    float Ts = exp(-r * uStr.x * uStr.y * 1.6 / max(abs(rd.y), 0.09)) ; Ts = mix(1.0, Ts, smoothstep(90.0, 55.0, d)); float lit = sunShadowFast(w + vec3(0.0, 0.15, 0.0)); vec3 L = envDiffuse(vec3(0.0, 1.0, 0.0)) * 0.30 + uSunColor * lit * (hgPhase(c, 0.55) * 0.8 + 0.07); o = o * Ts + L * uMedC * (1.0 - Ts); }
   fragColor = vec4(o, 1.0);
 }`;
 
@@ -168,7 +194,7 @@ void main() {
   vec3 a = at(P + ivec2(1, 0)) - w, b = w - at(P - ivec2(1, 0)), c = at(P + ivec2(0, 1)) - w, e = w - at(P - ivec2(0, 1)), gx = dot(a, a) < dot(b, b) ? a : b, gy = dot(c, c) < dot(e, e) ? c : e; vec3 n = cross(gx, gy); float nl = length(n); if (nl < 1e-9) discard; n /= nl; vec3 V = normalize(uCamPos - w); if (dot(n, V) < 0.0) n = -n;
   float H = coverAt(w.xz), open = smoothstep(0.55, 0.12, H - w.y); if (n.y < 0.5) open = max(open, smoothstep(3.2, 0.2, H - w.y) * 0.8); if (open <= 0.0) discard; float in0 = inRain(w.xz), px = max(length(gx), length(gy));
   float far = smoothstep(70.0, 45.0, z), up = smoothstep(0.35, 0.7, n.y), dark = 0.0, film = 0.0, age, rough = 0.42; vec3 nn = n;
-  if (uWet.x > 0.002) { float s = spotLayer(w.xz, 0.085, uWet.x, px, age); film = s * smoothstep(0.5, 0.0, age); s = max(s, spotLayer(w.xz * mat2(0.8, 0.6, -0.6, 0.8) + 3.1, 0.14, uWet.x * 0.9, px, age)); s = max(s, spotLayer(w.xz * mat2(0.6, -0.8, 0.8, 0.6) + 7.7, 0.052, uWet.x * uWet.x * 1.1, px, age)); dark = s * up; film *= up * 0.5; }
+  if (uWet.x > 0.002) { float s = spotLayer(w.xz, 0.125, uWet.x, px, age); film = s * smoothstep(0.5, 0.0, age); s = max(s, spotLayer(w.xz * mat2(0.8, 0.6, -0.6, 0.8) + 3.1, 0.21, uWet.x * 0.9, px, age)); s = max(s, spotLayer(w.xz * mat2(0.6, -0.8, 0.8, 0.6) + 7.7, 0.074, uWet.x * uWet.x * 1.1, px, age)); dark = s * up; film *= up * 0.5; }
   float wash = uWet.y * in0 * (0.35 + 0.65 * up); dark = max(dark, wash); film = max(film, wash * 0.55);
   float run = uWet.z * in0 * open;
   if (run > 0.01) {
@@ -180,7 +206,7 @@ void main() {
       nn = normalize(n + vec3(g.x, 0.0, g.y) * 0.22 * m); film = max(film, m * 0.62); dark = max(dark, m * 0.4); rough = mix(rough, 0.10, m);
     }
   }
-  float al = clamp(film * open * far, 0.0, 0.92), dk = clamp(dark * open * far * 0.56 * (1.0 - 0.92 * uWetness), 0.0, 0.75); if (al + dk < 0.004) discard; float nv = max(dot(nn, V), 0.0), F = 0.02 + 0.98 * pow(1.0 - nv, 5.0) * (1.0 - rough);
+  float al = clamp(film * open * far, 0.0, 0.92), dk = clamp(dark * open * far * 0.66 * (1.0 - 0.92 * uWetness), 0.0, 0.75); if (al + dk < 0.004) discard; float nv = max(dot(nn, V), 0.0), F = 0.02 + 0.98 * pow(1.0 - nv, 5.0) * (1.0 - rough);
   fragColor = vec4(vec3(0.0), dk); fragColor1 = vec4(vec3(octEncode(mat3(uView) * nn), rough) * al, al); fragColor2 = vec4(0.0); fragColor3 = vec4(vec3(F) * al, al);
 }`;
 
@@ -220,13 +246,17 @@ class Cover {
 let RAIN = null;
 class CoverPass { static id = 'rain-cover'; static stage = 'shadow'; static order = 60; enabled() { return !!RAIN?.ready && RAIN.falling; } render(ctx) { RAIN.cover.render(ctx); } }
 class WetPass { static id = 'rain-wet'; static stage = 'water'; static order = -90; enabled(q) { return !!RAIN?.ready && q.decals !== 0 && RAIN.wetting; } render(ctx) { RAIN.drawWet(ctx); } }
+class HazePass { static id = 'rain-haze'; static stage = 'atmosphere'; static order = 250; enabled() { return !!RAIN?.ready && RAIN.hazy && RAIN.air < 0.004; } render(ctx) { RAIN.drawHaze(ctx); } }
+/** In a real dust storm the far smoke has to sink into it too, so the haze then comes after the fx puffs (300). */
+class StormPass { static id = 'rain-storm'; static stage = 'atmosphere'; static order = 310; enabled() { return !!RAIN?.ready && RAIN.hazy && RAIN.air >= 0.004; } render(ctx) { RAIN.drawHaze(ctx); } }
 class RainPass { static id = 'rain'; static stage = 'post'; static order = 35; enabled() { return !!RAIN?.ready && RAIN.flying; } render(ctx) { RAIN.draw(ctx); } }
 
 export default class Rain {
-  constructor(G, wind) { this.G = G; this.wind = wind; this.ready = false; this.k = 0; this.spots = 0; this.wash = 0; this.run = 0; this.dusty = 1; this.drip = 0; this.snow = 0; this.sand = 0; this.haze = 1; this.ahead = 0; this.air = 0; this.airH = 9; this.airBase = 0; this.ribbons = 0; this.airColor = [0.62, 0.45, 0.28]; this.gone = 0; this.front = { on: false, x: 0, z: -1, at: 1e6, soft: 7 }; this.T = 0; this.q = 1; this.ground = [0.42, 0.31, 0.20]; this.stone = [0.45, 0.42, 0.40]; this.still = false; this.fall = new THREE.Vector3(); this.off = [0, 0, 0]; this.gd = [0, 0, 0]; this.sheet = [0, 0]; this.stats = {}; }
+  constructor(G, wind) { this.G = G; this.wind = wind; this.ready = false; this.k = 0; this.spots = 0; this.wash = 0; this.run = 0; this.dusty = 1; this.drip = 0; this.snow = 0; this.sand = 0; this.haze = 1; this.ahead = 0; this.air = 0; this.airH = 9; this.airBase = 0; this.ribbons = 0; this.airColor = [0.62, 0.45, 0.28]; this.gone = 0; this.devils = 0; this.front = { on: false, x: 0, z: -1, at: 1e6, soft: 7 }; this.T = 0; this.q = 1; this.ground = [0.42, 0.31, 0.20]; this.stone = [0.45, 0.42, 0.40]; this.still = false; this.fall = new THREE.Vector3(); this.off = [0, 0, 0]; this.gd = [0, 0, 0]; this.sheet = [0, 0]; this.stats = {}; }
   get falling() { return this.k > 0.003 || this.drip > 0.01 || this.spots > 0.003 || this.wash > 0.003 || this.run > 0.01 || this.snow > 0.01 || this.sand > 0.01; }
   get wetting() { return (this.spots > 0.003 || this.wash > 0.003 || this.run > 0.01) && W.uCover.value.w > 0; }
-  get flying() { return this.k > 0.003 || this.air > 1e-4 || this.ribbons > 0.01 || this.drip > 0.01 || this.snow > 0.01 || this.sand > 0.01; }
+  get hazy() { return this.k > 0.02 || this.air > 1e-4 || this.ribbons > 0.01 || this.devils > 0; }
+  get flying() { return this.k > 0.003 || this.drip > 0.01 || this.snow > 0.01 || this.sand > 0.01; }
 
   build() {
     const p = this.G.render; RAIN = this; this.cover = new Cover(p, this.G); const q = this.q = this.G.render.q?.particles ?? 1, un = { ...W };
@@ -237,9 +267,9 @@ export default class Rain {
     const grit = (name, n, col, g) => mk(name, GRIT_VS, GRIT_FS, { ...this.wind.uniforms, uD: V(V4()), uVel: V(V4(0, 0, 0, 0.011)), uG: V(V4(...g)), uCol: V(new THREE.Vector3(...col)) }, n);
     this.mSnow = grit('wind-snow', Math.round(5200 * f / 4) * 4, [0.92, 0.95, 1.0], [1, 0.0017, 0.42, 1]); this.mSand = grit('wind-sand', Math.round(6400 * f / 4) * 4, [0.62, 0.45, 0.28], [1, 0.0012, 0.30, 0.25]);
     this.scene = new THREE.Scene(); this.scene.matrixWorldAutoUpdate = false; this.scene.add(this.streaks, this.splash, this.drips, this.mSnow, this.mSand);
-    this.uV = V(V4()); this.uT = V(V4()); this.uMed = V(V4()); this.uStr = V(V4()); this.uStrT = V(V4(0, 1, 0, 0)); this.uMedC = V(new THREE.Vector3()); this.veil = fsMaterial({ name: 'rain-veil', frag: VEIL, uniforms: { ...W, tRain: V(streakTexture()), uV: this.uV, uT: this.uT, uMed: this.uMed, uStr: this.uStr, uStrT: this.uStrT, uMedC: this.uMedC } });
+    this.uV = V(V4()); this.uT = V(V4()); this.uMed = V(V4()); this.uStr = V(V4()); this.uStrT = V(V4(0, 1, 0, 0)); this.uMedC = V(new THREE.Vector3()); this.uDv = V([V4(), V4(), V4(), V4()]); const un_ = { ...W, tRain: V(streakTexture()), uV: this.uV, uT: this.uT, uMed: this.uMed, uStr: this.uStr, uStrT: this.uStrT, uMedC: this.uMedC, uDv: this.uDv }; this.veil = fsMaterial({ name: 'rain-haze', frag: HAZE, uniforms: un_ }); this.sheets = fsMaterial({ name: 'rain-sheets', frag: SHEETS, uniforms: un_ });
     this.uWet = V(V4()); const m = this.wet = fsMaterial({ name: 'rain-wet', frag: WET, outputs: 4, uniforms: { ...W, uWet: this.uWet, tDetail: shared.uniforms.tDetail } }); m.blending = THREE.CustomBlending; m.transparent = true; m.blendEquation = THREE.AddEquation; m.blendSrc = THREE.OneFactor; m.blendDst = THREE.OneMinusSrcAlphaFactor; m.blendSrcAlpha = THREE.ZeroFactor; m.blendDstAlpha = THREE.OneFactor;
-    for (const C of [CoverPass, WetPass, RainPass]) p.addPass(C); this.ready = true; p.warm?.(this.scene)?.catch?.(() => {});
+    for (const C of [CoverPass, WetPass, HazePass, StormPass, RainPass]) p.addPass(C); this.ready = true; p.warm?.(this.scene)?.catch?.(() => {});
   }
   /** 1 under a roof, 0 under the sky. */
   shelter(p) { if (!this.ready) return 0; const h = this.cover.height(p.x, p.z); return h > p.y + 1.2 ? 1 : 0; }
@@ -249,7 +279,7 @@ export default class Rain {
     const o = this.off; o[0] = (o[0] + F.x * dt) % WRAP; o[1] = (o[1] + F.y * dt) % WRAP; o[2] = (o[2] + F.z * dt) % WRAP; W.uFallA.value.set(o[0], o[1], o[2], this.T); this.sheet[0] += F.x * dt * 0.0031 * 1.6; this.sheet[1] += F.z * dt * 0.0031 * 1.6;
     const g = this.gd; g[0] = (g[0] + w.mean.x * 1.1 * dt) % WRAP; g[2] = (g[2] + w.mean.z * 1.1 * dt) % WRAP; const f = this.front; W.uFront.value.set(f.x, f.z, f.on ? f.at : 1e6, f.soft); W.uAhead.value = f.on ? this.ahead : 0;
     this.gone = (this.gone + w.speed * 1.15 * dt) % 20000; const sp = Math.max(w.speed, 1e-3), D = this.dir; if (D) { const q = 1 - Math.exp(-dt * 0.5); D.x += (w.mean.x / sp - D.x) * q; D.y += (w.mean.z / sp - D.y) * q; } else this.dir = new THREE.Vector2(w.mean.x / sp, w.mean.z / sp);
-    if (!this.ready) return; const k = this.k, n = this.streaks.userData.max; this.streaks.geometry.instanceCount = k > 0.003 ? Math.max(24, Math.round(n * Math.pow(k, 1.45) / 8) * 8) : 0; this.uK.value.set(1.25, 0.00135 + 0.0009 * heavy, 0.52 + 0.3 * heavy, 0);
+    if (!this.ready) return; const k = this.k, n = this.streaks.userData.max; this.streaks.geometry.instanceCount = k > 0.003 ? Math.max(24, Math.round(n * Math.pow(k, 1.45) * (this.still ? 0.4 : 1) / 8) * 8) : 0; this.uK.value.set(1.25, 0.00135 + 0.0009 * heavy, 0.52 + 0.3 * heavy, 0);
     const P = this.G.player, B = W.uBody.value, body = P?.pos && P.root?.visible !== false; B[0].set(body ? P.pos.x : 0, body ? P.pos.y : -1e4, body ? P.pos.z : 0, body ? 0.55 : 0); this.near(B);
     this.splash.geometry.instanceCount = k > 0.003 ? this.splash.userData.max : 0; this.uS.value.set(Math.min(1, 0.03 + Math.pow(k, 1.2) * 1.1), 0.040 + 0.026 * heavy, this.dusty, body ? Math.round(10 + 50 * k) : 0); B[0].w = body ? (P.height ?? 1.68) / 1.68 : 0; this.bodyR = 0.55;
     if (this.cover.fresh) { this.cover.fresh = false; this.ib.needsUpdate = true; } this.drips.geometry.instanceCount = this.drip > 0.01 ? this.cover.n : 0; this.uP.value.set(Math.min(1, this.drip), 1, k > 0.003 && f.on ? 0 : 1, 0);
@@ -257,12 +287,14 @@ export default class Rain {
     this.uGround.value.fromArray(this.ground); this.uV.value.set(Math.min(1, k * 1.25) * (k > 0.25 ? 1 : 0) * Math.min(1, Math.max(0, (k - 0.25) * 5)), 0.0024 * Math.pow(k, 1.6) * this.haze, 0.75, 0.16); this.uT.value.set(this.sheet[0], this.sheet[1], this.T * 0.01, f.on ? 55 : 1); this.uWet.value.set(this.spots, this.wash, this.run, this.T);
     const dl = Math.hypot(this.dir.x, this.dir.y) || 1; this.uMed.value.set(this.air, this.airH, this.airBase, 0.85); this.uStr.value.set(this.ribbons, 0.22, 0, 0); this.uStrT.value.set(this.gone, this.dir.x / dl, this.dir.y / dl, 0); this.uMedC.value.fromArray(this.airColor);
   }
+  devil(i, d, k) { const a = this.uDv.value[i * 2], b = this.uDv.value[i * 2 + 1]; if (!d) { b.z = 0; return; } a.set(d.p.x, d.p.y - 0.15, d.p.z, d.h); b.set(d.r, d.seed, k, d.t); }
   /** Spots belong to the ground, not to whoever walks over it: the four bodies nearest to the camera are left out. */
   near(B) { const L = this.G.combat?.list || this.G.enemies?.list; let n = 1; const c = this.G.camera.position; if (L?.forEach) L.forEach((d) => { const p = d?.pos; if (n > 3 || !p || d.team === 'prop' || d === this.G.player || d.id === 'player' || d.team === 'player') return; if (Math.hypot(p.x - c.x, p.z - c.z) > 25) return; B[n++].set(p.x, p.y, p.z, Math.max(0.5, (d.radius || 0.5) * 1.3)); }); for (; n < 4; n++) B[n].set(0, -1e4, 0, 0); }
 
   drawWet(ctx) { const B = W.uBody.value[0], w = B.w; if (w > 0) B.w = this.bodyR; ctx.fs(this.wet, ctx.gbuffer); B.w = w; }
+  drawHaze(ctx) { U.tLinDepth.value = ctx.linDepth; ctx.fs(this.veil, ctx.hdrTarget); ctx.swap(); }
   draw(ctx) {
-    if (!ctx.outTarget || !ctx.hdrOut) return; U.tLinDepth.value = ctx.linDepth; const r = ctx.renderer, t = ctx.outTarget; ctx.fs(this.veil, t); r.setRenderTarget(t); const ac = r.autoClear, L = ctx.camera.layers, mask = L.mask; r.autoClear = false; L.enableAll(); r.render(this.scene, ctx.camera); L.mask = mask; r.autoClear = ac; ctx.swapOut();
+    if (!ctx.outTarget || !ctx.hdrOut) return; U.tLinDepth.value = ctx.linDepth; const r = ctx.renderer, t = ctx.outTarget; ctx.fs(this.sheets, t); r.setRenderTarget(t); const ac = r.autoClear, L = ctx.camera.layers, mask = L.mask; r.autoClear = false; L.enableAll(); r.render(this.scene, ctx.camera); L.mask = mask; r.autoClear = ac; ctx.swapOut();
   }
 }
 

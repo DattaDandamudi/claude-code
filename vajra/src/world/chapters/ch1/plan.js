@@ -23,8 +23,8 @@ export const RING = 40;                                                  // thor
 export const START = { pos: [0, 0, 34], yaw: PI };
 
 // ------------------------------------------------------------------ the dead Sarasvati: what the banks leave open. [x, z, height of the bank above the bed]
-export const WEST = [[-5.2, -38.4, 0.5], [-6.6, -42, 1.7], [-9.2, -47.5, 2.9], [-14.5, -55, 3.7], [-21, -63, 3.9], [-27.5, -72, 2.9], [-32, -83, 1.7], [-32.5, -94, 1.35], [-27.5, -106, 1.5], [-18.5, -115.5, 2.3], [-8.5, -122.5, 2.9], [-3.8, -129.5, 2.7], [-6.2, -137, 1.9], [-9.5, -143.5, 0.9], [-12, -149, 0.3]];
-export const EAST = [[5.4, -38.4, 0.5], [6.2, -42, 1.5], [5.2, -48, 2.5], [1.5, -55.5, 3.3], [-2, -62.5, 3.7], [-1.8, -69.5, 3.1], [4.2, -76.5, 2.3], [13, -83, 1.6], [21, -92, 1.3], [25, -104, 1.3], [24.5, -115, 1.7], [21.6, -125.5, 2.4], [15.5, -134, 2.2], [12, -141, 1.1], [13.5, -149, 0.3]];
+export const WEST = [[-5.2, -38.4, 0.5], [-6.6, -42, 1.7], [-9.2, -47.5, 2.9], [-14.5, -55, 3.7], [-21, -63, 3.9], [-27.5, -72, 2.9], [-32, -83, 2.0], [-32.5, -94, 1.8], [-27.5, -106, 1.9], [-18.5, -115.5, 2.3], [-8.5, -122.5, 2.9], [-3.8, -129.5, 2.7], [-6.2, -137, 1.9], [-9.5, -143.5, 1.2], [-12, -149, 0.8]];
+export const EAST = [[5.4, -38.4, 0.5], [6.2, -42, 1.5], [5.2, -48, 2.5], [1.5, -55.5, 3.3], [-2, -62.5, 3.7], [-1.8, -69.5, 3.1], [4.2, -76.5, 2.3], [13, -83, 2.0], [21, -92, 1.8], [25, -104, 1.8], [24.5, -115, 2.0], [21.6, -125.5, 2.4], [15.5, -134, 2.2], [12, -141, 1.3], [13.5, -149, 0.8]];
 export const REVEAL = { pos: [-15.5, -3, -79], r: 9 };
 export const BOAT = { x: -21.5, z: -100.5, yaw: 0.34 };                  // from the bend it lies left of the mountain and points at it
 export const POOL = { x: -24.4, z: -84.6, r: 5 };
@@ -34,4 +34,7 @@ export const A2 = { x: 9.6, y: -2.4, z: -122.4, r: 10.6 };
 export const LAMPS = { pos: [3.6, 0, -135.5], r: 7 };
 export const END = { z: -144 };
 /** Where she may be at all: the clearing and the river between its banks. A last resort behind hedge and bank, never the thing that stops her first. */
-export const inside = (x, z) => { if (z > -38.4) return Math.hypot(x, z) < RING + 0.4; const at = (L) => { for (let i = 1; i < L.length; i++) if (z >= L[i][1]) { const a = L[i - 1], b = L[i], t = (z - a[1]) / (b[1] - a[1]); return a[0] + (b[0] - a[0]) * t; } return L[L.length - 1][0]; }; return x > at(WEST) - 1.6 && x < at(EAST) + 1.6; };
+export const inside = (x, z) => { if (Math.hypot(x, z) < RING + 0.4) return true; if (z > -38.4) return false; const at = (L) => { for (let i = 1; i < L.length; i++) if (z >= L[i][1]) { const a = L[i - 1], b = L[i], t = (z - a[1]) / (b[1] - a[1]); return a[0] + (b[0] - a[0]) * t; } return L[L.length - 1][0]; }; return x > at(WEST) - 1.6 && x < at(EAST) + 1.6; };
+
+/** Clearer air than the mood's own, so that the far side of the clearing and the far bank keep their own colours. The river has the same sun a quarter of an hour later. */
+export const AIR = { fogDensity: 0.0021, haze: 0.42 }, RIVER_AIR = { ...AIR, fogDensity: 0.0018, haze: 0.38, sunDir: { azimuth: 264, elevation: 4.6 }, sunColor: { kelvin: 2850 }, sunIntensity: 6.2 };

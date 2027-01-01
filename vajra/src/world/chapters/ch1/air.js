@@ -4,15 +4,15 @@ import { BAN, FIRE, GATE, THROW, REVEAL, NICHE, LAMPS, END, A1, inTree, ctx } fr
 const GOLD = [1, 0.84, 0.62];
 export function air(G) {
   const F = G.render?.fog; if (!F?.addBox) return; const [sx, sz] = inTree(0, 9);
-  F.addBox({ pos: [0, 1.6, -2], size: [82, 3.2, 82], density: 0.0035, color: GOLD, falloff: 0.5, noise: 1.5, scale: 9 });           // what forty feet of trodden ground gives off at evening
-  F.addBox({ pos: [BAN.x + 4, 3.2, BAN.z], size: [34, 6.4, 34], density: 0.008, color: GOLD, falloff: 0.35, noise: 1.3, scale: 5, rise: 0.05 }); // thick under the tree, where the sun comes in flat
-  F.addPlume?.({ pos: [FIRE.x, 1.3, FIRE.z], height: 15, radius: 0.4, density: 1.3, color: [0.86, 0.8, 0.74], rise: 1.0 }); F.addPlume?.({ pos: [sx, 0.3, sz], height: 2.4, radius: 0.09, density: 0.9, color: [0.95, 0.93, 0.9], rise: 0.3 }); F.addHeat?.({ pos: [FIRE.x, 1.7, FIRE.z], size: [1.5, 2.2, 1.5], strength: 0.8 });
-  F.addBox({ pos: [-9, -0.4, -56], size: [34, 2.6, 30], density: 0.005, color: GOLD, falloff: 0.7, noise: 1.8, scale: 6 });
-  F.addBox({ pos: [-4, -2.2, -100], size: [90, 1.8, 66], density: 0.007, color: [1, 0.82, 0.60], falloff: 0.8, noise: 2.0, scale: 8 });  // dust lying where water lay
+  F.addBox({ pos: [0, 1.6, -2], size: [82, 3.2, 82], density: 0.0018, color: GOLD, falloff: 0.5, noise: 1.5, scale: 9 });           // what forty feet of trodden ground gives off at evening
+  F.addBox({ pos: [BAN.x + 4, 3.2, BAN.z], size: [34, 6.4, 34], density: 0.0065, color: GOLD, falloff: 0.35, noise: 1.3, scale: 5, rise: 0.05 }); // thick under the tree, where the sun comes in flat
+  F.addPlume?.({ pos: [FIRE.x, 2.5, FIRE.z], height: 14, radius: 0.42, density: 0.85, color: [0.86, 0.8, 0.74], rise: 1.0 }); F.addPlume?.({ pos: [sx, 0.3, sz], height: 2.4, radius: 0.09, density: 0.9, color: [0.95, 0.93, 0.9], rise: 0.3 }); F.addHeat?.({ pos: [FIRE.x, 1.7, FIRE.z], size: [1.5, 2.2, 1.5], strength: 0.8 });
+  F.addBox({ pos: [-9, -0.4, -56], size: [34, 2.6, 30], density: 0.003, color: GOLD, falloff: 0.7, noise: 1.8, scale: 6 });
+  F.addBox({ pos: [-4, -2.2, -100], size: [90, 1.8, 66], density: 0.0035, color: [1, 0.82, 0.60], falloff: 0.8, noise: 2.0, scale: 8 });  // dust lying where water lay
   F.addHeat?.({ pos: [4, -2.2, -112], size: [70, 0.9, 24], strength: 0.35 });
 }
 /** Little whirlwinds. They keep to the far side of the bed, walk, die down, start again. */
-const WHIRLS = [[-50, -99, 16, 9, 0.07, 2.6], [43, -96, 13, 12, 0.09, 2.1], [12, -116, 9, 4, 0.12, 1.1]];
+const WHIRLS = [[-50, -99, 16, 9, 0.07, 2.6], [43, -96, 13, 12, 0.09, 2.1], [35, -121, 6, 7, 0.10, 1.5]];
 export function wind(G) {
   const fx = G.fx, out = []; if (!fx?.attach) return out; for (const [i, [x, z, a, b, w, s]] of WHIRLS.entries()) { const p = new G.THREE.Vector3(), f = () => { const t = (G.time?.t ?? G.time?.now ?? performance.now() / 1000) * w + i * 2; p.set(x + Math.sin(t) * a, 0, z + Math.sin(t * 1.7 + i) * b); p.y = G.world.terrain?.heightAt?.(p.x, p.z) ?? 0; return p; }; try { const h = fx.attach('dust_whirl', f, { scale: s }); if (h) out.push(h); } catch (e) { console.warn('[ch1] whirl', e.message); } } return out;
 }

@@ -9,7 +9,7 @@ export function pavilion(K, ctx) {
   ctx.murals = { serpent: K.p('kit_statues/serpent_relief', 0, y + 0.02, GAL.wall + 0.28, 0, { scale: 0.865, tint: red }), indra: K.p('kit_statues/indra_relief', -7.5, y + 0.02, GAL.wall + 0.3, 0, { scale: 0.69, tint: red }) };
   K.p('kit_statues/dvarapala_relief', 7.5, y + 0.02, GAL.wall + 0.28, 0, { scale: 0.86, tint: red });
   // lamps nobody has filled since the queen: bowls along the foot of the wall, brass from the beams. Agneya wakes them
-  for (let i = 0; i < 9; i++) L.add('mural', -2.7 + i * 0.675, y + 0.02, GAL.wall + 1.02 + 0.16 * Math.cos(i * 0.8 - 3.2), { I: 2.1, r: 7, s: 2.8, size: 0.11 }); for (let i = 0; i < 4; i++) { L.add('mural', -8.5 + i * 0.66, y + 0.02, GAL.wall + 1.0, { I: 1.7, r: 6, s: 2.6, size: 0.1 }); L.add('mural', 6.5 + i * 0.66, y + 0.02, GAL.wall + 1.0, { I: 1.4, r: 6, s: 2.6, size: 0.1 }); }
+  for (let i = 0; i < 9; i++) L.add('mural', -2.7 + i * 0.675, y + 0.02, GAL.wall + 1.02 + 0.16 * Math.cos(i * 0.8 - 3.2), { I: 1.1, r: 7, s: 2.8, size: 0.11 }); for (let i = 0; i < 4; i++) { L.add('mural', -8.5 + i * 0.66, y + 0.02, GAL.wall + 1.0, { I: 0.9, r: 6, s: 2.6, size: 0.1 }); L.add('mural', 6.5 + i * 0.66, y + 0.02, GAL.wall + 1.0, { I: 0.8, r: 6, s: 2.6, size: 0.1 }); }
   ctx.brass = []; for (const [x, z] of [[-3.6, -205.4], [3.6, -205.4], [-10, -205.4], [10, -205.4]]) { const h = K.p('kit_temple/lamp_hanging', x, GAL.ceil - 1.6, z, x, { collide: false, tint: [1, 1, 1] }); ctx.brass.push(h); for (let i = 0; i < 5; i++) { const a = i / 5 * 6.283 + x; L.add('mural', x + Math.sin(a) * 0.17, GAL.ceil - 1.52, z + Math.cos(a) * 0.17, { dish: false, I: 0.9, r: 8, size: 0.06, glow: i < 2 }); } }
   // what was left behind
   K.p('kit_ashram/pots_a', -11.1, y + 0.02, -208.0, 0.4); K.p('kit_ashram/manuscripts', 3.9, y + 0.02, -208.1, 0.2); K.p('kit_ashram/baskets', 10.9, y + 0.02, -208.0, 2.1); K.p('kit_ashram/cot', 10.6, y + 0.02, -202.1, 1.5); K.rubble(-10.6, -202.0, y + 0.02, 3, 0.5, { s: 0.35, collide: false }); K.weeds(-4.4, -208.3, y + 0.02, 3, 0.4, ['nature/fern_a'], [0.6, 0.6, 0.5], 0.4);
@@ -17,7 +17,7 @@ export function pavilion(K, ctx) {
   K.p('kit_ashram/pots_b', -6.9, -8 + 0.02, -209.6, 1); K.p('kit_ashram/pots_a', 8.6, -4 + 0.02, -204.9, 2.2); K.p('kit_ashram/water_trough_dry', -9.4, -4 + 0.02, -208.3, 0.1, { tint: RED }); K.p('kit_ashram/pots_b', 3.4, -16 + 0.02, -206.0, 2); K.p('kit_ashram/pots_a', -10.3, -20 + 0.02, -205.9, 0.2);
   for (const [x, yy, z] of [[-10.8, -8, -210.3], [9.8, -8, -210.5], [0.4, -16, -206.3], [10.4, -20, -206.2], [-11, -4, -210.6], [11, -4, -210.7]]) K.rubble(x, z, yy + 0.02, 3, 0.6, { s: 0.38, collide: false });
   // warmth behind the pillars: no flame of their own, they stand for the lamps one cannot see from outside
-  ctx.inner = []; for (const [x, yy, z, I] of [[-6.8, -22.2, -203.2, 5], [6.8, -22.2, -203.2, 5], [-6.4, -18.1, -205.2, 8], [6.4, -18.1, -205.2, 8], [0, -14.1, -205.4, 10], [-7.6, -5.9, -207.4, 7], [7.6, -5.9, -207.4, 7]]) ctx.inner.push(W.light({ type: 'point', pos: [x, yy, z], color: GOLD, intensity: I, radius: 11, flicker: 0.35, priority: 14, source: 0.5 }));
+  ctx.inner = []; for (const [x, yy, z, I] of [[-6.8, -22.2, -203.2, 5], [6.8, -22.2, -203.2, 5], [-6.4, -18.1, -205.2, 8], [6.4, -18.1, -205.2, 8], [0, -14.1, -205.4, 10], [-7.6, -5.9, -207.4, 7], [7.6, -5.9, -207.4, 7]]) ctx.inner.push(W.light({ type: 'point', pos: [x, yy, z], color: GOLD, intensity: I * 0.45, radius: 11, flicker: 0.35, priority: 20, source: 0.5 }));
   ctx.galleryGlow = W.light({ type: 'point', pos: [0, y + 2.3, -205.6], color: GOLD, intensity: 12, radius: 12, flicker: 0.35, priority: 14, source: 0.5, on: false });
   // the lamp to rest at
   const [rx, ry, rz] = GAL.rest; K.p('kit_statues/lotus_pedestal', rx, y + 0.02, rz, 0, { scale: [0.7, 0.78, 0.7], tint: red }); ctx.rest = rest(K, ctx, 0, [rx, ry, rz]);
@@ -25,6 +25,6 @@ export function pavilion(K, ctx) {
 }
 /** A larger bowl on a stand. Kneel, and it gives back what was lost. */
 export function rest(K, ctx, i, [x, y, z]) {
-  const G = K.G; K.p('kit_temple/diya', x, y, z, i * 2, { scale: 3.6, collide: false, tint: [1, 1, 1] }); const L = G.world.light({ type: 'diya', pos: [x, y + 0.13, z + 0.08], intensity: 2.6, radius: 9, size: 0.15, priority: 1.2 });
+  const G = K.G; K.p('kit_temple/diya', x, y, z, i * 2, { scale: 3.6, collide: false, tint: [1, 1, 1] }); const L = G.world.light({ type: 'diya', color: [1, 0.42, 0.14], pos: [x, y + 0.13, z + 0.08], intensity: 2.6, radius: 9, size: 0.15, priority: 1.2 });
   G.world.interact({ id: 'ch2.rest.' + i, pos: [x, y, z], radius: 1.9, key: 'act.rest', once: false, facing: false, onUse: () => { G.player?.heal?.(999); G.player?.addTejas?.(60); L.set({ intensity: 6 }); ctx.stage?.after(1.6, () => L.set({ intensity: 2.6 })); G.audio?.play?.('bell_small', { pos: new G.THREE.Vector3(x, y, z), gain: 0.5 }); } }); return L;
 }
