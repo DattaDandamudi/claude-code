@@ -14,6 +14,7 @@
 <canvas id="view" aria-label="Game view"></canvas>
 <div id="ui"></div>
 <noscript>Vajra needs JavaScript and WebGL2.</noscript>
-<script type="module" src="src/main.js"></script>
+<script>function vajraStuck(){const p=document.createElement('p');p.setAttribute('role','alert');p.style.cssText='position:fixed;inset:0;margin:auto;height:max-content;max-width:34em;padding:0 2em;font:18px/1.5 Georgia,serif;text-align:center';p.textContent='Vajra could not load its files. Reload the page. If you opened index.html straight from a folder, start the game with "npm start" instead.';document.body.append(p)}</script>
+<script type="module" src="src/main.js" onerror="vajraStuck()"></script>
 </body>
 </html>
